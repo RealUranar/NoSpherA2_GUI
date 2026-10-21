@@ -1,0 +1,41 @@
+import json, os, shutil, subprocess, sys
+from pathlib import Path
+import pytest
+
+REPO = Path(os.environ.get("NOS_REPO", r"C:\Users\Lukas\source\repos\NoSpherA2_TEST"))
+DLL = Path(os.environ.get("NOS_DLL", REPO / "build/release-windows/Src/dll/NoSpherA2.dll"))
+
+
+def run_worker(cwd, argv):
+    job = json.dumps({"dll": str(DLL), "cwd": str(cwd), "argv": argv})
+    return subprocess.run([sys.executable, "-m", "nosgui.worker"], input=job, text=True, capture_output=True, timeout=600)
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+def test_rho_cube_from_dll(tmp_path):
+    shutil.copy(REPO / "tests/epoxide_gbw/epoxide.gbw", tmp_path)
+    r = run_worker(tmp_path, ["-wfn", "epoxide.gbw", "-rho", "-out", "job.log"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (tmp_path / "epoxide_rho.cube").stat().st_size > 1000
+    assert "Properties calculation done" in (tmp_path / "job.log").read_text(errors="replace")
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+def test_bad_input_is_an_error_exit_not_a_crash(tmp_path):
+    r = run_worker(tmp_path, ["-wfn", "does_not_exist.gbw", "-rho", "-out", "job.log"])
+    assert r.returncode == 0xFFFFFFFF  # run_app's -1
+    assert "Wavefunction does not exist" in (tmp_path / "job.log").read_text(errors="replace")
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+def test_non_ansi_argument_is_refused_with_a_message(tmp_path):
+    r = run_worker(tmp_path, ["-wfn", "Ж.gbw"])
+    assert r.returncode == 1 and "ANSI code page" in r.stderr
+
+
+def test_out_without_a_name_is_refused_before_starting(tmp_path):
+    from PySide6 import QtCore
+    from nosgui.runner import Runner
+    app = QtCore.QCoreApplication.instance() or QtCore.QCoreApplication([])
+    with pytest.raises(ValueError):
+        Runner().start(DLL, tmp_path, ["-wfn", "a.gbw", "-out"])
