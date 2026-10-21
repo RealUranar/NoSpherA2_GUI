@@ -30,7 +30,7 @@ def test_one_shot_goes_last_and_globals_first():
 
 def test_nbo_sub_options_follow_their_parent_and_plain_options_precede_it():
     argv = build_argv({"-nrt": "", "-nbo_native": "x.gbw", "-cpus": "4", "-nbo_cube": "1"})
-    assert argv == ["-cpus", "4", "-nbo_cube", "1", "-nbo_native", "x.gbw", "-nrt"]
+    assert argv == ["-nbo_cube", "1", "-cpus", "4", "-nbo_native", "x.gbw", "-nrt"]
 
 
 def test_split_reps_handles_quotes_backslashes_and_trailing_separator():

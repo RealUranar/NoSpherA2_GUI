@@ -115,7 +115,7 @@
   "syntax": "<wfn>",
   "nargs": "1 + sub-options",
   "default": "",
-  "desc": "Write an NBO `.47` archive from a contracted-basis wavefunction.",
+  "desc": "Write an NBO `.47` archive from a contracted-basis wavefunction. One-shot.",
   "section": "1. Input, readers and format conversion",
   "one_shot": true,
   "nbo_sub": false
@@ -387,13 +387,13 @@
  {
   "flag": "-ECP",
   "aliases": [
-   "-Ecp",
-   "-ecp"
+   "-ecp",
+   "-Ecp"
   ],
-  "syntax": "[mode]",
+  "syntax": "[0..3]",
   "nargs": "0-1",
   "default": "`0`",
-  "desc": "ECP treatment. `1` = ORCA-style def2-ECP, `3` = pTB. Also spelled `-ecp`, `-Ecp`.",
+  "desc": "ECP treatment. `1` = ORCA-style def2-ECP, `2` = xTB, `3` = pTB. Bare, it switches ECPs on and keeps mode `0`. Also `-ecp`, `-Ecp`.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
   "nbo_sub": false
@@ -415,7 +415,7 @@
   "syntax": "[acc]",
   "nargs": "0-1",
   "default": "`0.1`",
-  "desc": "Takes a value unconditionally: always give [acc], or the next flag is read as a number.",
+  "desc": "Numerical integral accuracy for the refinement path. `acc` can be left out only when `-refine` is the last token: otherwise the next token is read as the number, and `-refine -cpus 4` stops with an error.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
   "nbo_sub": false
@@ -428,17 +428,6 @@
   "default": "",
   "desc": "An occ input (`.toml`) that occ runs, or an occ wavefunction file. With `method = \"mp2\"`, `\"mp3\"`, `\"mp4(sdq)\"`, `\"mp4\"`, `\"ccsd\"` or `\"ccsd(t)\"` the density is the correlated one (relaxed MP2, unrelaxed MP3 / MP4 / CCSD / CCSD(T)), not the SCF one; see [Correlated densities](#correlated-densities-mp2-ccsd-ccsdt) for methods, backends and keys.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
-  "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-hirsh",
-  "aliases": [],
-  "syntax": "<atom-index>",
-  "nargs": "1",
-  "default": "",
-  "desc": "Hirshfeld weight cube of one atom, written as <stem>_hirsh.cube.",
-  "section": "3. Partitioning, grids and basis",
   "one_shot": false,
   "nbo_sub": false
  },
@@ -526,7 +515,7 @@
   "syntax": "<wfn1> <wfn2>",
   "nargs": "2",
   "default": "",
-  "desc": "Compare the form factors of one atom between two wavefunctions.",
+  "desc": "Compare the form factors of one atom between two wavefunctions. One-shot.",
   "section": "3. Partitioning, grids and basis",
   "one_shot": true,
   "nbo_sub": false
@@ -712,6 +701,17 @@
   "nbo_sub": false
  },
  {
+  "flag": "-hirsh",
+  "aliases": [],
+  "syntax": "<atom>",
+  "nargs": "1",
+  "default": "",
+  "desc": "Hirshfeld density of one atom (0-based index) on the cube grid, written as `<wfn>_hirsh.cube`.",
+  "section": "5. Density, properties and cubes",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
   "flag": "-MO",
   "aliases": [],
   "syntax": "<n>|all",
@@ -729,6 +729,39 @@
   "nargs": "1",
   "default": "",
   "desc": "Runs `-ibo` and writes `<wfn>_IBO_<n>.cube` for the IBOs in `<list>`: the numbers `-ibo` prints, `all`, or `C2:C3` (every bond-like IBO between atoms 2 and 3, labels 1-based, element optional), comma-separated, e.g. `6,C2:C3`. Same grid as `-MO`.",
+  "section": "5. Density, properties and cubes",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-nbo_cube",
+  "aliases": [],
+  "syntax": "<list>",
+  "nargs": "1",
+  "default": "",
+  "desc": "In-house NBO of `-wfn`, then `<wfn>_NBO_<n>.cube` for the NBOs in `<list>`: the numbers the NBO table in `NoSpherA2_cube.log` prints, `lewis`, or labels with `:` for the blank (`LP:Pd1`, `BD*:Pd1-P6`, `LV:Zn2`), comma-separated. Closed shell, `.gbw`/`.molden` with all MOs.",
+  "section": "5. Density, properties and cubes",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-nlmo_cube",
+  "aliases": [],
+  "syntax": "<list>",
+  "nargs": "1",
+  "default": "",
+  "desc": "The same for the NLMOs of Lewis NBOs, `<wfn>_NLMO_<n>.cube`; the log gives each one's parent-NBO % and atom weights.",
+  "section": "5. Density, properties and cubes",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-nbo_lewis",
+  "aliases": [],
+  "syntax": "<file.json>",
+  "nargs": "1",
+  "default": "search's own",
+  "desc": "NBOs of this Lewis structure for `-nbo_cube`/`-nlmo_cube`, in the format of `-nrt_parent`; a `.native.nbo.json` gives its NRT leader.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
   "nbo_sub": false
@@ -853,7 +886,7 @@
   "syntax": "<wfn1> <wfn2>",
   "nargs": "2",
   "default": "",
-  "desc": "Radial Fukui profile to `fukui_averaged_density_wfn.dat`.",
+  "desc": "Radial Fukui profile to `fukui_averaged_density_wfn.dat`. One-shot.",
   "section": "5. Density, properties and cubes",
   "one_shot": true,
   "nbo_sub": false
@@ -861,10 +894,10 @@
  {
   "flag": "-spherical_aver_hirsh",
   "aliases": [],
-  "syntax": "<...>",
-  "nargs": "",
+  "syntax": "<wfn>",
+  "nargs": "1",
   "default": "",
-  "desc": "Radial Hirshfeld-weight profile.",
+  "desc": "Radial Hirshfeld-weight profile of every atom to `hirsh_averaged_density_<atom>.dat`. One-shot.",
   "section": "5. Density, properties and cubes",
   "one_shot": true,
   "nbo_sub": false
@@ -1090,6 +1123,116 @@
   "nbo_sub": false
  },
  {
+  "flag": "-basin_analytic",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "",
+  "desc": "Accepted and ignored: walking the analytic gradient is the default.",
+  "section": "6. Topology and basin analysis",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-basin_step",
+  "aliases": [],
+  "syntax": "<f>",
+  "nargs": "1",
+  "default": "",
+  "desc": "Scale the trajectory step of the streaming basin quadrature by `f`. The step is a fraction of the cube's voxel; same basins, `f` times fewer steps.",
+  "section": "6. Topology and basin analysis",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-basin_timing",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "off",
+  "desc": "Print the wall clock of every stage of the basin analysis: the cube, the critical points, the beta spheres, the quadrature.",
+  "section": "6. Topology and basin analysis",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-basin_gpu",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "automatic",
+  "desc": "Always / never evaluate the streaming QTAIM and ELI-D trajectories' field and the ELI-D maxima climbs on the GPU. By default the GPU runs them when one is found, a host evaluation costs at least 15 us (`-tune NOS_BASIN_GPU_MIN_US`) and the device outruns all host threads; the log says which ran and why.",
+  "section": "6. Topology and basin analysis",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-no_basin_gpu",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "automatic",
+  "desc": "Always / never evaluate the streaming QTAIM and ELI-D trajectories' field and the ELI-D maxima climbs on the GPU. By default the GPU runs them when one is found, a host evaluation costs at least 15 us (`-tune NOS_BASIN_GPU_MIN_US`) and the device outruns all host threads; the log says which ran and why.",
+  "section": "6. Topology and basin analysis",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-adaptive_step",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "off",
+  "desc": "Let a straight run of field earn a longer ascent step than the validated one (sucrose 363 -> 296 s, UH6 26 -> 13 s, at up to 8e-4 electrons per basin). `-no_adaptive_step` is the default and the reference the equivalence check compares against.",
+  "section": "6. Topology and basin analysis",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-no_adaptive_step",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "off",
+  "desc": "Let a straight run of field earn a longer ascent step than the validated one (sucrose 363 -> 296 s, UH6 26 -> 13 s, at up to 8e-4 electrons per basin). `-no_adaptive_step` is the default and the reference the equivalence check compares against.",
+  "section": "6. Topology and basin analysis",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-beta_spheres",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "on",
+  "desc": "`-no_beta_spheres` climbs every quadrature point the whole way instead of stopping it at the radius around an attractor that no ascent path can leave: same basins, many times the time, there to check that they are the same.",
+  "section": "6. Topology and basin analysis",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-no_beta_spheres",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "on",
+  "desc": "`-no_beta_spheres` climbs every quadrature point the whole way instead of stopping it at the radius around an attractor that no ascent path can leave: same basins, many times the time, there to check that they are the same.",
+  "section": "6. Topology and basin analysis",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-no_spin_eli",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "off",
+  "desc": "Skip the spin-resolved ELI-D basins (alpha-alpha, beta-beta, triplet) that `-fba` and `-eli_analysis` add for an unrestricted, spin-polarised wavefunction.",
+  "section": "6. Topology and basin analysis",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
   "flag": "-qct",
   "aliases": [
    "-QCT"
@@ -1108,7 +1251,7 @@
   "syntax": "<wfn>",
   "nargs": "1",
   "default": "",
-  "desc": "NBO search, hybrids, E2 and NRT in house.",
+  "desc": "NBO search, hybrids, E2 and NRT in house. One-shot: options other than its sub-options (and `-cpus`, which it reads itself) go before it.",
   "section": "7. Bonding analysis",
   "one_shot": true,
   "nbo_sub": false
@@ -1119,7 +1262,7 @@
   "syntax": "<wfn>",
   "nargs": "1",
   "default": "",
-  "desc": "Write a `.47`, run external `gennbo`, parse the output.",
+  "desc": "Write a `.47`, run external `gennbo`, parse the output. One-shot.",
   "section": "7. Bonding analysis",
   "one_shot": true,
   "nbo_sub": false
@@ -1130,9 +1273,20 @@
   "syntax": "<file>",
   "nargs": "1",
   "default": "",
-  "desc": "Parse an existing `gennbo` output.",
+  "desc": "Parse an existing `gennbo` output. One-shot.",
   "section": "7. Bonding analysis",
   "one_shot": true,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-fba",
+  "aliases": [],
+  "syntax": "<wfn>",
+  "nargs": "1",
+  "default": "",
+  "desc": "Full bonding analysis in one run: RGBI, the Laplacian along every bond (`-laplacian_bonds`), the QTAIM and ELI-D basins of `-eli_analysis`, and beside them, on a thread of its own, native NBO with NPA, E2 and NRT (JSON as `-nbo_native` writes it, log block printed last). Sets resolution 0.05 and radius 3.0.",
+  "section": "7. Bonding analysis",
+  "one_shot": false,
   "nbo_sub": false
  },
  {
@@ -1241,6 +1395,28 @@
   "nargs": "1",
   "default": "",
   "desc": "NRT E2 threshold.",
+  "section": "7. Bonding analysis",
+  "one_shot": false,
+  "nbo_sub": true
+ },
+ {
+  "flag": "-nrt_e2_avg",
+  "aliases": [],
+  "syntax": "<percent>",
+  "nargs": "1",
+  "default": "off",
+  "desc": "Native, closed shell, implies `-nrt`: E(2) per NRT structure whose weight is within `<percent>` of the leading one, each placed under `$CHOOSE`, averaged with the NRT weights renormalised over that set. Channels sum orbitals of one type on the same centres; a channel a structure lacks counts 0.",
+  "section": "7. Bonding analysis",
+  "one_shot": false,
+  "nbo_sub": true
+ },
+ {
+  "flag": "-nrt_e2_avg_min",
+  "aliases": [],
+  "syntax": "<percent>",
+  "nargs": "1",
+  "default": "off",
+  "desc": "As `-nrt_e2_avg`, but over every NRT structure of at least this weight: reaches structures that change a metal core when the near-degenerate ones differ only far away. Check rho(NL) per structure: a high one gives E(2) that means little.",
   "section": "7. Bonding analysis",
   "one_shot": false,
   "nbo_sub": true
@@ -1378,6 +1554,39 @@
   "nbo_sub": true
  },
  {
+  "flag": "-nrt_mirror",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "on",
+  "desc": "Native: the default above, accepted so older command lines still run.",
+  "section": "7. Bonding analysis",
+  "one_shot": false,
+  "nbo_sub": true
+ },
+ {
+  "flag": "-nrt_tie",
+  "aliases": [],
+  "syntax": "<fraction>",
+  "nargs": "1",
+  "default": "`1e-6`",
+  "desc": "The fit fixes the residual, not the weights (parent + double change = two singles). Among weights within this fraction of the best D(w)^2, take the most parent weight, then single changes, then doubles, ... `0` = off.",
+  "section": "7. Bonding analysis",
+  "one_shot": false,
+  "nbo_sub": true
+ },
+ {
+  "flag": "-nrt_ref",
+  "aliases": [],
+  "syntax": "<fraction>",
+  "nargs": "1",
+  "default": "`0.5`",
+  "desc": "Multi-reference NRT: every structure of at least this fraction of the leading weight walks its own arrows into the pool and the fit repeats (at most 8 cycles); `-nrt_tie` ranks by moves to the nearest reference. The structure nearest the resonance hybrid re-anchors the walk each cycle; the leading structure is reported as the parent. `0` = off.",
+  "section": "7. Bonding analysis",
+  "one_shot": false,
+  "nbo_sub": true
+ },
+ {
   "flag": "-nrt_stall",
   "aliases": [],
   "syntax": "<n>",
@@ -1499,6 +1708,17 @@
   "nbo_sub": false
  },
  {
+  "flag": "-rgbi_legacy_cutoff",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "off",
+  "desc": "RGBI (implies `-rgbi`) with atomic subspaces from occupation-number thresholds, the pre-fix behaviour that jumps with geometry.",
+  "section": "7. Bonding analysis",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
   "flag": "-eqc",
   "aliases": [],
   "syntax": "[gbw]",
@@ -1602,10 +1822,10 @@
   "aliases": [
    "-RI_CUBE"
   ],
-  "syntax": "<coef.npy>",
+  "syntax": "<coefs.npy>",
   "nargs": "1",
   "default": "",
-  "desc": "Cube of the fitted density. Also `-RI_CUBE`.",
+  "desc": "Cube of the RI density from a coefficient file. Needs `-wfn` and `-ri_fit` first. One-shot. Also `-RI_CUBE`.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": true,
   "nbo_sub": false
@@ -1643,6 +1863,28 @@
   "nargs": "0",
   "default": "",
   "desc": "Generate SALTED training data. Needs `-wfn` and `-ri_fit` first. One-shot.",
+  "section": "8. RI density fitting, SALTED and interaction energies",
+  "one_shot": true,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-salted_fold",
+  "aliases": [],
+  "syntax": "<in.salted> <out.salted>",
+  "nargs": "2",
+  "default": "",
+  "desc": "Store the model with its weights and features folded together: smaller and faster to predict, same prediction to rounding. Older builds refuse the file. One-shot.",
+  "section": "8. RI density fitting, SALTED and interaction energies",
+  "one_shot": true,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-salted_ecp",
+  "aliases": [],
+  "syntax": "<in.salted> <out.salted> <mode>",
+  "nargs": "3",
+  "default": "",
+  "desc": "Mark a model trained on ECP densities (`mode` as `-ECP`: 1 def2, 2 xTB, 3 pTB); its atoms get the core back at prediction. One-shot.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": true,
   "nbo_sub": false
@@ -1803,9 +2045,18 @@
  },
  {
   "flag": "-xcw_extrapolate",
-  "aliases": [
-   "-no_xcw_extrapolate"
-  ],
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "on",
+  "desc": "Seed each lambda step from the density extrapolated through the two previous steps (RHF only).",
+  "section": "9. X-ray constrained wavefunction fitting",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-no_xcw_extrapolate",
+  "aliases": [],
   "syntax": "",
   "nargs": "0",
   "default": "on",
@@ -1816,9 +2067,18 @@
  },
  {
   "flag": "-xcw_incremental",
-  "aliases": [
-   "-no_xcw_incremental"
-  ],
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "off",
+  "desc": "Build the two-electron Fock part from the change of the density each iteration.",
+  "section": "9. X-ray constrained wavefunction fitting",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-no_xcw_incremental",
+  "aliases": [],
   "syntax": "",
   "nargs": "0",
   "default": "off",
@@ -1884,9 +2144,18 @@
  },
  {
   "flag": "-gpu_grid",
-  "aliases": [
-   "-no_gpu_grid"
-  ],
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "on",
+  "desc": "Grid weights on the GPU.",
+  "section": "10. Performance and hardware",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-no_gpu_grid",
+  "aliases": [],
   "syntax": "",
   "nargs": "0",
   "default": "on",
@@ -1897,9 +2166,18 @@
  },
  {
   "flag": "-gpu_density",
-  "aliases": [
-   "-no_gpu_density"
-  ],
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "on",
+  "desc": "Fitted-density evaluation on the GPU.",
+  "section": "10. Performance and hardware",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-no_gpu_density",
+  "aliases": [],
   "syntax": "",
   "nargs": "0",
   "default": "on",
@@ -1910,9 +2188,18 @@
  },
  {
   "flag": "-gpu_salted",
-  "aliases": [
-   "-no_gpu_salted"
-  ],
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "on",
+  "desc": "SALTED equicomb on the GPU.",
+  "section": "10. Performance and hardware",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-no_gpu_salted",
+  "aliases": [],
   "syntax": "",
   "nargs": "0",
   "default": "on",
@@ -1923,9 +2210,18 @@
  },
  {
   "flag": "-gpu_itensor",
-  "aliases": [
-   "-no_gpu_itensor"
-  ],
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "on",
+  "desc": "XCW I tensor on the GPU.",
+  "section": "10. Performance and hardware",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-no_gpu_itensor",
+  "aliases": [],
   "syntax": "",
   "nargs": "0",
   "default": "on",
@@ -1936,9 +2232,18 @@
  },
  {
   "flag": "-gpu_itensor_tensor",
-  "aliases": [
-   "-no_gpu_itensor_tensor"
-  ],
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "off",
+  "desc": "Tensor-core path for the I tensor.",
+  "section": "10. Performance and hardware",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-no_gpu_itensor_tensor",
+  "aliases": [],
   "syntax": "",
   "nargs": "0",
   "default": "off",
@@ -1949,9 +2254,18 @@
  },
  {
   "flag": "-gpu_cublas",
-  "aliases": [
-   "-no_gpu_cublas"
-  ],
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "on",
+  "desc": "Use cuBLAS when the runtime is present.",
+  "section": "10. Performance and hardware",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-no_gpu_cublas",
+  "aliases": [],
   "syntax": "",
   "nargs": "0",
   "default": "on",
@@ -1973,9 +2287,18 @@
  },
  {
   "flag": "-cpu_itensor_fp32",
-  "aliases": [
-   "-no_cpu_itensor_fp32"
-  ],
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "on",
+  "desc": "Single precision for the CPU I tensor.",
+  "section": "10. Performance and hardware",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-no_cpu_itensor_fp32",
+  "aliases": [],
   "syntax": "",
   "nargs": "0",
   "default": "on",
@@ -1986,9 +2309,18 @@
  },
  {
   "flag": "-itensor_hybrid",
-  "aliases": [
-   "-no_itensor_hybrid"
-  ],
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "off",
+  "desc": "Split the I tensor between CPU and GPU.",
+  "section": "10. Performance and hardware",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-no_itensor_hybrid",
+  "aliases": [],
   "syntax": "",
   "nargs": "0",
   "default": "off",
@@ -2049,7 +2381,7 @@
   "syntax": "",
   "nargs": "0",
   "default": "",
-  "desc": "RI-fitting regression test.",
+  "desc": "RI-fitting regression test. Needs `-wfn` and `-ri_fit` first. One-shot.",
   "section": "11. Diagnostics, testing and developer flags",
   "one_shot": true,
   "nbo_sub": false
@@ -2060,7 +2392,7 @@
   "syntax": "",
   "nargs": "0",
   "default": "",
-  "desc": "Compare a fitted density against the wavefunction it came from.",
+  "desc": "Compare a fitted density against the wavefunction it came from. Needs `-wfn` and `-ri_fit` first. One-shot.",
   "section": "11. Diagnostics, testing and developer flags",
   "one_shot": true,
   "nbo_sub": false
@@ -2071,29 +2403,47 @@
   "syntax": "",
   "nargs": "0",
   "default": "",
-  "desc": "Non-negative-least-squares self-test.",
+  "desc": "Non-negative-least-squares self-test. One-shot.",
   "section": "11. Diagnostics, testing and developer flags",
   "one_shot": true,
   "nbo_sub": false
  },
  {
   "flag": "-lahvatest",
-  "aliases": [
-   "-lukas_test"
-  ],
+  "aliases": [],
   "syntax": "",
   "nargs": "0",
   "default": "",
-  "desc": "Ad-hoc development tests.",
+  "desc": "Ad-hoc development tests. `-lahvatest` is one-shot.",
   "section": "11. Diagnostics, testing and developer flags",
   "one_shot": true,
   "nbo_sub": false
  },
  {
+  "flag": "-lukas_test",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "",
+  "desc": "Ad-hoc development tests. `-lahvatest` is one-shot.",
+  "section": "11. Diagnostics, testing and developer flags",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
   "flag": "-rkpts",
-  "aliases": [
-   "-skpts"
-  ],
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "",
+  "desc": "Read / save the k-point set.",
+  "section": "11. Diagnostics, testing and developer flags",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-skpts",
+  "aliases": [],
   "syntax": "",
   "nargs": "0",
   "default": "",
@@ -2114,146 +2464,14 @@
   "nbo_sub": false
  },
  {
-  "flag": "-adaptive_step",
+  "flag": "-tune",
   "aliases": [],
-  "syntax": "",
-  "nargs": "0",
+  "syntax": "NAME[=VALUE]",
+  "nargs": "?",
   "default": "",
+  "desc": "Set a developer knob, repeatable; a bare `NAME` is 1. Diagnostics and cut-offs such as `NOSPHERA2_GPU_BACKEND=hip` or `NOS_RGBI_DEBUG`, formerly environment variables. Position-independent.",
+  "section": "11. Diagnostics, testing and developer flags",
   "one_shot": false,
-  "desc": "Enable the adaptive basin step (convenience.cpp:2854).",
-  "section": "12. Undocumented",
-  "nbo_sub": false
- },
- {
-  "flag": "-basin_analytic",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "",
-  "one_shot": false,
-  "desc": "Accepted and ignored: analytic basin walking is the default (convenience.cpp:2840).",
-  "section": "12. Undocumented",
-  "nbo_sub": false
- },
- {
-  "flag": "-basin_gpu",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "",
-  "one_shot": false,
-  "desc": "Force the streaming QTAIM basin evaluation onto the GPU (convenience.cpp:2846).",
-  "section": "12. Undocumented",
-  "nbo_sub": false
- },
- {
-  "flag": "-basin_step",
-  "aliases": [],
-  "syntax": "<scale>",
-  "nargs": "1",
-  "default": "",
-  "one_shot": false,
-  "desc": "Basin trajectory step scale (convenience.cpp:2842).",
-  "section": "12. Undocumented",
-  "nbo_sub": false
- },
- {
-  "flag": "-basin_timing",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "",
-  "one_shot": false,
-  "desc": "Print per-stage wall-clock timings of the basin analysis (convenience.cpp:2844).",
-  "section": "12. Undocumented",
-  "nbo_sub": false
- },
- {
-  "flag": "-beta_spheres",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "",
-  "one_shot": false,
-  "desc": "Enable beta spheres in the basin analysis (convenience.cpp:2856).",
-  "section": "12. Undocumented",
-  "nbo_sub": false
- },
- {
-  "flag": "-fba",
-  "aliases": [],
-  "syntax": "<wfn>",
-  "nargs": "1",
-  "default": "",
-  "one_shot": false,
-  "desc": "FBA run on this wavefunction, resolution 0.05 and radius 3.0 (convenience.cpp:3476).",
-  "section": "12. Undocumented",
-  "nbo_sub": false
- },
- {
-  "flag": "-nbo_cube",
-  "aliases": [],
-  "syntax": "<list>",
-  "nargs": "1",
-  "default": "",
-  "one_shot": false,
-  "desc": "Write <wfn>_NBO_<n>.cube for the NBOs in <list> (convenience.cpp:3992).",
-  "section": "12. Undocumented",
-  "nbo_sub": false
- },
- {
-  "flag": "-nbo_lewis",
-  "aliases": [],
-  "syntax": "<file.json>",
-  "nargs": "1",
-  "default": "",
-  "one_shot": false,
-  "desc": "Lewis structure to use for the NBO analysis (convenience.cpp:3996).",
-  "section": "12. Undocumented",
-  "nbo_sub": false
- },
- {
-  "flag": "-nlmo_cube",
-  "aliases": [],
-  "syntax": "<list>",
-  "nargs": "1",
-  "default": "",
-  "one_shot": false,
-  "desc": "Write <wfn>_NLMO_<n>.cube for the NLMOs in <list> (convenience.cpp:3992).",
-  "section": "12. Undocumented",
-  "nbo_sub": false
- },
- {
-  "flag": "-no_adaptive_step",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "",
-  "one_shot": false,
-  "desc": "Disable the adaptive basin step (convenience.cpp:2852).",
-  "section": "12. Undocumented",
-  "nbo_sub": false
- },
- {
-  "flag": "-no_basin_gpu",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "",
-  "one_shot": false,
-  "desc": "Keep the streaming QTAIM basin evaluation off the GPU (convenience.cpp:2848).",
-  "section": "12. Undocumented",
-  "nbo_sub": false
- },
- {
-  "flag": "-no_beta_spheres",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "",
-  "one_shot": false,
-  "desc": "Disable beta spheres in the basin analysis (convenience.cpp:2850).",
-  "section": "12. Undocumented",
   "nbo_sub": false
  },
  {
@@ -2262,9 +2480,9 @@
   "syntax": "",
   "nargs": "0",
   "default": "",
+  "desc": "Suppress date information and the GPU notes, so output does not depend on the machine it ran on.",
+  "section": "11. Diagnostics, testing and developer flags",
   "one_shot": false,
-  "desc": "No date, GPU notes or timings in the log (convenience.cpp:2972).",
-  "section": "12. Undocumented",
   "nbo_sub": false
  },
  {
@@ -2273,119 +2491,9 @@
   "syntax": "",
   "nargs": "0",
   "default": "",
+  "desc": "As `-no_date`, but keeps the GPU notes: for the tests whose reference has to show that the device did the work.",
+  "section": "11. Diagnostics, testing and developer flags",
   "one_shot": false,
-  "desc": "As -no_date but keep the GPU notes (convenience.cpp:2974).",
-  "section": "12. Undocumented",
-  "nbo_sub": false
- },
- {
-  "flag": "-no_spin_eli",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "",
-  "one_shot": false,
-  "desc": "Skip the spin-resolved ELI-D basins (convenience.cpp:2838).",
-  "section": "12. Undocumented",
-  "nbo_sub": false
- },
- {
-  "flag": "-nrt_e2_avg",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "?",
-  "default": "",
-  "one_shot": false,
-  "desc": "Not in the wiki; see the digest_* functions in Src/core/convenience.cpp.",
-  "section": "12. Undocumented",
-  "nbo_sub": true
- },
- {
-  "flag": "-nrt_e2_avg_min",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "?",
-  "default": "",
-  "one_shot": false,
-  "desc": "Not in the wiki; see the digest_* functions in Src/core/convenience.cpp.",
-  "section": "12. Undocumented",
-  "nbo_sub": true
- },
- {
-  "flag": "-nrt_mirror",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "?",
-  "default": "",
-  "one_shot": false,
-  "desc": "Not in the wiki; see the digest_* functions in Src/core/convenience.cpp.",
-  "section": "12. Undocumented",
-  "nbo_sub": true
- },
- {
-  "flag": "-nrt_ref",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "?",
-  "default": "",
-  "one_shot": false,
-  "desc": "Not in the wiki; see the digest_* functions in Src/core/convenience.cpp.",
-  "section": "12. Undocumented",
-  "nbo_sub": true
- },
- {
-  "flag": "-nrt_tie",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "?",
-  "default": "",
-  "one_shot": false,
-  "desc": "Not in the wiki; see the digest_* functions in Src/core/convenience.cpp.",
-  "section": "12. Undocumented",
-  "nbo_sub": true
- },
- {
-  "flag": "-rgbi_legacy_cutoff",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "",
-  "one_shot": false,
-  "desc": "RGBI with the old occupation-threshold cutoff (convenience.cpp:4020).",
-  "section": "12. Undocumented",
-  "nbo_sub": false
- },
- {
-  "flag": "-salted_ecp",
-  "aliases": [],
-  "syntax": "<model> <out> <mode>",
-  "nargs": "3",
-  "default": "",
-  "one_shot": true,
-  "desc": "Write a SALTED model with ECP mode <mode> (convenience.cpp:3159).",
-  "section": "12. Undocumented",
-  "nbo_sub": false
- },
- {
-  "flag": "-salted_fold",
-  "aliases": [],
-  "syntax": "<model> <out>",
-  "nargs": "2",
-  "default": "",
-  "one_shot": true,
-  "desc": "Fold a SALTED model file (convenience.cpp:3153).",
-  "section": "12. Undocumented",
-  "nbo_sub": false
- },
- {
-  "flag": "-tune",
-  "aliases": [],
-  "syntax": "NAME[=VALUE]",
-  "nargs": "1",
-  "default": "",
-  "one_shot": false,
-  "desc": "Set a tuning knob; position-independent, repeatable (convenience.cpp:4378).",
-  "section": "12. Undocumented",
   "nbo_sub": false
  },
  {
@@ -2394,9 +2502,9 @@
   "syntax": "",
   "nargs": "0",
   "default": "",
-  "one_shot": false,
-  "desc": "Verbose output.",
+  "desc": "Verbose output and progress counts. Position-independent.",
   "section": "11. Diagnostics, testing and developer flags",
+  "one_shot": false,
   "nbo_sub": false
  },
  {
@@ -2405,9 +2513,9 @@
   "syntax": "",
   "nargs": "0",
   "default": "",
-  "one_shot": false,
-  "desc": "More verbose output.",
+  "desc": "Verbose output and progress counts. Position-independent.",
   "section": "11. Diagnostics, testing and developer flags",
+  "one_shot": false,
   "nbo_sub": false
  },
  {
@@ -2416,9 +2524,53 @@
   "syntax": "",
   "nargs": "0",
   "default": "",
-  "one_shot": false,
-  "desc": "Debug output.",
+  "desc": "Verbose output and progress counts. Position-independent.",
   "section": "11. Diagnostics, testing and developer flags",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-h",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "",
+  "desc": "Print the option summary to the console and exit.",
+  "section": "11. Diagnostics, testing and developer flags",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "-help",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "",
+  "desc": "Print the option summary to the console and exit.",
+  "section": "11. Diagnostics, testing and developer flags",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "--h",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "",
+  "desc": "Print the option summary to the console and exit.",
+  "section": "11. Diagnostics, testing and developer flags",
+  "one_shot": false,
+  "nbo_sub": false
+ },
+ {
+  "flag": "--help",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "",
+  "desc": "Print the option summary to the console and exit.",
+  "section": "11. Diagnostics, testing and developer flags",
+  "one_shot": false,
   "nbo_sub": false
  }
 ]

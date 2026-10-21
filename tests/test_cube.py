@@ -17,21 +17,21 @@ NCI = T / "intermolecular_nci/unit_surrounding_rdg.cube"
 needs_repo = pytest.mark.skipif(not T.is_dir(), reason=f"NoSpherA2 repo not found at {REPO}")
 
 
-def independent(path, na):
-    """First value, last value and flat array, parsed line by line without cube.py."""
+def independent(path):
+    """Shape, atom count and flat values, parsed line by line without cube.py."""
     lines = Path(path).read_text().splitlines()
-    return np.array([float(x) for l in lines[6 + na :] for x in l.split()])
+    na = int(lines[2].split()[0])
+    shape = tuple(int(lines[3 + i].split()[0]) for i in range(3))
+    return shape, na, np.array([float(x) for l in lines[6 + na :] for x in l.split()])
 
 
+# these are test outputs NoSpherA2's ctest regenerates, so the expected shape comes from each file's header
 @needs_repo
-@pytest.mark.parametrize(
-    "path, shape, na",
-    [(RHO, (14, 14, 12), 7), (MO, (13, 13, 12), 7), (SUC, (6, 6, 8), 45), (NCI, (16, 22, 20), 165)],
-)
-def test_real_cubes(path, shape, na):
+@pytest.mark.parametrize("path, na", [(RHO, 7), (MO, 7), (SUC, 45), (NCI, 165)])
+def test_real_cubes(path, na):
     c = read_cube(path)
-    assert c.values.shape == shape and len(c.atoms_z) == na and c.atoms_xyz.shape == (na, 3)
-    flat = independent(path, na)
+    shape, na_file, flat = independent(path)
+    assert na_file == na and c.values.shape == shape and len(c.atoms_z) == na and c.atoms_xyz.shape == (na, 3)
     nx, ny, nz = shape
     assert flat.size == nx * ny * nz
     assert c.values[0, 0, 0] == flat[0]
