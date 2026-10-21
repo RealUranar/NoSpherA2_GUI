@@ -34,7 +34,10 @@ class Runner(QtCore.QObject):
         self.old = self._stamp()
         self.pos, self.decoder = 0, codecs.getincrementaldecoder("utf-8")(errors="replace")
         self.proc.setWorkingDirectory(str(cwd))
-        self.proc.start(sys.executable, ["-m", "nosgui.worker"])
+        exe = Path(sys.executable)
+        if exe.name.lower() == "pythonw.exe":  # the worker needs real stdout for NoSpherA2's errors
+            exe = exe.with_name("python.exe")
+        self.proc.start(str(exe), ["-m", "nosgui.worker"])
         self.proc.write(json.dumps({"dll": str(dll), "cwd": str(cwd), "argv": argv}).encode())
         self.proc.closeWriteChannel()
         self.timer.start()

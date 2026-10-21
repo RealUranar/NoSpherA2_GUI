@@ -1,4 +1,4 @@
-import subprocess, sys, time
+import os, shlex, subprocess, sys, time
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -6,7 +6,8 @@ from nosgui.forms import SCHEMA, FlagForm, build_argv
 from nosgui.runner import Runner
 from nosgui.viewer import CubeViewer
 
-DEFAULT_DLL = r"C:\Users\Lukas\source\repos\NoSpherA2_TEST\build\release-windows\Src\dll\NoSpherA2.dll"
+# the zip's launcher names its bundled library; otherwise the development build
+DEFAULT_DLL = os.environ.get("NOSGUI_LIB", r"C:\Users\Lukas\source\repos\NoSpherA2_TEST\build\release-windows\Src\dll\NoSpherA2.dll")
 ONE_SHOT = {f["flag"] for f in SCHEMA if f["one_shot"]}
 
 
@@ -16,7 +17,10 @@ class Main(QtWidgets.QMainWindow):
         self.setWindowTitle("NoSpherA2")
         self.settings = QtCore.QSettings("AKL", "nosgui")
         self.form = FlagForm()
-        self.dll = QtWidgets.QLineEdit(self.settings.value("dll", DEFAULT_DLL))
+        # a zip's launcher names its own library; a remembered path may belong to an older unpacked copy
+        saved = self.settings.value("dll", "")
+        bundled = "NOSGUI_LIB" in os.environ
+        self.dll = QtWidgets.QLineEdit(saved if saved and Path(saved).is_file() and not bundled else DEFAULT_DLL)
         self.cwd = QtWidgets.QLineEdit(placeholderText="working directory (default: folder of -wfn)")
         self.extra = QtWidgets.QLineEdit(placeholderText="extra arguments, passed verbatim")
         self.preview = QtWidgets.QPlainTextEdit(readOnly=True, maximumHeight=70)
@@ -81,7 +85,8 @@ class Main(QtWidgets.QMainWindow):
 
     def _update(self):
         argv = self.argv()
-        self.preview.setPlainText(subprocess.list2cmdline(["NoSpherA2.exe", *argv]))
+        self.preview.setPlainText(subprocess.list2cmdline(["NoSpherA2.exe", *argv]) if os.name == "nt"
+                                  else shlex.join(["NoSpherA2", *argv]))
         shots = ONE_SHOT & set(self.form.chosen())
         self.statusBar().showMessage(
             f"Several one-shot flags ({', '.join(sorted(shots))}): only the first runs." if len(shots) > 1 else "")
@@ -148,7 +153,7 @@ class Main(QtWidgets.QMainWindow):
             self._show(Path(path))
 
     def _pick_dll(self):
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "NoSpherA2.dll", self.dll.text(), "DLL (*.dll)")
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "NoSpherA2 library", self.dll.text(), "Library (*.dll *.so *.dylib)")
         if path:
             self.dll.setText(path)
 

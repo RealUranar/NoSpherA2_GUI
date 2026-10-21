@@ -27,7 +27,7 @@ def test_bad_input_is_an_error_exit_not_a_crash(tmp_path):
     assert "Wavefunction does not exist" in (tmp_path / "job.log").read_text(errors="replace")
 
 
-@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+@pytest.mark.skipif(not DLL.exists() or os.name != "nt", reason="Windows ANSI code page only")
 def test_non_ansi_argument_is_refused_with_a_message(tmp_path):
     r = run_worker(tmp_path, ["-wfn", "Ж.gbw"])
     assert r.returncode == 1 and "ANSI code page" in r.stderr
