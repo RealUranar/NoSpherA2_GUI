@@ -44,12 +44,6 @@
     "folder": "epoxide",
     "inputs": {"wfn": "epoxide.gbw"},
     "options": {"no_spin_eli": true},
-    "test": "ELI_contributions_epoxide",
-    "differs": {
-      "-fba": "tests.toml has no case for the full analysis; ELI_contributions_epoxide runs its basin part on the same file",
-      "-wfn": "the panel names the wavefunction with -wfn, which -fba reads",
-      "-eli_analysis": "part of the full analysis",
-      "-eli_contributions": "always part of the full analysis"
-    }
+    "verified": "No tests.toml case runs the full analysis (its basin part is the ELI_contributions_epoxide case of basins.json); the example runs through the library and makes the declared outputs."
   }
 }

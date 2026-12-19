@@ -106,6 +106,7 @@ def test_classify_outputs(tmp_path):
         "Hirshfeld_surface_norm.obj": ("surface", "Hirshfeld surface (d_norm)"),
         "Hirshfeld_surface_i.obj": ("surface", "Hirshfeld surface (d_i)"),
         "epoxide_rho_esp.obj": ("surface", "ESP on the density surface"),
+        "epoxide_rho_esp_shape.obj": ("surface", "Density surface (no colours)"),
         "unit_surrounding_nci.obj": ("surface", "NCI surface"),
         "experimental.tsc": ("tsc", "Form factors"), "experimental.tscb": ("tsc", "Form factors (binary)"),
         "epoxide.native.nbo.json": ("nbo", "NBO analysis"), "Hirshfeld_surface.dat": ("fingerprint", "Fingerprint plot"),

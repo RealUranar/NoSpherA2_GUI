@@ -7,9 +7,11 @@
   "order": 12,
   "icon": "table",
   "inputs": [
-    {"key": "cif", "label": "Structure (CIF)", "flag": "-cif", "structure": true,
+    {"key": "cif", "label": "Structure (CIF)", "flag": "-cif", "structure": true, "required": true,
+     "show_if": {"mode": "one_cif"},
      "ext": [".cif"],
-     "needs": "The CIF of the whole model, with the disorder parts (PART numbers) set. Leave it empty when every fragment brings its own CIF.",
+     "missing": "Choose the CIF of the whole structure.",
+     "needs": "The CIF of the whole model, with the disorder parts (PART numbers) set.",
      "help": "Holds the cell, the symmetry and the disorder part of every atom; the part numbers you give for each wavefunction refer to it."},
     {"key": "hkl", "label": "Reflections", "flag": "-hkl",
      "ext": [".hkl"],
@@ -24,23 +26,46 @@
        {"value": "own_cif", "label": "One CIF per fragment"}
      ]},
     {"key": "frag", "label": "Fragments", "type": "rows", "flag": "-mtc", "show_if": {"mode": "one_cif"},
-     "help": "One row per wavefunction; double-click the first cell to choose the file. Parts: the disorder parts this wavefunction covers, as one entry with the numbers joined by a comma or a dot. 0 stands for the atoms in no part (the ordered rest of the molecule), so a two-site disorder is normally '0,1' for the first wavefunction and '0,2' for the second; '0.1' means the same as '0,1' (parts 0 and 1, not 'part 0.1'). Mult: spin multiplicity (1 for a closed shell). Charge: the fragment's charge; for a negative charge type n in front (n1 means -1), because a minus sign would end the list. ECP: 0 for none or automatic, 1 for ORCA def2 ECPs, 2 for xTB, 3 for pTB.",
+     "help": "One row per wavefunction.",
      "columns": [
-       {"key": "wfn", "label": "File", "type": "file", "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"]},
-       {"key": "parts", "label": "Parts"},
-       {"key": "mult", "label": "Mult", "flag": "-mtc_mult"},
-       {"key": "charge", "label": "Charge", "flag": "-mtc_charge"},
-       {"key": "ecp", "label": "ECP", "flag": "-mtc_ECP"}
+       {"key": "wfn", "label": "File", "type": "file", "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],
+        "help": "The wavefunction of this fragment. Double-click the cell to choose the file."},
+       {"key": "parts", "label": "Parts",
+        "help": "The disorder parts this wavefunction covers, numbers joined by a comma or a dot. 0 stands for the atoms in no part (the ordered rest), so a two-site disorder is normally 0,1 for the first wavefunction and 0,2 for the second; 0.1 means the same as 0,1 (parts 0 and 1, not part 0.1)."},
+       {"key": "mult", "label": "Mult", "type": "int", "default": 1, "flag": "-mtc_mult",
+        "help": "Spin multiplicity: 1 for a closed shell."},
+       {"key": "charge", "label": "Charge", "default": "0", "flag": "-mtc_charge",
+        "help": "The fragment's charge. For a negative charge type n in front (n1 means -1): a minus sign would end the list."},
+       {"key": "ecp", "label": "ECP", "type": "choice", "flag": "-mtc_ECP",
+        "help": "Core potentials of the calculation, if it used any.",
+        "choices": [
+          {"value": "0", "label": "None / automatic"},
+          {"value": "1", "label": "ORCA def2"},
+          {"value": "2", "label": "xTB"},
+          {"value": "3", "label": "pTB"}
+        ]}
      ]},
     {"key": "cfrag", "label": "Fragments", "type": "rows", "flag": "-cmtc", "show_if": {"mode": "own_cif"},
-     "help": "One row per fragment; double-click a file cell to choose the file. Parts: the disorder parts of that fragment's CIF it covers, numbers joined by a comma or a dot ('0' for an ordered fragment, '0,1' for part 0 and part 1). Mult: spin multiplicity (1 for a closed shell). Charge: the fragment's charge, n in front for a negative one (n1 means -1). ECP: 0 for none or automatic, 1 for ORCA def2 ECPs, 2 for xTB, 3 for pTB.",
+     "help": "One row per fragment, each with its own CIF.",
      "columns": [
-       {"key": "wfn", "label": "File", "type": "file", "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"]},
-       {"key": "cif", "label": "CIF", "type": "file", "ext": [".cif"]},
-       {"key": "parts", "label": "Parts"},
-       {"key": "mult", "label": "Mult", "flag": "-mtc_mult"},
-       {"key": "charge", "label": "Charge", "flag": "-mtc_charge"},
-       {"key": "ecp", "label": "ECP", "flag": "-mtc_ECP"}
+       {"key": "wfn", "label": "File", "type": "file", "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],
+        "help": "The wavefunction of this fragment. Double-click the cell to choose the file."},
+       {"key": "cif", "label": "CIF", "type": "file", "ext": [".cif"],
+        "help": "The CIF cut out for this fragment. Double-click the cell to choose the file."},
+       {"key": "parts", "label": "Parts",
+        "help": "The disorder parts of this fragment's CIF it covers, numbers joined by a comma or a dot: 0 for an ordered fragment, 0,1 for part 0 and part 1."},
+       {"key": "mult", "label": "Mult", "type": "int", "default": 1, "flag": "-mtc_mult",
+        "help": "Spin multiplicity: 1 for a closed shell."},
+       {"key": "charge", "label": "Charge", "default": "0", "flag": "-mtc_charge",
+        "help": "The fragment's charge. For a negative charge type n in front (n1 means -1): a minus sign would end the list."},
+       {"key": "ecp", "label": "ECP", "type": "choice", "flag": "-mtc_ECP",
+        "help": "Core potentials of the calculation, if it used any.",
+        "choices": [
+          {"value": "0", "label": "None / automatic"},
+          {"value": "1", "label": "ORCA def2"},
+          {"value": "2", "label": "xTB"},
+          {"value": "3", "label": "pTB"}
+        ]}
      ]},
     {"key": "dmin", "label": "Resolution limit (d_min)", "type": "float", "flag": "-dmin", "default": 0.0, "min": 0.0, "max": 10.0, "step": 0.05, "decimals": 2, "unit": "Å",
      "min_text": "From the reflection file",
@@ -78,7 +103,6 @@
   "fixed": {"-all_charges": ""},
   "requires": [
     {"any": ["frag", "cfrag"], "message": "Add one row per wavefunction under Fragments."},
-    {"any": ["cif", "cfrag"], "message": "Choose the CIF of the whole structure, or let each fragment bring its own CIF."},
     {"any": ["hkl", "dmin"], "message": "Choose the reflection file (.hkl), or set a resolution limit."}
   ],
   "outputs": [

@@ -106,5 +106,22 @@ views.py, crystal.py, occ.py, and 23 more workflow definitions (26 in total) wit
 - `-partition` prints its charge table to stdout, not to the `-out` log. `-write_ri_coefs` ends the run.
 - Ni(CO)4 `-fba` fails after 19 s (Boys localisation not converged).
 
+## 02:25
+Committed: viewer v2 (scene_tools.py, scene_io.py), main window (main.py, project.py, forms search), screenshots in
+docs/screenshots. Meter 02:10: 5-hour 61 %, weekly 71 %, Fable 68 %.
+Running (2 agents, the cap until 06:00):
+- workflow.py schema gaps + 4 panel API items from the main window (examples root, set_blocked, ok-state label,
+  failed-run state) + results label + -nrt_arrows arity.
+- integration pass 2: crystal features in the viewer (scene_crystal.py: packing, ellipsoids, contacts, parts),
+  cube reading off the GUI thread, session state, OCC structure signal, main.py split, workflow/scene glue.
+Queue after these (one or two at a time, in this order):
+1. Full code review of the branch (one opus agent, findings ranked) -> fix agent.
+2. New-user guidance: first-run tour, per-workflow help panel, docs/user-guide.md with screenshots, Help menu.
+3. End-to-end run of every workflow through the real window (script-driven) + design review from screenshots -> fixes.
+4. Final zips for the three targets + tools/test_bundle runs (sonnet).
+5. Presets per workflow; "rerun with other settings".
+6. NoSpherA2 JSON output for topology/basins (clone branch) - only if everything above is done.
+Still open from "To route next": results.classify public (main uses the private name).
+
 ## Skipped or blocked
 (none yet)

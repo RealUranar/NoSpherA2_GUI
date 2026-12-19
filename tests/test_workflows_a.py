@@ -97,7 +97,7 @@ CASES = [
 @pytest.mark.parametrize("wid, options, inputs", CASES, ids=[f"{c[0]}-{n}" for n, c in enumerate(CASES)])
 def test_settings_run_and_make_the_declared_outputs(wid, options, inputs, tmp_path):
     p = panel(wid, tmp_path, **options)
-    p.folder.setText(str(p.cwd()))  # without a CIF (fragments with their own) no input names the folder
+    p.folder.setText(str(tmp_path / DEFS[wid]["example"]["folder"]))  # without a CIF (fragments with their own) no input names it
     for k, name in inputs.items():
         p.set_input(k, str(p.cwd() / name) if name else "")
     assert p.problems() == []
@@ -121,3 +121,23 @@ def test_salted_model_prediction(options, tmp_path):
     assert r.returncode == 0, " ".join(p.argv()) + "\n" + r.stdout + r.stderr + log[-2000:]
     for o in W.expected_outputs(DEFS["tsc_salted"], p.state()):
         assert list(p.cwd().glob(W.output_name(o, DEFS["tsc_salted"], p.state()))), o
+
+
+def test_salted_asks_for_what_the_chosen_source_needs(tmp_path):
+    p = panel("tsc_salted", tmp_path, source="folder")
+    assert p.problems() == ["Choose the folder of SALTED models."] and "-coef" not in p.argv()
+    p.set_input("model_dir", str(p.cwd()))
+    assert p.problems() == [] and p.chosen()["-SALTED"] == "."
+    p.set_option("source", "model")
+    assert p.problems() == ["Choose the SALTED model (.salted)."]
+
+
+@pytest.mark.skipif(not DLL.exists() or not MODEL.exists(), reason="needs the DLL and the SALTED test model (28 MB, not bundled)")
+def test_salted_model_folder_prediction(tmp_path):
+    p = panel("tsc_salted", tmp_path, source="folder", no_gpu=True)
+    p.set_input("model_dir", str(MODEL.parent))
+    assert p.problems() == []
+    r = run_worker(p.cwd(), [*p.argv(), "-out", "NoSpherA2.log", "-no_date"])
+    log = (p.cwd() / "NoSpherA2.log").read_text(errors="replace")
+    assert r.returncode == 0, " ".join(p.argv()) + "\n" + r.stdout + r.stderr + log[-2000:]
+    assert (p.cwd() / "experimental.tscb").is_file()

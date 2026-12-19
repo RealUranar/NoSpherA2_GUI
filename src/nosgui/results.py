@@ -186,7 +186,7 @@ _CUBES = [  # stem suffix -> label, most specific first
 _SURFACES = [
     (r"Hirshfeld_surface_norm", "Hirshfeld surface (d_norm)"), (r"Hirshfeld_surface_i", "Hirshfeld surface (d_i)"),
     (r"Hirshfeld_surface_e", "Hirshfeld surface (d_e)"), (r"Hirshfeld_surface_esp", "Hirshfeld surface (ESP)"),
-    (r".*_rho_esp_shape", "Shape index on the density surface"), (r".*_rho_esp", "ESP on the density surface"),
+    (r".*_rho_esp_shape", "Density surface (no colours)"), (r".*_rho_esp", "ESP on the density surface"),
     (r".*_nci", "NCI surface"),
 ]
 _TABLES = [

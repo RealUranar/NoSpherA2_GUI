@@ -7,7 +7,8 @@ the user never sees a flag unless they open "Show command".
 One JSON file per workflow in `src/nosgui/workflows/<id>.json`. `workflow.load_workflows()` validates every
 file (unknown fields are refused, so a typo is an error, not a silently ignored setting) and sorts them by
 `order`. Run `uv run pytest -q -p no:cacheprovider tests/test_workflow.py` after adding one: it checks the
-schema, that the example reproduces its `tests.toml` case, and runs the example through the library.
+schema, that the example reproduces its `tests.toml` case (or says how it was verified), and runs the example
+through the library.
 
 ## Writing a new workflow
 
@@ -18,7 +19,8 @@ schema, that the example reproduces its `tests.toml` case, and runs the example 
    `basins.json` for positional commands such as `-topology <wfn>`, `tsc_hkl.json` for many settings).
 3. Write the texts for a new PhD student: what it is for, when to change a setting and why. No flags in texts.
 4. Pick a small `tests.toml` case for `example`; copy its input files into `src/nosgui/examples/<folder>/`
-   (keep them small; prefer `tests/epoxide_gbw`).
+   (keep them small; prefer `tests/epoxide_gbw`). If no case runs this feature, do not borrow an unrelated one:
+   write `verified` instead (see Example).
 5. Run the tests; then look at the panel (see `tests/test_workflow.py` for how it is built offscreen).
 
 ## Fields
@@ -37,7 +39,7 @@ schema, that the example reproduces its `tests.toml` case, and runs the example 
 | `inputs` | yes | List of file slots (below). |
 | `options` | no | List of settings (below). |
 | `fixed` | no | Flag dict always emitted, e.g. `{"-all_charges": ""}`. |
-| `requires` | no | `[{"any": [keys], "message": "..."}]`: at least one of these inputs/options must be non-empty. |
+| `requires` | no | `[{"any": [keys], "message": "..."}]`: at least one of these inputs/options must be non-empty. Only the shown ones count; when none of them is shown the rule is skipped. For "this file is needed in this mode" prefer a conditional `required` on the input. |
 | `outputs` | yes | What the run will produce, shown before it runs (below). |
 | `next` | no | "What next?" buttons after a successful run (below). |
 | `example` | no | Bundled example; gives the "Try with example data" button (below). |
@@ -48,10 +50,13 @@ schema, that the example reproduces its `tests.toml` case, and runs the example 
 | --- | --- | --- |
 | `key` | yes | Lower-case name; unique among inputs and options; used in templates as `{key}`. |
 | `label` | yes | Plain words ("Wavefunction"). |
-| `ext` | yes | Accepted extensions with the dot, e.g. `[".gbw", ".fchk"]`. Dropped files go to the first empty slot that takes them. |
+| `ext` | yes (files) | Accepted extensions with the dot, e.g. `[".gbw", ".fchk"]`. Dropped files go to the first empty shown slot that takes them. |
+| `kind` | no | `"file"` (default) or `"folder"`: Browse picks a directory, a dropped folder lands here, no `ext` (`tsc_salted.json`: a folder of SALTED models). |
 | `flag` | no | Emitted as `flag path`. Without a flag the file is only used where a template names it. |
-| `required` | no | Run is disabled until it is given. |
-| `missing` | no | The sentence shown when it is missing ("Choose a wavefunction file first."). |
+| `show_if` | no | Condition (as for options, below): the slot is shown, emitted, checked and used for the working folder only while it holds. |
+| `required` | no | `true`: Run is disabled until it is given (only while the slot is shown). A condition such as `{"mode": "pair"}`: required only while that holds. |
+| `editor` | no | Name of an editor the host window offers for this file (`"xcw"`): the slot gets an "Edit…" button that emits `editRequested(key, editor)`. The button shows once something is connected to that signal. |
+| `missing` | no | The sentence shown when it is missing ("Choose a wavefunction file first."). Word it for the mode the slot belongs to. |
 | `needs` | no | Plain-language requirement, always shown under the slot ("needs a contracted basis: .gbw, .fchk or .molden"). |
 | `help` | no | Tooltip: what the file is for. |
 | `structure` | no | `true`: the 3D view shows this file when it is set (main window listens to `inputChanged`). |
@@ -61,7 +66,8 @@ Paths are written relative to the working folder when they are inside it, else a
 ### Option (`options[]`)
 
 Common fields: `key`, `label`, `type` (required); `help` (plain language: why and when you would change it),
-`default`, `advanced` (`true`: in the collapsed "Advanced settings"), `show_if`, `required`, `placeholder`.
+`default`, `advanced` (`true`: in the collapsed "Advanced settings"), `show_if`, `required` (`true` or a condition,
+as for inputs), `placeholder`.
 
 | `type` | Value | Turns into |
 | --- | --- | --- |
@@ -70,10 +76,18 @@ Common fields: `key`, `label`, `type` (required); `help` (plain language: why an
 | `text` | string; optional `match` (regex) | `flag text` when not empty and not `default`. |
 | `choice` | one of `choices[].value` (`default`: the first) | the chosen entry's `flags` dict, when it differs from `default`. |
 | `checks` | list of `items[].value` | each ticked item's `flags` dict. |
-| `file` | path; `ext` | `flag path`, or `{key}` in a template. |
-| `atoms` | list of 0-based indices; `base` (0 or 1 on the command line), `sep` (default `,`) | `flag 1,5`. A "Pick in 3D" button emits `pickRequested(key)`; `add_picked_atom(i)` appends. |
+| `file` | path; `ext` | `flag path`, or `{key}` in a template (then no `flag`). Example values are file names in the example folder. |
+| `atoms` | list of 0-based indices; `base` (0 or 1 on the command line), `sep` (default `,`), `max` (most atoms; a new pick then replaces the oldest), `ranges` (`true`: runs of three or more written `2-4`, for flags that read ranges) | `flag 1,5`, or `{key}` in a template. Shown as the structure's labels (`C1, O3`), or 1-based numbers before a structure is loaded; typed as labels, numbers counted from 1, or ranges (`C2-C4`). A "Pick in 3D" button emits `pickRequested(key)`; `add_picked_atom(i)` appends. |
 | `repeat` | list of strings; `match` validates each | the flag once per value: `-MO 3 -MO 5`. |
-| `rows` | list of `{column key: text}`; `columns: [{key, label, type?: "file", flag?, ext?}]` | columns without `flag` go, row after row, after the option's `flag` (`-mtc a.gbw 0.1 b.gbw 0.2`); a column with its own `flag` collects its cells there (`-mtc_mult 1 1`). |
+| `rows` | list of `{column key: value}`; `columns` (below) | columns without `flag` go, row after row, after the option's `flag` (`-mtc a.gbw 0.1 b.gbw 0.2`); a column with its own `flag` collects its cells there (`-mtc_mult 1 1`). |
+
+**Columns of `rows`**: `{key, label, type?, flag?, help?, default?, ...}`. `type` is `text` (default), `int`,
+`float` (checked as numbers), `file` (`ext`; double-click the cell to browse; example values are file names in
+the example folder), `atoms` (`base`, `sep`, `ranges` as for the option; the value is a list of 0-based indices;
+"Pick in 3D" beside the table adds picked atoms to the selected row) or `choice` (`choices: [{value, label}]`, a
+drop-down per cell; default the first). `default` fills a new row; `help` is the column header's tooltip and is
+listed under the option's "?". The table shows every row up to ten and grows as rows are added; its label sits
+above it so it gets the full width.
 
 `choices[]` and `items[]` entries: `value`, `label`, optional `flags`, optional `help` (listed under the option's "?").
 
@@ -85,7 +99,11 @@ emit only when ticked / non-empty.
 
 **`show_if`** `{"other_key": wanted}`: the option is shown, and emitted, only while every condition holds.
 `wanted` is a value, a list of values (any of them), or `true` (any non-empty value). For a `checks` option
-it means "this item is ticked". It may name inputs too (`{"cif": true}`). Hidden options emit nothing.
+it means "this item is ticked". It may name inputs too (`{"cif": true}`), and test a file's extension:
+`{"wfn": {"ext": [".fchk", ".gbw"]}}`. A condition on a hidden input or option fails. Hidden options emit nothing.
+The same conditions work for inputs (`show_if`, `required`), outputs and single choices: a choice entry with
+`show_if` writes its flags only while it holds, and while it is chosen but does not hold Run is blocked with
+"“Text cube to binary (.cubeb)” needs a .cube file as “Cube file”." (`cube_tools.json`).
 
 ### Flag dicts and templates
 
@@ -119,16 +137,22 @@ that the example run makes each of them. The runner's log is `NoSpherA2.log`.
 ### What next (`next[]`)
 
 `{"text": "Draw the density as maps", "workflow": "maps", "carry": {"wfn": "wfn", "tsc": "output:tsc"}}`.
-`carry` maps an input key **of the target** to an input key of this workflow, or to `output:<kind>` (the first
-produced output of that kind). The button emits `nextRequested(workflow, {target_key: path})`.
+`carry` maps an input key **of the target** to an input key of this workflow, or to an output of this run:
+`output:<kind>` (the first produced output of that kind), `output:<kind>:last` (the last in file-name order) or
+`output:<kind>:<glob>` (the last matching file name, e.g. `output:wavefunction:NA2_*.wfn`, the final lambda step
+of `xcw.json`). The button emits `nextRequested(workflow, {target_key: path})`.
 
 ### Example (`example`)
 
-`{"folder", "inputs": {key: file name}, "options"?: {key: value}, "test": "<tests.toml case>", "differs"?: {flag: why}}`.
-Files live in `src/nosgui/examples/<folder>/`. "Try with example data" copies that folder to a new temporary
-folder and fills the panel. The test compares the panel's command with the case's `args` as flag → value
-mappings (numbers compared as numbers, `[defaults]` not included); every deliberate difference is listed in
-`differs` with the reason, and each listed flag must really differ.
+`{"folder", "inputs": {key: file name}, "options"?: {key: value}, "test": "<tests.toml case>", "differs"?: {flag: why}}`,
+or, when no `tests.toml` case runs the feature, `"verified": "<one line: how it was checked>"` in place of `test`
+and `differs` (exactly one of `test` and `verified`).
+Files live in `src/nosgui/examples/<folder>/`; `file` options and `file` columns of rows name files there too.
+"Try with example data" copies that folder to a new temporary folder (or loads from the host's
+`examples_root`) and fills the panel. The test compares the panel's command with the case's `args` as flag →
+value mappings (numbers compared as numbers, `[defaults]` not included); every deliberate difference is listed in
+`differs` with the reason, and each listed flag must really differ. Do not point `test` at an unrelated case just
+to have one (a long `differs` list is the sign): say in `verified` what really was checked.
 
 ## A complete example, commented
 
@@ -202,17 +226,25 @@ mappings (numbers compared as numbers, `[defaults]` not included); every deliber
 ## The panel (`workflow.WorkflowPanel`)
 
 Signals: `runRequested(dict)` (`{"workflow", "argv", "cwd", "title"}`), `inputChanged(key, path)`,
-`pickRequested(option key)`, `nextRequested(workflow id, carry dict)`, `backRequested()`, `showRequested(output dict)`.
-Methods: `set_input`, `set_option`, `add_picked_atom`, `chosen`, `argv`, `problems`, `load_example(root)`,
-`show_results(outputs, ok, message)`, `drop_files(paths)`, `cwd()`. Pure helpers for tests and other modules:
-`validate`, `chosen_for(defn, state, cwd)`, `problems_for`, `expected_outputs`, `output_name`, `workflow_flags`.
+`pickRequested(option key)`, `nextRequested(workflow id, carry dict)`, `backRequested()`, `showRequested(output dict)`,
+`editRequested(input key, editor)`, `exampleRequested()` (before the example loads), `logRequested()` ("Show log"
+after a failed run).
+Methods: `WorkflowPanel(workflow, parent=None, examples_root=None)`, `set_input`, `set_option`, `add_picked_atom`,
+`set_atom_labels(labels)` (the structure's `C1, O3, ...`; call it when a structure loads), `set_blocked(reason)`
+(Run refused for a reason of the host's, shown like a problem; `None` lifts it), `set_examples_root(path)`,
+`chosen`, `argv`, `problems`, `load_example(root)`, `show_results(outputs, ok, message)` (a failed run marks
+step 3 "Failed", keeps Run enabled and offers "Show log"), `drop_files(paths)`, `cwd()`. Pure helpers for tests and
+other modules: `validate`, `chosen_for(defn, state, cwd)`, `problems_for`, `expected_outputs`, `output_name`,
+`workflow_flags`, `parse_atoms`, `atoms_text`, `carried`.
 
-The working folder is the folder of the first input that is set; "Working folder" under Advanced overrides it.
+The working folder is the folder of the first shown input that is set; "Working folder" under Advanced overrides
+it. When neither gives one, Run is blocked: "Choose a working folder under Advanced settings: no input file says
+where to run."
 
 ## Styling hooks
 
 Object names (all plain Qt widgets; colours come from the palette, so light and dark both work).
-Dynamic property `state` is `"done" | "current" | "todo"` on `stepHeader`, `"ok" | "problem" | "empty"` on
+Dynamic property `state` is `"done" | "current" | "todo" | "problem"` (a failed run) on `stepHeader`, `"ok" | "problem" | "empty"` on
 `inputSlot`, `"ok" | "problem"` on `problemLabel` and `resultStatus`.
 
 | objectName | Widget |
@@ -222,7 +254,7 @@ Dynamic property `state` is `"done" | "current" | "todo"` on `stepHeader`, `"ok"
 | `workflowTitle`, `workflowWhen` | heading and the "when" text |
 | `exampleButton` | "Try with example data" |
 | `stepHeader`, `stepBadge`, `stepTitle`, `stepStatus`, `stepBody` | one per step; the badge shows the number or ✓ (it sets its own small stylesheet per state — override with `#stepBadge` and the header's `state`) |
-| `inputSlot`, `slotTitle`, `slotFile`, `slotIcon`, `slotState`, `slotNeeds`, `browseButton` | an input slot |
+| `inputSlot`, `slotTitle`, `slotFile`, `slotIcon`, `slotState`, `slotNeeds`, `browseButton`, `editButton` | an input slot |
 | `dropNote` | "Not used: …" after a drop |
 | `optionLabel`, `optionField`, `optionError`, `helpButton`, `option_<key>` | a settings row; the control is `option_<key>` |
 | `pickButton`, `addRowButton`, `removeRowButton` | atoms and rows controls |
@@ -230,4 +262,4 @@ Dynamic property `state` is `"done" | "current" | "todo"` on `stepHeader`, `"ok"
 | `produceLabel` | "This will produce: …" |
 | `runButton`, `problemLabel` | Run and the first problem / "Ready to run." |
 | `commandToggle`, `commandBox`, `commandText`, `copyButton` | Show command |
-| `resultsPlaceholder`, `resultBox`, `resultStatus`, `outputLabel`, `showButton`, `nextTitle`, `nextButton` | Results |
+| `resultsPlaceholder`, `resultBox`, `resultStatus`, `logButton`, `outputLabel`, `showButton`, `nextTitle`, `nextButton` | Results |

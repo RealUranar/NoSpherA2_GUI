@@ -73,12 +73,6 @@
     "folder": "epoxide",
     "inputs": {"wfn": "epoxide.gbw"},
     "options": {"what": "nrt"},
-    "test": "convert_to_47",
-    "differs": {
-      "-convert_to_47": "tests.toml has no case for the in-house NBO; this case writes the NBO archive of the same file for an external NBO program",
-      "-wfn": "the panel names the wavefunction with -wfn, which -nbo reads",
-      "-nbo": "the in-house analysis this task runs",
-      "-nrt": "the example adds the resonance search"
-    }
+    "verified": "No tests.toml case runs the in-house NBO analysis; the example and the settings in tests/test_workflows_c.py run through the library and make the declared outputs (no reference values compared)."
   }
 }

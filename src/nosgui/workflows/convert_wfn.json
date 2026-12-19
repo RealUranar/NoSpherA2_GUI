@@ -12,8 +12,9 @@
      "missing": "Choose the wavefunction file to convert.",
      "needs": "From ORCA (.gbw), Gaussian (.fchk) or another program (.wfx, .wfn, .molden, .ffn).",
      "help": "The calculation to convert. The new files are written into the working folder."},
-    {"key": "wfn2", "label": "Second fragment (combined orbitals only)",
+    {"key": "wfn2", "label": "Second fragment", "required": true, "show_if": {"make": "combine"},
      "ext": [".wfn"],
+     "missing": "Choose the second fragment's .wfn.",
      "needs": "The second fragment's .wfn; the wavefunction above is then the first and must be a .wfn too.",
      "help": "The other fragment, computed at its position in the complex."}
   ],

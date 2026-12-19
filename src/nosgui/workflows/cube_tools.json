@@ -7,23 +7,29 @@
   "order": 92,
   "icon": "cube",
   "inputs": [
-    {"key": "cube", "label": "Cube file", "structure": true,
+    {"key": "cube", "label": "Cube file", "structure": true, "required": true,
+     "show_if": {"task": ["binary", "text", "fractal"]},
      "ext": [".cube", ".cubeb"],
-     "needs": "For converting and for the fractal analysis. A residual density map from Olex2 is a cube too.",
+     "missing": "Choose the cube file.",
+     "needs": "A text (.cube) or binary (.cubeb) cube. A residual density map from Olex2 is a cube too.",
      "help": "The grid file to convert or analyse."},
-    {"key": "wfn", "label": "Wavefunction", "structure": true,
+    {"key": "wfn", "label": "Wavefunction", "structure": true, "required": true,
+     "show_if": {"task": ["density", "points", "line"]},
      "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],
-     "needs": "For the density on a grid, at points or along a line.",
+     "missing": "Choose the wavefunction file.",
+     "needs": "From ORCA (.gbw), Gaussian (.fchk) or another program (.wfx, .wfn, .molden).",
      "help": "The calculation whose density is computed. New files are written next to it."}
   ],
   "options": [
     {"key": "task", "label": "What do you want to do?", "type": "choice", "default": "binary", "emit_default": true,
-     "help": "The first two and the last need a cube file, the others a wavefunction.",
+     "help": "Converting and the fractal dimension work on a cube file, the others on a wavefunction; step 1 asks for the right one.",
      "choices": [
        {"value": "binary", "label": "Text cube to binary (.cubeb)", "flags": {"-cube_convert": "{cube} {cube.stem}.cubeb"},
-        "help": "Binary cubes are about a third smaller and load faster here. Choose a .cube file above."},
+        "show_if": {"cube": {"ext": [".cube"]}},
+        "help": "Binary cubes are about a third smaller and load faster here."},
        {"value": "text", "label": "Binary cube to text (.cube)", "flags": {"-cube_convert": "{cube} {cube.stem}.cube"},
-        "help": "Text cubes are read by every program (VESTA, VMD, Chimera, ...). Choose a .cubeb file above."},
+        "show_if": {"cube": {"ext": [".cubeb"]}},
+        "help": "Text cubes are read by every program (VESTA, VMD, Chimera, ...)."},
        {"value": "density", "label": "Density on a grid", "flags": {"-rho_cube": "{wfn}"},
         "help": "Only the electron density, as one cube, with the spacing and margin set below. For several maps at once use “Maps of the density”."},
        {"value": "points", "label": "Density at given points", "flags": {"-wfn": "{wfn}"},
@@ -41,10 +47,12 @@
      "help": "How far the box reaches beyond the outermost atoms. Raise it for diffuse densities (anions, heavy atoms)."},
     {"key": "points", "label": "Points file", "type": "file", "flag": "-rho_at_points", "ext": [".txt", ".dat"], "required": true, "show_if": {"task": "points"},
      "help": "A text file: the number of points on the first line, then x y z of one point per line, in bohr (1 Å = 1.8897 bohr), in the coordinates of the wavefunction. The densities, in electrons per bohr³, go to a file named like it with .rho added, one per line in the same order."},
-    {"key": "atom1", "label": "First atom (counted from 0)", "type": "int", "default": 0, "min": 0, "max": 100000, "show_if": {"task": "line"},
-     "help": "Atom number counted from 0 in the order of the file: the atom labelled O1 in the 3D view is 0, C2 is 1."},
-    {"key": "atom2", "label": "Second atom (counted from 0)", "type": "int", "default": 1, "min": 0, "max": 100000, "show_if": {"task": "line"},
-     "help": "The other end of the line, counted from 0 like the first atom."},
+    {"key": "atom1", "label": "First atom", "type": "atoms", "max": 1, "required": true, "show_if": {"task": "line"},
+     "placeholder": "Pick in 3D, or type a label such as O1",
+     "help": "One end of the line. Pick the atom in the 3D view, or type its label (O1) or its number counted from 1."},
+    {"key": "atom2", "label": "Second atom", "type": "atoms", "max": 1, "required": true, "show_if": {"task": "line"},
+     "placeholder": "Pick in 3D, or type a label such as C2",
+     "help": "The other end of the line."},
     {"key": "npoints", "label": "Points on the line", "type": "int", "default": 1000, "min": 10, "max": 100000, "show_if": {"task": "line"},
      "help": "How many points the line is sampled at. 1000 gives smooth curves."},
     {"key": "padding", "label": "Extend beyond the atoms by", "type": "float", "default": 2.0, "min": 0.0, "max": 10.0, "step": 0.5, "unit": "Å",
@@ -57,9 +65,6 @@
        {"value": "def2", "label": "def2-universal-JKfit", "flags": {"-ri_fit": "def2-universal-jkfit"}},
        {"value": "auto", "label": "Generated from the orbital basis", "flags": {"-ri_fit": "auto_aux"}}
      ]}
-  ],
-  "requires": [
-    {"any": ["cube", "wfn"], "message": "Choose a cube file or a wavefunction first."}
   ],
   "outputs": [
     {"pattern": "{cube.stem}.cubeb", "kind": "cube", "label": "Binary cube", "show_if": {"task": "binary"}},

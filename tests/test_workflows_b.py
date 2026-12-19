@@ -36,7 +36,12 @@ def test_nci_wavefunction_and_quick_method(tmp_path):
     st["colour_max"] = 0.015
     assert W.chosen_for(d, st, tmp_path)["-promol_nci"] == "a.xyz b.xyz"
     assert "a_b_nci.obj" in names(d, st)
-    assert W.problems_for(d, {**st, "wfn": "", "unit": "", "surround": ""}) == ["Choose a wavefunction, or the two .xyz files for the quick method."]
+    assert W.problems_for(d, {**st, "wfn": "", "unit": "", "surround": ""}) == [
+        "Choose the first molecule (.xyz).", "Choose the second molecule or the surroundings (.xyz)."]
+    # the wavefunction method asks for a wavefunction, whatever .xyz files are lying around
+    st.update(method="wfn", wfn="")
+    assert W.problems_for(d, st) == ["Choose a wavefunction file, or switch the method under Settings to the quick one from two .xyz files."]
+    assert W.chosen_for(d, st, tmp_path) == {"-rdg": ""} and "a_b_nci.obj" not in names(d, st)
 
 
 def test_hirshfeld_atom_is_counted_from_zero(tmp_path):

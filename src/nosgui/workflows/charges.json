@@ -55,12 +55,6 @@
     "folder": "epoxide",
     "inputs": {"wfn": "epoxide.gbw"},
     "options": {"scheme": "mbis", "acc": "1"},
-    "test": "SF_mbis",
-    "differs": {
-      "-partition": "tests.toml has no case for the charge export; SF_mbis computes form factors from the same MBIS partition",
-      "-cif": "form factors need the crystal structure; the charges do not",
-      "-dmin": "resolution of the form-factor table",
-      "-old_tsc": "format of the form-factor table"
-    }
+    "verified": "No tests.toml case exports charges; the example and each scheme in tests/test_workflows_c.py run through the library and write the declared table (no reference values compared)."
   }
 }

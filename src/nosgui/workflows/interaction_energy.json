@@ -7,26 +7,21 @@
   "order": 44,
   "icon": "pairs",
   "inputs": [
-    {"key": "a", "label": "First molecule", "structure": true,
+    {"key": "a", "label": "First molecule", "structure": true, "required": true, "show_if": {"mode": "pair"},
+     "missing": "Choose the first molecule.",
      "ext": [".gbw", ".fchk", ".fch", ".molden", ".xyz"],
      "needs": "For two molecules: a calculation with its basis set (.gbw, .fchk, .molden), at its position next to the second one. An .xyz only together with a coefficient file.",
      "help": "One molecule of the pair, in the coordinates in which it touches the other."},
-    {"key": "b", "label": "Second molecule",
+    {"key": "b", "label": "Second molecule", "required": true, "show_if": {"mode": "pair"},
+     "missing": "Choose the second molecule.",
      "ext": [".gbw", ".fchk", ".fch", ".molden", ".xyz"],
      "needs": "Like the first; both must sit where they are in the dimer or crystal.",
      "help": "The partner, in the same coordinate frame as the first molecule."},
-    {"key": "job", "label": "Crystal job file",
+    {"key": "job", "label": "Crystal job file", "required": true, "show_if": {"mode": "crystal"},
+     "missing": "Choose the crystal job file.",
      "ext": [".job", ".txt"],
      "needs": "For every pair in a crystal: a text file with the lines “cif <file>” and “molecule <wavefunction>” (one per different molecule), and optionally “lattice <radius in Å>” for a lattice energy and “cutoff <Å>” (default 3.8). The example's crystal.job explains every keyword.",
-     "help": "Names the CIF and the wavefunction of each molecule of the asymmetric unit; paths in it are relative to the job file. NoSpherA2 finds every pair with atoms closer than the cutoff by itself."},
-    {"key": "coef_a", "label": "Coefficients of the first molecule",
-     "ext": [".npy"],
-     "needs": "Rarely needed, two molecules only: a density fit made earlier (e.g. a SALTED prediction), used instead of fitting now. Give both or neither.",
-     "help": "Fitting coefficients in the fitting basis chosen below. The first molecule may then be a plain .xyz."},
-    {"key": "coef_b", "label": "Coefficients of the second molecule",
-     "ext": [".npy"],
-     "needs": "One file can serve both copies of the same molecule: coefficients do not change when a molecule is only shifted (not rotated).",
-     "help": "Fitting coefficients of the second molecule, in the same fitting basis."}
+     "help": "Names the CIF and the wavefunction of each molecule of the asymmetric unit; paths in it are relative to the job file. NoSpherA2 finds every pair with atoms closer than the cutoff by itself."}
   ],
   "options": [
     {"key": "mode", "label": "What to compute", "type": "choice", "default": "pair", "emit_default": true,
@@ -44,6 +39,12 @@
        {"value": "def2", "label": "def2-universal-JKfit", "flags": {"-ri_fit": "def2-universal-jkfit"}},
        {"value": "auto", "label": "Generated from the orbital basis", "flags": {"-ri_fit": "auto_aux"}}
      ]},
+    {"key": "coef_a", "label": "Coefficients of the first molecule", "type": "file", "ext": [".npy"], "advanced": true,
+     "show_if": {"mode": "pair"},
+     "help": "Rarely needed: a density fit made earlier (e.g. a SALTED prediction), used instead of fitting now, in the fitting basis chosen above. The first molecule may then be a plain .xyz. Give both or neither."},
+    {"key": "coef_b", "label": "Coefficients of the second molecule", "type": "file", "ext": [".npy"], "advanced": true,
+     "show_if": {"mode": "pair"},
+     "help": "The second molecule's fit, in the same fitting basis. One file can serve both copies of the same molecule: coefficients do not change when a molecule is only shifted (not rotated)."},
     {"key": "repulsion", "label": "Repulsion model", "type": "choice", "default": "gk", "advanced": true,
      "help": "How the short-range repulsion between overlapping densities is estimated. The density-based model needs no parameter; the overlap model is one fitted constant times the overlap of the two densities.",
      "choices": [
@@ -64,9 +65,6 @@
      "advanced": true, "show_if": {"repulsion": "overlap"},
      "help": "Repulsion in Hartree = this constant times the overlap integral of the two densities (in e²/bohr³). 0.1 is the value of NoSpherA2's own example; fit it to reference dimer energies for serious work."}
   ],
-  "requires": [
-    {"any": ["a", "job"], "message": "Choose the two molecules, or a crystal job file."}
-  ],
   "outputs": [
     {"pattern": "NoSpherA2.log", "kind": "log", "label": "Energy terms and the breakdown by atom pair, in the run log", "show_if": {"mode": "pair"}},
     {"pattern": "interaction_energies.txt", "kind": "table", "label": "Energy terms of every contacting pair in kJ/mol, plus the lattice energy if asked", "show_if": {"mode": "crystal"}}
@@ -75,12 +73,6 @@
     "folder": "epoxide_pairs",
     "inputs": {"job": "crystal.job"},
     "options": {"mode": "crystal"},
-    "test": "ri_fit",
-    "differs": {
-      "-wfn": "tests.toml has no interaction-energy case; this is its RI-fit case, which shares the fitting basis. The molecule comes from the job file instead",
-      "-cif": "named in the job file",
-      "-dmin": "no form-factor table is made",
-      "-interaction_energies": "the task itself; checked against the two-molecule mode in tests/test_workflows_d.py"
-    }
+    "verified": "No tests.toml case computes interaction energies; tests/test_workflows_d.py checks that the crystal table's x-1,y,z pair has the energy of the two-molecule mode on the same pair."
   }
 }

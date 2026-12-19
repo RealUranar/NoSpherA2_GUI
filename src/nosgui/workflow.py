@@ -1,6 +1,6 @@
 """Guided workflows: definitions in workflows/<id>.json (schema: docs/workflows-schema.md), one generic panel.
 The pure functions (validate, chosen_for, problems_for) do the work; WorkflowPanel only keeps state and shows it."""
-import json, os, re, shlex, shutil, subprocess, tempfile
+import fnmatch, json, os, re, shlex, shutil, subprocess, tempfile
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -10,24 +10,25 @@ HERE = Path(__file__).parent
 WORKFLOWS, EXAMPLES = HERE / "workflows", HERE / "examples"
 GROUPS = ("Refinement", "Maps and surfaces", "Analysis", "Tools")
 TYPES = ("bool", "int", "float", "text", "choice", "checks", "file", "atoms", "repeat", "rows")
+COLUMN_TYPES = ("text", "int", "float", "file", "atoms", "choice")
 NUM = (int, float)
 # kind -> (required fields, optional fields); a field not listed is a typo and refused
 SPEC = {
     "workflow": ({"id", "title", "summary", "when", "group", "order", "inputs", "outputs"},
                  {"icon", "options", "fixed", "requires", "next", "example"}),
-    "input": ({"key", "label", "ext"}, {"required", "help", "structure", "needs", "flag", "missing"}),
+    "input": ({"key", "label"}, {"ext", "kind", "required", "help", "structure", "needs", "flag", "missing", "show_if", "editor"}),
     "option": ({"key", "label", "type"}, {"help", "default", "advanced", "flag", "flags", "emit_default", "show_if",
                                           "min", "max", "step", "unit", "decimals", "choices", "items", "base", "sep",
-                                          "columns", "ext", "required", "placeholder", "match", "min_text"}),
-    "choice": ({"value", "label"}, {"flags", "help"}),
-    "column": ({"key", "label"}, {"type", "flag", "ext"}),
+                                          "columns", "ext", "required", "placeholder", "match", "min_text", "ranges"}),
+    "choice": ({"value", "label"}, {"flags", "help", "show_if"}),
+    "column": ({"key", "label"}, {"type", "flag", "ext", "help", "default", "base", "sep", "ranges", "choices"}),
     "output": ({"pattern", "kind", "label"}, {"show_if"}),
     "next": ({"text", "workflow"}, {"carry"}),
-    "example": ({"folder", "inputs", "test"}, {"options", "differs"}),
+    "example": ({"folder", "inputs"}, {"options", "test", "differs", "verified"}),
     "requires": ({"any", "message"}, set()),
 }
 FIELD = {"order": NUM, "min": NUM, "max": NUM, "step": NUM, "decimals": int, "base": int,
-         "required": bool, "structure": bool, "advanced": bool, "emit_default": bool,
+         "required": (bool, dict), "structure": bool, "advanced": bool, "emit_default": bool, "ranges": bool,
          "inputs": list, "options": list, "outputs": list, "next": list, "requires": list, "ext": list,
          "choices": list, "items": list, "columns": list, "any": list,
          "flags": dict, "fixed": dict, "show_if": dict, "carry": dict, "example": dict, "differs": dict}
@@ -38,6 +39,12 @@ KEY = re.compile(r"[a-z_][a-z0-9_]*$")
 
 class WorkflowError(ValueError):
     pass
+
+
+def _type_name(want):
+    if want is NUM:
+        return "number"
+    return " or ".join(t.__name__ for t in want) if isinstance(want, tuple) else want.__name__
 
 
 def _fields(obj, kind, where):
@@ -51,8 +58,7 @@ def _fields(obj, kind, where):
     for k, v in obj.items():
         want = (EXAMPLE_FIELD if kind == "example" else {}).get(k) or FIELD.get(k, str if k != "default" else object)
         if not isinstance(v, want) or (want is NUM and isinstance(v, bool)):
-            name = want.__name__ if isinstance(want, type) else "number"
-            raise WorkflowError(f"{where}: '{k}' must be a {name}, got {json.dumps(v)}")
+            raise WorkflowError(f"{where}: '{k}' must be a {_type_name(want)}, got {json.dumps(v)}")
 
 
 def _templates(d):
@@ -70,6 +76,11 @@ def default(o):
             "choice": o["choices"][0]["value"] if o["type"] == "choice" else None}.get(o["type"], [])
 
 
+def column_default(c):
+    t = c.get("type", "text")
+    return c.get("default", [] if t == "atoms" else c["choices"][0]["value"] if t == "choice" else "")
+
+
 def validate(d, name="workflow"):
     """Raises WorkflowError with a message that names the file, the place and what is wrong."""
     _fields(d, "workflow", name)
@@ -81,7 +92,11 @@ def validate(d, name="workflow"):
         _fields(i, "input", f"{w}: inputs[{n}]")
         inputs.add(i["key"])
         keys.setdefault(i["key"], []).append("input")
-        if bad := [e for e in i["ext"] if not str(e).startswith(".")]:
+        if i.get("kind", "file") not in ("file", "folder"):
+            raise WorkflowError(f"{w}: input '{i['key']}': kind is 'file' or 'folder', not '{i['kind']}'")
+        if i.get("kind", "file") == "file" and "ext" not in i:
+            raise WorkflowError(f"{w}: input '{i['key']}': a file input needs 'ext'")
+        if bad := [e for e in i.get("ext", []) if not str(e).startswith(".")]:
             raise WorkflowError(f"{w}: input '{i['key']}': extensions start with a dot, not {bad}")
     files = set(inputs)
     for n, o in enumerate(d.get("options", [])):
@@ -96,6 +111,14 @@ def validate(d, name="workflow"):
         for list_key, kind in (("choices", "choice"), ("items", "choice"), ("columns", "column")):
             for m, c in enumerate(o.get(list_key, [])):
                 _fields(c, kind, f"{at}: {list_key}[{m}]")
+        for m, c in enumerate(o.get("columns", [])):
+            ct = c.get("type", "text")
+            if ct not in COLUMN_TYPES:
+                raise WorkflowError(f"{at}: columns[{m}]: type '{ct}' is not one of {', '.join(COLUMN_TYPES)}")
+            if (ct == "choice") != bool(c.get("choices")):
+                raise WorkflowError(f"{at}: columns[{m}]: 'choices' belong to (and are needed by) a choice column")
+            for k, ch in enumerate(c.get("choices", [])):
+                _fields(ch, "choice", f"{at}: columns[{m}]: choices[{k}]")
         if t in ("choice", "checks"):
             lk = "choices" if t == "choice" else "items"
             values = [c["value"] for c in o.get(lk, [])]
@@ -116,10 +139,11 @@ def validate(d, name="workflow"):
             raise WorkflowError(f"{at}: a bool needs 'flag' or 'flags'")
         if t == "rows" and not o.get("columns"):
             raise WorkflowError(f"{at}: rows need 'columns'")
-        if t in ("rows", "atoms", "repeat") and "flag" not in o:
+        if t in ("rows", "repeat") and "flag" not in o:
             raise WorkflowError(f"{at}: a {t} option needs 'flag'")
-        if o.get("base", 0) not in (0, 1):
-            raise WorkflowError(f"{at}: base is 0 or 1")
+        for c in [o, *o.get("columns", [])]:
+            if c.get("base", 0) not in (0, 1):
+                raise WorkflowError(f"{at}: base is 0 or 1")
     if dup := [k for k, v in keys.items() if len(v) > 1]:
         raise WorkflowError(f"{w}: key used twice: {', '.join(dup)}")
     if bad := [k for k in keys if not KEY.match(k)]:
@@ -135,16 +159,27 @@ def validate(d, name="workflow"):
     for f in [*d.get("fixed", {}), *(f for _, f in _flags_of(d))]:
         if not f.startswith("-"):
             raise WorkflowError(f"{w}: '{f}' is not a flag (flags start with '-')")
+
+    def check(cond, where, me=None):
+        for k, v in cond.items():
+            if k not in keys or k == me:
+                raise WorkflowError(f"{w}: {where}: show_if names '{k}', which is no other input or option")
+            if isinstance(v, dict) and (set(v) != {"ext"} or not isinstance(v["ext"], list) or k not in files):
+                raise WorkflowError(f"{w}: {where}: a condition object is {{\"ext\": [...]}} on a file, not {json.dumps(v)} on '{k}'")
+    for x in [*d["inputs"], *d.get("options", [])]:
+        check(x.get("show_if", {}), f"'{x['key']}'", x["key"])
+        if isinstance(x.get("required"), dict):
+            check(x["required"], f"'{x['key']}': required", x["key"])
+        for c in x.get("choices", []):
+            check(c.get("show_if", {}), f"'{x['key']}': choice '{c['value']}'")
     for o in d.get("options", []):
-        if o["type"] in ("int", "float", "text", "file") and "flag" not in o and o["key"] not in used:
+        if o["type"] in ("int", "float", "text", "file", "atoms") and "flag" not in o and o["key"] not in used:
             raise WorkflowError(f"{w}: option '{o['key']}' has no flag and no template uses it, so it would do nothing")
-        for k in o.get("show_if", {}):
-            if k not in keys or k == o["key"]:
-                raise WorkflowError(f"{w}: option '{o['key']}': show_if names '{k}', which is no other input or option")
     for n, o in enumerate(d["outputs"]):
         _fields(o, "output", f"{w}: outputs[{n}]")
         if bad := [k for k in o.get("show_if", {}) if k not in keys]:
             raise WorkflowError(f"{w}: outputs[{n}]: show_if names unknown {bad}")
+        check(o.get("show_if", {}), f"outputs[{n}]")
     for n, r in enumerate(d.get("requires", [])):
         _fields(r, "requires", f"{w}: requires[{n}]")
         if bad := [k for k in r["any"] if k not in keys]:
@@ -157,7 +192,14 @@ def validate(d, name="workflow"):
         _fields(ex, "example", f"{w}: example")
         if bad := [k for k in ex["inputs"] if k not in inputs] + [k for k in ex.get("options", {}) if k not in keys or k in inputs]:
             raise WorkflowError(f"{w}: example names unknown inputs/options {bad}")
-        if missing := [f for f in ex["inputs"].values() if not (EXAMPLES / ex["folder"] / f).is_file()]:
+        if ("test" in ex) == ("verified" in ex) or ("differs" in ex and "test" not in ex):
+            raise WorkflowError(f"{w}: example needs either 'test' (a tests.toml case, with 'differs') or 'verified' "
+                                "(one line on how it was checked)")
+        opts = {o["key"]: o for o in d.get("options", [])}
+        named = [*ex["inputs"].values(), *(v for k, v in ex.get("options", {}).items() if opts[k]["type"] == "file" and v)]
+        named += [row[c["key"]] for k, v in ex.get("options", {}).items() if opts[k]["type"] == "rows"
+                  for row in v for c in opts[k]["columns"] if c.get("type") == "file" and row.get(c["key"])]
+        if missing := [f for f in named if not (EXAMPLES / ex["folder"] / f).exists()]:
             raise WorkflowError(f"{w}: example files missing from examples/{ex['folder']}: {missing}")
     return d
 
@@ -205,17 +247,29 @@ def load_workflows(folder=WORKFLOWS):
 # ---- from state to command line -------------------------------------------------------------
 
 def matches(value, want):
-    """show_if test: true = any non-empty value; a list = one of them; a list value (checks) = contains."""
+    """show_if test: true = any non-empty value; a list = one of them; a list value (checks) = contains;
+    {"ext": [...]} = a file with one of these extensions."""
     if want is True:
         return bool(value)
+    if isinstance(want, dict):
+        return bool(value) and ext_ok(want["ext"], value)
     wants = want if isinstance(want, list) else [want]
     return any(w in value for w in wants) if isinstance(value, list) else value in wants
 
 
+def holds(d, cond, state):
+    """Every condition holds, and every input or option it names is itself shown."""
+    items = {x["key"]: x for x in [*d["inputs"], *d.get("options", [])]}
+    return all(matches(state.get(k), v) and holds(d, items[k].get("show_if", {}), state) for k, v in cond.items())
+
+
 def visible(d, o, state):
-    by_key = {x["key"]: x for x in d.get("options", [])}
-    return all(matches(state.get(k), v) and (k not in by_key or visible(d, by_key[k], state))
-               for k, v in o.get("show_if", {}).items())
+    return holds(d, o.get("show_if", {}), state)
+
+
+def required(d, x, state):
+    r = x.get("required")
+    return visible(d, x, state) and (holds(d, r, state) if isinstance(r, dict) else bool(r))
 
 
 def at_default(o, v):
@@ -237,12 +291,50 @@ def path_text(p, cwd):
     return quote(s)
 
 
+def atom_numbers(o, v):
+    """0-based indices as the flag wants them: shifted by `base`, runs of 3+ as a-b where `ranges` allows."""
+    nums, out, b = sorted(set(v)) if o.get("ranges") else list(v), [], o.get("base", 0)
+    while nums:
+        n = 1
+        while o.get("ranges") and n < len(nums) and nums[n] == nums[0] + n:
+            n += 1
+        out.append(f"{nums[0] + b}-{nums[n - 1] + b}" if n >= 3 else str(nums[0] + b))
+        n = n if n >= 3 else 1
+        nums = nums[n:]
+    return o.get("sep", ",").join(out)
+
+
+def atoms_text(v, labels=()):
+    """What the user sees: structure labels (C1, O3), or 1-based numbers without a structure."""
+    return ", ".join(labels[i] if i < len(labels) else str(i + 1) for i in v)
+
+
+def parse_atoms(text, labels=(), most=None):
+    """'C1, O3', '1,3' or '2-4' -> (0-based indices, the tokens that are no atom)."""
+    by_label = {s.lower(): n for n, s in enumerate(labels)}
+    out, bad = [], []
+
+    def one(s):
+        if s.lower() in by_label:
+            return by_label[s.lower()]
+        m = re.fullmatch(r"([A-Za-z]{0,2})(\d+)", s)
+        if m and int(m[2]) >= 1 and not (labels and (m[1] or int(m[2]) > len(labels))):
+            return int(m[2]) - 1
+    for tok in (t for t in re.split(r"[,\s;]+", text) if t):
+        ends = [one(s) for s in tok.split("-", 1)] if re.fullmatch(r"[^-]+-[^-]+", tok) else [one(tok)]
+        if None in ends:
+            bad.append(tok)
+        else:
+            out += [i for i in range(ends[0], ends[-1] + 1) if i not in out]
+    return out, bad
+
+
 def value_text(o, v):
     t = o["type"]
     if t == "float":
         return f"{v:g}"
     if t == "atoms":
-        return o.get("sep", ",").join(str(i + o.get("base", 0)) for i in v)
+        return atom_numbers(o, v)
     if t == "repeat":
         return ";".join(v)  # build_argv repeats the flag per ';'
     return str(v)
@@ -265,6 +357,13 @@ def render(template, d, state, cwd):
     return " ".join(TOKEN.sub(fill, template).split())
 
 
+def cell_text(c, v, cwd):
+    t = c.get("type", "text")
+    if t == "file":
+        return path_text(v, cwd)
+    return atom_numbers(c, v) if t == "atoms" else quote(str(v))
+
+
 def chosen_for(d, state, cwd=None):
     """{flag: value text} for forms.build_argv."""
     out = {}
@@ -272,7 +371,7 @@ def chosen_for(d, state, cwd=None):
     def put(flags):
         out.update({f: render(t, d, state, cwd) for f, t in flags.items()})
     for i in d["inputs"]:
-        if "flag" in i and state.get(i["key"]):
+        if "flag" in i and state.get(i["key"]) and visible(d, i, state):
             out[i["flag"]] = path_text(state[i["key"]], cwd)
     put(d.get("fixed", {}))
     for o in d.get("options", []):
@@ -282,7 +381,9 @@ def chosen_for(d, state, cwd=None):
         if t == "bool":
             put(o.get("flags") or {o["flag"]: ""})
         elif t == "choice":
-            put(next(c for c in o["choices"] if c["value"] == v).get("flags", {}))
+            c = next(c for c in o["choices"] if c["value"] == v)
+            if holds(d, c.get("show_if", {}), state):
+                put(c.get("flags", {}))
         elif t == "checks":
             for it in o["items"]:
                 if it["value"] in v:
@@ -291,12 +392,12 @@ def chosen_for(d, state, cwd=None):
             main, per = [], {}
             for row in v:
                 for c in o["columns"]:
-                    cell = path_text(row[c["key"]], cwd) if c.get("type") == "file" else quote(str(row[c["key"]]))
-                    (per.setdefault(c["flag"], []) if "flag" in c else main).append(cell)
+                    (per.setdefault(c["flag"], []) if "flag" in c else main).append(cell_text(c, row[c["key"]], cwd))
             out[o["flag"]] = " ".join(main)
             out.update({f: " ".join(cells) for f, cells in per.items()})
         elif t == "file":
-            out[o["flag"]] = path_text(v, cwd)
+            if "flag" in o:  # without one it is only used where a template names it
+                out[o["flag"]] = path_text(v, cwd)
         elif "flag" in o:
             out[o["flag"]] = value_text(o, v)
     return out
@@ -306,12 +407,43 @@ def ext_ok(exts, path):
     return any(str(path).lower().endswith(e.lower()) for e in exts)
 
 
-def file_problem(label, exts, path):
+def file_problem(label, exts, path, folder=False):
     p = Path(path)
+    if folder:
+        return None if p.is_dir() else f"The folder {p.name} for “{label}” does not exist (any more)."
     if not p.is_file():
         return f"{p.name} for “{label}” does not exist (any more)."
     if not ext_ok(exts, p):
         return f"{p.name} is a {p.suffix or 'extension-less'} file; “{label}” takes {', '.join(exts)}."
+
+
+def input_problem(i, path):
+    return file_problem(i["label"], i.get("ext", []), path, i.get("kind") == "folder")
+
+
+def unmet(d, cond, state):
+    """Why a condition fails, in words (for a choice that does not fit the files given)."""
+    items = {x["key"]: x for x in [*d["inputs"], *d.get("options", [])]}
+    for k, v in cond.items():
+        if isinstance(v, dict) and not matches(state.get(k), v):
+            return f"a {' or '.join(v['ext'])} file as “{items[k]['label']}”"
+    return "other settings"
+
+
+def empty(v):
+    return v in (None, [], "") or (isinstance(v, str) and not v.strip())
+
+
+def row_problem(o, v):
+    for r, row in enumerate(v, 1):
+        for c in o["columns"]:
+            cell, t = row.get(c["key"]), c.get("type", "text")
+            if empty(cell):
+                return f"Fill in every cell of “{o['label']}”, or remove the empty row."
+            try:
+                {"int": int, "float": float}.get(t, str)(cell)
+            except ValueError:
+                return f"“{o['label']}”, row {r}: “{c['label']}” must be a {'whole ' if t == 'int' else ''}number, not {cell}."
 
 
 def problems_for(d, state, errors=None):
@@ -319,10 +451,12 @@ def problems_for(d, state, errors=None):
     out = []
     for i in d["inputs"]:
         p = state.get(i["key"])
+        if not visible(d, i, state):
+            continue
         if not p:
-            if i.get("required"):
-                out.append(i.get("missing") or f"Choose the {i['label'].lower()} file first.")
-        elif msg := file_problem(i["label"], i["ext"], p):
+            if required(d, i, state):
+                out.append(i.get("missing") or f"Choose the {i['label'].lower()} {'folder' if i.get('kind') == 'folder' else 'file'} first.")
+        elif msg := input_problem(i, p):
             out.append(msg)
     for o in d.get("options", []):
         v = state.get(o["key"], default(o))
@@ -330,14 +464,21 @@ def problems_for(d, state, errors=None):
             continue
         if (errors or {}).get(o["key"]):
             out.append(errors[o["key"]])
-        elif o.get("required") and not v:
+        elif required(d, o, state) and empty(v):
             out.append(f"Fill in “{o['label']}”.")
         elif o["type"] == "file" and v and (msg := file_problem(o["label"], o.get("ext") or [""], v)):
             out.append(msg)
-        elif o["type"] == "rows" and any(str(c).strip() == "" for row in v for c in row.values()):
-            out.append(f"Fill in every cell of “{o['label']}”, or remove the empty row.")
+        elif o["type"] == "rows" and (msg := row_problem(o, v)):
+            out.append(msg)
+        elif o["type"] == "atoms" and o.get("max") and len(v) > o["max"]:
+            out.append(f"“{o['label']}”: pick at most {o['max']} atom{'s' * (o['max'] > 1)}.")
+        elif o["type"] == "choice" and (c := next((c for c in o["choices"] if c["value"] == v), None)) \
+                and not holds(d, c.get("show_if", {}), state):
+            out.append(f"“{c['label']}” needs {unmet(d, c['show_if'], state)}.")
+    items = {x["key"]: x for x in [*d["inputs"], *d.get("options", [])]}
     for r in d.get("requires", []):
-        if not any(state.get(k) for k in r["any"]):
+        shown = [k for k in r["any"] if visible(d, items[k], state)]
+        if shown and not any(state.get(k) for k in shown):
             out.append(r["message"])
     return out
 
@@ -350,7 +491,18 @@ def output_name(o, d, state):
 
 
 def expected_outputs(d, state):
-    return [o for o in d["outputs"] if all(matches(state.get(k), v) for k, v in o.get("show_if", {}).items())]
+    return [o for o in d["outputs"] if holds(d, o.get("show_if", {}), state)]
+
+
+def carried(src, outputs):
+    """A carry source 'output:<kind>' (the first of that kind), 'output:<kind>:last' or 'output:<kind>:<glob>'
+    (the last in file-name order, e.g. the final lambda step); '' when nothing fits."""
+    _, kind, *pick = src.split(":", 2)
+    paths = [o["path"] for o in outputs if o["kind"] == kind]
+    if not pick:
+        return paths[0] if paths else ""
+    paths = sorted((p for p in paths if pick[0] == "last" or fnmatch.fnmatch(Path(p).name, pick[0])), key=lambda p: Path(p).name)
+    return paths[-1] if paths else ""
 
 
 def command_line(argv):
@@ -382,26 +534,36 @@ class Elided(QtWidgets.QLabel):
 
 
 class Slot(QtWidgets.QFrame):
-    """One input file: label, file name, Browse…, a state line and the requirement note. Takes drops."""
+    """One input file (or folder): label, name, Browse…, a state line and the requirement note. Takes drops."""
     def __init__(self, spec, panel):
         super().__init__(objectName="inputSlot", acceptDrops=True)
         self.spec, self.panel = spec, panel
+        self.folder = spec.get("kind") == "folder"
+        self.what = "folder" if self.folder else "file"
         self.setFrameShape(QtWidgets.QFrame.StyledPanel)
         lay = QtWidgets.QGridLayout(self)
         lay.setContentsMargins(8, 6, 8, 6)
         lay.setVerticalSpacing(2)
-        title = QtWidgets.QLabel(f"<b>{spec['label']}</b>" + ("" if spec.get("required") else " <i>(optional)</i>"))
-        title.setObjectName("slotTitle")
+        self.title = QtWidgets.QLabel(objectName="slotTitle")
         self.name = Elided()
         self.name.setObjectName("slotFile")
         self.browse = QtWidgets.QPushButton("Browse…", objectName="browseButton")
-        self.browse.setAccessibleName(f"Browse for the {spec['label'].lower()} file")
+        self.browse.setAccessibleName(f"Browse for the {spec['label'].lower()} {self.what}")
         self.browse.clicked.connect(self._browse)
         self.icon = QtWidgets.QLabel(objectName="slotIcon")
         self.state = QtWidgets.QLabel(objectName="slotState", wordWrap=True)
-        lay.addWidget(title, 0, 0, 1, 2)
+        lay.addWidget(self.title, 0, 0, 1, 2)
         lay.addWidget(self.name, 1, 0)
-        lay.addWidget(self.browse, 1, 1)
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.addWidget(self.browse)
+        self.edit = None
+        if spec.get("editor"):
+            self.edit = QtWidgets.QPushButton("Edit…", objectName="editButton", visible=False)
+            self.edit.setAccessibleName(f"Edit the {spec['label'].lower()}")
+            self.edit.setToolTip("Make or change this file in an editor.")
+            self.edit.clicked.connect(lambda: panel.editRequested.emit(spec["key"], spec["editor"]))
+            buttons.addWidget(self.edit)
+        lay.addLayout(buttons, 1, 1)
         row = QtWidgets.QHBoxLayout()
         row.addWidget(self.icon, 0, QtCore.Qt.AlignTop)
         row.addWidget(self.state, 1)
@@ -413,26 +575,28 @@ class Slot(QtWidgets.QFrame):
             lay.addWidget(needs, 3, 0, 1, 2)
         help_ = spec.get("help", "")
         self.setToolTip(help_)
-        self.setAccessibleName(f"{spec['label']} file")
+        self.setAccessibleName(f"{spec['label']} {self.what}")
         self.setAccessibleDescription(help_)
 
-    def show_state(self, path, problem):
-        self.name.set_full(str(path) if path else "")
-        if not path:
-            self.name.set_full("No file yet")
+    def show_state(self, path, problem, needed):
+        self.title.setText(f"<b>{self.spec['label']}</b>" + ("" if needed else " <i>(optional)</i>"))
+        self.name.set_full(str(path) if path else f"No {self.what} yet")
         kind = "problem" if problem else "ok" if path else "empty"
         self.setProperty("state", kind)
         icon = {"problem": QtWidgets.QStyle.SP_MessageBoxWarning, "ok": QtWidgets.QStyle.SP_DialogApplyButton}.get(kind)
         self.icon.setPixmap(self.style().standardIcon(icon).pixmap(16, 16) if icon else QtGui.QPixmap())
         self.icon.setVisible(bool(icon))
-        self.state.setText(problem or ("Ready." if path else "Drop a file here or use Browse…"))
+        self.state.setText(problem or ("Ready." if path else f"Drop a {self.what} here or use Browse…"))
         self.state.setForegroundRole(QtGui.QPalette.WindowText if path else QtGui.QPalette.PlaceholderText)
         self.style().polish(self)
 
     def _browse(self):
-        exts = " ".join(f"*{e}" for e in self.spec["ext"])
         start = self.panel.files.get(self.spec["key"]) or str(self.panel.cwd() or "")
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, self.spec["label"], start, f"{self.spec['label']} ({exts});;All files (*)")
+        if self.folder:
+            path = QtWidgets.QFileDialog.getExistingDirectory(self, self.spec["label"], start)
+        else:
+            exts = " ".join(f"*{e}" for e in self.spec["ext"])
+            path, _ = QtWidgets.QFileDialog.getOpenFileName(self, self.spec["label"], start, f"{self.spec['label']} ({exts});;All files (*)")
         if path:
             self.panel.set_input(self.spec["key"], path)
 
@@ -465,6 +629,12 @@ def _disclosure(text, name):
     return b
 
 
+BADGE = {"done": "background: palette(highlight); color: palette(highlighted-text); border-radius: 13px;",
+         "current": "border: 2px solid palette(highlight); border-radius: 13px; font-weight: bold;",
+         "todo": "border: 1px solid palette(mid); color: palette(mid); border-radius: 13px;",
+         "problem": "border: 2px solid #c62828; color: #c62828; border-radius: 13px; font-weight: bold;"}
+
+
 class WorkflowPanel(QtWidgets.QWidget):
     runRequested = QtCore.Signal(dict)
     inputChanged = QtCore.Signal(str, str)
@@ -472,15 +642,19 @@ class WorkflowPanel(QtWidgets.QWidget):
     nextRequested = QtCore.Signal(str, dict)
     backRequested = QtCore.Signal()
     showRequested = QtCore.Signal(dict)
+    editRequested = QtCore.Signal(str, str)   # input key, editor name ("xcw")
+    exampleRequested = QtCore.Signal()        # before the example is loaded: the host may prepare examples_root
+    logRequested = QtCore.Signal()            # "Show log" after a failed run
 
-    def __init__(self, workflow, parent=None):
+    def __init__(self, workflow, parent=None, examples_root=None):
         super().__init__(parent, acceptDrops=True)
         self.wf = workflow
         self.opts = {o["key"]: o for o in workflow.get("options", [])}
         self.files = {i["key"]: "" for i in workflow["inputs"]}
         self.values = {k: default(o) for k, o in self.opts.items()}
-        self.errors, self.setters, self.rows = {}, {}, {}
-        self.picking, self.outputs, self.ran = None, [], False
+        self.errors, self.setters, self.rows, self.tables = {}, {}, {}, {}
+        self.picking, self.pick_row, self.outputs, self.ran, self.failed = None, None, [], False, False
+        self.labels, self.examples_root, self.blocked_reason = [], examples_root, None
         scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         body = QtWidgets.QWidget(objectName="workflowPanel")
@@ -499,6 +673,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.lay.addStretch()
         for k, v in self.values.items():
             self.set_option(k, v)
+        self._changed()
 
     # -- layout
     def _header(self):
@@ -586,7 +761,8 @@ class WorkflowPanel(QtWidgets.QWidget):
 
     def _option_row(self, form, o):
         key, t, label = o["key"], o["type"], o["label"]
-        help_ = o.get("help", "") + "".join(f"\n• {c['label']}: {c['help']}" for c in o.get("choices", []) + o.get("items", []) if c.get("help"))
+        subs = o.get("choices", []) + o.get("items", []) + o.get("columns", [])
+        help_ = o.get("help", "") + "".join(f"\n• {c['label']}: {c['help']}" for c in subs if c.get("help"))
         field = QtWidgets.QWidget(objectName="optionField")
         col = QtWidgets.QVBoxLayout(field)
         col.setContentsMargins(0, 0, 0, 0)
@@ -600,11 +776,24 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.setters[key] = set_
         if t == "bool":
             form.addRow(field)
+        elif t == "rows":  # a table needs the full width: its label goes above it
+            field.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Maximum)
+            name = QtWidgets.QLabel(label, objectName="optionLabel", wordWrap=True)
+            name.setToolTip(o.get("help", ""))
+            col.insertWidget(0, name)
+            form.addRow(field)
         else:
             name = QtWidgets.QLabel(label, objectName="optionLabel", wordWrap=True)
             name.setToolTip(o.get("help", ""))
             form.addRow(name, field)
         self.rows[key] = (form, field, err)
+
+    def _pick_button(self, acc, key):
+        b = QtWidgets.QPushButton("Pick in 3D", objectName="pickButton")
+        b.setAccessibleName(f"Pick atoms for {acc} in the 3D view")
+        b.setToolTip("Click atoms in the 3D view; each click adds one.")
+        b.clicked.connect(lambda: self._pick(key))
+        return b
 
     def _control(self, o, row):
         """Builds the control for one option into row; returns a setter that shows a value without signalling."""
@@ -673,51 +862,130 @@ class WorkflowPanel(QtWidgets.QWidget):
                 self, acc, str(self.cwd() or ""), f"{acc} ({exts or '*'});;All files (*)")[0]) and w.setText(p))
             row.addWidget(b)
         if t == "atoms":
-            b = QtWidgets.QPushButton("Pick in 3D", objectName="pickButton")
-            b.setAccessibleName(f"Pick atoms for {acc} in the 3D view")
-            b.setToolTip("Click atoms in the 3D view; each click adds one.")
-            b.clicked.connect(lambda: self._pick(key))
-            row.addWidget(b)
-        return lambda v: w.setText(value_text(o, v).replace(";", " ") if t in ("atoms", "repeat") else str(v))
+            row.addWidget(self._pick_button(acc, key))
+            return lambda v: w.setText(atoms_text(v, self.labels))
+        return lambda v: w.setText(value_text(o, v).replace(";", " ") if t == "repeat" else str(v))
 
     def _rows_control(self, o, row, name):
-        cols = o["columns"]
-        table = name(QtWidgets.QTableWidget(0, len(cols)))
+        key, cols = o["key"], o["columns"]
+        table = self.tables[key] = name(QtWidgets.QTableWidget(0, len(cols)))
         table.setHorizontalHeaderLabels([c["label"] for c in cols])
-        table.horizontalHeader().setStretchLastSection(True)
+        head = table.horizontalHeader()
+        for n, c in enumerate(cols):
+            table.horizontalHeaderItem(n).setToolTip(c.get("help", ""))
+            wide = c.get("type") in ("file", "atoms")
+            head.setSectionResizeMode(n, QtWidgets.QHeaderView.Stretch if wide else QtWidgets.QHeaderView.ResizeToContents)
+        if not any(c.get("type") in ("file", "atoms") for c in cols):
+            head.setStretchLastSection(True)
+        table.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        table.setTextElideMode(QtCore.Qt.ElideLeft)  # the file name, not the drive, stays visible
         table.verticalHeader().setVisible(False)
-        table.setMinimumHeight(90)
         table.setTabKeyNavigation(False)  # Tab leaves the table, arrows move inside
+        table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
+        table.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
+        busy = []
+
+        def file_item(path):
+            item = QtWidgets.QTableWidgetItem(Path(path).name if path else "double-click to choose")
+            item.setData(QtCore.Qt.UserRole, path)
+            item.setToolTip(path or "Double-click to choose the file.")
+            item.setFlags(item.flags() & ~QtCore.Qt.ItemIsEditable)
+            return item
+
+        def fit():  # every row visible up to ten, then it scrolls
+            n = min(max(table.rowCount(), 2), 10)
+            table.setFixedHeight(head.sizeHint().height() + n * table.verticalHeader().defaultSectionSize() + 2 * table.frameWidth() + 2)
 
         def read():
-            return [{c["key"]: (table.item(r, n).text() if table.item(r, n) else "") for n, c in enumerate(cols)}
-                    for r in range(table.rowCount())]
+            out, bad = [], []
+            for r in range(table.rowCount()):
+                cells = {}
+                for n, c in enumerate(cols):
+                    t = c.get("type", "text")
+                    if t == "choice":
+                        cells[c["key"]] = table.cellWidget(r, n).currentData()
+                        continue
+                    item = table.item(r, n)
+                    text = (item.data(QtCore.Qt.UserRole) if t == "file" else item.text()) if item else ""
+                    if t == "atoms":
+                        cells[c["key"]], b = parse_atoms(text, self.labels)
+                        bad += b
+                    else:
+                        cells[c["key"]] = text.strip()
+                out.append(cells)
+            self.errors[key] = f"“{o['label']}”: {', '.join(bad)} is not an atom (type labels like C1, or numbers counted from 1)." if bad else None
+            return out
+
+        def changed(*_):
+            if not busy:
+                fit()
+                self._set(key, read())
 
         def browse(r, n):
             if cols[n].get("type") == "file":
                 exts = " ".join(f"*{e}" for e in cols[n].get("ext", []))
                 p, _ = QtWidgets.QFileDialog.getOpenFileName(self, cols[n]["label"], str(self.cwd() or ""), f"Files ({exts or '*'})")
                 if p:
-                    table.setItem(r, n, QtWidgets.QTableWidgetItem(p))
-        table.cellChanged.connect(lambda *_: self._set(o["key"], read()))
-        table.cellDoubleClicked.connect(browse)
-        side = QtWidgets.QVBoxLayout()
-        add = QtWidgets.QPushButton("Add row", objectName="addRowButton")
-        rem = QtWidgets.QPushButton("Remove", objectName="removeRowButton")
-        add.clicked.connect(lambda: table.insertRow(table.rowCount()) or self._set(o["key"], read()))
-        rem.clicked.connect(lambda: table.removeRow(table.currentRow() if table.currentRow() >= 0 else table.rowCount() - 1)
-                            or self._set(o["key"], read()))
-        side.addWidget(add)
-        side.addWidget(rem)
-        side.addStretch()
-        row.addWidget(table, 1)
-        row.addLayout(side)
+                    table.setItem(r, n, file_item(p))
 
         def set_(rows):
+            busy.append(1)
             table.setRowCount(len(rows))
             for r, cells in enumerate(rows):
                 for n, c in enumerate(cols):
-                    table.setItem(r, n, QtWidgets.QTableWidgetItem(str(cells.get(c["key"], ""))))
+                    v, t = cells.get(c["key"], column_default(c)), c.get("type", "text")
+                    if t == "choice":
+                        box = table.cellWidget(r, n)
+                        if box is None:
+                            box = QtWidgets.QComboBox()
+                            box.setAccessibleName(c["label"])
+                            for ch in c["choices"]:
+                                box.addItem(ch["label"], ch["value"])
+                            box.currentIndexChanged.connect(changed)
+                            table.setCellWidget(r, n, box)
+                        box.setCurrentIndex(max(box.findData(v), box.findData(str(v))))
+                    else:
+                        if t == "file":
+                            item = file_item(str(v))
+                        else:
+                            item = QtWidgets.QTableWidgetItem(atoms_text(v, self.labels) if t == "atoms" else str(v))
+                            item.setToolTip(c.get("help", ""))
+                        table.setItem(r, n, item)
+            busy.pop()
+            fit()
+
+        def add():
+            set_([*self.values[key], {c["key"]: column_default(c) for c in cols}])
+            table.selectRow(table.rowCount() - 1)
+            self._set(key, read())
+
+        def remove():
+            r = table.currentRow() if table.currentRow() >= 0 else table.rowCount() - 1
+            if r >= 0:
+                table.removeRow(r)
+                changed()
+        table.cellChanged.connect(changed)
+        table.cellDoubleClicked.connect(browse)
+        side = QtWidgets.QHBoxLayout()
+        b_add = QtWidgets.QPushButton("Add row", objectName="addRowButton")
+        b_add.setAccessibleName(f"Add a row to {o['label']}")
+        b_add.clicked.connect(add)
+        b_rem = QtWidgets.QPushButton("Remove row", objectName="removeRowButton")
+        b_rem.setAccessibleName(f"Remove the selected row from {o['label']}")
+        b_rem.clicked.connect(remove)
+        side.addWidget(b_add)
+        side.addWidget(b_rem)
+        if any(c.get("type") == "atoms" for c in cols):
+            b = self._pick_button(o["label"], key)
+            b.setAccessibleName(f"Pick atoms for the selected row of {o['label']} in the 3D view")
+            b.setToolTip("Select a row, then click atoms in the 3D view; each click adds one to that row.")
+            side.addWidget(b)
+        side.addStretch()
+        box = QtWidgets.QVBoxLayout()  # the table gets the full width, its buttons go underneath
+        box.addWidget(table)
+        box.addLayout(side)
+        row.addLayout(box, 1)
+        fit()
         return set_
 
     def _run(self, v):
@@ -768,7 +1036,8 @@ class WorkflowPanel(QtWidgets.QWidget):
     def cwd(self):
         if self.folder.text().strip():
             return Path(self.folder.text().strip())
-        main = next((self.files[i["key"]] for i in self.wf["inputs"] if self.files[i["key"]]), "")
+        st = self.state()
+        main = next((self.files[i["key"]] for i in self.wf["inputs"] if self.files[i["key"]] and visible(self.wf, i, st)), "")
         return Path(main).resolve().parent if main else None
 
     def chosen(self):
@@ -781,11 +1050,32 @@ class WorkflowPanel(QtWidgets.QWidget):
         out = problems_for(self.wf, self.state(), self.errors)
         if self.folder.text().strip() and not Path(self.folder.text().strip()).is_dir():
             out.append("The working folder under Advanced settings does not exist.")
+        elif not out and self.cwd() is None:
+            out.append("Choose a working folder under Advanced settings: no input file says where to run.")
+        if self.blocked_reason:
+            out.append(self.blocked_reason)
         return out
+
+    def set_blocked(self, reason=None):
+        """Refuse to run for a reason of the host's ("The NoSpherA2 library was not found"); None allows it again."""
+        self.blocked_reason = reason or None
+        self._changed()
+
+    def set_examples_root(self, path):
+        """The folder holding the example folders; "Try with example data" then loads from there, not a temp copy."""
+        self.examples_root = path and Path(path)
+
+    def set_atom_labels(self, labels):
+        """Labels of the structure in the 3D view (C1, O3, ...): atoms are shown by these, typed as these or numbers."""
+        self.labels = list(labels or [])
+        for k, o in self.opts.items():
+            if o["type"] == "atoms" or any(c.get("type") == "atoms" for c in o.get("columns", [])):
+                with QtCore.QSignalBlocker(self.findChild(QtWidgets.QWidget, f"option_{k}")):
+                    self.setters[k](self.values[k])
 
     def set_input(self, key, path):
         self.files[key] = str(path)
-        self.ran = False
+        self.ran = self.failed = False
         self._changed()
         self.inputChanged.emit(key, str(path))
 
@@ -798,14 +1088,29 @@ class WorkflowPanel(QtWidgets.QWidget):
 
     def add_picked_atom(self, index: int):
         key = self.picking or next((k for k, o in self.opts.items() if o["type"] == "atoms"), None)
-        if key and index not in self.values[key]:
-            self.set_option(key, [*self.values[key], int(index)])
+        if not key:
+            return
+        o, index = self.opts[key], int(index)
+        if o["type"] == "rows":
+            rows = [dict(r) for r in self.values[key]]
+            if not rows:
+                rows.append({c["key"]: column_default(c) for c in o["columns"]})
+            r = self.pick_row if self.pick_row is not None and self.pick_row < len(rows) else len(rows) - 1
+            col = next(c["key"] for c in o["columns"] if c.get("type") == "atoms")
+            if index not in rows[r][col]:
+                rows[r][col] = [*rows[r][col], index]
+            self.set_option(key, rows)
+            self.tables[key].selectRow(r)
+        elif index not in self.values[key]:
+            self.set_option(key, [*self.values[key], index][-o["max"]:] if o.get("max") else [*self.values[key], index])
 
     def drop_files(self, paths):
-        """Each file to the first empty slot that takes its extension, else the first that takes it. Returns {key: path}."""
-        got, unused = {}, []
+        """Each file to the first empty shown slot that takes it, else the first that takes it. Returns {key: path}."""
+        got, unused, st = {}, [], self.state()
         for p in paths:
-            fits = [i["key"] for i in self.wf["inputs"] if ext_ok(i["ext"], p)]
+            fits = sorted((i for i in self.wf["inputs"] if (Path(p).is_dir() if i.get("kind") == "folder" else ext_ok(i["ext"], p))),
+                          key=lambda i: not visible(self.wf, i, st))
+            fits = [i["key"] for i in fits]
             key = next((k for k in fits if not self.files[k] and k not in got), fits[0] if fits else None)
             if key:
                 got[key] = p
@@ -818,17 +1123,25 @@ class WorkflowPanel(QtWidgets.QWidget):
 
     def load_example(self, examples_root):
         ex = self.wf["example"]
+        folder = Path(examples_root) / ex["folder"]
         for k in self.files:
             self.files[k] = ""
         for k, o in self.opts.items():
             self.set_option(k, default(o))
         for k, v in ex.get("options", {}).items():
+            o = self.opts[k]
+            if o["type"] == "file" and v:
+                v = str(folder / v)
+            elif o["type"] == "rows":
+                v = [{c["key"]: str(folder / row[c["key"]]) if c.get("type") == "file" and row.get(c["key"]) else row.get(c["key"], column_default(c))
+                      for c in o["columns"]} for row in v]
             self.set_option(k, v)
         for k, name in ex["inputs"].items():
-            self.set_input(k, str(Path(examples_root) / ex["folder"] / name))
+            self.set_input(k, str(folder / name))
 
     def show_results(self, outputs, ok, message):
-        self.outputs, self.ran = list(outputs), True
+        self.outputs, self.ran, self.failed = list(outputs), True, not ok
+        message = re.sub(r"\bTook 0 s\b", "Took under a second", message)  # main's duration() rounds down
         if self.result_box:
             self.result_box.setParent(None)  # gone at once, not at the next event loop turn
         self.placeholder.hide()
@@ -844,6 +1157,14 @@ class WorkflowPanel(QtWidgets.QWidget):
         h.addWidget(icon, 0, QtCore.Qt.AlignTop)
         h.addWidget(status, 1)
         v.addLayout(h)
+        if not ok:
+            r = QtWidgets.QHBoxLayout()
+            log = QtWidgets.QPushButton("Show log", objectName="logButton")
+            log.setAccessibleName("Show the log of the failed run")
+            log.clicked.connect(self.logRequested)
+            r.addWidget(log)
+            r.addWidget(QtWidgets.QLabel("Fix what it says and press Run again.", wordWrap=True), 1)
+            v.addLayout(r)
         if ok and not outputs:
             v.addWidget(QtWidgets.QLabel("It made no new files; the numbers are in the log.", wordWrap=True))
         for o in outputs:
@@ -871,10 +1192,7 @@ class WorkflowPanel(QtWidgets.QWidget):
     def carry(self, x):
         out = {}
         for target, src in x.get("carry", {}).items():
-            if src.startswith("output:"):
-                p = next((o["path"] for o in self.outputs if o["kind"] == src[7:]), "")
-            else:
-                p = self.files.get(src, "")
+            p = carried(src, self.outputs) if src.startswith("output:") else self.files.get(src, "")
             if p:
                 out[target] = str(p)
         return out
@@ -882,23 +1200,19 @@ class WorkflowPanel(QtWidgets.QWidget):
     # -- reactions
     def _set(self, key, value):
         self.values[key] = value
-        self.ran = False
+        self.ran = self.failed = False
         self._changed()
 
     def _parse(self, o, text):
         key, t, err = o["key"], o["type"], None
-        if t in ("atoms", "repeat"):
-            toks = [s for s in re.split(r"[,\s;]+", text) if s]
-            if t == "atoms":
-                bad = [s for s in toks if not s.isdigit() or int(s) < o.get("base", 0)]
-                value = [] if bad else [int(s) - o.get("base", 0) for s in toks]
-                if bad:
-                    err = f"“{o['label']}”: {', '.join(bad)} is not an atom number (numbers start at {o.get('base', 0)})."
-            else:
-                bad = [s for s in toks if not re.fullmatch(o.get("match", r"\S+"), s)]
-                value = toks
-                if bad:
-                    err = f"“{o['label']}”: {', '.join(bad)} is not allowed here."
+        if t == "atoms":
+            value, bad = parse_atoms(text, self.labels)
+            if bad:
+                err = f"“{o['label']}”: {', '.join(bad)} is not an atom (type labels like C1, or numbers counted from 1)."
+        elif t == "repeat":
+            value = [s for s in re.split(r"[,\s;]+", text) if s]
+            if bad := [s for s in value if not re.fullmatch(o.get("match", r"\S+"), s)]:
+                err = f"“{o['label']}”: {', '.join(bad)} is not allowed here."
         else:
             value = text.strip()
             if t == "text" and o.get("match") and value and not re.fullmatch(o["match"], value):
@@ -908,6 +1222,8 @@ class WorkflowPanel(QtWidgets.QWidget):
 
     def _pick(self, key):
         self.picking = key
+        if key in self.tables:  # the selected row receives the atoms (the last one, or a new one, without a selection)
+            self.pick_row = self.tables[key].currentRow() if self.tables[key].currentRow() >= 0 else None
         self.pickRequested.emit(key)
 
     def _pick_folder(self):
@@ -916,21 +1232,28 @@ class WorkflowPanel(QtWidgets.QWidget):
             self.folder.setText(path)
 
     def _try_example(self):
+        self.exampleRequested.emit()
+        if self.examples_root:
+            return self.load_example(self.examples_root)
         root = Path(tempfile.mkdtemp(prefix=f"nosgui-{self.wf['id']}-"))
         shutil.copytree(EXAMPLES / self.wf["example"]["folder"], root / self.wf["example"]["folder"])
         self.load_example(root)
 
     def _emit_run(self):
         if not self.problems():
-            self.ran = True
+            self.ran, self.failed = True, False
             self.runRequested.emit({"workflow": self.wf["id"], "argv": self.argv(), "cwd": self.cwd(), "title": self.wf["title"]})
             self._changed()
 
     def _changed(self):
         state, probs = self.state(), self.problems()
         for i in self.wf["inputs"]:
-            p = self.files[i["key"]]
-            self.slots[i["key"]].show_state(p, p and file_problem(i["label"], i["ext"], p))
+            p, shown = self.files[i["key"]], visible(self.wf, i, state)
+            slot = self.slots[i["key"]]
+            slot.setVisible(shown)
+            slot.show_state(p, p and input_problem(i, p), required(self.wf, i, state))
+            if slot.edit:  # shown only once the host listens
+                slot.edit.setVisible(self.receivers(QtCore.SIGNAL("editRequested(QString,QString)")) > 0)
         for k, o in self.opts.items():
             form, field, err = self.rows[k]
             form.setRowVisible(field, visible(self.wf, o, state))
@@ -942,21 +1265,20 @@ class WorkflowPanel(QtWidgets.QWidget):
             f"•  {o['label']} ({output_name(o, self.wf, state).replace('*', '<n>')})" for o in outs) if outs else "")
         self.run_btn.setEnabled(not probs)
         self.problem.setText(probs[0] if probs else "Ready to run.")
-        self.problem.setProperty("state", "problem" if probs else "ok")
+        from nosgui import theme  # late: theme pulls in the icon machinery
+        theme.set_prop(self.problem, "state", "problem" if probs else "ok")
         self.command.setPlainText(command_line(self.argv()))
-        n_in = sum(1 for i in self.wf["inputs"] for p in [self.files[i["key"]]]
-                   if (not p and i.get("required")) or (p and file_problem(i["label"], i["ext"], p)))
-        done = [n_in == 0, n_in == 0 and not probs, self.ran, self.result_box is not None and self.ran]
+        n_in = sum(1 for i in self.wf["inputs"] for p in [self.files[i["key"]]] if visible(self.wf, i, state)
+                   and ((not p and required(self.wf, i, state)) or (p and input_problem(i, p))))
+        done = [n_in == 0, n_in == 0 and not probs, self.ran and not self.failed, self.result_box is not None and self.ran]
         current = done.index(False) if False in done else None
-        texts = {"done": "Done", "current": "Now", "todo": ""}
+        texts = {"done": "Done", "current": "Now", "todo": "", "problem": "Failed"}
         for n, (head, badge, label, status, num, title) in enumerate(self.steps):
-            s = "done" if done[n] else "current" if n == current else "todo"
-            head.setProperty("state", s)
-            badge.setText("✓" if s == "done" else str(num))
-            badge.setStyleSheet({"done": "background: palette(highlight); color: palette(highlighted-text); border-radius: 13px;",
-                                 "current": "border: 2px solid palette(highlight); border-radius: 13px; font-weight: bold;",
-                                 "todo": "border: 1px solid palette(mid); color: palette(mid); border-radius: 13px;"}[s])
-            badge.setAccessibleName(f"Step {num}, {title}: {s}")
+            s = "problem" if n == 2 and self.failed else "done" if done[n] else "current" if n == current else "todo"
+            theme.set_prop(head, "state", s)
+            badge.setText("✓" if s == "done" else "!" if s == "problem" else str(num))
+            badge.setStyleSheet(BADGE[s])
+            badge.setAccessibleName(f"Step {num}, {title}: {'failed' if s == 'problem' else s}")
             status.setText(texts[s])
             label.setEnabled(s != "todo")
 

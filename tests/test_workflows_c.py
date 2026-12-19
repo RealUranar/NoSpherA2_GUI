@@ -29,7 +29,16 @@ def test_sub_options_follow_their_parent_and_groups_are_one_flag():
     assert a[a.index("-nrt_arrows") + 1] == "3"  # the parser reads a depth after it, whatever the wiki says
     r = panel("rgbi", W.EXAMPLES, {})
     assert r.argv()[r.argv().index("-rgbi_groups"):][:3] == ["-rgbi_groups", "0,4,5,7", "1,2,3,6"]
-    e = panel("eqc", W.EXAMPLES, {"frags": []})
+    e = panel("eqc", W.EXAMPLES, {})
+    assert e.argv()[e.argv().index("-eqc_frag"):][:7] == ["-eqc_frag", "0,2-4", "0", "2", "1,5-7", "0", "2"]
+    e.set_atom_labels(["C1", "C2", "H3", "H4", "H5", "H6", "H7", "H8"])
+    t = e.findChild(QtWidgets.QTableWidget, "option_frags")
+    assert t.item(0, 0).text() == "C1, H3, H4, H5"
+    t.selectRow(1)
+    e.findChild(QtWidgets.QPushButton, "pickButton").click()
+    e.add_picked_atom(2)  # H3 picked in the 3D view joins the second fragment
+    assert e.values["frags"][1]["atoms"] == [1, 5, 6, 7, 2] and e.chosen()["-eqc_frag"].startswith("0,2-4 0 2 1,2,5-7 ")
+    e.set_option("frags", [])
     assert "Fill in “Fragments”." in e.problems()
 
 
@@ -55,7 +64,7 @@ COMBOS = [
     ("ibo", {"what": "cubes", "orbitals": "all", "res": 0.5}),
     ("fba", {"acc": "1", "no_spin_eli": False}),
     ("eqc", {"cold": True}),
-    ("eqc", {"frags": [{"atoms": "0,2-4", "charge": "1", "mult": "1"}, {"atoms": "1,5-7", "charge": "-1", "mult": "1"}]}),
+    ("eqc", {"frags": [{"atoms": [0, 2, 3, 4], "charge": "1", "mult": "1"}, {"atoms": [1, 5, 6, 7], "charge": "-1", "mult": "1"}]}),
 ]
 
 

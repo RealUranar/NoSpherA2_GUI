@@ -17,10 +17,10 @@
      "missing": "Choose the reflection file (.hkl).",
      "needs": "The measured reflections the fit is pulled towards.",
      "help": "Only reflections with I/σ(I) at least 2 enter the fit (the settings can change this)."},
-    {"key": "settings", "label": "XCW settings", "flag": "-XCW_settings", "required": true,
+    {"key": "settings", "label": "XCW settings", "flag": "-XCW_settings", "required": true, "editor": "xcw",
      "ext": [".txt"],
-     "missing": "Make a settings file with “Edit settings…” below, or choose one.",
-     "needs": "Basis set, charge, multiplicity and the lambda steps. Make or change it with “Edit settings…”.",
+     "missing": "Make a settings file with “Edit…”, or choose one.",
+     "needs": "Basis set, charge, multiplicity and the lambda steps. Make or change it with “Edit…”.",
      "help": "A text file of keywords. The fit builds its own wavefunction from the basis set named in it, so no wavefunction file is needed."}
   ],
   "options": [
@@ -47,8 +47,8 @@
     {"pattern": "NoSpherA2.log", "kind": "log", "label": "Table of R1, goodness of fit and energy against lambda, in the run log"}
   ],
   "next": [
-    {"text": "Draw maps of a fitted wavefunction (choose the NA2_ file of the lambda you keep)", "workflow": "maps"},
-    {"text": "Bond critical points and charges of a fitted wavefunction", "workflow": "basins"}
+    {"text": "Draw maps of the last lambda step's wavefunction", "workflow": "maps", "carry": {"wfn": "output:wavefunction:NA2_*.wfn"}},
+    {"text": "Bond critical points and charges of the last lambda step", "workflow": "basins", "carry": {"wfn": "output:wavefunction:NA2_*.wfn"}}
   ],
   "example": {
     "folder": "p1_xcw",

@@ -17,11 +17,14 @@
   "options": [
     {"key": "frags", "label": "Fragments", "type": "rows", "flag": "-eqc_frag", "required": true,
      "columns": [
-       {"key": "atoms", "label": "Atoms, counted from 0"},
-       {"key": "charge", "label": "Charge"},
-       {"key": "mult", "label": "Spin multiplicity"}
+       {"key": "atoms", "label": "Atoms", "type": "atoms", "ranges": true,
+        "help": "Select the row, press Pick in 3D and click the fragment's atoms; or type their labels (C1, H3) or numbers counted from 1, a range like H3-H5 included. Every atom must be in exactly one fragment."},
+       {"key": "charge", "label": "Charge", "type": "int", "default": 0,
+        "help": "Splitting a C-C bond evenly gives two radicals with charge 0; splitting it into ions gives +1 and -1."},
+       {"key": "mult", "label": "Spin multiplicity", "type": "int", "default": 1,
+        "help": "1 for a closed shell, 2 for a radical (one unpaired electron)."}
      ],
-     "help": "One row per fragment; every atom must be in exactly one fragment. Atoms are counted from 0 in file order, one less than the number in the 3D view's labels (C1 is 0, H3 is 2); separate them with commas, ranges like 2-4 are allowed. Charge and multiplicity of each fragment: splitting a C-C bond evenly gives two radicals with charge 0 and multiplicity 2; splitting it into ions gives charges +1 and -1, both multiplicity 1."},
+     "help": "One row per fragment, with its charge and spin."},
     {"key": "method", "label": "Method (as in ORCA)", "type": "text", "flag": "-eqc_method", "default": "hf",
      "match": "[A-Za-z0-9_+()-]+", "placeholder": "hf",
      "help": "Must be the method the .gbw was computed with: hf, or the name of the functional (pbe0, b3lyp, ...). Hartree-Fock gives the reference numbers; DFT numbers compare only with other DFT numbers."},
@@ -42,7 +45,7 @@
   "example": {
     "folder": "eqc_ethane",
     "inputs": {"wfn": "ethane.gbw"},
-    "options": {"frags": [{"atoms": "0,2-4", "charge": "0", "mult": "2"}, {"atoms": "1,5-7", "charge": "0", "mult": "2"}]},
+    "options": {"frags": [{"atoms": [0, 2, 3, 4], "charge": "0", "mult": "2"}, {"atoms": [1, 5, 6, 7], "charge": "0", "mult": "2"}]},
     "test": "eqc_ethane"
   }
 }

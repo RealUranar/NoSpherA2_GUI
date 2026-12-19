@@ -42,11 +42,6 @@
     "folder": "epoxide",
     "inputs": {"wfn": "epoxide.gbw"},
     "options": {"what": "cubes", "orbitals": "C2:C5", "res": 0.5},
-    "test": "cube_MO",
-    "differs": {
-      "-MO": "tests.toml has no IBO case; cube_MO draws one canonical orbital of the same file on the same grid",
-      "-ibo_cube": "draws the C2-C5 bond orbital instead",
-      "-radius": "2.0 is NoSpherA2's default, and the panel leaves defaults out of the command"
-    }
+    "verified": "No tests.toml case covers IBOs; the example and the orbital list in tests/test_workflows_c.py run through the library and make the declared outputs (no reference values compared)."
   }
 }

@@ -139,7 +139,7 @@ def test_workflow_flags_lists_every_flag():
 # ---- examples reproduce tests.toml ----------------------------------------------------------
 
 @pytest.mark.skipif(not TOML.exists(), reason=f"no {TOML}")
-@pytest.mark.parametrize("wid", sorted(DEFS))
+@pytest.mark.parametrize("wid", sorted(w for w, d in DEFS.items() if "test" in d["example"]))
 def test_example_reproduces_its_tests_toml_case(wid):
     d = DEFS[wid]
     case = tomllib.loads(TOML.read_text(encoding="utf-8"))[d["example"]["test"]]
@@ -152,6 +152,24 @@ def test_example_reproduces_its_tests_toml_case(wid):
     assert all((f in ours) != (f in theirs) or ours[f] != theirs[f] for f in differs), "a 'differs' entry that does not differ"
     drop = lambda m: {k: v for k, v in m.items() if k not in differs}
     assert drop(ours) == drop(theirs)
+
+
+@pytest.mark.parametrize("wid", sorted(w for w, d in DEFS.items() if "test" not in d["example"]))
+def test_example_without_a_tests_toml_case_says_how_it_was_verified(wid):
+    ex = DEFS[wid]["example"]
+    assert len(ex["verified"]) > 20 and "differs" not in ex
+    p = W.WorkflowPanel(DEFS[wid])
+    p.load_example(W.EXAMPLES)
+    assert p.problems() == [] and p.cwd() == (W.EXAMPLES / ex["folder"]).resolve()
+
+
+def test_example_needs_a_case_or_a_statement():
+    d = copy.deepcopy(DEFS["basins"])
+    d["example"].pop("test")
+    with pytest.raises(W.WorkflowError, match="either 'test'"):
+        W.validate(d, "basins.json")
+    d["example"]["verified"] = "Checked by hand against AIMAll."
+    W.validate(d, "basins.json")
 
 
 # ---- problems -------------------------------------------------------------------------------
@@ -263,11 +281,46 @@ def test_atoms_picked_in_3d_and_typed(toy):
     p.add_picked_atom(4)
     assert p.values["atoms"] == [0, 4] and p.chosen()["-group"] == "1,5"
     edit = p.findChild(QtWidgets.QLineEdit, "option_atoms")
-    assert edit.text() == "1,5"
+    assert edit.text() == "1, 5"  # shown counted from 1, like the labels, whatever the flag's base
     edit.setText("2, x")
-    assert "“Atoms”: x is not an atom number (numbers start at 1)." in p.problems()
+    assert "“Atoms”: x is not an atom (type labels like C1, or numbers counted from 1)." in p.problems()
     edit.setText("2 3")
     assert p.chosen()["-group"] == "2,3" and p.problems() == []
+
+
+def test_atoms_show_labels_and_emit_the_flags_numbering(toy):
+    p, _ = toy
+    p.set_atom_labels(["O1", "C2", "C3", "H4", "H5"])
+    edit = p.findChild(QtWidgets.QLineEdit, "option_atoms")
+    p.add_picked_atom(0)
+    p.add_picked_atom(2)
+    assert edit.text() == "O1, C3" and p.chosen()["-group"] == "1,3"  # base 1
+    edit.setText("c2, 4")
+    assert p.values["atoms"] == [1, 3]
+    edit.setText("C1")  # atom 1 is an oxygen
+    assert "“Atoms”: C1 is not an atom" in p.problems()[0]
+    edit.setText("C2-H4")
+    assert p.values["atoms"] == [1, 2, 3]
+    p.set_atom_labels([])
+    assert edit.text() == "2, 3, 4"
+
+
+def test_atoms_max_ranges_and_templates(tmp_path):
+    d = W.validate({**copy.deepcopy(TOY), "options": [
+        {"key": "one", "label": "One", "type": "atoms", "flag": "-hirsh", "max": 1},
+        {"key": "two", "label": "Two", "type": "atoms", "ranges": True},
+        {"key": "s", "label": "S", "type": "choice", "emit_default": True, "choices": [
+            {"value": "a", "label": "A", "flags": {"-calc_dens_1D": "{two} 100"}}]}], "outputs": []})
+    p = W.WorkflowPanel(d)
+    p.set_input("wfn", tmp_path / "a.gbw")
+    p._pick("one")
+    p.add_picked_atom(3)
+    p.add_picked_atom(5)  # one atom at most: the new pick replaces the old
+    assert p.values["one"] == [5] and p.chosen()["-hirsh"] == "5"
+    p.findChild(QtWidgets.QLineEdit, "option_one").setText("1 2")
+    assert "“One”: pick at most 1 atom." in p.problems()
+    p.set_option("two", [0, 2, 3, 4, 7, 8])
+    assert p.chosen()["-calc_dens_1D"] == "0,2-4,7,8 100"  # runs of three or more as ranges
 
 
 def test_repeat_repeats_the_flag(toy):
@@ -288,6 +341,44 @@ def test_rows_fill_the_main_flag_and_per_column_flags(toy):
     assert p.findChild(QtWidgets.QTableWidget, "option_frag").rowCount() == 2
     p.findChild(QtWidgets.QPushButton, "addRowButton").click()
     assert "Fill in every cell of “Fragments”, or remove the empty row." in p.problems()
+
+
+ROWS = {**TOY, "outputs": [], "options": [
+    {"key": "frag", "label": "Fragments", "type": "rows", "flag": "-eqc_frag", "columns": [
+        {"key": "atoms", "label": "Atoms", "type": "atoms", "ranges": True, "help": "Atoms of the fragment."},
+        {"key": "charge", "label": "Charge", "type": "int", "default": 0},
+        {"key": "ecp", "label": "ECP", "type": "choice", "choices": [{"value": "0", "label": "None"}, {"value": "2", "label": "xTB"}]},
+        {"key": "wfn", "label": "File", "type": "file", "flag": "-mtc_mult"}]}]}
+
+
+def test_rows_columns_have_types_defaults_help_and_grow(tmp_path):
+    (tmp_path / "f.gbw").write_text("x")
+    p = W.WorkflowPanel(W.validate(copy.deepcopy(ROWS)))
+    p.set_input("wfn", tmp_path / "f.gbw")
+    t = p.findChild(QtWidgets.QTableWidget, "option_frag")
+    add = p.findChild(QtWidgets.QPushButton, "addRowButton")
+    assert add.accessibleName() == "Add a row to Fragments"
+    assert p.findChild(QtWidgets.QPushButton, "removeRowButton").accessibleName() == "Remove the selected row from Fragments"
+    assert t.horizontalHeaderItem(0).toolTip() == "Atoms of the fragment."
+    h0 = t.height()
+    for _ in range(4):
+        add.click()
+    assert t.height() > h0 and p.values["frag"][0] == {"atoms": [], "charge": "0", "ecp": "0", "wfn": ""}
+    p.set_option("frag", [{"atoms": [0, 1, 2], "charge": "x", "ecp": "2", "wfn": str(tmp_path / "f.gbw")}])
+    assert "“Fragments”, row 1: “Charge” must be a whole number, not x." in p.problems()
+    t.cellWidget(0, 2).setCurrentIndex(0)
+    t.item(0, 1).setText("-1")
+    assert p.chosen() == {"-wfn": "f.gbw", "-eqc_frag": "0-2 -1 0", "-mtc_mult": "f.gbw"}
+    p.set_atom_labels(["C1", "C2", "C3", "H4"])
+    assert t.item(0, 0).text() == "C1, C2, C3"
+    t.selectRow(0)
+    asked = []
+    p.pickRequested.connect(asked.append)
+    p.findChild(QtWidgets.QPushButton, "pickButton").click()
+    p.add_picked_atom(3)
+    assert asked == ["frag"] and p.values["frag"][0]["atoms"] == [0, 1, 2, 3]
+    t.item(0, 0).setText("C1, Q9")
+    assert "“Fragments”: Q9 is not an atom" in p.problems()[0]
 
 
 def test_positional_templates_drop_default_tails(tmp_path):
@@ -339,6 +430,144 @@ def test_run_emits_the_job_and_shows_the_command(toy):
     assert jobs == [{"workflow": "toy", "argv": p.argv(), "cwd": tmp.resolve(), "title": "Toy"}]
     assert "a.gbw" in p.findChild(QtWidgets.QPlainTextEdit, "commandText").toPlainText()
     assert "Density (a_rho.cube)" in p.findChild(QtWidgets.QLabel, "produceLabel").text()
+
+
+# ---- conditions, folders, editors, carry ---------------------------------------------------------
+
+MODES = {**TOY, "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "ext": [".gbw", ".cube", ".cubeb"], "required": {"mode": "wfn"},
+     "show_if": {"mode": ["wfn", "bin"]}, "editor": "xcw"},
+    {"key": "xyz", "label": "Molecule", "ext": [".xyz"], "required": True, "show_if": {"mode": "xyz"}},
+    {"key": "model", "label": "Model folder", "kind": "folder", "flag": "-SALTED", "show_if": {"mode": "xyz"}}],
+    "options": [
+        {"key": "mode", "label": "Mode", "type": "choice", "emit_default": True, "choices": [
+            {"value": "wfn", "label": "From the wavefunction", "flags": {"-rdg": "{wfn} [{coef}]"}},
+            {"value": "xyz", "label": "Quick", "flags": {"-promol_nci": "{xyz}"}},
+            {"value": "bin", "label": "To binary", "flags": {"-cube_convert": "{wfn}"}, "show_if": {"wfn": {"ext": [".cube"]}}}]},
+        {"key": "coef", "label": "Coefficients", "type": "file", "ext": [".npy"]}],
+    "requires": [{"any": ["model"], "message": "Choose the model folder."}],
+    "outputs": [{"pattern": "{wfn.stem}.cubeb", "kind": "cube", "label": "Binary", "show_if": {"wfn": {"ext": [".cube"]}}},
+                {"pattern": "{wfn.stem}_rdg.cube", "kind": "cube", "label": "RDG", "show_if": {"mode": "wfn"}}],
+    "next": [{"text": "Go on", "workflow": "maps", "carry": {"a": "output:cube", "b": "output:cube:last", "c": "output:cube:x_*.cube"}}]}
+
+
+@pytest.fixture
+def modes(tmp_path):
+    for n in ("a.gbw", "m.xyz", "c.npy", "r.cube", "r.cubeb"):
+        (tmp_path / n).write_text("x")
+    (tmp_path / "model").mkdir()
+    return W.WorkflowPanel(W.validate(copy.deepcopy(MODES))), tmp_path
+
+
+def test_file_option_without_flag_feeds_its_template(modes):
+    p, tmp = modes
+    p.set_input("wfn", tmp / "a.gbw")
+    p.set_option("coef", str(tmp / "c.npy"))  # used to raise KeyError
+    assert p.chosen() == {"-rdg": "a.gbw c.npy"}
+
+
+def test_inputs_follow_the_chosen_mode(modes):
+    p, tmp = modes
+    assert p.problems() == ["Choose the wavefunction file first."]
+    assert not p.slots["xyz"].isVisibleTo(p) and p.slots["wfn"].isVisibleTo(p)
+    p.set_input("wfn", tmp / "a.gbw")
+    p.set_option("mode", "xyz")
+    # the wavefunction is hidden now: not emitted, not the working folder, not asked for; the requirement counts now
+    assert p.problems() == ["Choose the molecule file first.", "Choose the model folder."]
+    assert p.cwd() is None and "-rdg" not in p.chosen()
+    p.set_input("xyz", tmp / "m.xyz")
+    p.set_input("model", tmp / "nothing")
+    assert p.problems() == ["The folder nothing for “Model folder” does not exist (any more)."]
+    assert p.drop_files([str(tmp / "model")]) == {"model": str(tmp / "model")}
+    assert p.problems() == [] and p.chosen() == {"-SALTED": "model", "-promol_nci": "m.xyz"}
+
+
+def test_run_needs_a_working_folder_when_no_input_gives_one(tmp_path):
+    d = W.validate({**copy.deepcopy(TOY), "inputs": [{"key": "cif", "label": "CIF", "ext": [".cif"], "flag": "-cif"}],
+                    "options": [], "outputs": [], "next": []})
+    p = W.WorkflowPanel(d)
+    assert p.problems() == ["Choose a working folder under Advanced settings: no input file says where to run."]
+    assert not p.run_btn.isEnabled()
+    p.folder.setText(str(tmp_path))
+    assert p.problems() == [] and p.cwd() == tmp_path
+
+
+def test_choices_and_outputs_can_test_a_file_extension(modes):
+    p, tmp = modes
+    p.set_input("wfn", tmp / "r.cubeb")
+    p.set_option("mode", "bin")
+    assert p.problems() == ["“To binary” needs a .cube file as “Wavefunction”."] and "-cube_convert" not in p.chosen()
+    p.set_input("wfn", tmp / "r.cube")
+    assert p.chosen() == {"-cube_convert": "r.cube"}
+    assert [o["label"] for o in W.expected_outputs(p.wf, p.state())] == ["Binary"]
+
+
+def test_editor_button_asks_the_host(modes):
+    p, _ = modes
+    edit = p.findChild(QtWidgets.QPushButton, "editButton")
+    assert not edit.isVisibleTo(p)  # nobody listens yet
+    got = []
+    p.editRequested.connect(lambda k, e: got.append((k, e)))
+    p._changed()
+    assert edit.isVisibleTo(p)
+    edit.click()
+    assert got == [("wfn", "xcw")]
+
+
+def test_carry_picks_first_last_or_by_pattern(modes):
+    p, tmp = modes
+    outs = [{"kind": "cube", "path": str(tmp / n)} for n in ("x_0003.cube", "x_0001.cube", "x_0002.cube", "y.cube")]
+    p.show_results(outs, True, "Took 0 s.")
+    assert p.carry(p.wf["next"][0]) == {"a": str(tmp / "x_0003.cube"), "b": str(tmp / "y.cube"), "c": str(tmp / "x_0003.cube")}
+    assert "Took under a second." in p.findChild(QtWidgets.QLabel, "resultStatus").text()
+
+
+def test_example_files_and_rows_are_found_in_the_example_folder():
+    p = W.WorkflowPanel(DEFS["tsc_disorder"])
+    p.load_example(W.EXAMPLES)
+    folder = W.EXAMPLES / "disorder_zp2"
+    assert {r["wfn"] for r in p.values["frag"]} == {str(folder / "ZP2_part1.gbw"), str(folder / "ZP2_part2.gbw")}
+    assert p.chosen()["-mtc"] == "ZP2_part1.gbw 0.1 ZP2_part2.gbw 0.2"
+
+
+# ---- host hooks -----------------------------------------------------------------------------------
+
+def test_example_root_and_signal_for_the_host(tmp_path):
+    shutil.copytree(W.EXAMPLES / "epoxide", tmp_path / "epoxide")
+    p = W.WorkflowPanel(DEFS["basins"], examples_root=tmp_path)
+    asked = []
+    p.exampleRequested.connect(lambda: asked.append(1))
+    p.findChild(QtWidgets.QPushButton, "exampleButton").click()
+    assert asked == [1] and p.cwd() == (tmp_path / "epoxide").resolve()
+    p.set_examples_root(None)
+    p.findChild(QtWidgets.QPushButton, "exampleButton").click()
+    assert p.cwd() != (tmp_path / "epoxide").resolve()  # a fresh temporary copy
+
+
+def test_host_can_block_run_and_ready_is_not_a_problem(toy):
+    p, _ = toy
+    label = p.findChild(QtWidgets.QLabel, "problemLabel")
+    assert label.text() == "Ready to run." and label.property("state") == "ok"
+    p.set_blocked("The NoSpherA2 library was not found.")
+    assert not p.run_btn.isEnabled() and label.text() == "The NoSpherA2 library was not found."
+    assert label.property("state") == "problem"
+    p.set_blocked(None)
+    assert p.run_btn.isEnabled()
+
+
+def test_failed_run_marks_run_failed_and_offers_the_log(toy):
+    p, _ = toy
+    logs = []
+    p.logRequested.connect(lambda: logs.append(1))
+    p.run_btn.click()
+    p.show_results([], False, "Wavefunction does not exist.")
+    head, badge, _, status, *_ = p.steps[2]
+    assert head.property("state") == "problem" and badge.text() == "!" and status.text() == "Failed"
+    assert p.run_btn.isEnabled()
+    p.findChild(QtWidgets.QPushButton, "logButton").click()
+    assert logs == [1]
+    p.show_results([], True, "Took 3 s.")
+    assert p.steps[2][0].property("state") == "done"
 
 
 # ---- end to end through the library ----------------------------------------------------------

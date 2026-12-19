@@ -16,9 +16,9 @@
   "options": [
     {"key": "hdef", "label": "Deformation of every atom", "type": "bool", "flag": "-HDEF",
      "help": "One map per atom: its Hirshfeld density minus the free spherical atom. Positive regions gained electrons through bonding, negative ones lost them. Many files for a large molecule."},
-    {"key": "atom", "label": "Density of one atom", "type": "atoms", "flag": "-hirsh", "base": 0,
+    {"key": "atom", "label": "Density of one atom", "type": "atoms", "flag": "-hirsh", "base": 0, "max": 1,
      "placeholder": "Pick one atom in 3D",
-     "help": "The Hirshfeld density of this atom: its share of the molecule's density. Pick one atom in the 3D view; the box shows its number counted from 0 in file order, so C1 is 0. Only the first atom is used."},
+     "help": "The Hirshfeld density of this atom: its share of the molecule's density. Pick the atom in the 3D view (a new pick replaces it), or type its label (C1)."},
     {"key": "res", "label": "Grid spacing", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.01, "max": 1.0, "step": 0.05, "unit": "Å",
      "help": "Distance between grid points. 0.1 Å gives smooth maps; 0.3-0.5 Å is quick for a first look. Halving it makes the files 8 times larger."},
     {"key": "radius", "label": "Margin around the molecule", "type": "float", "flag": "-radius", "default": 2.0, "min": 0.5, "max": 30.0, "step": 0.5, "unit": "Å",

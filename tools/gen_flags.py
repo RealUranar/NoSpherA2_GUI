@@ -10,6 +10,8 @@ OUT = Path(__file__).resolve().parents[1] / "src" / "nosgui" / "flags.json"
 
 NBO_PARENTS = {"-nbo", "-nbo_external", "-nbo_native", "-nbo_parse", "-convert_to_47"}
 PARSER = "Src/core/options_parse.cpp"
+# the wiki row contradicts the parser (nbo.h: nrt_max_arrows = 2, read as a number after the flag)
+OVERRIDE = {"-nrt_arrows": {"syntax": "<depth>", "default": "2"}}
 BLANK = {"aliases": [], "syntax": "", "nargs": "?", "default": "", "one_shot": False,
          "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.", "section": "12. Undocumented"}
 
@@ -73,6 +75,13 @@ def parser_literals():
     return set(parser_branches()) | nbo_suboptions() | set(re.findall(r'temp == "(-+[A-Za-z]\w*)"', loop))
 
 
+def nbo_arity():
+    """{flag: "0"|"1"} for the NBO handlers' `arguments[j] == "-x"` branches: does the branch read the next token?"""
+    src = (REPO / PARSER).read_text(encoding="utf-8")
+    return {m[1]: "1" if "arguments[j + 1]" in m[2] else "0"
+            for m in re.finditer(r'arguments\[j\] == "(-\w+)"\)\s*\{?([^;]*;)', src)}
+
+
 def grid_presets():
     """Analyses that set resolution/radius to their own numbers where they are read: a -resolution or
     -radius must come after them (Troubleshooting.md, under the "Flag order matters" table)."""
@@ -96,8 +105,11 @@ def build():
         flags[name] = {"flag": name, **BLANK}
     for name in one_shot():
         flags[next(k for k, f in flags.items() if name == k or name in map(norm, f["aliases"]))]["one_shot"] = True
-    subs, grid = nbo_suboptions(), grid_presets()
+    subs, grid, arity = nbo_suboptions(), grid_presets(), nbo_arity()
     for k, f in flags.items():
+        if k in subs and k in arity:
+            f["nargs"] = arity[k]  # the parser, where it can be seen, wins over the wiki
+        f.update(OVERRIDE.get(k, {}))
         f["nbo_sub"] = k in subs
         f["sets_grid"] = k in grid
     return list(flags.values())

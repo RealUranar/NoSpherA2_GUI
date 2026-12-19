@@ -55,17 +55,45 @@ def test_commands_put_what_the_parser_reads_first_before_the_one_shot(tmp_path):
     c = panel("convert_wfn", tmp_path, inputs={"wfn2": "DFT.gbw"}, make="combine", mos1=["5", "6"], mos2=["7"])
     assert "DFT.gbw is a .gbw file" in c.problems()[0]  # the second fragment takes .wfn only
     assert c.argv() == ["-cmos1", "5", "-cmos1", "6", "-cmos2", "7", "-combine_mos", "DFT.gbw", "DFT.gbw"]
-    q = panel("cube_tools", tmp_path, inputs={"cube": "", "wfn": "x"}, task="line")
+    q = panel("cube_tools", tmp_path, inputs={"cube": "", "wfn": "x"}, task="line", atom1=[0], atom2=[1])
     assert "-wfn" in q.chosen() and q.chosen()["-calc_dens_1D"] == "0 1 1000 2"  # the parser reads all four, always
     assert q.argv()[-5:] == ["-calc_dens_1D", "0", "1", "1000", "2"] and q.argv().index("-ri_fit") < q.argv().index("-calc_dens_1D")
     i = panel("interaction_energy", tmp_path, inputs={"job": "", "a": "epoxide.gbw", "b": "epoxide_b.xyz"}, mode="pair")
     assert i.chosen()["-interaction_energy"] == "epoxide.gbw epoxide_b.xyz"
-    i.set_input("coef_a", tmp_path / "epoxide_pairs/epoxide.npy")
-    i.set_input("coef_b", tmp_path / "epoxide_pairs/epoxide.npy")
+    i.set_option("coef_a", str(tmp_path / "epoxide_pairs/epoxide.npy"))
+    i.set_option("coef_b", str(tmp_path / "epoxide_pairs/epoxide.npy"))
     assert i.chosen()["-interaction_energy"] == "epoxide.gbw epoxide.npy epoxide_b.xyz epoxide.npy"
     i.set_option("exchange", "pbe")
     i.set_option("repulsion", "overlap")  # the exchange functional is only read by the density-based model
     assert i.chosen()["-repulsion_overlap"] == "0.1" and "-repulsion_exchange" not in i.chosen()
+
+
+def test_inputs_follow_the_task(tmp_path):
+    c = panel("cube_tools", tmp_path, task="binary")
+    assert c.problems() == [] and not c.slots["wfn"].isVisibleTo(c)
+    (tmp_path / "sucrose_residual/sucrose_diff.cubeb").write_text("x")
+    c.set_input("cube", tmp_path / "sucrose_residual/sucrose_diff.cubeb")  # a binary cube cannot go to binary
+    assert c.problems() == ["“Text cube to binary (.cubeb)” needs a .cube file as “Cube file”."]
+    c.set_option("task", "line")
+    assert c.problems() == ["Choose the wavefunction file.", "Fill in “First atom”.", "Fill in “Second atom”."]
+    i = panel("interaction_energy", tmp_path, mode="pair")
+    assert i.problems() == ["Choose the first molecule.", "Choose the second molecule."]
+    w = panel("convert_wfn", tmp_path)
+    assert not w.slots["wfn2"].isVisibleTo(w)
+    w.set_option("make", "combine")
+    assert "Choose the second fragment's .wfn." in w.problems()
+
+
+def test_xcw_carries_the_last_lambda_and_asks_for_its_editor(tmp_path):
+    p = panel("xcw", tmp_path)
+    got = []
+    p.editRequested.connect(lambda k, e: got.append((k, e)))
+    p._changed()
+    p.findChild(QtWidgets.QPushButton, "editButton").click()
+    assert got == [("settings", "xcw")]
+    outs = [{"kind": "wavefunction", "path": str(tmp_path / f"NA2_{n:07d}.{x}")} for n in (0, 10000, 2000) for x in ("wfn", "fchk")]
+    p.show_results(outs, True, "")
+    assert p.carry(p.wf["next"][0]) == {"wfn": str(tmp_path / "NA2_0010000.wfn")}
 
 
 @needs_dll
@@ -97,7 +125,7 @@ def test_cube_round_trip_grid_points_and_line(tmp_path):
     run(panel("cube_tools", tmp_path, inputs={"cube": "", "wfn": "epoxide.gbw"}, task="points", points="points.txt"))
     rho = [float(x) for x in (g.cwd() / "points.txt.rho").read_text().split()]
     assert rho[0] > 100 and 0.01 < rho[1] < 10  # bohr in, e/bohr^3 out
-    run(panel("cube_tools", tmp_path, inputs={"cube": "", "wfn": "epoxide.gbw"}, task="line", atom1=0, atom2=4, npoints=200))
+    run(panel("cube_tools", tmp_path, inputs={"cube": "", "wfn": "epoxide.gbw"}, task="line", atom1=[0], atom2=[4], npoints=200))
     assert (g.cwd() / "WFN_density_O0_C4.dat").is_file()
 
 
@@ -116,8 +144,9 @@ def test_two_molecules_from_coefficients_match_the_same_pair_in_the_crystal(tmp_
     row = next(l.split() for l in table.splitlines() if " x-1,y,z -1 0 0 " in l)
     lattice = next(l.split() for l in table.splitlines() if l.startswith("# lattice 12"))
     assert -60 < float(lattice[-1]) < -20  # kJ/mol per molecule
-    p = panel("interaction_energy", tmp_path, inputs={"job": "", "a": "epoxide.gbw", "b": "epoxide_b.xyz", "coef_a": "epoxide.npy",
-                                                     "coef_b": "epoxide.npy"}, mode="pair")
+    npy = str(tmp_path / "epoxide_pairs/epoxide.npy")
+    p = panel("interaction_energy", tmp_path, inputs={"job": "", "a": "epoxide.gbw", "b": "epoxide_b.xyz"}, mode="pair",
+              coef_a=npy, coef_b=npy)
     log = run(p)
     total = next(float(l.split()[1]) for l in log.splitlines() if l.strip().startswith("total "))
     assert total * 2625.4996 == pytest.approx(float(row[-1]), abs=0.01)  # Eh -> kJ/mol, the table's 3 decimals

@@ -7,17 +7,20 @@
   "order": 23,
   "icon": "isosurface",
   "inputs": [
-    {"key": "wfn", "label": "Wavefunction", "structure": true,
+    {"key": "wfn", "label": "Wavefunction", "structure": true, "required": true, "show_if": {"method": "wfn"},
      "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn"],
-     "needs": "For the method “From the wavefunction”. With orbitals: .gbw, .fchk, .wfx, .wfn or .molden.",
+     "missing": "Choose a wavefunction file, or switch the method under Settings to the quick one from two .xyz files.",
+     "needs": "With orbitals: .gbw, .fchk, .wfx, .wfn or .molden. For a quick estimate from two .xyz files, choose that method under Settings.",
      "help": "The calculation whose density is analysed. It can hold one molecule or a whole cluster; the cubes are written next to it."},
-    {"key": "unit", "label": "First molecule (.xyz)", "structure": true,
+    {"key": "unit", "label": "First molecule (.xyz)", "structure": true, "required": true, "show_if": {"method": "promol"},
      "ext": [".xyz"],
-     "needs": "For the quick method: the atoms of the first molecule.",
+     "missing": "Choose the first molecule (.xyz).",
+     "needs": "The atoms of the first molecule.",
      "help": "Usually the molecule you are interested in, at its crystal position. Olex2 exports it as asu.xyz."},
-    {"key": "surround", "label": "Second molecule or surroundings (.xyz)",
+    {"key": "surround", "label": "Second molecule or surroundings (.xyz)", "required": true, "show_if": {"method": "promol"},
      "ext": [".xyz"],
-     "needs": "For the quick method: the atoms it interacts with.",
+     "missing": "Choose the second molecule or the surroundings (.xyz).",
+     "needs": "The atoms it interacts with.",
      "help": "A neighbour, a guest, or the whole shell of surrounding molecules. Only interactions between the two files are shown, not those inside one of them."}
   ],
   "options": [
@@ -40,9 +43,6 @@
     {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
      "min_text": "All",
      "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
-  ],
-  "requires": [
-    {"any": ["wfn", "unit"], "message": "Choose a wavefunction, or the two .xyz files for the quick method."}
   ],
   "outputs": [
     {"pattern": "{wfn.stem}_rdg.cube", "kind": "cube", "label": "Reduced density gradient", "show_if": {"method": "wfn"}},
