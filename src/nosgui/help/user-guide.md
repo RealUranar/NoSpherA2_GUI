@@ -207,12 +207,13 @@ a row centres the view on the point.
 
 **QTAIM atoms**: electrons, charge and volume of each atom; the **localisation index** (electrons that stay on the
 atom) and the **delocalisation index** (half the electrons it shares). **Colour atoms by QTAIM charge** colours the
-molecule. **Delocalisation**: δ(A,B), the electron pairs two atoms share (about 1 for a single bond, 2 for a double
-bond), as a matrix and a list. **ELI-D basins** (Kohout's electron localisability): electrons in each core, bond and
+molecule. **Delocalisation** (only when NoSpherA2 writes `<name>.basins.json`; from the logs of the bundled library the
+QTAIM atoms table gives the indices per atom): δ(A,B), the electron pairs two atoms share (about 1 for a single bond, 2 for a double bond), as a
+matrix and a list. **ELI-D basins** (Kohout's electron localisability): electrons in each core, bond and
 lone pair, about 2 for a single bond or lone pair; select a basin to see which atoms and orbitals its electrons come
 from.
 
-![The delocalisation indices](user-guide/delocalisation.png)
+![QTAIM atoms: charges, localisation and delocalisation indices](user-guide/delocalisation.png)
 
 ### Natural bond orbitals
 
@@ -335,7 +336,7 @@ All keys and mouse actions:
 | Shift+H | Show only selected atoms |
 | Ctrl+Shift+H | Show all atoms |
 | K | Clip surfaces |
-| Ctrl+Shift+S | Save image… |
+| Ctrl+Shift+S | Export image… |
 | Ctrl+Shift+C | Copy image |
 | 1 | Ball and stick |
 | 2 | Sticks |

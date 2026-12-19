@@ -10,7 +10,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 HELP = Path(__file__).with_name("help")
-DOCS = Path(__file__).resolve().parents[2] / "docs"  # the guide's screenshots, in a development copy
+GUIDE_DIR = Path(__file__).resolve().parent / "help"  # user-guide.md and its screenshots (user-guide/*.png)
 CHAPTERS = [  # (heading on the contents page, general pages under it)
     ("Start here", ["overview", "which-task", "user-guide"]),
     ("Working with the program", ["files", "presets", "queue", "results", "viewer", "measuring", "crystal", "figures",
@@ -280,8 +280,7 @@ class HelpPane(QtWidgets.QWidget):
         self.hits.setAccessibleName("Search results")
         self.text = QtWidgets.QTextBrowser(openLinks=False, objectName="helpText")
         self.text.setAccessibleName("Help page")
-        if (DOCS / "user-guide").is_dir():
-            self.text.setSearchPaths([str(DOCS)])
+        self.text.setSearchPaths([str(GUIDE_DIR)])
         top = QtWidgets.QHBoxLayout()
         for w in (self.back, self.home):
             top.addWidget(w)

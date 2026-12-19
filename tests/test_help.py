@@ -200,6 +200,7 @@ def test_make_guide_lists_exactly_the_guides_pictures():
     assert len(names) == len(set(names)) and sorted(used) == sorted(names)
     assert set(G.PREPARE) == set(names)
     assert G.GUIDE.read_text(encoding="utf-8") == G.PACKAGED.read_text(encoding="utf-8")
+    assert sorted(p.stem for p in (G.PACKAGED.parent / "user-guide").glob("*.png")) == sorted(names)  # in the package
 
 
 def test_make_guide_state_machine_offscreen(tmp_path):

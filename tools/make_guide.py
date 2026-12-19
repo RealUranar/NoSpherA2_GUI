@@ -31,7 +31,7 @@ The screenshots, as the guide uses them (docs/user-guide/<name>.png):
 | failure | A failed job: the red banner with Show details and What does this mean? |
 | tsc-result | Form factors for a refinement: the table summary under Results |
 | basins-result | Critical points (molecule drawn thin) and the critical-point table |
-| delocalisation | The basins result switched to its Delocalisation part (matrix and pair table) |
+| delocalisation | The basins result switched to its QTAIM atoms part (charges, localisation and delocalisation indices) |
 | nbo-result | NBO result: natural charges and the orbital tables |
 | charges-result | MBIS charges with atomic dipole arrows and atoms coloured by charge |
 | rgbi-result | Roby-Gould bond indices of NH3BH3, atoms and groups |
@@ -82,6 +82,10 @@ def write_text(shortcuts):
         md = re.sub(rf"(<!-- {marker} -->\n).*?(<!-- /{marker} -->)", lambda m: m.group(1) + text + m.group(2), md, flags=re.S)
     GUIDE.write_text(md, encoding="utf-8", newline="\n")
     PACKAGED.write_text(md, encoding="utf-8", newline="\n")
+    pics = PACKAGED.parent / "user-guide"  # the package's copy of the screenshots (Help shows them from there)
+    pics.mkdir(exist_ok=True)
+    for png in IMAGES.glob("*.png"):
+        shutil.copy2(png, pics / png.name)
 
 
 def alive(pid):
@@ -154,10 +158,19 @@ class Guide:
     # -- driving
     def hide_results(self):
         m = self.m
+        self.settle(1)  # big cubes are read in threads and drawn when read
         for j in m.queue.jobs:
             for o in j["outputs"]:
                 if m.key(o) in m.scene.keys():
                     m.display(o, False)
+        for k in m.scene.keys():  # anything drawn under another key (a surface coloured by a cube)
+            m.scene.set_visible(k, False)
+
+    def structure_ready(self):
+        """Until the structure being read is drawn (a grab taken earlier shows an empty 3D view)."""
+        self.wait_for(lambda: self.m.scene.structure is not None and not self.m.reading, "the structure in 3D")
+        self.m.scene.reset_view()  # another molecule was framed before
+        self.settle(0.5)
 
     def run_example(self, wid, options=None):
         """The task with its example (and options) run once; later calls show the panel again."""
@@ -202,6 +215,9 @@ class Guide:
         m.banner.hide()
         m.side.setCurrentIndex(0)
         m.scene.set_mode("select")
+        m.a_labels.setChecked(False)  # the measure picture turns them on
+        m.scene.clear_measurements()
+        m.show_bottom(0)  # not the Results page of the picture before
 
     # -- the picture
     def scene_image(self):
@@ -303,16 +319,16 @@ def _window(g):
 def _queue(g):
     m = g.m
     g.hide_results()
-    for wid, opts in (("maps", {"res": 0.1}), ("esp_surface", {}), ("fukui", {})):
+    for wid, opts in (("maps", {"maps": ["rho", "esp"], "res": 0.06}), ("esp_surface", {}), ("fukui", {})):
         p = m.show_workflow(wid, example=True)
         for k, v in opts.items():
             p.set_option(k, v)
         p.run_btn.click()
-    m.show_bottom(1)
-    g.settle(1.5)  # the next reset() waits for the three
+    m.show_bottom(1)  # shot while the first still runs; the next reset() waits for the three
 
 
 def _help(g):
+    g.hide_results()  # what the queue picture's jobs drew
     g.m.show_workflow("maps", example=True)
     g.m.show_help("maps", "grid-spacing")
 
@@ -323,12 +339,14 @@ def _failure(g):
          "ended": time.time(), "outputs": [], "code": 1, "cwd": Path(tempfile.gettempdir()), "argv": [],
          "error": "0 asym atoms is imposible! something is wrong with reading the CIF!"}
     m.show_workflow("tsc_hkl", example=True)
+    g.structure_ready()
     m._job_finished(j)
 
 
 def _view(wid, segment=None, options=None, boxes=()):
     def prepare(g):
         g.run_example(wid, options)
+        g.structure_ready()
         g.m.show_bottom(2)
         if segment:
             g.segment(segment)
@@ -351,6 +369,9 @@ def _crystal(g, mode="packing", style="ball-stick"):
     m.scene.reset_view()
     m.side.setCurrentIndex(1)
     g.settle(2)
+    if mode == "molecules":  # one molecule in its cell: frame the molecule, not the cell (after the redraw)
+        m.scene.pl.set_focus(m.scene.structure.xyz.mean(axis=0))
+        m.scene.pl.camera.zoom(2.5)
 
 
 def _measure(g):
@@ -367,6 +388,7 @@ def _occ(g):
 
 
 def _occ_result(g):
+    from PySide6 import QtWidgets
     m = g.m
     occ = m.show_workflow("occ")
     if occ is None:
@@ -381,6 +403,9 @@ def _occ_result(g):
         occ.run_btn.click()
         g.wait_jobs("the OCC quick look")
         g.ran["occ"] = occ
+    sa = occ.findChild(QtWidgets.QScrollArea)
+    sa.verticalScrollBar().setValue(sa.verticalScrollBar().maximum())  # the results at the panel's end
+    m.show_bottom(0)
 
 
 def _expert(g):
@@ -393,7 +418,7 @@ PREPARE = {
     "failure": _failure,
     "tsc-result": _view("tsc_hkl"),
     "basins-result": _view("basins", "Critical points"),
-    "delocalisation": _view("basins", "Delocalisation"),
+    "delocalisation": _view("basins", "QTAIM atoms"),
     "nbo-result": _view("nbo"),
     "charges-result": _view("charges", boxes=("Colour atoms", "Show dipole arrows")),
     "rgbi-result": _view("rgbi"),
@@ -413,7 +438,11 @@ def main(argv=None):
         for n, what in SHOTS:
             print(f"{n:22} {what}")
         return 0
-    scratch = Path(tempfile.mkdtemp(prefix="nosgui-guide-"))
+    tmp = Path(tempfile.gettempdir())
+    if Path.home() in tmp.parents:  # the pictures ship: no user name in a file field or log
+        tmp = Path(ROOT.anchor) / "Temp"
+        tmp.mkdir(exist_ok=True)
+    scratch = Path(tempfile.mkdtemp(prefix="nosgui-guide-", dir=tmp))
     os.environ["NOSGUI_SETTINGS"] = str(scratch / "settings.ini")  # read by settings_for and the presets
     os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "0"  # screenshots at exactly SIZE pixels
     from PySide6 import QtWidgets
