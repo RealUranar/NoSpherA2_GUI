@@ -24,7 +24,7 @@ def test_rho_cube_from_dll(tmp_path):
 @pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
 def test_bad_input_is_an_error_exit_not_a_crash(tmp_path):
     r = run_worker(tmp_path, ["-wfn", "does_not_exist.gbw", "-rho", "-out", "job.log"])
-    assert r.returncode == 0xFFFFFFFF  # err_checkf's exit(-1), returned by run_app in the library
+    assert r.returncode in (0xFFFFFFFF, 255)  # run_app's -1; a POSIX exit status keeps 8 bits
     assert "-wfn: wavefunction does not exist: does_not_exist.gbw" in (tmp_path / "job.log").read_text(errors="replace")
 
 

@@ -179,5 +179,11 @@ Second window queue (from 06:04; at most 2 agents at a time; target full at abou
 5. Final zips (3 targets) from a clean tree + all tools/test_bundle runs; README; final report here; delete the cron.
 6. NoSpherA2 JSON output for topology/basins (clone branch), only if time remains.
 
+## 06:10 - second window
+Meter 06:04: 5-hour 8 %, weekly 77 %, Fable 74 %. Recurring check-in `92cc17e0` at :13/:43 (delete at 10:50-11:00).
+Running: opus review round 2 -> docs/review-2.md; opus end-to-end run of all 27 tasks on the real desktop ->
+docs/e2e-report.md, docs/e2e/, tools/e2e_drive.py; sonnet Linux run of the test suite in WSL -> docs/linux-test-report.md.
+All three are read-only for the source. Next: one fix pass over their findings and the leftovers listed under 03:36.
+
 ## Skipped or blocked
 (none yet)
