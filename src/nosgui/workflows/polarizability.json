@@ -1,0 +1,56 @@
+{
+  "id": "polarizability",
+  "title": "Atomic polarisabilities from finite-field calculations",
+  "summary": "How much each atom's density shifts in an electric field, from seven calculations of the same molecule: one without a field and six with a small field along ±x, ±y and ±z.",
+  "when": "Use this for atomic polarisability tensors, e.g. to explain refractive indices or to parametrise a polarisable model. Make the seven calculations first with your quantum-chemistry program (same geometry, method and basis; only the field changes). The result is given for five ways of cutting the density into atoms, each with the atom boundaries frozen and moving with the field.",
+  "group": "Analysis",
+  "order": 47,
+  "icon": "field",
+  "inputs": [
+    {"key": "zero", "label": "Without a field", "required": true, "structure": true,
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden"],
+     "missing": "Choose the calculation without a field.",
+     "needs": "The reference calculation; the six below differ from it only by the field.",
+     "help": "Field-free wavefunction of the molecule. Result files are written next to it."},
+    {"key": "xp", "label": "Field along +x", "required": true,
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden"],
+     "missing": "Choose the calculation with the field along +x.",
+     "needs": "In Gaussian: field=x+50; in ORCA: EField with a positive x.",
+     "help": "The same calculation with the field pointing along +x."},
+    {"key": "xm", "label": "Field along -x", "required": true,
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden"],
+     "missing": "Choose the calculation with the field along -x.",
+     "help": "The same calculation with the field pointing along -x (Gaussian: field=x-50)."},
+    {"key": "yp", "label": "Field along +y", "required": true,
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden"],
+     "missing": "Choose the calculation with the field along +y.",
+     "help": "The same calculation with the field pointing along +y (Gaussian: field=y+50)."},
+    {"key": "ym", "label": "Field along -y", "required": true,
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden"],
+     "missing": "Choose the calculation with the field along -y.",
+     "help": "The same calculation with the field pointing along -y (Gaussian: field=y-50)."},
+    {"key": "zp", "label": "Field along +z", "required": true,
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden"],
+     "missing": "Choose the calculation with the field along +z.",
+     "help": "The same calculation with the field pointing along +z (Gaussian: field=z+50)."},
+    {"key": "zm", "label": "Field along -z", "required": true,
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden"],
+     "missing": "Choose the calculation with the field along -z.",
+     "help": "The same calculation with the field pointing along -z (Gaussian: field=z-50)."}
+  ],
+  "options": [
+    {"key": "efield", "label": "Field strength", "type": "float", "flag": "-e_field", "default": 0.005, "min": 0.0001, "max": 0.1, "step": 0.001,
+     "decimals": 4, "unit": "a.u.",
+     "help": "The field used in the six calculations. It must match them, or every polarisability is off by the ratio. Gaussian's field=x+50 is 0.005 a.u.; in ORCA it is the value given to EField."}
+  ],
+  "fixed": {"-polarizabilities": "{zero} {xp} {xm} {yp} {ym} {zp} {zm}"},
+  "outputs": [
+    {"pattern": "polarizabilities.dat", "kind": "table", "label": "Atomic polarisability tensors for plotting, in a.u."},
+    {"pattern": "NoSpherA2.log", "kind": "log", "label": "Polarisability tables per partitioning, in the run log"}
+  ],
+  "example": {
+    "folder": "acetylene_field",
+    "inputs": {"zero": "zero.wfn", "xp": "xp.wfn", "xm": "xm.wfn", "yp": "yp.wfn", "ym": "ym.wfn", "zp": "zp.wfn", "zm": "zm.wfn"},
+    "test": "polarizabilities"
+  }
+}

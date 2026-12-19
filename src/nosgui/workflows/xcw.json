@@ -1,0 +1,63 @@
+{
+  "id": "xcw",
+  "title": "Fit a wavefunction to your X-ray data (XCW)",
+  "summary": "X-ray constrained wavefunction fitting: a Hartree-Fock wavefunction that is pulled step by step towards your measured structure factors.",
+  "when": "Use this to get a density that carries what the experiment saw (crystal field, polarisation, correlation) and still is a proper wavefunction. A weight called lambda says how hard the fit pulls: 0 is plain Hartree-Fock, larger values follow the data more closely until they start fitting the noise, so a scan over lambda is run and you keep one step; its files carry lambda in millionths (NA2_0010000 is lambda 0.01). The example (a small structure in a minimal basis, six steps) takes about 6 s; real structures take minutes to hours.",
+  "group": "Refinement",
+  "order": 15,
+  "icon": "fit",
+  "inputs": [
+    {"key": "cif", "label": "Structure (CIF)", "flag": "-cif", "required": true, "structure": true,
+     "ext": [".cif"],
+     "missing": "Choose the CIF of your refined structure.",
+     "needs": "A finished refinement (e.g. a HAR): cell, symmetry, atom positions and displacement parameters are kept fixed during the fit.",
+     "help": "The wavefunction is computed for the molecule in this CIF; its displacement parameters smear the density the way the crystal does."},
+    {"key": "hkl", "label": "Reflections", "flag": "-hkl", "required": true,
+     "ext": [".hkl"],
+     "missing": "Choose the reflection file (.hkl).",
+     "needs": "The measured reflections the fit is pulled towards.",
+     "help": "Only reflections with I/σ(I) at least 2 enter the fit (the settings can change this)."},
+    {"key": "settings", "label": "XCW settings", "flag": "-XCW_settings", "required": true,
+     "ext": [".txt"],
+     "missing": "Make a settings file with “Edit settings…” below, or choose one.",
+     "needs": "Basis set, charge, multiplicity and the lambda steps. Make or change it with “Edit settings…”.",
+     "help": "A text file of keywords. The fit builds its own wavefunction from the basis set named in it, so no wavefunction file is needed."}
+  ],
+  "options": [
+    {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2",
+     "help": "How fine the integration grid is, for the fit and for every form-factor table written. Normal is right for results; Low is for a quick test that everything runs.",
+     "choices": [
+       {"value": "1", "label": "Low (quick test)", "flags": {"-acc": "1"}},
+       {"value": "2", "label": "Normal", "flags": {"-acc": "2"}},
+       {"value": "3", "label": "High", "flags": {"-acc": "3"}},
+       {"value": "4", "label": "Very high (slow)", "flags": {"-acc": "4"}}
+     ]},
+    {"key": "no_gpu", "label": "Do not use the graphics card", "type": "bool", "flag": "-no_gpu", "advanced": true,
+     "help": "By default parts of the fit run on an NVIDIA graphics card if there is one. Tick this to compute everything on the processor, e.g. to compare with a run on a machine without one: the results differ only in the tenth significant figure."},
+    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+     "min_text": "All",
+     "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
+  ],
+  "fixed": {"-do_XCW": ""},
+  "outputs": [
+    {"pattern": "NA2_*.tscb", "kind": "tsc", "label": "Form-factor table of each lambda step, for Olex2"},
+    {"pattern": "NA2_*.wfn", "kind": "wavefunction", "label": "Fitted wavefunction of each lambda step"},
+    {"pattern": "NA2_*.fchk", "kind": "wavefunction", "label": "The same wavefunctions as Gaussian checkpoints"},
+    {"pattern": "SCF.log", "kind": "log", "label": "Every SCF iteration of every step"},
+    {"pattern": "NoSpherA2.log", "kind": "log", "label": "Table of R1, goodness of fit and energy against lambda, in the run log"}
+  ],
+  "next": [
+    {"text": "Draw maps of a fitted wavefunction (choose the NA2_ file of the lambda you keep)", "workflow": "maps"},
+    {"text": "Bond critical points and charges of a fitted wavefunction", "workflow": "basins"}
+  ],
+  "example": {
+    "folder": "p1_xcw",
+    "inputs": {"cif": "P1_test.cif", "hkl": "P1_subset.hkl", "settings": "test_settings.txt"},
+    "options": {"no_gpu": true},
+    "test": "P1_test_XCW",
+    "differs": {
+      "-XCW_settings": "test_settings.txt is test_settings_save.txt without save_eri, which would leave an 80 MB integral file in the example folder",
+      "-no_date": "only removes the date from the log header, for comparable test logs"
+    }
+  }
+}

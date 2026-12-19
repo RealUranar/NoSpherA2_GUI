@@ -1,0 +1,86 @@
+{
+  "id": "interaction_energy",
+  "title": "Interaction energies between molecules",
+  "summary": "How strongly two molecules attract each other, split into electrostatics, polarisation, dispersion and repulsion; or every neighbouring pair in a crystal, with a lattice energy.",
+  "when": "Use this to see which contacts hold a crystal together, or to compare two packings. Each molecule's density is fitted with atom-centred functions and the energy is built from the fitted densities, so it takes seconds, not a supermolecule calculation. The numbers are a model: good for ranking contacts, not a replacement for a high-level dimer calculation.",
+  "group": "Analysis",
+  "order": 44,
+  "icon": "pairs",
+  "inputs": [
+    {"key": "a", "label": "First molecule", "structure": true,
+     "ext": [".gbw", ".fchk", ".fch", ".molden", ".xyz"],
+     "needs": "For two molecules: a calculation with its basis set (.gbw, .fchk, .molden), at its position next to the second one. An .xyz only together with a coefficient file.",
+     "help": "One molecule of the pair, in the coordinates in which it touches the other."},
+    {"key": "b", "label": "Second molecule",
+     "ext": [".gbw", ".fchk", ".fch", ".molden", ".xyz"],
+     "needs": "Like the first; both must sit where they are in the dimer or crystal.",
+     "help": "The partner, in the same coordinate frame as the first molecule."},
+    {"key": "job", "label": "Crystal job file",
+     "ext": [".job", ".txt"],
+     "needs": "For every pair in a crystal: a text file with the lines “cif <file>” and “molecule <wavefunction>” (one per different molecule), and optionally “lattice <radius in Å>” for a lattice energy and “cutoff <Å>” (default 3.8). The example's crystal.job explains every keyword.",
+     "help": "Names the CIF and the wavefunction of each molecule of the asymmetric unit; paths in it are relative to the job file. NoSpherA2 finds every pair with atoms closer than the cutoff by itself."},
+    {"key": "coef_a", "label": "Coefficients of the first molecule",
+     "ext": [".npy"],
+     "needs": "Rarely needed, two molecules only: a density fit made earlier (e.g. a SALTED prediction), used instead of fitting now. Give both or neither.",
+     "help": "Fitting coefficients in the fitting basis chosen below. The first molecule may then be a plain .xyz."},
+    {"key": "coef_b", "label": "Coefficients of the second molecule",
+     "ext": [".npy"],
+     "needs": "One file can serve both copies of the same molecule: coefficients do not change when a molecule is only shifted (not rotated).",
+     "help": "Fitting coefficients of the second molecule, in the same fitting basis."}
+  ],
+  "options": [
+    {"key": "mode", "label": "What to compute", "type": "choice", "default": "pair", "emit_default": true,
+     "help": "Two molecules you place yourself, or every contact in a crystal from a job file.",
+     "choices": [
+       {"value": "pair", "label": "Two molecules", "flags": {"-interaction_energy": "{a} [{coef_a}] {b} [{coef_b}]"},
+        "help": "Give the first and the second molecule above. The energy terms go into the run log, in kcal/mol, with a breakdown by atom pair."},
+       {"value": "crystal", "label": "Every pair in a crystal", "flags": {"-interaction_energies": "{job}"},
+        "help": "Give the job file above. Writes a table of all contacting pairs with their symmetry operation, distance and energy terms in kJ/mol, and the lattice energy if the job file asks for it."}
+     ]},
+    {"key": "aux", "label": "Fitting basis", "type": "choice", "default": "combo", "emit_default": true,
+     "help": "The set of atom-centred functions each density is fitted with. Keep the combined set; with coefficient files choose the set they were fitted in.",
+     "choices": [
+       {"value": "combo", "label": "Combined set (recommended)", "flags": {"-ri_fit": "combo_basis_fit"}},
+       {"value": "def2", "label": "def2-universal-JKfit", "flags": {"-ri_fit": "def2-universal-jkfit"}},
+       {"value": "auto", "label": "Generated from the orbital basis", "flags": {"-ri_fit": "auto_aux"}}
+     ]},
+    {"key": "repulsion", "label": "Repulsion model", "type": "choice", "default": "gk", "advanced": true,
+     "help": "How the short-range repulsion between overlapping densities is estimated. The density-based model needs no parameter; the overlap model is one fitted constant times the overlap of the two densities.",
+     "choices": [
+       {"value": "gk", "label": "From the densities (Gordon-Kim)",
+        "help": "Kinetic (Thomas-Fermi) plus exchange energy of the overlapping densities, with the exchange functional below."},
+       {"value": "overlap", "label": "Proportional to the density overlap", "flags": {"-repulsion_overlap": "{k}"},
+        "help": "Constant times the overlap integral of the two densities. The exchange functional is not used then."}
+     ]},
+    {"key": "exchange", "label": "Exchange functional", "type": "choice", "default": "dirac", "advanced": true, "show_if": {"repulsion": "gk"},
+     "help": "The exchange part of the repulsion. Dirac (the simplest) is the default; PBE and r2SCAN give a weaker exchange and so more repulsion.",
+     "choices": [
+       {"value": "dirac", "label": "Dirac (local)"},
+       {"value": "pbe", "label": "PBE", "flags": {"-repulsion_exchange": "pbe"}},
+       {"value": "b88", "label": "B88", "flags": {"-repulsion_exchange": "b88"}},
+       {"value": "r2scan", "label": "r2SCAN", "flags": {"-repulsion_exchange": "r2scan"}}
+     ]},
+    {"key": "k", "label": "Overlap constant", "type": "float", "default": 0.1, "min": 0.001, "max": 100.0, "step": 0.05, "decimals": 3,
+     "advanced": true, "show_if": {"repulsion": "overlap"},
+     "help": "Repulsion in Hartree = this constant times the overlap integral of the two densities (in e²/bohr³). 0.1 is the value of NoSpherA2's own example; fit it to reference dimer energies for serious work."}
+  ],
+  "requires": [
+    {"any": ["a", "job"], "message": "Choose the two molecules, or a crystal job file."}
+  ],
+  "outputs": [
+    {"pattern": "NoSpherA2.log", "kind": "log", "label": "Energy terms and the breakdown by atom pair, in the run log", "show_if": {"mode": "pair"}},
+    {"pattern": "interaction_energies.txt", "kind": "table", "label": "Energy terms of every contacting pair in kJ/mol, plus the lattice energy if asked", "show_if": {"mode": "crystal"}}
+  ],
+  "example": {
+    "folder": "epoxide_pairs",
+    "inputs": {"job": "crystal.job"},
+    "options": {"mode": "crystal"},
+    "test": "ri_fit",
+    "differs": {
+      "-wfn": "tests.toml has no interaction-energy case; this is its RI-fit case, which shares the fitting basis. The molecule comes from the job file instead",
+      "-cif": "named in the job file",
+      "-dmin": "no form-factor table is made",
+      "-interaction_energies": "the task itself; checked against the two-molecule mode in tests/test_workflows_d.py"
+    }
+  }
+}

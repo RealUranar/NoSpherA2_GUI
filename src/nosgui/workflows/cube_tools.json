@@ -1,0 +1,82 @@
+{
+  "id": "cube_tools",
+  "title": "Cube file tools",
+  "summary": "Convert cubes between text and binary, compute the density on a grid, at given points or along a bond, or measure the fractal dimension of a residual density.",
+  "when": "Small jobs around grid files (cubes). Converting makes a cube readable by another program; the density at points or along a line feeds your own plots or scripts; the fractal dimension of a residual-density map tells whether what is left after a refinement is noise or a model error.",
+  "group": "Tools",
+  "order": 92,
+  "icon": "cube",
+  "inputs": [
+    {"key": "cube", "label": "Cube file", "structure": true,
+     "ext": [".cube", ".cubeb"],
+     "needs": "For converting and for the fractal analysis. A residual density map from Olex2 is a cube too.",
+     "help": "The grid file to convert or analyse."},
+    {"key": "wfn", "label": "Wavefunction", "structure": true,
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],
+     "needs": "For the density on a grid, at points or along a line.",
+     "help": "The calculation whose density is computed. New files are written next to it."}
+  ],
+  "options": [
+    {"key": "task", "label": "What do you want to do?", "type": "choice", "default": "binary", "emit_default": true,
+     "help": "The first two and the last need a cube file, the others a wavefunction.",
+     "choices": [
+       {"value": "binary", "label": "Text cube to binary (.cubeb)", "flags": {"-cube_convert": "{cube} {cube.stem}.cubeb"},
+        "help": "Binary cubes are about a third smaller and load faster here. Choose a .cube file above."},
+       {"value": "text", "label": "Binary cube to text (.cube)", "flags": {"-cube_convert": "{cube} {cube.stem}.cube"},
+        "help": "Text cubes are read by every program (VESTA, VMD, Chimera, ...). Choose a .cubeb file above."},
+       {"value": "density", "label": "Density on a grid", "flags": {"-rho_cube": "{wfn}"},
+        "help": "Only the electron density, as one cube, with the spacing and margin set below. For several maps at once use “Maps of the density”."},
+       {"value": "points", "label": "Density at given points", "flags": {"-wfn": "{wfn}"},
+        "help": "The density at points you give in a text file, for your own plots or for another program."},
+       {"value": "line", "label": "Density between two atoms", "flags": {"-wfn": "{wfn}", "-calc_dens_1D": "{atom1} {atom2} {npoints} {padding}"},
+        "help": "The density on a straight line through two atoms, and how each atom's share of it differs between the Hirshfeld, Becke, TFVC and fitted partitions."},
+       {"value": "fractal", "label": "Fractal dimension", "flags": {"-fractal": "{cube}"},
+        "help": "For a residual (difference) density map after a refinement: plots the fractal dimension against the residual value. Pure noise gives one symmetric, parabola-shaped curve with its top close to 3 at zero; shoulders, asymmetry or a low top point to systematic errors in the model or the data."}
+     ]},
+    {"key": "res", "label": "Grid spacing", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.01, "max": 1.0, "step": 0.05, "unit": "Å",
+     "show_if": {"task": "density"},
+     "help": "Distance between grid points. 0.1 Å gives smooth pictures; 0.2-0.5 Å is quick for a first look. Halving it makes the file 8 times larger."},
+    {"key": "radius", "label": "Margin around the molecule", "type": "float", "flag": "-radius", "default": 2.0, "min": 0.5, "max": 30.0, "step": 0.5, "unit": "Å",
+     "show_if": {"task": "density"},
+     "help": "How far the box reaches beyond the outermost atoms. Raise it for diffuse densities (anions, heavy atoms)."},
+    {"key": "points", "label": "Points file", "type": "file", "flag": "-rho_at_points", "ext": [".txt", ".dat"], "required": true, "show_if": {"task": "points"},
+     "help": "A text file: the number of points on the first line, then x y z of one point per line, in bohr (1 Å = 1.8897 bohr), in the coordinates of the wavefunction. The densities, in electrons per bohr³, go to a file named like it with .rho added, one per line in the same order."},
+    {"key": "atom1", "label": "First atom (counted from 0)", "type": "int", "default": 0, "min": 0, "max": 100000, "show_if": {"task": "line"},
+     "help": "Atom number counted from 0 in the order of the file: the atom labelled O1 in the 3D view is 0, C2 is 1."},
+    {"key": "atom2", "label": "Second atom (counted from 0)", "type": "int", "default": 1, "min": 0, "max": 100000, "show_if": {"task": "line"},
+     "help": "The other end of the line, counted from 0 like the first atom."},
+    {"key": "npoints", "label": "Points on the line", "type": "int", "default": 1000, "min": 10, "max": 100000, "show_if": {"task": "line"},
+     "help": "How many points the line is sampled at. 1000 gives smooth curves."},
+    {"key": "padding", "label": "Extend beyond the atoms by", "type": "float", "default": 2.0, "min": 0.0, "max": 10.0, "step": 0.5, "unit": "Å",
+     "show_if": {"task": "line"},
+     "help": "How far the line continues past each of the two atoms, to see the density die away."},
+    {"key": "aux", "label": "Fitting basis", "type": "choice", "default": "combo", "emit_default": true, "advanced": true, "show_if": {"task": "line"},
+     "help": "The set of atom-centred functions the density is also fitted with, for the “fitted” column. Leave the combined set unless you compare fitting sets.",
+     "choices": [
+       {"value": "combo", "label": "Combined set (recommended)", "flags": {"-ri_fit": "combo_basis_fit"}},
+       {"value": "def2", "label": "def2-universal-JKfit", "flags": {"-ri_fit": "def2-universal-jkfit"}},
+       {"value": "auto", "label": "Generated from the orbital basis", "flags": {"-ri_fit": "auto_aux"}}
+     ]}
+  ],
+  "requires": [
+    {"any": ["cube", "wfn"], "message": "Choose a cube file or a wavefunction first."}
+  ],
+  "outputs": [
+    {"pattern": "{cube.stem}.cubeb", "kind": "cube", "label": "Binary cube", "show_if": {"task": "binary"}},
+    {"pattern": "{cube.stem}.cube", "kind": "cube", "label": "Text cube", "show_if": {"task": "text"}},
+    {"pattern": "{wfn.stem}_rho.cube", "kind": "cube", "label": "Electron density", "show_if": {"task": "density"}},
+    {"pattern": "{points.name}.rho", "kind": "table", "label": "Density at each point", "show_if": {"task": "points"}},
+    {"pattern": "WFN_density_*.dat", "kind": "table", "label": "Density along the line: x y z in bohr, then the density", "show_if": {"task": "line"}},
+    {"pattern": "Density_*.dat", "kind": "table", "label": "Each atom's share along the line, per partition", "show_if": {"task": "line"}},
+    {"pattern": "{cube.name}_fractal_plot", "kind": "table", "label": "Fractal dimension against residual value", "show_if": {"task": "fractal"}}
+  ],
+  "next": [
+    {"text": "Make more maps from the wavefunction", "workflow": "maps", "carry": {"wfn": "wfn"}}
+  ],
+  "example": {
+    "folder": "sucrose_residual",
+    "inputs": {"cube": "sucrose_diff.cube"},
+    "options": {"task": "fractal"},
+    "test": "fractal"
+  }
+}

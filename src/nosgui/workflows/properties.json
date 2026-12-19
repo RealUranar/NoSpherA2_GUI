@@ -1,0 +1,43 @@
+{
+  "id": "properties",
+  "title": "More analyses: atomic dipoles, Laplacian along bonds",
+  "summary": "Small analyses of one wavefunction: the dipole moment of each atom, and the density and its Laplacian along every bond.",
+  "when": "Use this when you need one of these numbers or curves for a paper or a comparison. Each runs in seconds and needs no settings.",
+  "group": "Analysis",
+  "order": 46,
+  "icon": "chart",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "required": true, "structure": true,
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],
+     "missing": "Choose a wavefunction file first.",
+     "needs": "From ORCA (.gbw), Gaussian (.fchk) or another program (.wfx, .wfn, .molden).",
+     "help": "The calculation that is analysed. Result files are written next to it."}
+  ],
+  "options": [
+    {"key": "what", "label": "What to compute", "type": "choice", "default": "dipoles", "emit_default": true,
+     "help": "One analysis per run; the list under Run shows where each puts its results.",
+     "choices": [
+       {"value": "dipoles", "label": "Atomic dipole moments", "flags": {"-wfn": "{wfn}", "-dipole_moments": ""},
+        "help": "Cuts the density into Hirshfeld atoms and gives the dipole moment of each, in atomic units, as a table in the run log. Shows how each atom's electrons are pulled towards its neighbours."},
+       {"value": "bonds", "label": "Laplacian along each bond (straight line)", "flags": {"-laplacian_bonds": "{wfn}"},
+        "help": "For every pair of atoms close enough to count as bonded, the Laplacian of the density on the straight line between them, one text file per bond for plotting. Where it is negative, charge is concentrated: covalent bonds stay negative across the middle of the bond, ionic and closed-shell contacts turn positive there."},
+       {"value": "paths", "label": "Density and Laplacian along each bond path", "flags": {"-laplacian_bond_paths": "{wfn}"},
+        "help": "The same along the real bond paths of the density (from each bond critical point uphill to the two nuclei), which bend in strained rings. The log lists each path's length next to the straight distance; a large difference means a bent bond."}
+     ]}
+  ],
+  "outputs": [
+    {"pattern": "NoSpherA2.log", "kind": "log", "label": "Dipole moment of every atom, in the run log", "show_if": {"what": "dipoles"}},
+    {"pattern": "{wfn.name}_bondwise_laplacian_*_*.dat", "kind": "table", "label": "Laplacian along each bond (atoms counted from 0 in the file name)", "show_if": {"what": "bonds"}},
+    {"pattern": "{wfn.name}_bond_path_*_*.dat", "kind": "table", "label": "Density and Laplacian along each bond path", "show_if": {"what": "paths"}},
+    {"pattern": "NoSpherA2.log", "kind": "log", "label": "Length of each bond path against the straight distance, in the run log", "show_if": {"what": "paths"}}
+  ],
+  "next": [
+    {"text": "Find bond critical points and atomic charges", "workflow": "basins", "carry": {"wfn": "wfn"}},
+    {"text": "Draw the Laplacian as a map", "workflow": "maps", "carry": {"wfn": "wfn"}}
+  ],
+  "example": {
+    "folder": "epoxide",
+    "inputs": {"wfn": "epoxide.gbw"},
+    "test": "dipole_moments"
+  }
+}

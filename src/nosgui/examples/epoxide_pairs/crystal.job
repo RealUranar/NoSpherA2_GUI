@@ -1,0 +1,11 @@
+# Interaction energies of every pair of neighbouring molecules in the epoxide crystal.
+# One keyword per line; paths are relative to this file; lines starting with # are ignored.
+# cif <file>        the crystal: cell, symmetry and the atoms of the asymmetric unit (required)
+# molecule <file> [<charge>] [<coefficients.npy>]
+#                   one line per different molecule, at its position in the CIF (required)
+# cutoff <A>        pairs with two atoms closer than this, in Angstrom (default 3.8)
+# lattice <A>       also sum a lattice energy over a sphere of this radius (default 0: off)
+# output <file>     where the table goes (default interaction_energies.txt)
+cif epoxide.cif
+molecule epoxide.gbw
+lattice 12

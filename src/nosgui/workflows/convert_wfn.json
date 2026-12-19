@@ -1,0 +1,68 @@
+{
+  "id": "convert_wfn",
+  "title": "Convert a wavefunction",
+  "summary": "Turn a wavefunction into the format another program needs: .wfn/.wfx, a Gaussian checkpoint, an NBO input file, or orbital pictures of two fragments combined.",
+  "when": "Use this when another program cannot read your file: AIMAll, Multiwfn and most analysis programs read .wfn or .wfx, many viewers a Gaussian .fchk, and NBO 7 its own .47 file. Nothing is recomputed: the orbitals are only written in another format.",
+  "group": "Tools",
+  "order": 90,
+  "icon": "convert",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "required": true, "structure": true,
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],
+     "missing": "Choose the wavefunction file to convert.",
+     "needs": "From ORCA (.gbw), Gaussian (.fchk) or another program (.wfx, .wfn, .molden, .ffn).",
+     "help": "The calculation to convert. The new files are written into the working folder."},
+    {"key": "wfn2", "label": "Second fragment (combined orbitals only)",
+     "ext": [".wfn"],
+     "needs": "The second fragment's .wfn; the wavefunction above is then the first and must be a .wfn too.",
+     "help": "The other fragment, computed at its position in the complex."}
+  ],
+  "options": [
+    {"key": "make", "label": "What do you want to make?", "type": "choice", "default": "wfn", "emit_default": true,
+     "help": "Each choice writes different files; the list under Run shows which.",
+     "choices": [
+       {"value": "wfn", "label": "WFN and WFX files", "flags": {"-wfn": "{wfn}", "-gbw2wfn": ""},
+        "help": "For AIMAll, Multiwfn and most analysis programs. Writes converted.wfn with all orbitals, occupied.wfn with only the occupied ones (much smaller, and all an analysis of the density needs) and converted.wfx. Rename them afterwards: the next conversion in the same folder overwrites them."},
+       {"value": "fchk", "label": "Gaussian checkpoint (.fchk)", "flags": {"-wfn": "{wfn}", "-fchk": "{fchk_name}"},
+        "help": "A formatted checkpoint file, read by GaussView, Avogadro, Multiwfn and many others."},
+       {"value": "nbo", "label": "NBO input file (.47)", "flags": {"-convert_to_47": "{wfn}"},
+        "help": "The archive file NBO 7 reads (run it with gennbo). Needs orbitals with their basis set: a .gbw, .fchk or .molden."},
+       {"value": "combine", "label": "Fragment orbitals combined", "flags": {"-combine_mos": "{wfn} {wfn2}"},
+        "help": "For each chosen orbital of the first fragment and each of the second, writes the sum and the difference as cube files, e.g. to show how two fragment orbitals mix into a bonding and an antibonding combination. Both fragments must be .wfn files computed at their positions in the complex."}
+     ]},
+    {"key": "fchk_name", "label": "Name of the new file", "type": "text", "default": "converted.fchk", "required": true,
+     "match": "[^\\\\/:*?\"<>|]+\\.fchk", "show_if": {"make": "fchk"},
+     "help": "File name of the checkpoint, ending in .fchk. Do not give the input's own name: it would be overwritten while it is read."},
+    {"key": "basis", "label": "Basis set file", "type": "file", "flag": "-b", "show_if": {"make": "fchk"},
+     "help": "Only for input files that carry no basis set, such as .ffn: the basis set file in NoSpherA2's format (e.g. a file called def2-TZVP). Leave it empty for .gbw, .fchk and .molden."},
+    {"key": "mos1", "label": "Orbitals of the first fragment", "type": "repeat", "flag": "-cmos1", "match": "[1-9]\\d*", "required": true,
+     "show_if": {"make": "combine"}, "placeholder": "e.g. 12 13",
+     "help": "Orbital numbers, counted from 1 in energy order: for a closed shell with N electrons the HOMO is N/2 and the LUMO N/2 + 1. Every orbital here is combined with every orbital below, two cubes per pair."},
+    {"key": "mos2", "label": "Orbitals of the second fragment", "type": "repeat", "flag": "-cmos2", "match": "[1-9]\\d*", "required": true,
+     "show_if": {"make": "combine"}, "placeholder": "e.g. 8",
+     "help": "Orbital numbers of the second fragment, counted from 1 like those above."},
+    {"key": "cif", "label": "Also write a CIF of the wavefunction", "type": "bool", "flag": "-wfn_cif", "show_if": {"make": ["wfn", "fchk"]},
+     "help": "Writes the geometry, basis set and orbitals as CIF loops into a file named like the wavefunction (DFT.gbw gives DFT.cif), to archive with the structure. It replaces a CIF of that name next to the wavefunction, so do not tick it in the folder of your structure's CIF if the names match."}
+  ],
+  "outputs": [
+    {"pattern": "converted.wfn", "kind": "wavefunction", "label": "All orbitals as .wfn", "show_if": {"make": "wfn"}},
+    {"pattern": "occupied.wfn", "kind": "wavefunction", "label": "Occupied orbitals only, as .wfn", "show_if": {"make": "wfn"}},
+    {"pattern": "converted.wfx", "kind": "wavefunction", "label": "All orbitals as .wfx", "show_if": {"make": "wfn"}},
+    {"pattern": "{fchk_name}", "kind": "wavefunction", "label": "Gaussian checkpoint", "show_if": {"make": "fchk"}},
+    {"pattern": "{wfn.stem}.47", "kind": "other", "label": "NBO input file", "show_if": {"make": "nbo"}},
+    {"pattern": "{wfn.stem}_*+{wfn2.stem}_*.cube", "kind": "cube", "label": "Sum of each pair of orbitals", "show_if": {"make": "combine"}},
+    {"pattern": "{wfn.stem}_*-{wfn2.stem}_*.cube", "kind": "cube", "label": "Difference of each pair of orbitals", "show_if": {"make": "combine"}},
+    {"pattern": "read_files.vmd", "kind": "other", "label": "VMD script that loads all these cubes", "show_if": {"make": "combine"}},
+    {"pattern": "{wfn.stem}.cif", "kind": "other", "label": "CIF with the wavefunction", "show_if": {"make": ["wfn", "fchk"], "cif": true}}
+  ],
+  "next": [
+    {"text": "Draw the density or single orbitals as maps", "workflow": "maps", "carry": {"wfn": "output:wavefunction"}},
+    {"text": "Find bond critical points and atomic charges", "workflow": "basins", "carry": {"wfn": "output:wavefunction"}}
+  ],
+  "example": {
+    "folder": "formate",
+    "inputs": {"wfn": "DFT.gbw"},
+    "options": {"cif": true},
+    "test": "gbw2wfn"
+  }
+}
