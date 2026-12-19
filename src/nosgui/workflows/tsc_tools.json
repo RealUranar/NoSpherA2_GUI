@@ -1,0 +1,61 @@
+{
+  "id": "tsc_tools",
+  "title": "Form-factor table tools",
+  "summary": "Convert a form-factor table between binary and text, merge the tables of several fragments, or write a copy keyed by atom labels.",
+  "when": "Use this on a table you already have: turn a binary .tscb into a text .tsc to read it or to give it to an older Olex2 (or back), join tables that were computed separately for parts of one structure, or replace the atom numbers in a table by the atom names of your CIF. Nothing is recomputed, so it takes seconds.",
+  "group": "Tools",
+  "order": 91,
+  "icon": "table",
+  "inputs": [
+    {"key": "table", "label": "Form-factor table", "required": true,
+     "ext": [".tscb", ".tsc"],
+     "missing": "Choose the form-factor table (.tscb or .tsc).",
+     "needs": "A .tscb or .tsc file made by NoSpherA2 or Olex2.",
+     "help": "The table to convert or label, or the first of the tables to merge."},
+    {"key": "table2", "label": "Second table",
+     "ext": [".tscb", ".tsc"],
+     "needs": "Only for merging: the table of another fragment, for the same reflections.",
+     "help": "Its atoms are added to those of the first table."},
+    {"key": "table3", "label": "Third table",
+     "ext": [".tscb", ".tsc"],
+     "needs": "Only for merging, and only if there is a third fragment.",
+     "help": "Its atoms are added to those of the first two tables."},
+    {"key": "cif", "label": "Structure (CIF)",
+     "ext": [".cif"],
+     "needs": "Only for atom labels: the CIF the table was made for.",
+     "help": "Its atom names replace the atom numbers in the table."}
+  ],
+  "options": [
+    {"key": "task", "label": "Task", "type": "choice", "default": "to_text", "emit_default": true,
+     "help": "Converting keeps every number; only the file format changes. Merging joins the atoms of several tables into one. Labelling writes a copy whose rows carry atom names instead of numbers.",
+     "choices": [
+       {"value": "to_text", "label": "Binary to text", "flags": {"-tscb": "{table}"},
+        "help": "Writes a .tsc with the same name next to the table. Give a .tscb file."},
+       {"value": "to_binary", "label": "Text to binary", "flags": {"-tscb": "{table}"},
+        "help": "Writes a .tscb with the same name next to the table. Give a .tsc file."},
+       {"value": "merge", "label": "Merge tables", "flags": {"-merge": "{table} {table2} [{table3}]"},
+        "help": "Checks that all tables list the same reflections, then joins their atoms; an atom in several tables is taken from the first."},
+       {"value": "merge_nocheck", "label": "Merge, no reflection check", "flags": {"-merge_nocheck": "{table} {table2} [{table3}]"},
+        "help": "The same, but skips the check. Only when you know the reflection lists match and the check gets in the way."},
+       {"value": "labels", "label": "Add atom labels", "flags": {"-tsc_labels": "{table} {cif}"},
+        "help": "Rows in a table are keyed by atom numbers, because labels can repeat across disorder parts. The copy uses the labels of the CIF instead, which is easier to read."}
+     ]},
+    {"key": "merged", "label": "Merged format", "type": "choice", "default": "tscb", "show_if": {"task": ["merge", "merge_nocheck"]},
+     "help": "Binary is smaller and faster to read; text can be opened in an editor and is what older Olex2 versions expect.",
+     "choices": [
+       {"value": "tscb", "label": "Binary (.tscb)"},
+       {"value": "tsc", "label": "Text (.tsc)", "flags": {"-old_tsc": ""}}
+     ]}
+  ],
+  "outputs": [
+    {"pattern": "{table.stem}.tsc", "kind": "tsc", "label": "Text table", "show_if": {"task": "to_text"}},
+    {"pattern": "{table.stem}.tscb", "kind": "tsc", "label": "Binary table", "show_if": {"task": "to_binary"}},
+    {"pattern": "combined.{merged}", "kind": "tsc", "label": "Merged table", "show_if": {"task": ["merge", "merge_nocheck"]}},
+    {"pattern": "{table.stem}.labels.tsc", "kind": "tsc", "label": "Table with atom labels", "show_if": {"task": "labels"}}
+  ],
+  "example": {
+    "folder": "tsc_tables",
+    "inputs": {"table": "fixture.tscb"},
+    "test": "tscb_to_tsc"
+  }
+}

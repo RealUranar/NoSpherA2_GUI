@@ -1,0 +1,91 @@
+{
+  "id": "tsc_salted",
+  "title": "Form factors from a machine-learned density (SALTED)",
+  "summary": "Predict the density of your structure with a trained SALTED model and make the form-factor table from it, without a quantum-chemical calculation.",
+  "when": "Use this for structures too large or too many for a quantum-chemical calculation, such as proteins or long series of refinements. A trained model predicts the fitted density atom by atom from the geometry alone, in seconds; it is only as good as the training set, so the model must have seen molecules like yours. You can also reuse coefficients saved from an earlier prediction.",
+  "group": "Refinement",
+  "order": 14,
+  "icon": "table",
+  "inputs": [
+    {"key": "wfn", "label": "Atom positions", "flag": "-wfn", "required": true, "structure": true,
+     "ext": [".xyz", ".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden"],
+     "missing": "Choose the structure (.xyz) of your molecule first.",
+     "needs": "Atom positions of the molecule or cluster, at the geometry of the CIF: an .xyz file is enough (Olex2 exports one). Only the positions of a wavefunction file are used.",
+     "help": "The model predicts the density for exactly these atoms."},
+    {"key": "cif", "label": "Structure (CIF)", "flag": "-cif", "required": true,
+     "ext": [".cif"],
+     "missing": "Choose the CIF of your structure.",
+     "needs": "The CIF of the current model: cell, symmetry and atom positions.",
+     "help": "Tells NoSpherA2 which atoms are in the asymmetric unit and how the crystal symmetry maps them, so the table matches your model atom for atom."},
+    {"key": "model", "label": "SALTED model",
+     "ext": [".salted"],
+     "needs": "The trained model, one .salted file (inside a model folder it is usually called model.salted). Not needed when you reuse saved coefficients.",
+     "help": "Holds what the model learned: which elements it knows, the fitting basis and the weights."},
+    {"key": "coef", "label": "Saved coefficients",
+     "ext": [".npy"],
+     "needs": "Only when you reuse coefficients: the .npy file an earlier prediction or fit wrote for this same structure.",
+     "help": "One number per fitting function, in the order of the atoms in the structure file."},
+    {"key": "hkl", "label": "Reflections", "flag": "-hkl",
+     "ext": [".hkl"],
+     "needs": "The .hkl file your refinement uses. Without it, set a resolution limit below.",
+     "help": "Form factors are computed exactly for these reflections (and their symmetry equivalents)."}
+  ],
+  "options": [
+    {"key": "source", "label": "Density from", "type": "choice", "default": "model", "emit_default": true,
+     "help": "Normally the model predicts the density now. If you already have the coefficients of a prediction (or of an RI fit) for this structure, reuse them and skip the prediction.",
+     "choices": [
+       {"value": "model", "label": "SALTED model", "flags": {"-SALTED": "{model}"}},
+       {"value": "coef", "label": "Saved coefficients (.npy)", "flags": {"-coef": "{coef} [{coef_basis}]"}}
+     ]},
+    {"key": "coef_basis", "label": "Their fitting basis", "type": "text", "show_if": {"source": "coef"},
+     "placeholder": "e.g. cc-pvqz-jkfit",
+     "help": "The name of the fitting set the coefficients belong to, as the model or the fit used it. Left empty, NoSpherA2 assumes a generated set (auto_aux), which is right only if the coefficients were made with one."},
+    {"key": "dmin", "label": "Resolution limit (d_min)", "type": "float", "flag": "-dmin", "default": 0.0, "min": 0.0, "max": 10.0, "step": 0.05, "decimals": 2, "unit": "Å",
+     "min_text": "From the reflection file",
+     "help": "Only when you have no reflection file: the table then holds every reflection down to this d-spacing, a full sphere that is about twice what a complete data set needs."},
+    {"key": "charge", "label": "Charge", "type": "int", "flag": "-charge", "default": 0, "min": -20, "max": 20,
+     "help": "Total charge of the molecule, e.g. -1 for an anion. An .xyz file does not say, so set it here: the predicted density is scaled to hold exactly this many electrons."},
+    {"key": "table", "label": "Table format", "type": "choice", "default": "tscb",
+     "help": "Binary is smaller and faster to read; text can be opened in an editor. 'Fitted densities' writes the predicted density itself, and olex2.refine computes the form factors from it for whatever reflections it needs.",
+     "choices": [
+       {"value": "tscb", "label": "Binary table (.tscb)"},
+       {"value": "tsc", "label": "Text table (.tsc)", "flags": {"-old_tsc": ""}},
+       {"value": "tshb", "label": "Fitted densities (.tshb)", "flags": {"-tshb": ""}}
+     ]},
+    {"key": "no_gpu", "label": "Predict on the processor, not the graphics card", "type": "bool", "flag": "-no_gpu_salted", "advanced": true,
+     "help": "By default the prediction uses a graphics card when there is one. Tick this if it fails or gives a different answer on your machine; the result is the same, only slower."},
+    {"key": "no_correction", "label": "Keep the model's electron count", "type": "bool", "flag": "-no_salted_charge_correction", "advanced": true,
+     "show_if": {"source": "model"},
+     "help": "The prediction is normally shifted so that it holds exactly the right number of electrons; only the atomic charges move, not the shapes. Tick this to see what the model alone predicts, e.g. to judge the model."},
+    {"key": "ecp", "label": "Core potentials (ECP)", "type": "choice", "default": "auto", "advanced": true,
+     "help": "Only for heavy atoms whose model or coefficients describe the valence electrons alone. Choose the core treatment the model was trained with; the core density is then added back.",
+     "choices": [
+       {"value": "auto", "label": "Automatic / none"},
+       {"value": "1", "label": "def2 ECPs (ORCA)", "flags": {"-ECP": "1"}},
+       {"value": "2", "label": "xTB", "flags": {"-ECP": "2"}},
+       {"value": "3", "label": "pTB", "flags": {"-ECP": "3"}},
+       {"value": "0", "label": "Gaussian core shape", "flags": {"-ECP": "0"}}
+     ]},
+    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+     "min_text": "All",
+     "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
+  ],
+  "fixed": {"-all_charges": ""},
+  "requires": [
+    {"any": ["model", "coef"], "message": "Choose the SALTED model (.salted), or saved coefficients (.npy)."},
+    {"any": ["hkl", "dmin"], "message": "Choose the reflection file (.hkl), or set a resolution limit."}
+  ],
+  "outputs": [
+    {"pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table"}
+  ],
+  "next": [
+    {"text": "Convert the table or show its atom labels", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}}
+  ],
+  "example": {
+    "folder": "cysteine_salted",
+    "inputs": {"wfn": "test_cysteine.xyz", "cif": "test_cysteine.cif", "coef": "test_cysteine.npy"},
+    "options": {"source": "coef", "coef_basis": "cc-pvqz-jkfit", "dmin": 0.73, "no_gpu": true},
+    "test": "SALTED_coef_file",
+    "differs": {"-all_charges": "always on here so the log lists the charges; tests.toml adds it through [defaults]"}
+  }
+}

@@ -1,0 +1,99 @@
+{
+  "id": "tsc_disorder",
+  "title": "Form factors for disorder and several molecules",
+  "summary": "One form-factor table from several wavefunctions: one per disorder part, or one per molecule or fragment.",
+  "when": "Use this when one wavefunction cannot describe the whole asymmetric unit: a disordered group where each orientation needs its own calculation, or several independent molecules or residues computed separately. Each wavefunction covers the atoms of the disorder parts you name; NoSpherA2 joins the pieces into one table for the refinement.",
+  "group": "Refinement",
+  "order": 12,
+  "icon": "table",
+  "inputs": [
+    {"key": "cif", "label": "Structure (CIF)", "flag": "-cif", "structure": true,
+     "ext": [".cif"],
+     "needs": "The CIF of the whole model, with the disorder parts (PART numbers) set. Leave it empty when every fragment brings its own CIF.",
+     "help": "Holds the cell, the symmetry and the disorder part of every atom; the part numbers you give for each wavefunction refer to it."},
+    {"key": "hkl", "label": "Reflections", "flag": "-hkl",
+     "ext": [".hkl"],
+     "needs": "The .hkl file your refinement uses. Without it, set a resolution limit below.",
+     "help": "Form factors are computed exactly for these reflections (and their symmetry equivalents)."}
+  ],
+  "options": [
+    {"key": "mode", "label": "Fragment CIFs", "type": "choice", "default": "one_cif",
+     "help": "Usually all fragments share the CIF of the whole structure. Choose 'One CIF per fragment' when each fragment (a residue of a protein, say) was cut out into its own CIF.",
+     "choices": [
+       {"value": "one_cif", "label": "One shared CIF"},
+       {"value": "own_cif", "label": "One CIF per fragment"}
+     ]},
+    {"key": "frag", "label": "Fragments", "type": "rows", "flag": "-mtc", "show_if": {"mode": "one_cif"},
+     "help": "One row per wavefunction; double-click the first cell to choose the file. Parts: the disorder parts this wavefunction covers, as one entry with the numbers joined by a comma or a dot. 0 stands for the atoms in no part (the ordered rest of the molecule), so a two-site disorder is normally '0,1' for the first wavefunction and '0,2' for the second; '0.1' means the same as '0,1' (parts 0 and 1, not 'part 0.1'). Mult: spin multiplicity (1 for a closed shell). Charge: the fragment's charge; for a negative charge type n in front (n1 means -1), because a minus sign would end the list. ECP: 0 for none or automatic, 1 for ORCA def2 ECPs, 2 for xTB, 3 for pTB.",
+     "columns": [
+       {"key": "wfn", "label": "File", "type": "file", "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"]},
+       {"key": "parts", "label": "Parts"},
+       {"key": "mult", "label": "Mult", "flag": "-mtc_mult"},
+       {"key": "charge", "label": "Charge", "flag": "-mtc_charge"},
+       {"key": "ecp", "label": "ECP", "flag": "-mtc_ECP"}
+     ]},
+    {"key": "cfrag", "label": "Fragments", "type": "rows", "flag": "-cmtc", "show_if": {"mode": "own_cif"},
+     "help": "One row per fragment; double-click a file cell to choose the file. Parts: the disorder parts of that fragment's CIF it covers, numbers joined by a comma or a dot ('0' for an ordered fragment, '0,1' for part 0 and part 1). Mult: spin multiplicity (1 for a closed shell). Charge: the fragment's charge, n in front for a negative one (n1 means -1). ECP: 0 for none or automatic, 1 for ORCA def2 ECPs, 2 for xTB, 3 for pTB.",
+     "columns": [
+       {"key": "wfn", "label": "File", "type": "file", "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"]},
+       {"key": "cif", "label": "CIF", "type": "file", "ext": [".cif"]},
+       {"key": "parts", "label": "Parts"},
+       {"key": "mult", "label": "Mult", "flag": "-mtc_mult"},
+       {"key": "charge", "label": "Charge", "flag": "-mtc_charge"},
+       {"key": "ecp", "label": "ECP", "flag": "-mtc_ECP"}
+     ]},
+    {"key": "dmin", "label": "Resolution limit (d_min)", "type": "float", "flag": "-dmin", "default": 0.0, "min": 0.0, "max": 10.0, "step": 0.05, "decimals": 2, "unit": "Å",
+     "min_text": "From the reflection file",
+     "help": "Only when you have no reflection file: the table then holds every reflection down to this d-spacing, a full sphere that is about twice what a complete data set needs."},
+    {"key": "partition", "label": "Partitioning", "type": "choice", "default": "hirshfeld", "advanced": true,
+     "help": "How each fragment's density is shared out among its atoms. Hirshfeld is what HAR means and what most papers use; change it only to compare schemes.",
+     "choices": [
+       {"value": "hirshfeld", "label": "Hirshfeld (standard)", "help": "Each atom gets the share its free, spherical atom would have at that point."},
+       {"value": "becke", "label": "Becke", "flags": {"-becke": ""}, "help": "Smooth cell-like division; fast, less physical."},
+       {"value": "tfvc", "label": "TFVC", "flags": {"-tfvc": ""}, "help": "Topological fuzzy Voronoi cells: close to the QTAIM atoms, but smooth."},
+       {"value": "mbis", "label": "MBIS", "flags": {"-mbis": ""}, "help": "Minimal basis iterative stockholder: the atoms adapt to the molecule."},
+       {"value": "embis", "label": "EMBIS", "flags": {"-embis": ""}, "help": "Extended MBIS with more flexible atomic shells."}
+     ]},
+    {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2",
+     "help": "How fine the integration grid is. Normal is right for refinements; Low is for a quick test that everything runs.",
+     "choices": [
+       {"value": "0", "label": "Rough (only to see that it runs)", "flags": {"-acc": "0"}},
+       {"value": "1", "label": "Low (quick test)", "flags": {"-acc": "1"}},
+       {"value": "2", "label": "Normal", "flags": {"-acc": "2"}},
+       {"value": "3", "label": "High", "flags": {"-acc": "3"}},
+       {"value": "4", "label": "Very high (slow)", "flags": {"-acc": "4"}}
+     ]},
+    {"key": "table", "label": "Table format", "type": "choice", "default": "tscb",
+     "help": "Binary is smaller and faster to read; text can be opened in an editor and is what older Olex2 versions expect.",
+     "choices": [
+       {"value": "tscb", "label": "Binary (.tscb)"},
+       {"value": "tsc", "label": "Text (.tsc)", "flags": {"-old_tsc": ""}}
+     ]},
+    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+     "min_text": "All",
+     "help": "How many cores to use. Lower it to keep the computer usable while the job runs."},
+    {"key": "mem", "label": "Memory", "type": "int", "flag": "-mem", "default": 1000, "min": 100, "max": 1000000, "step": 500, "unit": "MB", "advanced": true,
+     "help": "How much memory the table may hold at once. More only lets bigger blocks of reflections be done together; it does not make the result different."}
+  ],
+  "fixed": {"-all_charges": ""},
+  "requires": [
+    {"any": ["frag", "cfrag"], "message": "Add one row per wavefunction under Fragments."},
+    {"any": ["cif", "cfrag"], "message": "Choose the CIF of the whole structure, or let each fragment bring its own CIF."},
+    {"any": ["hkl", "dmin"], "message": "Choose the reflection file (.hkl), or set a resolution limit."}
+  ],
+  "outputs": [
+    {"pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table for all fragments"}
+  ],
+  "next": [
+    {"text": "Convert the table or show its atom labels", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}}
+  ],
+  "example": {
+    "folder": "disorder_zp2",
+    "inputs": {"cif": "ZP2.cif"},
+    "options": {"dmin": 0.9, "acc": "1",
+                "frag": [{"wfn": "ZP2_part1.gbw", "parts": "0.1", "mult": "1", "charge": "0", "ecp": "0"},
+                         {"wfn": "ZP2_part2.gbw", "parts": "0.2", "mult": "1", "charge": "0", "ecp": "0"}]},
+    "test": "Hybrid_mode",
+    "differs": {"-all_charges": "always on here so the log lists the charges of all partitionings; tests.toml adds it through [defaults]"}
+  }
+}

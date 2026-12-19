@@ -1,0 +1,125 @@
+{
+  "id": "tsc_rifit",
+  "title": "Form factors from a fitted density (RI)",
+  "summary": "Fit the density with atom-centred auxiliary functions and make the form-factor table from that fit.",
+  "when": "Use this instead of a grid partitioning when you want each atom's density as a short list of coefficients: the fit gives the atoms directly, is fast for large structures, and can be written for olex2.refine to evaluate itself. Restraining the atomic charges and dipoles to a partitioning keeps the fitted atoms chemically sensible. You can also only save the fitted coefficients, e.g. as training data.",
+  "group": "Refinement",
+  "order": 13,
+  "icon": "table",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
+     "ext": [".gbw", ".fchk", ".fch", ".molden"],
+     "missing": "Choose a wavefunction file first.",
+     "needs": "With its basis set: ORCA .gbw, Gaussian .fchk or .molden. A .wfx or .wfn has no basis set and cannot be fitted.",
+     "help": "The quantum-chemical calculation of your molecule, at the geometry of the CIF. Its density is what gets fitted."},
+    {"key": "cif", "label": "Structure (CIF)", "flag": "-cif", "required": true,
+     "ext": [".cif"],
+     "missing": "Choose the CIF of your structure.",
+     "needs": "The CIF of the current model: cell, symmetry and atom positions.",
+     "help": "Tells NoSpherA2 which atoms are in the asymmetric unit and how the crystal symmetry maps them, so the table matches your model atom for atom."},
+    {"key": "hkl", "label": "Reflections", "flag": "-hkl",
+     "ext": [".hkl"],
+     "needs": "The .hkl file your refinement uses. Without it, set a resolution limit below.",
+     "help": "Form factors are computed exactly for these reflections (and their symmetry equivalents)."}
+  ],
+  "options": [
+    {"key": "aux", "label": "Fitting basis", "type": "choice", "default": "combo", "emit_default": true,
+     "help": "The set of atom-centred functions the density is fitted with. A larger set fits more closely and takes longer. The combined set is the most accurate of the built-in ones; the generated set adapts to the orbital basis of your calculation.",
+     "choices": [
+       {"value": "combo", "label": "Combined set (best)", "flags": {"-ri_fit": "combo_basis_fit"},
+        "help": "NoSpherA2's combined auxiliary set; the closest fit to the real density of the built-in sets."},
+       {"value": "def2", "label": "def2-universal-JKfit", "flags": {"-ri_fit": "def2-universal-jkfit"},
+        "help": "The standard Weigend fitting set for the def2 basis sets."},
+       {"value": "auto", "label": "Generated", "flags": {"-ri_fit": "auto_aux"},
+        "help": "Built automatically from the basis of your calculation (as ORCA's AutoAux does). Works for every element."},
+       {"value": "auto_h", "label": "Generated, def2 for H", "flags": {"-ri_fit": "auto_aux H def2-universal-jkfit"},
+        "help": "Generated for every element except hydrogen, which gets def2-universal-JKfit. Fixes the populations of O-H and N-H hydrogens, at about twice the time."},
+       {"value": "other", "label": "Other (type the names)",
+        "help": "Any fitting set from NoSpherA2's library, or several of them: the first that has an element is used for it."}
+     ]},
+    {"key": "aux_names", "label": "Fitting basis names", "type": "text", "flag": "-ri_fit", "show_if": {"aux": "other"}, "required": true,
+     "placeholder": "e.g. cc-pvqz-jkfit, or auto_aux H def2-universal-jkfit",
+     "help": "Names of fitting sets from the library, separated by spaces. 'auto_aux' generates one; element symbols right after it restrict the generated set to those elements, and the names after them fill in the rest."},
+    {"key": "restrain", "label": "Restraints", "type": "choice", "default": "none",
+     "help": "A free fit can shift electrons between neighbouring atoms. A restraint holds each atom's charge (and, with a higher order, its dipole, quadrupole, ...) close to what a partitioning of the real density gives, so the fitted atoms stay chemically sensible. Hirshfeld is the usual choice.",
+     "choices": [
+       {"value": "none", "label": "Nothing (free fit)"},
+       {"value": "hirshfeld", "label": "Hirshfeld", "flags": {"-multipole_moments": "Hirshfeld [{lmax}]"}},
+       {"value": "tfvc", "label": "TFVC", "flags": {"-multipole_moments": "TFVC [{lmax}]"}},
+       {"value": "mbis", "label": "MBIS", "flags": {"-multipole_moments": "MBIS [{lmax}]"}},
+       {"value": "embis", "label": "EMBIS", "flags": {"-multipole_moments": "EMBIS [{lmax}]"}},
+       {"value": "mulliken", "label": "Mulliken charges", "flags": {"-multipole_moments": "Mulliken"}, "help": "Charges only."},
+       {"value": "sanderson", "label": "Sanderson charges", "flags": {"-multipole_moments": "Sanderson"}, "help": "Fixed electronegativity-equalisation charges only."},
+       {"value": "nuclear", "label": "Neutral atoms", "flags": {"-multipole_moments": "Nuclear"}, "help": "Every atom's charge held at zero."}
+     ]},
+    {"key": "lmax", "label": "Restrained moments", "type": "choice", "default": "0",
+     "show_if": {"restrain": ["hirshfeld", "tfvc", "mbis", "embis"]},
+     "help": "Charges alone are the mildest restraint. Adding dipoles and quadrupoles pins the shape of each atom more closely to the partitioning; higher orders rarely change the refinement.",
+     "choices": [
+       {"value": "0", "label": "Charges"},
+       {"value": "1", "label": "Charges and dipoles"},
+       {"value": "2", "label": "Up to quadrupoles"},
+       {"value": "3", "label": "Up to octupoles"},
+       {"value": "4", "label": "Up to hexadecapoles"}
+     ]},
+    {"key": "strength", "label": "Restraint weight", "type": "float", "flag": "-multipole_strength", "default": 1.0, "min": 0.01, "max": 100.0, "step": 0.1, "decimals": 2,
+     "advanced": true, "show_if": {"restrain": ["hirshfeld", "tfvc", "mbis", "embis", "mulliken", "sanderson", "nuclear"]},
+     "help": "How strongly the moments are held, relative to fitting the density itself. Lower it (e.g. 0.5) if the fit of the density gets visibly worse; raise it if the charges still drift."},
+    {"key": "coefs_only", "label": "Only save the fitted coefficients (no table)", "type": "bool", "flag": "-write_ri_coefs", "advanced": true,
+     "help": "Writes the fit as RI_COEFS.npy (a numpy array, one number per fitting function) and stops; no form-factor table is made. Useful as training data or to look at the fit elsewhere."},
+    {"key": "dmin", "label": "Resolution limit (d_min)", "type": "float", "flag": "-dmin", "default": 0.0, "min": 0.0, "max": 10.0, "step": 0.05, "decimals": 2, "unit": "Å",
+     "min_text": "From the reflection file", "show_if": {"coefs_only": false},
+     "help": "Only when you have no reflection file: the table then holds every reflection down to this d-spacing, a full sphere that is about twice what a complete data set needs."},
+    {"key": "table", "label": "Table format", "type": "choice", "default": "tscb", "show_if": {"coefs_only": false},
+     "help": "Binary is smaller and faster to read; text can be opened in an editor. 'Fitted densities' writes the fit itself instead of a table, and olex2.refine computes the form factors from it for whatever reflections it needs.",
+     "choices": [
+       {"value": "tscb", "label": "Binary table (.tscb)"},
+       {"value": "tsc", "label": "Text table (.tsc)", "flags": {"-old_tsc": ""}},
+       {"value": "tshb", "label": "Fitted densities (.tshb)", "flags": {"-tshb": ""}}
+     ]},
+    {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2", "advanced": true,
+     "help": "How fine the integration grid is that the restraint targets are computed on. Normal is right for refinements.",
+     "choices": [
+       {"value": "1", "label": "Low (quick test)", "flags": {"-acc": "1"}},
+       {"value": "2", "label": "Normal", "flags": {"-acc": "2"}},
+       {"value": "3", "label": "High", "flags": {"-acc": "3"}},
+       {"value": "4", "label": "Very high (slow)", "flags": {"-acc": "4"}}
+     ]},
+    {"key": "charge", "label": "Charge", "type": "int", "flag": "-charge", "default": 0, "min": -20, "max": 20, "advanced": true,
+     "help": "Total charge of the molecule in the wavefunction, e.g. -1 for an anion. It must match the calculation."},
+    {"key": "mult", "label": "Spin multiplicity", "type": "int", "flag": "-mult", "default": 0, "min": 0, "max": 20, "advanced": true,
+     "min_text": "From the wavefunction",
+     "help": "1 for a closed shell, 2 for one unpaired electron, and so on. Leave it at 'From the wavefunction' unless the file does not say."},
+    {"key": "ecp", "label": "Core potentials (ECP)", "type": "choice", "default": "auto", "advanced": true,
+     "help": "Only for heavy atoms computed with effective core potentials. For an ORCA .gbw the ECPs are found automatically; set this when they are not.",
+     "choices": [
+       {"value": "auto", "label": "Automatic / none"},
+       {"value": "1", "label": "def2 ECPs (ORCA)", "flags": {"-ECP": "1"}},
+       {"value": "2", "label": "xTB", "flags": {"-ECP": "2"}},
+       {"value": "3", "label": "pTB", "flags": {"-ECP": "3"}},
+       {"value": "0", "label": "Gaussian core shape", "flags": {"-ECP": "0"}}
+     ]},
+    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+     "min_text": "All",
+     "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
+  ],
+  "fixed": {"-all_charges": ""},
+  "requires": [
+    {"any": ["hkl", "dmin", "coefs_only"], "message": "Choose the reflection file (.hkl), or set a resolution limit."}
+  ],
+  "outputs": [
+    {"pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table", "show_if": {"coefs_only": false}},
+    {"pattern": "RI_COEFS.npy", "kind": "other", "label": "Fitted coefficients", "show_if": {"coefs_only": true}}
+  ],
+  "next": [
+    {"text": "Convert the table or show its atom labels", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}},
+    {"text": "Make the table from the full density instead, for comparison", "workflow": "tsc_hkl", "carry": {"wfn": "wfn", "cif": "cif", "hkl": "hkl"}}
+  ],
+  "example": {
+    "folder": "epoxide",
+    "inputs": {"wfn": "epoxide.gbw", "cif": "epoxide.cif"},
+    "options": {"dmin": 0.4, "restrain": "hirshfeld", "lmax": "2"},
+    "test": "ri_fit_multipoles",
+    "differs": {"-all_charges": "always on here so the log lists the charges; tests.toml adds it through [defaults]"}
+  }
+}

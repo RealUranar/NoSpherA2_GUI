@@ -1,0 +1,123 @@
+"""Form-factor workflows (tsc_dmin, tsc_disorder, tsc_rifit, tsc_salted, tsc_tools): flags known to the schema,
+parser details the generic tests do not see, and non-default settings run through the library."""
+import json, os, shutil
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from pathlib import Path
+import pytest
+from PySide6 import QtWidgets
+from test_worker import DLL, REPO, run_worker
+from nosgui import workflow as W
+
+IDS = ["tsc_dmin", "tsc_disorder", "tsc_rifit", "tsc_salted", "tsc_tools"]
+DEFS = {i: W.validate(json.loads((W.WORKFLOWS / f"{i}.json").read_text(encoding="utf-8")), f"{i}.json") for i in IDS}
+SCHEMA = {f["flag"] for f in json.loads((W.HERE / "flags.json").read_text(encoding="utf-8"))}
+MODEL = REPO / "tests/SALTED/Model/model.salted"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def app():
+    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+def panel(wid, tmp_path, **options):
+    d = DEFS[wid]
+    shutil.copytree(W.EXAMPLES / d["example"]["folder"], tmp_path / d["example"]["folder"])
+    p = W.WorkflowPanel(d)
+    p.load_example(tmp_path)
+    for k, v in options.items():
+        p.set_option(k, v)
+    return p
+
+
+@pytest.mark.parametrize("wid", IDS)
+def test_every_flag_is_in_the_schema(wid):
+    assert W.workflow_flags(DEFS[wid]) <= SCHEMA  # build_argv silently drops the others
+
+
+def test_index_box_is_six_numbers_and_stays_six_tokens(tmp_path):
+    p = panel("tsc_dmin", tmp_path)
+    p.findChild(QtWidgets.QLineEdit, "option_box").setText("-3 3 -3 3")
+    assert "“Index range h k l”: -3 3 -3 3 does not look right." in p.problems()
+    p.findChild(QtWidgets.QLineEdit, "option_box").setText("-3 3 -3 3 0 4")
+    i = p.argv().index("-hkl_min_max")
+    assert p.argv()[i:i + 7] == ["-hkl_min_max", "-3", "3", "-3", "3", "0", "4"]
+
+
+def test_fragments_put_mult_charge_ecp_after_the_whole_list(tmp_path):
+    p = panel("tsc_disorder", tmp_path)
+    a = p.argv()
+    assert a[a.index("-mtc"):] == ["-mtc", "ZP2_part1.gbw", "0.1", "ZP2_part2.gbw", "0.2",
+                                   "-mtc_mult", "1", "1", "-mtc_charge", "0", "0", "-mtc_ECP", "0", "0"]
+    p.set_option("mode", "own_cif")
+    assert "-mtc" not in p.argv()
+    p.set_option("frag", [])
+    assert "Add one row per wavefunction under Fragments." in p.problems()
+
+
+def test_choices_that_need_more_ask_for_it(tmp_path):
+    r = panel("tsc_rifit", tmp_path, aux="other")
+    assert "Fill in “Fitting basis names”." in r.problems()
+    r.findChild(QtWidgets.QLineEdit, "option_aux_names").setText("auto_aux H def2-universal-jkfit")
+    a = r.argv()
+    assert a[a.index("-ri_fit"):a.index("-ri_fit") + 4] == ["-ri_fit", "auto_aux", "H", "def2-universal-jkfit"]
+    s = panel("tsc_salted", tmp_path / "s", source="model")
+    assert "-SALTED" in s.argv() and "-coef" not in s.argv()
+
+
+def test_tables_labels_and_merge_order(tmp_path):
+    p = panel("tsc_tools", tmp_path, task="merge", merged="tsc")
+    p.set_input("table2", p.files["table"])
+    a = p.argv()
+    assert a == ["-old_tsc", "-merge", "fixture.tscb", "fixture.tscb"]  # -old_tsc must come before the one-shot
+
+
+# ---- non-default settings through the library ------------------------------------------------
+
+CASES = [
+    ("tsc_dmin", {"partition": "tfvc", "acc": "0", "box": "-3 3 -3 3 -3 3", "table": "tscb"}, {}),
+    ("tsc_dmin", {"partition": "becke", "acc": "0", "mult": 1, "cpus": 2, "dmin": 2.0}, {}),
+    ("tsc_disorder", {"frag": [{"wfn": "ZP2_part1.gbw", "parts": "0,1", "mult": "1", "charge": "0", "ecp": "0"},
+                               {"wfn": "ZP2_part2.gbw", "parts": "0,2", "mult": "1", "charge": "0", "ecp": "0"}],
+                      "acc": "0", "table": "tsc", "partition": "becke", "dmin": 1.2}, {}),
+    ("tsc_disorder", {"mode": "own_cif", "acc": "0", "dmin": 1.2,
+                      "cfrag": [{"wfn": "ZP2_part1.gbw", "cif": "ZP2.cif", "parts": "0.1", "mult": "1", "charge": "0", "ecp": "0"},
+                                {"wfn": "ZP2_part2.gbw", "cif": "ZP2.cif", "parts": "0.2", "mult": "1", "charge": "0", "ecp": "0"}]},
+     {"cif": ""}),
+    ("tsc_rifit", {"aux": "def2", "restrain": "mulliken", "strength": 0.5, "table": "tshb", "dmin": 1.0}, {}),
+    ("tsc_rifit", {"aux": "auto_h", "restrain": "tfvc", "lmax": "1", "coefs_only": True}, {}),
+    ("tsc_salted", {"table": "tshb", "no_gpu": True}, {}),
+    ("tsc_salted", {"table": "tsc", "dmin": 1.0, "charge": 0}, {}),
+    ("tsc_tools", {"task": "labels"}, {"cif": "epoxide.cif"}),
+    ("tsc_tools", {"task": "to_binary"}, {"table": "fixture.tsc"}),
+    ("tsc_tools", {"task": "merge_nocheck"}, {"table2": "fixture.tscb", "table3": "fixture.tscb"}),
+]
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+@pytest.mark.parametrize("wid, options, inputs", CASES, ids=[f"{c[0]}-{n}" for n, c in enumerate(CASES)])
+def test_settings_run_and_make_the_declared_outputs(wid, options, inputs, tmp_path):
+    p = panel(wid, tmp_path, **options)
+    p.folder.setText(str(p.cwd()))  # without a CIF (fragments with their own) no input names the folder
+    for k, name in inputs.items():
+        p.set_input(k, str(p.cwd() / name) if name else "")
+    assert p.problems() == []
+    r = run_worker(p.cwd(), [*p.argv(), "-out", "NoSpherA2.log", "-no_date"])
+    log = (p.cwd() / "NoSpherA2.log").read_text(errors="replace")
+    assert r.returncode == 0, " ".join(p.argv()) + "\n" + r.stdout + r.stderr + log[-2000:]
+    d = DEFS[wid]
+    for o in W.expected_outputs(d, p.state()):
+        assert list(p.cwd().glob(W.output_name(o, d, p.state()))), (o, " ".join(p.argv()))
+
+
+@pytest.mark.skipif(not DLL.exists() or not MODEL.exists(), reason="needs the DLL and the SALTED test model (28 MB, not bundled)")
+@pytest.mark.parametrize("options", [{"no_gpu": True}, {"no_gpu": True, "no_correction": True, "table": "tsc", "ecp": "1"}])
+def test_salted_model_prediction(options, tmp_path):
+    p = panel("tsc_salted", tmp_path, source="model", **options)
+    p.set_input("coef", "")
+    p.set_input("model", str(MODEL))
+    assert p.problems() == []
+    r = run_worker(p.cwd(), [*p.argv(), "-out", "NoSpherA2.log", "-no_date"])
+    log = (p.cwd() / "NoSpherA2.log").read_text(errors="replace")
+    assert r.returncode == 0, " ".join(p.argv()) + "\n" + r.stdout + r.stderr + log[-2000:]
+    for o in W.expected_outputs(DEFS["tsc_salted"], p.state()):
+        assert list(p.cwd().glob(W.output_name(o, DEFS["tsc_salted"], p.state()))), o
