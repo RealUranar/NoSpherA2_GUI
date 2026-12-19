@@ -11,14 +11,16 @@ This file is what a restarted session reads first. Newest entries at the bottom 
 ## Waves
 | Wave | Started | Agents (model: files) | Status |
 |---|---|---|---|
-| 1 | 01:45 | opus: flags+tests on master (`tools/gen_flags.py`, `flags.json`, `forms.py`, `worker.py`, tests) | running |
-| 1 | 01:45 | opus: `structure.py` readers | running |
-| 1 | 01:45 | opus: `results.py` parsers + `tests/data` | running |
-| 1 | 01:45 | opus: `viewer.py` -> `SceneView` | running |
-| 1 | 01:45 | opus: `workflow.py`, `workflows/*.json` (3 entries), `examples/`, `docs/workflows-schema.md` | running |
-| 1 | 01:50 | opus: `runner.py` progress, job record, `JobQueue` | running |
-| 1 | 01:50 | opus: `xcw.py` settings editor | running |
-| 1 | 01:50 | sonnet: `tools/make_bundle.py` for master, 3 targets, `tools/test_bundle/` | running |
+| 1 | 01:27 | opus: flags+tests on master (`tools/gen_flags.py`, `flags.json`, `forms.py`, `worker.py`, tests) | running |
+| 1 | 01:27 | opus: `structure.py` readers | running |
+| 1 | 01:27 | opus: `results.py` parsers + `tests/data` | running |
+| 1 | 01:27 | opus: `viewer.py` -> `SceneView` | running |
+| 1 | 01:27 | opus: `workflow.py`, `workflows/*.json` (3 entries), `examples/`, `docs/workflows-schema.md` | running |
+| 1 | 01:30 | opus: `runner.py` progress, job record, `JobQueue` | running |
+| 1 | 01:30 | opus: `xcw.py` settings editor | running |
+| 1 | 01:30 | sonnet: `tools/make_bundle.py` for master, 3 targets, `tools/test_bundle/` | running |
+| 01:31 | opus: `theme.py` + icons | running |
+| 01:31 | opus: `start.py` start page | running |
 
 ## Next (in order)
 1. When wave 1 lands: run the full suite, commit per module.
@@ -29,6 +31,11 @@ This file is what a restarted session reads first. Newest entries at the bottom 
 4. Wave 4: review rounds (code, design from screenshots, new-user walkthrough), fixes, wider end-to-end tests,
    presets, final zips (Windows, Linux, macOS) and their tests.
 5. Backlog item 5 (JSON output for topology/basins in NoSpherA2, local branch in the clone) only after all of the above.
+6. Added by Lukas at 01:40, for the end of the list if time remains:
+   a. The molecule viewer as a fully fledged viewer "with all the bells and whistles" (measurements, selections,
+      ellipsoids, symmetry/packing, more render styles, animation, export ...), on top of `SceneView`.
+   b. A great interface to the OCC component: set up and run SCF, ESP and the other OCC-backed calculations directly
+      (`-occ` input, method/basis pickers, convergence display, results). Facts are being collected by a research agent.
 
 ## Decisions
 - One JSON file per workflow in `src/nosgui/workflows/` instead of a single `workflows.json`, so several agents can
@@ -41,6 +48,7 @@ This file is what a restarted session reads first. Newest entries at the bottom 
 | Time | 5-hour | Weekly all | Weekly Fable | Note |
 |---|---|---|---|---|
 | 01:20 | 9 % | 62 % | 63 % | plan approved |
+| 01:31 | 17 % | 64 % | 64 % | 8 agents running, 2 more started |
 
 ## Skipped or blocked
 (none yet)
