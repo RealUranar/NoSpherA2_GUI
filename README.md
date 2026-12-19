@@ -1,21 +1,101 @@
 # nosgui
 
-Desktop GUI for NoSpherA2. It runs jobs through `NoSpherA2.dll` (`nosphera2_run`) and shows the `.cube` files they write.
+A desktop application for [NoSpherA2](https://github.com/AK-Kleemiss/NoSpherA2) (PySide6 + PyVista) that guides you through a task instead of asking for command-line flags: pick a task, give files, set a few options, run, look at the results in 3D and in tables. Jobs run through NoSpherA2's shared library, each in its own worker process, so a crash or Cancel never takes the window down. Every task is one JSON definition; "All options" still offers every flag for experts.
 
-```
-uv run nosgui
-```
+![The start page](docs/screenshots/01-start.png)
+![A finished task: density surface, project tree, log](docs/screenshots/02-maps-result.png)
 
-## Building the DLL
+The user-facing description is [docs/user-guide.md](docs/user-guide.md) (also inside the program: Help > User guide). This file is for people who install, build or change the program; the code is mapped in [docs/architecture.md](docs/architecture.md).
 
-Build it once in the NoSpherA2 checkout, from an x64 VS developer shell:
+## Run it
 
-```
-cmake --preset release-windows-tests -DNOSPHERA2_BUILD_DLL=ON
-cmake --build build/release-windows --target NoSpherA2Dll
-```
+**From a zip.** Unzip into a folder you can write to and start the launcher: `NoSpherA2-GUI.cmd` (Windows), `nosphera2-gui` (Linux; the zip's `README.txt` lists the system packages), `NoSpherA2-GUI.command` (macOS). No Python, uv or install. Then follow the [user guide](docs/user-guide.md). Zips are built as described under "Building the zips".
 
-From a checkout, the GUI looks for it at `build/release-windows/Src/dll/NoSpherA2.dll`. From a zip, it uses the library the launcher names in `NOSGUI_LIB`. You can change the path in the window; the setting is remembered.
+**From a checkout.** `uv run nosgui` (Python >= 3.12). Running tasks also needs the NoSpherA2 library and, for OCC, its data; neither is in git (`.nos-bin/` and `.nosphera2*/` are ignored):
+
+- `.nos-bin/<win|linux|macos>/`: CI binaries of NoSpherA2 master, with the commands under "Building the zips" step 1 (the `gh run download` lines; you only need your platform).
+- `.nosphera2/`: a clone of the same commit, for `occ/share` (OCC data), `LICENSE`, and the tests' fixtures: `git clone --depth 1 https://github.com/AK-Kleemiss/NoSpherA2.git .nosphera2` (to pin the commit of a CI run: `git -C .nosphera2 fetch --depth 1 origin <sha> && git -C .nosphera2 checkout <sha>`).
+
+Without the library the window still opens and shows files; Run is disabled with a banner.
+
+Lookup, exactly (`src/nosgui/project.py`, `occ.py`):
+
+- **Library** (`find_library`): the first existing file of `NOSGUI_LIB`, then the path saved by File > Locate NoSpherA2 library (setting `dll`), then `.nos-bin/win/NoSpherA2.dll` (Windows) or `.nos-bin/linux/libNoSpherA2.so` (everything else, so on macOS set `NOSGUI_LIB`).
+- **OCC data** (`job_env`): if `OCC_DATA_PATH` is set in the environment it is passed to jobs unchanged, even when stale; otherwise `.nosphera2/occ/share` is used when that folder exists. The OCC panel's own lists use `OCC_DATA_PATH` only if it contains `basis/`, else the clone's folder (`occ.share_dir`).
+- **Settings** (`settings_for`): normally Qt's per-user store (`AKL` / `nosgui`) and the app data folder. `NOSGUI_SETTINGS` redirects them for tests and screenshots: a path ending in `.ini` (data in `data/` next to it) or a bare name (store `AKL/<name>`, data under `AKL/<name>` in the generic data location).
+
+## What a user can do
+
+Four groups, 26 tasks (generated from `src/nosgui/workflows/*.json`, in start-page order), each with the same four steps Inputs, Settings, Run, Results:
+
+| Id | Task | Group |
+|---|---|---|
+| `tsc_hkl` | Form factors for a refinement | Refinement |
+| `tsc_dmin` | Form factors without a reflection file | Refinement |
+| `tsc_disorder` | Form factors for disorder and several molecules | Refinement |
+| `tsc_rifit` | Form factors from a fitted density (RI) | Refinement |
+| `tsc_salted` | Form factors from a machine-learned density (SALTED) | Refinement |
+| `xcw` | Fit a wavefunction to your X-ray data (XCW) | Refinement |
+| `maps` | Maps of the density and related fields | Maps and surfaces |
+| `esp_surface` | Electrostatic potential on the molecular surface | Maps and surfaces |
+| `hirshfeld_surface` | Hirshfeld surface and fingerprint plot | Maps and surfaces |
+| `nci` | Non-covalent interactions (NCI) | Maps and surfaces |
+| `fukui` | Fukui functions: where a molecule reacts | Maps and surfaces |
+| `density_difference` | Difference between two densities | Maps and surfaces |
+| `deformation` | Hirshfeld atom densities and their deformation | Maps and surfaces |
+| `basins` | Critical points and basins (QTAIM, ELI-D) | Analysis |
+| `fba` | Full bonding analysis | Analysis |
+| `nbo` | Natural bond orbitals and resonance (NBO, NRT) | Analysis |
+| `charges` | Atomic charges and populations | Analysis |
+| `rgbi` | Bond indices (Roby-Gould) | Analysis |
+| `ibo` | Intrinsic bond orbitals (IBO) | Analysis |
+| `eqc` | Bond energy: covalent and electrostatic parts (EQC) | Analysis |
+| `interaction_energy` | Interaction energies between molecules | Analysis |
+| `properties` | More analyses: atomic dipoles, Laplacian along bonds | Analysis |
+| `polarizability` | Atomic polarisabilities from finite-field calculations | Analysis |
+| `convert_wfn` | Convert a wavefunction | Tools |
+| `tsc_tools` | Form-factor table tools | Tools |
+| `cube_tools` | Cube file tools | Tools |
+
+Around the tasks:
+
+- **Presets** per task (built in under `src/nosgui/presets/`, or saved by the user; import/export to share in a group); last-used settings are remembered. **Try with example data** on tasks that have bundled examples (`src/nosgui/examples/`).
+- **OCC panel**: set up and run an OCC calculation (`-occ`: HF/DFT, correlated methods, basis sets, maps afterwards) without writing the TOML input.
+- **3D viewer**: molecule or crystal with isosurfaces, slices, surfaces, critical points, selection and measurements, clipping, field probe, image/scene export. Crystal tools for a CIF: packing, ellipsoids, contacts, disorder parts.
+- **Result views** in the Results tab: tsc summary, NBO/NPA, charges, bond indices, EQC, interaction energies, polarisabilities, dipoles, bond profiles, fingerprint plot, critical points and basins, fractal plot. XCW has its own settings editor.
+- **Help**: F1 help for what you are doing, glossary popovers, failure messages mapped to troubleshooting, three tours (first task, viewer, OCC). **All options** is the search-able expert form of every flag.
+
+## For maintainers
+
+**A task is one file**: `src/nosgui/workflows/<id>.json`, validated by `workflow.load_workflows()` (unknown fields are an error). The schema and the authoring rules are in [docs/workflows-schema.md](docs/workflows-schema.md).
+
+**Add a task:**
+
+1. Find a working command in `.nosphera2/tests/tests.toml` or the wiki (`Use-Cases.md`); check flags in `Src/core/options_parse.cpp`.
+2. Copy the closest existing definition to `src/nosgui/workflows/<id>.json` and edit: texts for a new PhD student, inputs, options, outputs, `display`, `next`.
+3. Put a small example in `src/nosgui/examples/<folder>/` and name it under `example`.
+4. Optionally add `src/nosgui/help/tasks/<id>.md` and built-in presets in `src/nosgui/presets/<id>/`.
+5. `uv run pytest -q tests/test_workflow.py`: it checks the schema, that the example reproduces its `tests.toml` case (or says how it was verified), and runs it through the library.
+
+**flags.json** (every flag, used by "All options" and the argument ordering) is generated: `uv run python tools/gen_flags.py` reads the wiki's `Command-Reference.md`, `Troubleshooting.md` and the parser of the clone in `NOS_REPO` (default `.nosphera2`). After NoSpherA2 gains a flag, `tests/test_flags.py` fails (`test_every_parser_flag_is_in_the_schema`, `test_committed_schema_is_current`) until you regenerate and commit.
+
+**Known-good commands**: `python tools/known_commands.py [name ...]` runs every non-full case of `.nosphera2/tests/tests.toml` through the worker and rewrites `tests/data/known_commands.json`; it is a reference of commands known to work (the workflow tests compare examples with `tests.toml` itself). Rebuild it after NoSpherA2 changes a test case.
+
+**User guide screenshots**: `uv run python tools/make_guide.py` drives the real window (needs a desktop with OpenGL; `--text` only refreshes the shortcut table and the copy inside the package). Edit `docs/user-guide.md`; the program shows the packaged copy.
+
+**End-to-end driver**: `uv run python tools/e2e_drive.py [--only id,...] [--out docs/e2e]` clicks through every task on the real desktop (examples, Run, checks of what the window shows against the files) and writes `docs/e2e/`. It opens a window; takes about six minutes in full.
+
+**Tests**: `uv run pytest` (offscreen Qt; a few hundred tests, about five minutes on Windows, no GUI window). `NOS_REPO` (the NoSpherA2 clone, default `.nosphera2`) and `NOS_DLL` (the library, default `.nos-bin/win/NoSpherA2.dll` or `.nos-bin/linux/libNoSpherA2.so`) point elsewhere; tests that need the library skip without it. Tests never compare wall time.
+
+**Reports in `docs/`:**
+
+- [design.md](docs/design.md): the contracts written before the code (see architecture.md for where the code differs).
+- [progress.md](docs/progress.md): log of the overnight build, current state and open items, NoSpherA2 findings.
+- [review-1.md](docs/review-1.md): code review of the non-GUI modules and workflow definitions.
+- [review-2.md](docs/review-2.md): code review of the window, 3D view, OCC, tours and help.
+- [e2e-report.md](docs/e2e-report.md): every task driven through the real window, with findings.
+- [linux-test-report.md](docs/linux-test-report.md): the suite and a wheel smoke test on Linux (WSL).
+- `docs/nosphera2-patches/`: wiki patches and the JSON-output patches for NoSpherA2 (see below), with samples.
 
 ## Building the zips
 
@@ -49,18 +129,13 @@ Each zip is self-contained, so recipients need neither uv nor Python: a relocata
 
    `win.ps1` unzips into a path with a space, imports the GUI, runs a cube job through `nosgui.worker`, runs `smoke.py` (offscreen: builds `Main`, loads the workflows, example folders and help pages, runs the "maps" example through the app's queue and checks the cube; `linux.sh` does the same) and starts the launcher until a window titled `NoSpherA2` has lived 5 s. `linux.sh` does the same in a clean Docker container (Linux engine) under Xvfb with only the packages from the zip's `README.txt` (plus `unzip` and Xvfb), and lists unresolved libraries; the install command is `apt-get update && apt-get install -y unzip xvfb xauth <packages>` or `dnf install -y epel-release && dnf install -y unzip xorg-x11-server-Xvfb xorg-x11-xauth <packages>`. `macos_check.py` only inspects the zip (dylibs, modes, Mach-O architecture, no Windows/Linux binaries): the macOS zips are untested, there is no Mac here.
 
-## How it works
+## Known limits
 
-- **Jobs.** Each job runs in its own worker process (`nosgui.worker`). That process loads the DLL and calls `nosphera2_run`. A crash or Cancel kills only the worker. The window streams the job's `-out` log.
-- **Flag tabs.** `src/nosgui/flags.json` lists every flag, built by `tools/gen_flags.py` from `docs/wiki/Command-Reference.md` and the parser in `Src/core/convenience.cpp`. Rerun the script after NoSpherA2 gains a flag. `tests/test_flags.py` fails until you do.
-- **Argument order.** Arguments are emitted in the order the parser needs:
-  1. plain options;
-  2. `-mtc_*` (it must follow the `-mtc` list);
-  3. the Extra text;
-  4. the one-shot flag (NBO parents count as one-shot);
-  5. that parent's `-nbo_*`/`-nrt*` sub-options.
-- **Repeating a flag.** Separate the values with `;`, for example `-MO` = `3;5`.
+Read [docs/e2e-report.md](docs/e2e-report.md) and the "NoSpherA2 findings" in [docs/progress.md](docs/progress.md); fixes landed after those reports, so for the current state see docs/progress.md.
 
-## Tests
-
-`uv run pytest`. Point `NOS_REPO` and `NOS_DLL` elsewhere if needed.
+- **macOS**: the zips are only inspected, never run. Linux zips ran on Windows 11, Ubuntu 20.04/24.04 and Rocky 8 (interim build); the Linux test suite passed on WSL (one test assumed a 32-bit exit code). A real xcb window was not run in WSL.
+- **End-to-end state** at the time of the report (`e2a4435`): 14 of 27 tasks passed, 4 partial, 9 failed, mostly "result not shown" (charges, bond indices, EQC, interaction energies, NCI surface, Hirshfeld d_norm, cube tools), plus stale molecule in 3D after switching tasks. The wiring since then is in progress; rerun `tools/e2e_drive.py` before trusting a task.
+- **OCC** failed on a machine with a stale `OCC_DATA_PATH` (see the lookup above): unset or fix the variable.
+- **3D needs OpenGL**: Qt's offscreen platform has none, so screenshots and e2e runs need a real desktop. The library needs a CPU with AVX/AVX2.
+- **JSON results**: the topology and basin JSON files come from patches to NoSpherA2 not yet in master (`docs/nosphera2-patches/results-json`); with the CI library the GUI reads the logs instead.
+- **NoSpherA2 itself** has bugs the GUI cannot fix, among them: `[scf] solvent_name` in an `-occ` input crashes; RI-fitting an `.fchk` NoSpherA2 wrote crashes; `-fukui` without virtual orbitals exits 0 and writes nothing; `-partition` prints its table to stdout, not the log; `-fba` fails on Ni(CO)4. Full list in progress.md.

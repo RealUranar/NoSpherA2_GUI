@@ -1,7 +1,7 @@
 [project]
 name = "nosgui"
 version = "0.1.0"
-description = "Desktop GUI for NoSpherA2: every command-line flag, jobs through its library, a cube viewer"
+description = "Desktop application for NoSpherA2: guided tasks, a 3D structure and map viewer, result tables, OCC calculations"
 authors = [
     { name = "Lukas Seifert", email = "lukas.manuel.seifert@rwth-aachen.de" }
 ]
