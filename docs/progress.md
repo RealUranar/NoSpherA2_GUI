@@ -52,6 +52,8 @@ This file is what a restarted session reads first. Newest entries at the bottom 
 
 | 01:46 | 38 % | 67 % | 67 % | 9 opus agents in parallel burn about 1.4 points of the 5-hour window per minute |
 
+| 01:51 | 47 % | 68 % | 67 % | 7 opus agents still running (views.py and crystal.py landed) |
+
 Pacing rule from 01:46: nine parallel Opus agents would empty the window by about 02:30 and agents cut off mid-task
 lose their work. After the current wave finishes, run at most 2 agents at a time until 06:00 (target: window full at
 about 05:45), then the same pace in the second window (target: full at about 10:50). Integration and review come

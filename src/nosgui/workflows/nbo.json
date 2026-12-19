@@ -1,0 +1,84 @@
+{
+  "id": "nbo",
+  "title": "Natural bond orbitals and resonance (NBO, NRT)",
+  "summary": "Bonds, lone pairs and natural charges in the chemist's Lewis picture, with donor-acceptor energies and, if you want, the weights of the resonance structures.",
+  "when": "Use this to describe a molecule the way a chemist draws it: which bonds and lone pairs there are, how polar each bond is, the natural (NPA) charges, and which filled orbitals donate into which empty ones, with the energy of each donation. Add the resonance search to get the weight of every resonance structure and bond orders averaged over them. A molecule of ten to twenty atoms takes seconds.",
+  "group": "Analysis",
+  "order": 34,
+  "icon": "bonds",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
+     "ext": [".gbw", ".fchk", ".fch", ".molden"],
+     "missing": "Choose a wavefunction file first.",
+     "needs": "Needs the basis set of the calculation: ORCA .gbw, Gaussian .fchk or .molden. A .wfn or .wfx file cannot be used.",
+     "help": "The calculation whose orbitals are turned into natural bond orbitals. The results are written next to it."}
+  ],
+  "options": [
+    {"key": "what", "label": "What to compute", "type": "choice", "default": "nbo", "emit_default": true,
+     "help": "Start with the first choice. Add resonance structures for conjugated molecules, metal complexes or anything one Lewis structure describes badly. Draw orbitals afterwards, with the numbers from the first run's table.",
+     "choices": [
+       {"value": "nbo", "label": "Bonds, lone pairs, charges and donor-acceptor energies", "flags": {"-nbo": ""},
+        "help": "Natural bond orbitals, natural charges (NPA) and the second-order donor-acceptor energies E(2)."},
+       {"value": "nrt", "label": "The same, plus resonance structures", "flags": {"-nbo": "", "-nrt": ""},
+        "help": "Adds natural resonance theory (NRT): the weight of each resonance structure and bond orders averaged over them. Takes longer, from seconds to many minutes for large delocalised molecules."},
+       {"value": "cubes", "label": "Draw chosen orbitals in 3D",
+        "help": "Writes chosen bond orbitals as cube files to look at in the 3D view."}
+     ]},
+    {"key": "e2min", "label": "Weakest donation listed", "type": "float", "flag": "-nbo_e2min",
+     "default": 0.5, "min": 0.0, "max": 100.0, "step": 0.1, "decimals": 2, "unit": "kcal/mol",
+     "show_if": {"what": ["nbo", "nrt"]},
+     "help": "Donations weaker than this are left out of the table. Lower it to see weak hyperconjugation, raise it to keep the table short for a large molecule."},
+    {"key": "orbitals", "label": "Orbitals to draw", "type": "text", "required": true, "match": "[A-Za-z0-9:*,()-]+",
+     "placeholder": "e.g. 12,13 or lewis or LP:O1",
+     "show_if": {"what": "cubes"},
+     "help": "Numbers as the orbital table of an earlier run lists them (the report file), 'lewis' for every bond and lone pair, or a type and an atom joined by ':' such as LP:O1 (lone pairs of O1) or BD*:C2-C5 (the antibond between C2 and C5). Separate several with commas."},
+    {"key": "draw_as", "label": "Draw them as", "type": "choice", "default": "nbo", "emit_default": true,
+     "show_if": {"what": "cubes"},
+     "help": "The bond orbitals themselves are strictly localised. The localised molecular orbitals (NLMOs) include each bond's small delocalisation tails, which is what donor-acceptor energies are about.",
+     "choices": [
+       {"value": "nbo", "label": "Natural bond orbitals", "flags": {"-nbo_cube": "{orbitals}"}},
+       {"value": "nlmo", "label": "Natural localised molecular orbitals", "flags": {"-nlmo_cube": "{orbitals}"}}
+     ]},
+    {"key": "res", "label": "Grid spacing", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.02, "max": 1.0, "step": 0.05, "unit": "Å",
+     "show_if": {"what": "cubes"},
+     "help": "Distance between grid points of the pictures. 0.1 Å gives smooth surfaces; 0.3 Å is enough for a quick look and much faster."},
+    {"key": "arrows", "label": "Resonance search depth", "type": "int", "flag": "-nrt_arrows",
+     "default": 2, "min": 1, "max": 4, "advanced": true, "show_if": {"what": "nrt"},
+     "help": "How many electron-pair shifts (arrows) away from the leading Lewis structure the search goes. 3 finds more structures in large conjugated systems and metal complexes, but takes much longer."},
+    {"key": "grow", "label": "Keep searching until no new structure gains weight", "type": "bool",
+     "flags": {"-nrt_target": "0"}, "advanced": true, "show_if": {"what": "nrt"},
+     "help": "Repeats the search from every structure that got weight, until the fit stops changing or the pool is full. Better for strongly delocalised molecules (benzene, metal carbonyls); several times slower."},
+    {"key": "nrt_max", "label": "Most structures tried", "type": "int", "flag": "-nrt_max",
+     "default": 4000, "min": 10, "max": 100000, "step": 100, "advanced": true, "show_if": {"what": "nrt"},
+     "help": "The size of the pool of candidate structures. Raise it only if the report says the pool was full."},
+    {"key": "parent", "label": "Lewis structure to start from", "type": "file", "flag": "-nrt_parent",
+     "ext": [".json"], "advanced": true, "show_if": {"what": "nrt"},
+     "help": "Optional, closed-shell molecules only. A Lewis-structure file, or the results file (.native.nbo.json) of an earlier run, whose leading structure is used. Use it when the automatic search picks a Lewis structure you do not consider the right parent."},
+    {"key": "threads", "label": "Processor cores", "type": "int", "flag": "-nbo_threads", "default": 0, "min": 0, "max": 1024,
+     "min_text": "All", "advanced": true, "show_if": {"what": ["nbo", "nrt"]},
+     "help": "How many cores the search uses. Lower it to keep the computer usable while the job runs."}
+  ],
+  "outputs": [
+    {"pattern": "{wfn.stem}.native.nbo.json", "kind": "nbo", "label": "NBO results for the charge, orbital and resonance tables of the app", "show_if": {"what": ["nbo", "nrt"]}},
+    {"pattern": "{wfn.stem}.nbo_log", "kind": "table", "label": "Report: orbitals, natural charges, donor-acceptor energies", "show_if": {"what": ["nbo", "nrt"]}},
+    {"pattern": "{wfn.stem}_NBO_*.cube", "kind": "cube", "label": "Bond orbital pictures", "show_if": {"what": "cubes", "draw_as": "nbo"}},
+    {"pattern": "{wfn.stem}_NLMO_*.cube", "kind": "cube", "label": "Localised orbital pictures", "show_if": {"what": "cubes", "draw_as": "nlmo"}},
+    {"pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Orbital table with the numbers of the drawn orbitals", "show_if": {"what": "cubes"}}
+  ],
+  "next": [
+    {"text": "Compare with QTAIM charges and ELI-D bond populations", "workflow": "basins", "carry": {"wfn": "wfn"}},
+    {"text": "Draw the density or the canonical orbitals as maps", "workflow": "maps", "carry": {"wfn": "wfn"}}
+  ],
+  "example": {
+    "folder": "epoxide",
+    "inputs": {"wfn": "epoxide.gbw"},
+    "options": {"what": "nrt"},
+    "test": "convert_to_47",
+    "differs": {
+      "-convert_to_47": "tests.toml has no case for the in-house NBO; this case writes the NBO archive of the same file for an external NBO program",
+      "-wfn": "the panel names the wavefunction with -wfn, which -nbo reads",
+      "-nbo": "the in-house analysis this task runs",
+      "-nrt": "the example adds the resonance search"
+    }
+  }
+}

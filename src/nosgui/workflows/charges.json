@@ -1,0 +1,66 @@
+{
+  "id": "charges",
+  "title": "Atomic charges and populations",
+  "summary": "Partial charges of every atom, from natural population analysis or from one of the density partitions used in refinements, with atomic dipoles and quadrupoles.",
+  "when": "Use this when you need one number per atom: how much charge each atom carries. Natural population analysis (NPA) is the usual choice for discussing chemistry and depends little on the basis set. The density partitions (Hirshfeld, MBIS, ...) are the ones the form factors of a refinement are built from; they also give each atom's dipole and quadrupole, written to a small table file. Different schemes give different numbers: compare trends within one scheme, not values across schemes.",
+  "group": "Analysis",
+  "order": 36,
+  "icon": "charges",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
+     "ext": [".gbw", ".fchk", ".fch", ".molden", ".wfx", ".wfn"],
+     "missing": "Choose a wavefunction file first.",
+     "needs": "NPA needs the basis set of the calculation: .gbw, .fchk or .molden. The partitions also take .wfx or .wfn.",
+     "help": "The calculation whose electrons are shared out among the atoms."}
+  ],
+  "options": [
+    {"key": "scheme", "label": "Charge scheme", "type": "choice", "default": "npa", "emit_default": true,
+     "help": "How the electrons are assigned to atoms. NPA is the standard for chemical discussion; pick the partition your refinement uses to compare with it.",
+     "choices": [
+       {"value": "npa", "label": "Natural population analysis (NPA)", "flags": {"-npa": ""},
+        "help": "Charges from natural atomic orbitals, the same as in the NBO analysis; with a table of how the electrons fill each atom's orbitals."},
+       {"value": "hirshfeld", "label": "Hirshfeld", "flags": {"-partition": ""},
+        "help": "Each atom gets the share its free, spherical atom would have at that point. The partition of a standard HAR; its charges are small."},
+       {"value": "becke", "label": "Becke", "flags": {"-partition": "", "-becke": ""},
+        "help": "Smooth cell-like division by distance; fast, less physical."},
+       {"value": "tfvc", "label": "TFVC", "flags": {"-partition": "", "-tfvc": ""},
+        "help": "Topological fuzzy Voronoi cells: close to the QTAIM atoms, but smooth."},
+       {"value": "mbis", "label": "MBIS", "flags": {"-partition": "", "-mbis": ""},
+        "help": "Minimal basis iterative stockholder: the atoms adapt to the molecule; charges close to what the electrostatic potential needs."},
+       {"value": "embis", "label": "EMBIS", "flags": {"-partition": "", "-embis": ""},
+        "help": "Extended MBIS with more flexible atomic shells."}
+     ]},
+    {"key": "summary_only", "label": "Totals per atom only", "type": "bool", "flags": {"-npa_summary": ""},
+     "show_if": {"scheme": "npa"},
+     "help": "Leaves out the table of every atomic orbital's population and prints only charges and core, valence and Rydberg totals. Tick it for large molecules."},
+    {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2", "show_if": {"scheme": ["hirshfeld", "becke", "tfvc", "mbis", "embis"]},
+     "help": "How fine the integration grid is. Normal is enough for charges; use High for dipoles and quadrupoles you publish.",
+     "choices": [
+       {"value": "1", "label": "Low (quick test)", "flags": {"-acc": "1"}},
+       {"value": "2", "label": "Normal", "flags": {"-acc": "2"}},
+       {"value": "3", "label": "High", "flags": {"-acc": "3"}},
+       {"value": "4", "label": "Very high (slow)", "flags": {"-acc": "4"}}
+     ]}
+  ],
+  "outputs": [
+    {"pattern": "NoSpherA2.log", "kind": "log", "label": "Natural charges and populations, in the run log", "show_if": {"scheme": "npa"}},
+    {"pattern": "{wfn.stem}.xyzq", "kind": "table", "label": "Positions, charges, dipoles and quadrupoles of every atom",
+     "show_if": {"scheme": ["hirshfeld", "becke", "tfvc", "mbis", "embis"]}}
+  ],
+  "next": [
+    {"text": "Bonds, lone pairs and resonance with natural bond orbitals", "workflow": "nbo", "carry": {"wfn": "wfn"}},
+    {"text": "Charges of the QTAIM basins", "workflow": "basins", "carry": {"wfn": "wfn"}}
+  ],
+  "example": {
+    "folder": "epoxide",
+    "inputs": {"wfn": "epoxide.gbw"},
+    "options": {"scheme": "mbis", "acc": "1"},
+    "test": "SF_mbis",
+    "differs": {
+      "-partition": "tests.toml has no case for the charge export; SF_mbis computes form factors from the same MBIS partition",
+      "-cif": "form factors need the crystal structure; the charges do not",
+      "-dmin": "resolution of the form-factor table",
+      "-old_tsc": "format of the form-factor table"
+    }
+  }
+}

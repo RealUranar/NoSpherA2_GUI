@@ -1,0 +1,52 @@
+{
+  "id": "ibo",
+  "title": "Intrinsic bond orbitals (IBO)",
+  "summary": "Localised orbitals that look like the bonds and lone pairs of a Lewis structure, with intrinsic atomic charges, as a list or as 3D pictures.",
+  "when": "Use this to see bonding in orbital terms without any choice of Lewis structure: the occupied orbitals are rotated until each sits on as few atoms as possible, giving cores, lone pairs, two-centre bonds and, where the molecule really is delocalised, orbitals spread over more atoms. The list says which atoms each orbital lives on; the pictures show chosen ones in the 3D view. It takes seconds.",
+  "group": "Analysis",
+  "order": 40,
+  "icon": "orbital",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
+     "ext": [".gbw", ".molden"],
+     "missing": "Choose a wavefunction file first.",
+     "needs": "A closed-shell ORCA .gbw, or a .molden with spherical basis functions. Open-shell (unrestricted) calculations are refused.",
+     "help": "The calculation whose occupied orbitals are localised. Pictures are written next to it."}
+  ],
+  "options": [
+    {"key": "what", "label": "What to compute", "type": "choice", "default": "list", "emit_default": true,
+     "help": "Run the list first to see the numbers and kinds of the orbitals, then draw the ones you want.",
+     "choices": [
+       {"value": "list", "label": "List of orbitals and atomic charges", "flags": {"-ibo": ""},
+        "help": "Every orbital as core, lone pair, bond or delocalised, with the atoms it sits on and the intrinsic atomic charges."},
+       {"value": "cubes", "label": "Draw chosen orbitals in 3D", "flags": {"-ibo_cube": "{orbitals}"},
+        "help": "The same list, plus one cube file per chosen orbital for the 3D view."}
+     ]},
+    {"key": "orbitals", "label": "Orbitals to draw", "type": "text", "required": true, "match": "[A-Za-z0-9:,]+",
+     "placeholder": "e.g. 6,9 or C2:C5 or all", "show_if": {"what": "cubes"},
+     "help": "Numbers as the list prints them, 'all', or two atom labels joined by ':' (C2:C5) for every bond orbital between those two atoms. Atom labels count from 1, as in the 3D view. Separate several with commas."},
+    {"key": "res", "label": "Grid spacing", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.02, "max": 1.0, "step": 0.05, "unit": "Å",
+     "show_if": {"what": "cubes"},
+     "help": "Distance between grid points of the pictures. 0.1 Å gives smooth surfaces; 0.3 Å is enough for a quick look and much faster."}
+  ],
+  "outputs": [
+    {"pattern": "NoSpherA2.log", "kind": "log", "label": "Orbital list and atomic charges, in the run log", "show_if": {"what": "list"}},
+    {"pattern": "{wfn.stem}_IBO_*.cube", "kind": "cube", "label": "Orbital pictures", "show_if": {"what": "cubes"}},
+    {"pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Orbital list with the numbers of the drawn orbitals", "show_if": {"what": "cubes"}}
+  ],
+  "next": [
+    {"text": "Compare with natural bond orbitals and resonance", "workflow": "nbo", "carry": {"wfn": "wfn"}},
+    {"text": "Draw the canonical orbitals or the density as maps", "workflow": "maps", "carry": {"wfn": "wfn"}}
+  ],
+  "example": {
+    "folder": "epoxide",
+    "inputs": {"wfn": "epoxide.gbw"},
+    "options": {"what": "cubes", "orbitals": "C2:C5", "res": 0.5},
+    "test": "cube_MO",
+    "differs": {
+      "-MO": "tests.toml has no IBO case; cube_MO draws one canonical orbital of the same file on the same grid",
+      "-ibo_cube": "draws the C2-C5 bond orbital instead",
+      "-radius": "2.0 is NoSpherA2's default, and the panel leaves defaults out of the command"
+    }
+  }
+}

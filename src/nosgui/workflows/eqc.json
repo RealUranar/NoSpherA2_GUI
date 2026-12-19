@@ -1,0 +1,48 @@
+{
+  "id": "eqc",
+  "title": "Bond energy: covalent and electrostatic parts (EQC)",
+  "summary": "Cut the molecule into fragments and split the energy of the bonds between them into a part from tighter-bound electrons and a part from electrostatic repulsions.",
+  "when": "Use this to ask how covalent a bond is in energy terms. You say which atoms form each fragment and the fragments' charges and spins; each fragment is recomputed at the molecule's geometry, with the same method and basis, and the bond energy is split after Rahm and Hoffmann into the change in the average electron binding energy and the change in the classical repulsions, with a covalency percentage. The fragments are not relaxed, so the energy is a bond energy at fixed nuclei. Small molecules take a second or two.",
+  "group": "Analysis",
+  "order": 42,
+  "icon": "fragments",
+  "inputs": [
+    {"key": "wfn", "label": "ORCA wavefunction", "required": true, "structure": true,
+     "ext": [".gbw"],
+     "missing": "Choose the ORCA .gbw of the whole molecule first.",
+     "needs": "An ORCA .gbw from Hartree-Fock or DFT. If ORCA's output (.out) of the same name lies next to it, the report also compares with ORCA's energy.",
+     "help": "The calculation of the whole molecule. Its orbitals are the starting point for the fragments."}
+  ],
+  "fixed": {"-eqc": "{wfn}"},
+  "options": [
+    {"key": "frags", "label": "Fragments", "type": "rows", "flag": "-eqc_frag", "required": true,
+     "columns": [
+       {"key": "atoms", "label": "Atoms, counted from 0"},
+       {"key": "charge", "label": "Charge"},
+       {"key": "mult", "label": "Spin multiplicity"}
+     ],
+     "help": "One row per fragment; every atom must be in exactly one fragment. Atoms are counted from 0 in file order, one less than the number in the 3D view's labels (C1 is 0, H3 is 2); separate them with commas, ranges like 2-4 are allowed. Charge and multiplicity of each fragment: splitting a C-C bond evenly gives two radicals with charge 0 and multiplicity 2; splitting it into ions gives charges +1 and -1, both multiplicity 1."},
+    {"key": "method", "label": "Method (as in ORCA)", "type": "text", "flag": "-eqc_method", "default": "hf",
+     "match": "[A-Za-z0-9_+()-]+", "placeholder": "hf",
+     "help": "Must be the method the .gbw was computed with: hf, or the name of the functional (pbe0, b3lyp, ...). Hartree-Fock gives the reference numbers; DFT numbers compare only with other DFT numbers."},
+    {"key": "basis", "label": "Basis set name", "type": "text", "flag": "-eqc_basis", "advanced": true,
+     "match": "[A-Za-z0-9_+*()-]+", "placeholder": "read from the file",
+     "help": "Only needed when the calculation used effective core potentials (heavy atoms with def2 basis sets): give the basis set's name, e.g. def2-svp."},
+    {"key": "cold", "label": "Also start each fragment from scratch", "type": "bool", "flag": "-eqc_cold", "advanced": true,
+     "help": "Each fragment normally starts from its part of the molecule's density, which leads to the state connected to the bond. Tick this to also converge each from a standard guess; if that needs a very different number of steps, check the fragment's state."}
+  ],
+  "outputs": [
+    {"pattern": "{wfn.stem}.eqc_log", "kind": "table", "label": "Energy terms of molecule and fragments, the split of the bond energy and the covalency"},
+    {"pattern": "{wfn.stem}_eqc_occ.log", "kind": "log", "label": "Details of the recomputed molecule and fragments"}
+  ],
+  "next": [
+    {"text": "Bond indices of the same bonds", "workflow": "rgbi", "carry": {"wfn": "wfn"}},
+    {"text": "Bonds, lone pairs and resonance with natural bond orbitals", "workflow": "nbo", "carry": {"wfn": "wfn"}}
+  ],
+  "example": {
+    "folder": "eqc_ethane",
+    "inputs": {"wfn": "ethane.gbw"},
+    "options": {"frags": [{"atoms": "0,2-4", "charge": "0", "mult": "2"}, {"atoms": "1,5-7", "charge": "0", "mult": "2"}]},
+    "test": "eqc_ethane"
+  }
+}

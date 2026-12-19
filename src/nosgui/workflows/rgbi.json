@@ -1,0 +1,57 @@
+{
+  "id": "rgbi",
+  "title": "Bond indices (Roby-Gould)",
+  "summary": "How covalent and how ionic each bond is, as Roby-Gould bond indices between atoms or between groups of atoms.",
+  "when": "Use this to put a number on each bond: a covalent index (about 1 for a single bond, 2 for a double bond), an ionic index and their combination, plus the percentage of covalent character. With groups you get one index between whole fragments, for example between the NH3 and BH3 halves of NH3BH3. It takes seconds.",
+  "group": "Analysis",
+  "order": 38,
+  "icon": "bonds",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
+     "ext": [".gbw", ".fchk", ".fch", ".molden"],
+     "missing": "Choose a wavefunction file first.",
+     "needs": "Needs the basis set of the calculation: ORCA .gbw, Gaussian .fchk or .molden. A .wfn or .wfx file cannot be used.",
+     "help": "The calculation whose bonds are analysed. The table is written next to it."}
+  ],
+  "fixed": {"-rgbi": ""},
+  "options": [
+    {"key": "groups", "label": "Groups of atoms (optional)", "type": "rows", "flag": "-rgbi_groups",
+     "columns": [{"key": "atoms", "label": "Atoms in the group, counted from 0"}],
+     "help": "Leave empty for indices between every pair of atoms. One row per group. Atoms are counted from 0 in file order, one less than the number in the 3D view's labels: N1 is 0, B2 is 1. Separate atoms with commas; a range like 4-7 is allowed. Every atom may sit in only one group."},
+    {"key": "basis", "label": "Atomic orbitals used", "type": "choice", "default": "ano",
+     "help": "The indices are built from a set of atomic orbitals on each atom. Keep the default unless you compare with older results, which used natural atomic orbitals.",
+     "choices": [
+       {"value": "ano", "label": "Atomic natural orbitals (ANO, standard)",
+        "help": "Orbitals of the free atoms, the same for every molecule; the current standard."},
+       {"value": "nao", "label": "Natural atomic orbitals (NAO)", "flags": {"-rgbi_basis": "nao"},
+        "help": "Orbitals adapted to the atom in this molecule, as in NPA and NBO; what earlier versions used."}
+     ]},
+    {"key": "reports", "label": "Extra tables", "type": "checks", "default": [], "advanced": true,
+     "help": "Further tables in the run log, for checking how the indices come about.",
+     "items": [
+       {"value": "theta", "label": "Mixing angles", "flags": {"-rgbi_theta": ""},
+        "help": "The angle that mixes the covalent and ionic parts of each bond."},
+       {"value": "evs", "label": "Eigenvalues", "flags": {"-rgbi_EVs": ""},
+        "help": "The eigenvalues every index is built from."}
+     ]},
+    {"key": "no_sym", "label": "Do not use the molecule's symmetry", "type": "bool", "flag": "-rgbi_no_sym", "advanced": true,
+     "help": "Symmetry makes equivalent bonds get identical numbers. Turn it off only to check that symmetry is not hiding a difference."}
+  ],
+  "outputs": [
+    {"pattern": "{wfn.stem}.rgbi_log", "kind": "table", "label": "Bond index table: covalent, ionic and total index of every bond"}
+  ],
+  "next": [
+    {"text": "Bonds, lone pairs and resonance with natural bond orbitals", "workflow": "nbo", "carry": {"wfn": "wfn"}},
+    {"text": "Critical points and basin populations of the bonds", "workflow": "basins", "carry": {"wfn": "wfn"}}
+  ],
+  "example": {
+    "folder": "nh3bh3",
+    "inputs": {"wfn": "nh3bh3.gbw"},
+    "options": {"basis": "nao", "groups": [{"atoms": "0,4,5,7"}, {"atoms": "1,2,3,6"}]},
+    "test": "RGBI_Groups_NH3BH3_sym",
+    "differs": {
+      "-rgbi-groups": "the same flag; the panel writes it with an underscore",
+      "-rgbi_groups": "the same flag; tests.toml writes it with a hyphen"
+    }
+  }
+}

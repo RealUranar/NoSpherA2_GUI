@@ -1,0 +1,55 @@
+{
+  "id": "fba",
+  "title": "Full bonding analysis",
+  "summary": "Every bonding analysis in one run: bond indices, the Laplacian along each bond, QTAIM and ELI-D basins, natural bond orbitals with resonance, and charges from five schemes.",
+  "when": "Start here if you are not sure which analysis you need. One run gives Roby-Gould bond indices, the Laplacian of the density along every bond, QTAIM charges and delocalisation indices, ELI-D bond and lone-pair populations split into atoms and orbitals, natural bond orbitals with donor-acceptor energies and resonance weights, and a table of atomic charges from five partitions side by side. The 7-atom example takes about a second on a 32-core PC; the time grows steeply with the number of atoms and basis functions. If one part fails, for example the orbital localisation of some metal complexes, the whole run stops: then run the separate tasks instead.",
+  "group": "Analysis",
+  "order": 32,
+  "icon": "basins",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
+     "ext": [".gbw", ".fchk", ".fch", ".molden"],
+     "missing": "Choose a wavefunction file first.",
+     "needs": "Needs the basis set of the calculation: ORCA .gbw, Gaussian .fchk or .molden. The orbital parts need a closed shell.",
+     "help": "The calculation that is analysed. All tables are written next to it."}
+  ],
+  "fixed": {"-fba": ""},
+  "options": [
+    {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2",
+     "help": "How fine the integration grid of the basins is. Use Very high for numbers you publish; Normal is fine for a first look. The grid for the basins is always 0.05 Å with a 3 Å margin.",
+     "choices": [
+       {"value": "1", "label": "Low (quick test)", "flags": {"-acc": "1"}},
+       {"value": "2", "label": "Normal", "flags": {"-acc": "2"}},
+       {"value": "3", "label": "High", "flags": {"-acc": "3"}},
+       {"value": "4", "label": "Very high (slow)", "flags": {"-acc": "4"}}
+     ]},
+    {"key": "no_spin_eli", "label": "Skip the spin-resolved ELI-D basins", "type": "bool", "flag": "-no_spin_eli", "advanced": true,
+     "help": "For an open-shell wavefunction the analysis adds alpha-alpha, beta-beta and triplet ELI-D basins. Tick this to leave them out and save time."}
+  ],
+  "outputs": [
+    {"pattern": "{wfn.stem}.rgbi_log", "kind": "table", "label": "Bond indices: covalent and ionic part of every bond"},
+    {"pattern": "{wfn.stem}.qtaim_log", "kind": "table", "label": "QTAIM table: charges, volumes, delocalisation indices"},
+    {"pattern": "{wfn.stem}.eli_log", "kind": "table", "label": "ELI-D table: bond, lone-pair and core populations, split into atoms and orbitals"},
+    {"pattern": "{wfn.stem}.native.nbo.json", "kind": "nbo", "label": "NBO results for the charge, orbital and resonance tables of the app"},
+    {"pattern": "{wfn.stem}.nbo_log", "kind": "table", "label": "NBO report: orbitals, natural charges, donor-acceptor energies, resonance"},
+    {"pattern": "{wfn.stem}.partition_log", "kind": "table", "label": "Atomic charges from five partitions side by side"},
+    {"pattern": "{wfn.name}_bondwise_laplacian_*.dat", "kind": "table", "label": "Laplacian of the density along each bond"},
+    {"pattern": "{wfn.name}_bond_path_*.dat", "kind": "table", "label": "Bond paths"}
+  ],
+  "next": [
+    {"text": "Draw the density, Laplacian or ELI-D as maps", "workflow": "maps", "carry": {"wfn": "wfn"}},
+    {"text": "Draw chosen bond orbitals in 3D", "workflow": "nbo", "carry": {"wfn": "wfn"}}
+  ],
+  "example": {
+    "folder": "epoxide",
+    "inputs": {"wfn": "epoxide.gbw"},
+    "options": {"no_spin_eli": true},
+    "test": "ELI_contributions_epoxide",
+    "differs": {
+      "-fba": "tests.toml has no case for the full analysis; ELI_contributions_epoxide runs its basin part on the same file",
+      "-wfn": "the panel names the wavefunction with -wfn, which -fba reads",
+      "-eli_analysis": "part of the full analysis",
+      "-eli_contributions": "always part of the full analysis"
+    }
+  }
+}
