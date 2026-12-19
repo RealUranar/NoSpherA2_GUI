@@ -104,6 +104,7 @@ class Runner(QtCore.QObject):
             return self._fail(problem)
         try:
             self.kept = set_aside(cwd, argv)
+            self.job["set_aside"] = self.kept  # {original: numbered}; the queue repoints earlier jobs' outputs
         except OSError as e:
             return self._fail(f"An earlier form-factor table could not be set aside, so the job was not started: {e}")
         self.proc.setWorkingDirectory(START_DIR)  # not the job folder: the worker changes there after its imports
@@ -262,6 +263,7 @@ class JobQueue(QtCore.QObject):
             self.runner.start(j["dll"], j["cwd"], j["argv"], j["title"])
             j.update(self.runner.job, status="running")
             self.current = j
+            self._repoint(j.get("set_aside", {}), j)
             self.jobStarted.emit(j)
             self.changed.emit()
 
@@ -270,6 +272,16 @@ class JobQueue(QtCore.QObject):
         status = j["status"]
         j.update(record)
         j["status"] = "cancelled" if status == "cancelled" else "failed" if record["code"] or record["crashed"] else "done"
+        self._repoint({k: p for p, k in record.get("set_aside", {}).items() if p.exists() and not k.exists()}, j)  # put back
         self.jobFinished.emit(j)
         self.changed.emit()
         QtCore.QTimer.singleShot(0, self._next)  # not from inside the QProcess's own finished handler
+
+    def _repoint(self, moved, job):
+        """A later job set an earlier job's table aside (or gave it back): the earlier job's outputs follow the file,
+        so its result never shows the later job's table."""
+        key = lambda p: os.path.normcase(os.path.abspath(p))
+        moved = {key(a): Path(b) for a, b in moved.items()}
+        for o in (o for other in self.jobs if other is not job for o in other.get("outputs") or []):
+            if (to := moved.get(key(o["path"]))) is not None:
+                o["path"], o["note"] = to, f"renamed to {to.name}: a later run in this folder wrote its own table"

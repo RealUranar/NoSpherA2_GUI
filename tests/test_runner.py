@@ -176,6 +176,9 @@ def test_a_second_table_run_keeps_the_first_table_under_a_numbered_name(tmp_path
     assert (tmp_path / "experimental.tscb").read_bytes() != first
     kept = [o for o in fin[1]["outputs"] if o["path"].name == "experimental_2.tscb"]
     assert kept and kept[0]["label"] == "Earlier table, kept as experimental_2.tscb"
+    # the first job's record (the queue's, which Results reads) follows its own table, not the second job's
+    tables = [o for o in q.jobs[0]["outputs"] if o["path"].suffix == ".tscb" and o["path"].name != "experimental_1.tscb"]
+    assert [o["path"].name for o in tables] == ["experimental_2.tscb"] and "later run" in tables[0]["note"], tables
     assert not (tmp_path / "experimental_3.tscb").exists()  # the -rho job and the converter (input named) moved nothing
     assert (tmp_path / "experimental.tsc").exists() and not any("kept" in o["label"] for j in fin[2:] for o in j["outputs"])
 
