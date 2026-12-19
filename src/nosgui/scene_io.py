@@ -162,7 +162,8 @@ class Export:
                 d |= dict(path=o["path"], title=o["title"],
                           values=o["mesh"]["values"].tolist() if o["has_values"] else None)
             else:
-                d |= dict(xyz=o["mesh"].points.tolist(), kinds=o["kinds"], labels=o["labels"], nuclear=o["nuclear"])
+                d |= dict(xyz=o["mesh"].points.tolist(), kinds=o["kinds"], labels=o["labels"], nuclear=o["nuclear"],
+                          path=o.get("path"))
             objs.append(d)
         s = self.structure
         return dict(
@@ -210,7 +211,7 @@ class Export:
                     self.add_surface(k, o["path"], values=o["values"], title=o["title"])
                     self._edit(k, opacity=o["opacity"])
                 else:
-                    self.add_points(k, o["xyz"], o["kinds"], o["labels"], o.get("nuclear", False))
+                    self.add_points(k, o["xyz"], o["kinds"], o["labels"], o.get("nuclear", False), o.get("path"))
             except (OSError, ValueError):
                 missing.append(o.get("path", k))
                 continue

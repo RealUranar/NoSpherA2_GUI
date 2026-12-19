@@ -410,8 +410,20 @@ class Tools:
 
     # ---- camera ----------------------------------------------------------------------------------------------
     def reset_view(self):
-        """Frame the visible atoms and scene objects, keeping the viewing direction, with room around them."""
+        """Frame the visible atoms, the cell with its axis labels and the scene objects, keeping the viewing
+        direction, with room around them. Until the user moves the camera, a resized view is framed again."""
+        self.framed = True
         self.frame(self._scene_points(), margin=1.35)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if getattr(self, "framed", False):  # the window's docks appear after the first structure: keep it framed
+            self.reset_view()
+
+    def eventFilter(self, obj, e):
+        if obj is self.pl and e.type() in (QtCore.QEvent.MouseButtonPress, QtCore.QEvent.Wheel):
+            self.framed = False  # the user's own camera from here on
+        return super().eventFilter(obj, e)
 
     def _scene_points(self):
         pts = []
@@ -419,6 +431,10 @@ class Tools:
             m = self.visible_mask()
             x, r = np.asarray(self.structure.xyz, float)[m], self.atom_r[m][:, None]
             pts += [x + r * e for e in np.vstack([np.eye(3), -np.eye(3)])]
+            if self.structure.cell is not None:  # the cell box and its a, b, c labels (6 % beyond the axis ends)
+                cell = np.asarray(self.structure.cell, float)
+                pts += [np.array([i * cell[0] + j * cell[1] + k * cell[2] for i in (0, 1) for j in (0, 1) for k in (0, 1)]),
+                        cell * 1.06]
         for o in self.objs.values():
             for n in o["actors"] if o["visible"] else ():
                 a = self.pl.actors.get(n)
@@ -485,6 +501,7 @@ class Tools:
         s = self.structure
         if s is None or not self.selected:
             return self.reset_view()
+        self.framed = False
         self.frame(np.asarray(s.xyz, float)[self.selected], margin=1.4)
 
     def set_parallel(self, on):
@@ -497,6 +514,7 @@ class Tools:
         self.pl.render()
 
     def rotate(self, azimuth=0.0, elevation=0.0):
+        self.framed = False
         c = self.pl.camera
         c.Azimuth(azimuth)
         c.Elevation(elevation)
@@ -504,6 +522,7 @@ class Tools:
         self.pl.render()
 
     def zoom(self, f):
+        self.framed = False
         self.pl.camera.Zoom(f)
         self.pl.render()
 
@@ -519,6 +538,7 @@ class Tools:
                     parallel=bool(c.GetParallelProjection()), scale=c.GetParallelScale(), angle=c.GetViewAngle())
 
     def set_camera_state(self, d):
+        self.framed = False
         c = self.pl.camera
         c.SetPosition(d["position"])
         c.SetFocalPoint(d["focal_point"])

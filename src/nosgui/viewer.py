@@ -48,6 +48,7 @@ CP_LEGEND = "#20242c"  # the legend's chip in both themes: the colours (text too
 CP_NAMES = {"nuclear": "nuclear (3,−3)", "bond": "bond (3,−1)", "ring": "ring (3,+1)", "cage": "cage (3,+3)"}
 CP_THIN = 0.06 * ANGSTROM  # bond radius while critical points are shown; atoms twice that, translucent
 CP_SIZE = 2.6  # critical-point sphere radius in bond radii: clearly bigger than a bond, smaller than an atom
+CP_SURFACE = 0.3  # surface opacity while critical points are shown: the points inside a density stay visible
 SURF = dict(smooth_shading=True, ambient=0.3, diffuse=0.75, specular=0.25, specular_power=30)
 DIVERGING = "RdBu"  # red negative, blue positive: the ESP convention
 NCI_CMAP = LinearSegmentedColormap.from_list("nci", ["#1f3fff", "#22c55e", "#ff2a1a"])  # attractive, vdW, steric
@@ -164,6 +165,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         super().__init__(parent)
         self.pl = QtInteractor(self)
         QtWidgets.QVBoxLayout(self).addWidget(self.pl)
+        self.pl.installEventFilter(self)  # a click or wheel in the view: the camera is the user's (Tools.eventFilter)
         self.layout().setContentsMargins(0, 0, 0, 0)
         self.setFocusPolicy(QtCore.Qt.StrongFocus)
         self.look(self.pl)
@@ -251,6 +253,19 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
     def _cp_on(self):
         """Critical points are shown: the molecule turns into thin sticks with see-through atoms so none hides."""
         return any(o["kind"] == "points" and o["visible"] for o in self.objs.values())
+
+    def _opacity(self, o):
+        """A surface's opacity; see-through while critical points are shown, so the points inside stay visible."""
+        return min(o["opacity"], CP_SURFACE) if self._cp_on() else o["opacity"]
+
+    def _cp_follow(self):
+        """Critical points shown or not: thin sticks and see-through surfaces while they are."""
+        self._draw_structure()
+        if (on := self._cp_on()) != getattr(self, "_cp_shown", False):
+            self._cp_shown = on
+            for k, x in self.objs.items():
+                if x["kind"] in ("cube", "surface") and x["visible"]:
+                    self._draw(k)
 
     def _radii(self, s):
         if self._cp_on():
@@ -459,11 +474,12 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self._new(key, kind="surface", path=str(obj_path), mesh=m, title=title or _prop(obj_path),
                   has_values=values is not None)
 
-    def add_points(self, key, xyz_bohr, kinds, labels=None, nuclear=False):
-        """Critical points; nuclear ones (on the atoms) only when asked for."""
+    def add_points(self, key, xyz_bohr, kinds, labels=None, nuclear=False, path=None):
+        """Critical points (from the log at `path`); nuclear ones (on the atoms) only when asked for."""
         p = pv.PolyData(np.asarray(xyz_bohr, float).reshape(-1, 3))
         p["rgb"] = np.array([pv.Color(CP_COLOURS.get(k, "#ff00ff")).int_rgb for k in kinds], dtype=np.uint8).reshape(-1, 3)
-        self._new(key, kind="points", mesh=p, kinds=list(kinds), labels=labels, opacity=1.0, nuclear=nuclear)
+        self._new(key, kind="points", mesh=p, kinds=list(kinds), labels=labels, opacity=1.0, nuclear=nuclear,
+                  path=path and str(path))
 
     def remove(self, key, release=True):
         o = self.objs.pop(key, None)
@@ -473,7 +489,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         if release:
             self._release()
         if o["kind"] == "points":
-            self._draw_structure()  # back to the chosen style
+            self._cp_follow()  # back to the chosen style
             for k, x in self.objs.items():  # the legend is one for all: the points still shown bring theirs back
                 if x["kind"] == "points" and x["visible"]:
                     self._draw(k)
@@ -531,16 +547,16 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             m = o["mesh"]
             if o["has_values"]:
                 a = self._mesh(key, "surf", m, scalars="values", cmap=DIVERGING, clim=_symmetric(m["values"]),
-                               show_scalar_bar=False, opacity=o["opacity"], **SURF)
+                               show_scalar_bar=False, opacity=self._opacity(o), **SURF)
                 self._bar(f"{key}:surf", a, o["title"])
             elif "rgb" in m.point_data:
-                self._mesh(key, "surf", m, scalars="rgb", rgb=True, opacity=o["opacity"], **SURF)
+                self._mesh(key, "surf", m, scalars="rgb", rgb=True, opacity=self._opacity(o), **SURF)
             else:
-                self._mesh(key, "surf", m, color="#c8c8c8", opacity=o["opacity"], **SURF)
+                self._mesh(key, "surf", m, color="#c8c8c8", opacity=self._opacity(o), **SURF)
         else:
             self._draw_points(key, o)
         if o["kind"] == "points":
-            self._draw_structure()  # thin sticks while points are shown, the chosen style otherwise
+            self._cp_follow()
 
     def _draw_points(self, key, o):
         keep = np.array([k != "nuclear" or o["nuclear"] for k in o["kinds"]], bool)
@@ -586,10 +602,10 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                         continue
                 clim = clim or ((-NCI_LIM, NCI_LIM) if nci else _symmetric(m["mapped"]))
                 a = self._mesh(key, part, m, scalars="mapped", cmap=NCI_CMAP if nci else DIVERGING, clim=clim,
-                               nan_color="#b0b0b0", show_scalar_bar=False, opacity=o["opacity"], **SURF)
+                               nan_color="#b0b0b0", show_scalar_bar=False, opacity=self._opacity(o), **SURF)
                 self._bar(f"{key}:+", a, preset(o["colour_by"])[2])
             else:
-                self._mesh(key, part, m, color=colour, opacity=o["opacity"], **SURF)
+                self._mesh(key, part, m, color=colour, opacity=self._opacity(o), **SURF)
         if o["slice"]:
             self._draw_slice(key)
             if o["widget"] is None and self.pl.iren is not None:

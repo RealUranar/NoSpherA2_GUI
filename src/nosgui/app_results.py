@@ -75,7 +75,7 @@ class ResultsHost:
                         self.scene.add_surface(key, path, mesh=m)
                 elif o["kind"] == "log":
                     cps = [c for c in parse_critical_points(read_log(path)) if c.get("xyz")]
-                    self.scene.add_points(key, [c["xyz"] for c in cps], [c["kind"] for c in cps])
+                    self.scene.add_points(key, [c["xyz"] for c in cps], [c["kind"] for c in cps], path=path)
             except Exception as e:  # unreadable file: say so, keep the window
                 self.tree.set_checked(o["path"], False)
                 return self.banner.say(f"Could not show {path.name}: {e}", "error")

@@ -646,3 +646,24 @@ def test_a_new_contacts_table_deletes_the_old_one(make, tmp_path):
     w.contacts_table()
     QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
     assert not shiboken6.isValid(first) and w.results.count() == 1
+
+
+
+def test_critical_points_restored_in_a_new_session_are_ticked(make, tmp_path):
+    shutil.copy(REPO / "tests/ccsd_water/water.xyz", tmp_path)
+    shutil.copy(DATA / "topology.log", tmp_path)
+    w = make(ini="cp.ini")
+    w.open_path(tmp_path / "water.xyz")
+    assert wait(lambda: w.scene.structure is not None, 10000)
+    w.open_path(tmp_path / "topology.log")
+    key = w.keys[str(tmp_path / "topology.log") + "#cp"]
+    assert key in w.scene.keys()
+    w.close()
+    w2 = make(ini="cp.ini")
+    assert wait(lambda: key in w2.scene.keys(), 20000)
+    items = w2.tree.items_for(tmp_path / "topology.log")
+    assert items and items[0].checkState(0) == QtCore.Qt.Checked
+    items[0].setCheckState(0, QtCore.Qt.Unchecked)  # and the tick works both ways
+    assert not w2.scene.objs[key]["visible"]
+
+

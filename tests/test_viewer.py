@@ -737,3 +737,44 @@ def test_removing_one_set_of_critical_points_keeps_the_legend_of_another(w):
     assert w.pl.legend is not None and "b:pts" in names(w)
     w.remove("b")
     assert w.pl.legend is None
+
+
+
+def test_surfaces_turn_see_through_while_critical_points_are_shown(w, tmp_path):
+    w.add_cube("rho", write_grid_cube(tmp_path / "p_rho.cube", 0.3 * gauss(n=16, h=0.6)))
+    before = w.pl.actors["rho:+"].prop.opacity
+    w.add_points("cp", [[0, 0, 0.5]], ["bond"])
+    assert w.pl.actors["rho:+"].prop.opacity < 0.4 < before  # the points inside stay visible
+    w.set_visible("cp", False)
+    assert w.pl.actors["rho:+"].prop.opacity == before
+    w.set_visible("cp", True)
+    w.remove("cp")
+    assert w.pl.actors["rho:+"].prop.opacity == before and w.objs["rho"]["opacity"] == before
+
+
+
+
+def outside_view(w, pts):
+    """Points outside the camera's view at the widget's own aspect (the offscreen render window has no size)."""
+    c = w.pl.camera
+    m = np.array([[c.GetCompositeProjectionTransformMatrix(w.width() / w.height(), -1, 1).GetElement(i, j)
+                   for j in range(4)] for i in range(4)])
+    v = np.c_[pts, np.ones(len(pts))] @ m.T
+    ndc = v[:, :2] / v[:, 3:]
+    return pts[(np.abs(ndc) > 1).any(1)]
+
+
+@pytest.mark.parametrize("size", [(800, 600), (420, 900)])
+def test_the_crystal_frame_holds_the_cell_and_its_axis_labels_after_a_resize(w, size):
+    from nosgui.structure import load_structure
+    w.resize(1200, 600)
+    w.show()  # resize events reach a shown widget only
+    w.set_structure(load_structure(REPO / "tests/sucrose_fchk_SF/sucrose.cif"))
+    w.resize(*size)  # the window's docks appear after the structure: the view gets narrower
+    cell = np.asarray(w.structure.cell, float)
+    pts = np.array([i * cell[0] + j * cell[1] + k * cell[2] for i in (0, 1) for j in (0, 1) for k in (0, 1)])
+    assert not len(outside_view(w, np.vstack([pts, cell * 1.06])))  # the a, b, c labels sit 6 % beyond the axes
+    w.rotate(30)  # the user's own camera is left alone
+    cam = w.camera_state()
+    w.resize(size[0] + 50, size[1])
+    assert w.camera_state() == cam

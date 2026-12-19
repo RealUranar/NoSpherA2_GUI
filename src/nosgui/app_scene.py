@@ -126,7 +126,7 @@ class SceneGlue:
         st = self._scenes().get(str(Path(path).resolve()))
         if not st or self.scene.keys():
             return
-        objs = [o for o in st["objects"] if o["kind"] == "points" or Path(o["path"]).is_file()]
+        objs = [o for o in st["objects"] if o["kind"] == "points" and not o.get("path") or Path(o["path"]).is_file()]
         cubes = [p for o in objs if o["kind"] == "cube" for p in (o["path"], o.get("colour_by")) if p and Path(p).is_file()]
         for o in objs:
             if o["kind"] == "surface":
@@ -141,15 +141,14 @@ class SceneGlue:
         self.scene.restore(st)
         for o in st["objects"]:
             self.owner[o["key"]] = self.shown_structure()
-            if o["kind"] in ("cube", "surface") and o["key"] in self.scene.keys():
-                self.keys[str(o["path"])] = o["key"]
-                out = {"kind": o["kind"], "path": Path(o["path"]), "label": Path(o["path"]).name,
+            if o.get("path") and o["key"] in self.scene.keys():  # cubes, surfaces, the log critical points came from
+                kind = "log" if o["kind"] == "points" else o["kind"]
+                self.keys[str(o["path"]) + ("#cp" if kind == "log" else "")] = o["key"]
+                out = {"kind": kind, "path": Path(o["path"]), "label": Path(o["path"]).name,
                        "structure": self.shown_structure()}
                 if not self.tree.items_for(o["path"]):
                     self.tree.add_opened(out, True)
                 self.tree.set_checked(o["path"], o["visible"])
-            elif log := next((p for p, k in self.keys.items() if k == o["key"] and p.endswith("#cp")), None):
-                self.tree.set_checked(log.removesuffix("#cp"), o["visible"])  # critical points shown earlier this session
 
     # ---- cubes and surfaces off the GUI thread ---------------------------------------------------------------
     def _big(self, o):
