@@ -1,11 +1,12 @@
-import math, os, shutil, time
+import json, math, os, re, shutil, time
 from pathlib import Path
 import pytest
 from test_worker import DLL, REPO, run_worker
-from nosgui.results import (bond_elements, classify, classify_outputs, error_summary, parse_basins, parse_critical_points,
-                            parse_dipoles, parse_eqc, parse_npa, parse_pair_energy, parse_progress, parse_rgbi,
-                            read_bond_profile, read_face_values, read_fingerprint, read_fractal, read_interaction_energies,
-                            read_nbo, read_partition_log, read_polarizabilities, read_xyzq, tensor, tsc_summary)
+from nosgui.results import (_tables, basins_for, bond_elements, classify, classify_outputs, critical_points_for, error_summary,
+                            json_labels, parse_basins, parse_critical_points, parse_dipoles, parse_eqc, parse_npa,
+                            parse_pair_energy, parse_progress, parse_rgbi, read_basins_json, read_bond_profile,
+                            read_face_values, read_fingerprint, read_fractal, read_interaction_energies, read_nbo,
+                            read_partition_log, read_polarizabilities, read_topology_json, read_xyzq, tensor, tsc_summary)
 
 DATA = Path(__file__).parent / "data"
 IDS = ["06a5b42400ef8df80008000000fe37df", "078255b0012fad6d00060000025e3fbc", "0728f5c3021bda5100010000036a7efa",
@@ -379,3 +380,169 @@ def test_fba_outputs_classify_to_their_views():
     kinds = [(classify(n) or {}).get("kind") for n in names]
     assert kinds == ["log", "log", "log", "log", "log", "nbo", "charges", "bond_indices", "bond_profile", "bond_profile",
                      None, None]
+
+
+# Results JSON of the patched NoSpherA2 (docs/nosphera2-patches/results-json). tests/data/json holds the log and the JSON
+# of one run each (patched library, -no_date): -topology and -eli_analysis -no_spin_eli on tests/epoxide_gbw/epoxide.gbw,
+# -eli_analysis on tests/RGBI_groups/nh3li.gbw (open shell: the spin-resolved tables).
+SAMPLES = Path(__file__).parents[1] / "docs/nosphera2-patches/samples"
+PAIR = DATA / "json"
+
+
+def test_topology_json():
+    cps = read_topology_json(SAMPLES / "epoxide.topology.json")
+    assert [c["kind"] for c in cps] == ["nuclear"] * 7 + ["bond"] * 7 + ["ring"]
+    assert cps[0]["atoms"] == [0] and cps[0]["non_nuclear"] is False and cps[0]["rho"] == pytest.approx(279.38819136)
+    b = cps[7]
+    assert b["atoms"] == [] and "bond_path" not in b and b["nearest_atoms"] == [1, 0] and b["near"] == 1
+    assert b["ellipticity"] == pytest.approx(0.65744402) and b["hessian"][2] == pytest.approx(0.44714330)
+    assert b["d_near"] == pytest.approx(1.01095592) and b["xyz"][1] == pytest.approx(14.26374722)
+    assert cps[14]["kind"] == "ring" and cps[14]["laplacian"] == pytest.approx(0.26898622) and cps[14]["atoms"] == []
+    assert json_labels(SAMPLES / "epoxide.topology.json")[4] == "C5"
+
+
+def test_basins_json():
+    b = read_basins_json(SAMPLES / "epoxide.basins.json")
+    q = b["qtaim"][0]
+    assert (q["index"], q["label"], q["atom"], q["non_nuclear"]) == (1, "O0", 0, False)
+    assert q["electrons"] == pytest.approx(8.88197455) and q["charge"] == pytest.approx(-0.88197455)
+    assert q["li"] == pytest.approx(7.79619759) and math.isnan(q["di"]) and q["maximum"] == pytest.approx(279.38810039)
+    pairs = b["delocalisation"]["pairs"]
+    assert b["delocalisation"]["threshold"] == 0.01 and len(pairs) == 17
+    assert pairs[0] == {"a": "O0", "b": "C1", "atoms": [0, 1], "di": pytest.approx(0.94887491)}
+    e = b["eli"]
+    assert len(e) == 12 and (e[8]["label"], e[8]["type"], e[8]["atoms"]) == ("O0 LP(1)", "lone_pair", [0])
+    assert e[7]["atoms"] == [4, 1] and e[7]["maximum"] == pytest.approx(e[7]["maximum"]) and e[0]["volume"] == pytest.approx(0.79725376)
+    c = {r["from"]: r for r in e[7]["contributions"]}  # the C4-C1 bond basin
+    assert c["C1"]["QTAIM (Raub-Jansen)"] == pytest.approx(0.85075644) and c["BD C1-C4"]["PM-IBO"] == pytest.approx(1.22277793)
+    assert c["BD C1-C4"]["NLMO"] == pytest.approx(1.21836380) and "PM-IBO" not in c["C1"]
+    assert "eli_spin" not in b and len(read_topology_json(SAMPLES / "epoxide.basins.json")) == 15
+    only = read_basins_json(SAMPLES / "epoxide.qtaim.basins.json")
+    assert only["eli"] == [] and len(only["qtaim"]) == 7 and len(only["delocalisation"]["pairs"]) == 17
+    spin = read_basins_json(PAIR / "nh3li.basins.json")["eli_spin"]
+    assert {k: len(v) for k, v in spin.items()} == {"alpha-alpha": 11, "beta-beta": 10, "triplet": 11}
+    r = spin["alpha-alpha"][1]
+    assert r["label"] == "Li4 LP(1)" and r["n_alpha"] == pytest.approx(0.64576933) and r["spin"] == pytest.approx(0.60162536)
+
+
+def test_basin_run_points_name_the_traced_bond_path():
+    cps = read_topology_json(SAMPLES / "epoxide.basins.json")
+    b = cps[7]
+    assert b["atoms"] == [4, 5] and b["bond_path"] == {"atoms": [4, 5], "length": pytest.approx(1.80775507)}
+    assert all(c["non_nuclear"] is False and c["atoms"] == [c["near"]] for c in cps if c["kind"] == "nuclear")
+    assert sum("bond_path" in c for c in cps) == 7 and "nearest_atoms" not in b
+
+
+def _same(json_value, log_value, fmt):
+    return format(json_value, fmt) == format(log_value, fmt)
+
+
+def test_json_and_log_of_one_run_agree_to_the_printed_digits():
+    """Guards the log fallback (and the patch): every field both carry, at the digits the log prints."""
+    topo_log = parse_critical_points(text("json/topology.log"))
+    topo = read_topology_json(PAIR / "epoxide.topology.json")
+    assert len(topo) == len(topo_log) == 15
+    for j, l in zip(topo, topo_log):
+        assert (j["kind"], j["atoms"], j["near"]) == (l["kind"], l["atoms"], l["near"])
+        assert all(_same(a, b, ".5f") for a, b in zip(j["xyz"], l["xyz"]))
+        assert _same(j["rho"], l["rho"], ".4e") and _same(j["laplacian"], l["laplacian"], ".4e")
+        assert _same(j["d_near"], l["d_near"], ".4f")
+    eli_log = text("json/eli.log")
+    cps, cps_log = read_topology_json(PAIR / "epoxide.basins.json"), parse_critical_points(eli_log)
+    assert len(cps) == len(cps_log) == 15
+    for j, l in zip(cps, cps_log):
+        assert j["kind"] == l["kind"] and set(j["atoms"]) == set(l["atoms"])  # the log names a bond "H5-C4", its path C4-H5
+        assert all(_same(a, b, ".4f") for a, b in zip(j["xyz"], l["xyz"]))
+        assert _same(j["rho"], l["rho"], ".4f") and _same(j["laplacian"], l["laplacian"], ".4f")
+    paths = re.findall(r"Bond Path :\s+(\S+)\s+BPL :\s+(\S+)", eli_log)
+    assert [(c["bond_path"]["atoms"], f"{c['bond_path']['length']:.4f}") for c in cps if "bond_path" in c] == [
+        ([int(n) for n in re.findall(r"\d+", a)], l) for a, l in paths] and len(paths) == 7  # "C4-H5": counted from 0
+    for name, log in (("epoxide.basins.json", eli_log), ("nh3li.basins.json", text("json/eli_spin.log"))):
+        b, bl = read_basins_json(PAIR / name), parse_basins(log)
+        for kind, keys in (("qtaim", ("electrons", "charge", "volume", "maximum", "li")), ("eli", ("electrons", "volume", "maximum"))):
+            assert len(b[kind]) == len(bl[kind]) > 0
+            for j, l in zip(b[kind], bl[kind]):
+                assert (j["index"], j["label"]) == (l["index"], l["label"])
+                assert all(_same(j[k], l[k], ".4f") for k in keys), (name, j, l)
+                assert all(_same(j[k], l[k], ".3f") for k in "xyz")
+        # the δ(A,B) pair table, only in the log's text
+        pairs = re.findall(r"^  (\S+)\s+(\S+)\s+(\d+\.\d{4})$", log[log.index("delta(A,B)"):], re.M)
+        assert sorted((p["a"], p["b"], f"{p['di']:.4f}") for p in b["delocalisation"]["pairs"]) == sorted(pairs)
+        # the spin-resolved tables, which parse_basins leaves out
+        spin = {t.split()[1]: rows for t, _, rows in _tables(log.splitlines()) if "-D " in t and "Analysis" in t
+                and t.split()[1] != "Analysis"}
+        assert set(spin) == set(b.get("eli_spin", {}))
+        for k, rows in spin.items():
+            assert len(rows) == len(b["eli_spin"][k])
+            for j, l in zip(b["eli_spin"][k], rows):
+                assert j["label"] == l["label"] and all(_same(j[a], l[c], ".4f") for a, c in (
+                    ("electrons", "electrons"), ("n_alpha", "N_alpha"), ("n_beta", "N_beta"), ("spin", "spin"),
+                    ("volume", "volume"), ("maximum", "maximum")))
+
+
+@pytest.mark.parametrize("content,match", [
+    ("{", "not a JSON file"), ("[1, 2]", "not a NoSpherA2"), ('{"format": "nosphera2.nbo", "version": 1}', "not a NoSpherA2"),
+    ('{"format": "nosphera2.topology"}', "no format version"),
+    ('{"format": "nosphera2.topology", "version": 2}', "newer NoSpherA2 \\(format version 2\\); this program reads version 1"),
+    ('{"format": "nosphera2.topology", "version": "2.1"}', "newer"),
+    ('{"format": "nosphera2.topology", "version": 1, "critical_points": [{"kind": "bond"}]}', "critical point without"),
+    ('{"format": "nosphera2.topology", "version": 1, "critical_points": [{"kind": "blob", "xyz": [0,0,0], "rho": 1, '
+     '"laplacian": 1}]}', "critical point without")])
+def test_bad_topology_json_is_a_value_error(tmp_path, content, match):
+    p = tmp_path / "x.topology.json"
+    p.write_text(content)
+    with pytest.raises(ValueError, match=match):
+        read_topology_json(p)
+
+
+def test_bad_basins_json_is_a_value_error(tmp_path):
+    d = json.loads((SAMPLES / "epoxide.basins.json").read_text())
+    p = tmp_path / "x.basins.json"
+    p.write_text(json.dumps({**d, "version": 1.3}))  # a minor version is read
+    assert len(read_basins_json(p)["eli"]) == 12
+    d["qtaim"]["basins"][0].pop("electrons")
+    p.write_text(json.dumps(d))
+    with pytest.raises(ValueError, match="missing or unreadable"):
+        read_basins_json(p)
+    p.write_text(json.dumps({"format": "nosphera2.topology", "version": 1}))
+    with pytest.raises(ValueError, match="not a NoSpherA2 basins result"):
+        read_basins_json(p)
+
+
+def test_json_is_preferred_to_the_log_when_fresh(tmp_path):
+    for n in ("eli.log", "epoxide.basins.json", "topology.log", "epoxide.topology.json"):
+        shutil.copy(PAIR / n, tmp_path)
+    log = tmp_path / "eli.log"
+    b, src = basins_for(log)
+    assert src == tmp_path / "epoxide.basins.json" and b["eli"][3]["atoms"] == [1, 2]
+    assert b["qtaim"][0]["di"] == 1.0858  # not in the JSON: from the log
+    cps, src = critical_points_for(log)
+    assert src == tmp_path / "epoxide.basins.json" and cps[7]["bond_path"]["atoms"] == [4, 5]
+    cps, src = critical_points_for(tmp_path / "topology.log")
+    assert src == tmp_path / "epoxide.topology.json" and cps[7]["nearest_atoms"] == [1, 0]
+    # a job's classified outputs, as the runner keeps them: the JSON among them
+    outputs = classify_outputs([tmp_path], 0)
+    assert {o["path"].name: o["label"] for o in outputs if o["kind"] in ("basins", "critical_points")} == {
+        "epoxide.basins.json": "Atomic and ELI-D basins", "epoxide.topology.json": "Critical points"}
+    assert basins_for(outputs)[1].name == "epoxide.basins.json"
+    assert basins_for(tmp_path)[1].name == "epoxide.basins.json"
+    # stale: written before this job started
+    for n in ("epoxide.basins.json", "epoxide.topology.json"):
+        os.utime(tmp_path / n, (1000, 1000))
+    since = time.time() - 60
+    assert basins_for(log, since)[1] == log and critical_points_for(tmp_path / "topology.log", since)[1] == tmp_path / "topology.log"
+    assert basins_for(log, since)[0] == parse_basins(text("json/eli.log"))
+    # newer format: the log after all
+    d = json.loads((PAIR / "epoxide.basins.json").read_text())
+    (tmp_path / "epoxide.basins.json").write_text(json.dumps({**d, "version": 2}))
+    assert basins_for(log)[1] == log and critical_points_for(log)[1] == log
+    # absent
+    (tmp_path / "epoxide.basins.json").unlink()
+    assert basins_for(log)[1] == log and basins_for(tmp_path / "nothing.log") == ({"qtaim": [], "eli": []}, None)
+
+
+def test_a_section_log_finds_the_json_of_its_stem(tmp_path):
+    shutil.copy(PAIR / "epoxide.basins.json", tmp_path)
+    (tmp_path / "epoxide.qtaim_log").write_text(text("json/eli.log").replace("wrote epoxide.basins.json", ""))
+    assert basins_for(tmp_path / "epoxide.qtaim_log")[1] == tmp_path / "epoxide.basins.json"
+    assert basins_for([{"kind": "wavefunction", "path": tmp_path / "epoxide.wfx"}])[1] == tmp_path / "epoxide.basins.json"

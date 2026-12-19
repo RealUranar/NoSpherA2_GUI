@@ -147,7 +147,8 @@ def test_critical_points_view():
     assert v.table.selected()[0]["atoms_t"] == "near C2" and atoms[-1] == [1]
     eli = text("eli_analysis.log")
     w = views.CriticalPointsView(parse_critical_points(eli), views.log_labels(eli, parse_basins(eli)))
-    assert w.table.visible_rows()[7]["atoms_t"] == "H6-C5"  # "H5-C4" counted from 0 in the log
+    assert w.table.visible_rows()[7]["atoms_t"] == "H6–C5"  # "H5-C4" counted from 0 in the log
+    assert w.table.column("rho") and "ellipticity" not in [c[0] for c in w.table.model.cols]  # only from the JSON
     assert views.poincare_hopf([{"kind": "nuclear"}] * 2) == (2, 0, 0, 0, 2)
     assert "= 0, not 1" in views.CriticalPointsView([]).summary.text()
 
@@ -353,3 +354,97 @@ def test_new_views_render_in_both_themes(tmp_path):
             assert not w.grab().toImage().isNull()
         assert views.plot_colours(views.Plot())["surface"] == views.QColor(theme.TOKENS[mode]["surface"])
     theme.apply(app, "light")
+
+
+SAMPLES = Path(__file__).parents[1] / "docs/nosphera2-patches/samples"
+
+
+def headings(table):
+    return [c[0] for c in table.model.cols]
+
+
+def test_critical_points_view_from_json():
+    from nosgui.results import json_labels, read_topology_json
+    topo = views.view_for({"kind": "critical_points", "path": SAMPLES / "epoxide.topology.json"})
+    assert isinstance(topo, views.CriticalPointsView) and "ellipticity" in headings(topo.table)
+    assert "path_a" not in headings(topo.table)  # -topology traces no paths
+    atoms = spy(topo.atomsSelected)
+    topo.table.select_row(7)
+    assert topo.table.selected()[0]["atoms_t"] == "near C2" and atoms[-1] == [1]  # the nearest atom, honestly
+    w = views.view_for({"kind": "basins", "path": SAMPLES / "epoxide.basins.json"})
+    assert [w.tabText(i) for i in range(w.count())] == ["Critical points", "Basins"]
+    v = w.widget(0)
+    atoms, points = spy(w.atomsSelected), spy(w.pointSelected)
+    assert {"ellipticity", "path_a", "d_a"} <= set(headings(v.table))
+    v.table.select_row(7)
+    r = v.table.selected()[0]
+    assert r["atoms_t"] == "C5–H6" and atoms[-1] == [4, 5] and points[-1] == pytest.approx([-2.3874, 14.2986, 2.0034], abs=1e-4)
+    assert r["path_a"] == pytest.approx(1.80775507 / ANGSTROM) and r["ellipticity"] == pytest.approx(0.04533866)
+    v.table.select_row(0)
+    assert v.table.selected()[0]["atoms_t"] == "O1" and atoms[-1] == [0]
+    cps = read_topology_json(SAMPLES / "epoxide.topology.json")
+    cps[0] = {**cps[0], "atoms": [], "non_nuclear": True}
+    nna = views.CriticalPointsView(cps, json_labels(SAMPLES / "epoxide.topology.json"))
+    assert nna.table.visible_rows()[0]["kind_t"] == "non-nuclear (3,-3)" and nna.table.visible_rows()[0]["atoms_t"] == "near O1"
+
+
+def test_basins_view_from_json():
+    w = views.view_for({"kind": "basins", "path": SAMPLES / "epoxide.basins.json"})
+    v = w.widget(1)
+    atoms, points = spy(w.atomsSelected), spy(w.pointSelected)
+    assert [v.tabText(i) for i in range(v.count())] == ["QTAIM atoms", "Delocalisation", "ELI-D basins"]
+    assert "di" not in headings(v.qtaim) and "li" in headings(v.qtaim)  # di is not in the file; the column is left out
+    assert headings(v.eli)[:3] == ["label1", "type_t", "atoms_t"]
+    assert v.eli.visible_rows()[8]["type_t"] == "lone pair" and v.eli.visible_rows()[7]["atoms_t"] == "C5, C2"
+    v.eli.select_row(7)  # the C4-C1 bond basin of the file
+    assert atoms[-1] == [1, 4] and points[-1] == [v.eli.selected()[0][k] for k in "xyz"]
+    c = {r["from_t"]: r for r in v.contributions.visible_rows()}
+    assert c["C2"]["QTAIM (Raub-Jansen)"] == pytest.approx(0.85075644) and c["BD C2-C5"]["NLMO"] == pytest.approx(1.2183638)
+    assert len(headings(v.contributions)) == 5 and "C5-C2 bond" in v.contributions_note.text()
+    assert v.pairs.visible_rows()[0]["di"] == max(p["di"] for p in v.pairs.visible_rows())  # strongest pair first
+    v.pairs.select_row(0)
+    assert atoms[-1] == sorted(v.pairs.selected()[0]["atoms"]) and len(atoms[-1]) == 2
+    i, j = (k for k, r in enumerate(v.qtaim.model.rows) if r.get("label") in ("O0", "C4"))
+    v.matrix.pairClicked.emit(i, j)
+    assert {v.pairs.selected()[0]["a1"], v.pairs.selected()[0]["b1"]} == {"O1", "C5"} and atoms[-1] == [0, 4]
+    tabs = views.view_for({"kind": "basins", "path": DATA / "json/nh3li.basins.json"})
+    spin = tabs.widget(1)
+    assert spin.tabText(spin.count() - 1) == "ELI-D by spin" and len(spin.spin.visible_rows()) == 11
+    spin.spin_pick.setCurrentText("beta-beta")
+    assert len(spin.spin.visible_rows()) == 10 and {"n_alpha", "n_beta", "spin"} <= set(headings(spin.spin))
+    got = spy(spin.atomsSelected)
+    spin.spin.select_row(0)
+    assert got[-1] == [4]  # Li4 core: the fifth atom
+
+
+def test_log_view_prefers_the_json(tmp_path):
+    import shutil
+    for n in ("eli.log", "epoxide.basins.json"):
+        shutil.copy(DATA / "json" / n, tmp_path)
+    w = views.view_for({"kind": "log", "path": tmp_path / "eli.log"})
+    cp, b = w.widget(0), w.widget(1)
+    assert "path_a" in headings(cp.table) and b.pairs is not None
+    assert "di" in headings(b.qtaim) and b.qtaim.visible_rows()[0]["di"] == 1.0858  # from the log
+    (tmp_path / "epoxide.basins.json").unlink()
+    w = views.view_for({"kind": "log", "path": tmp_path / "eli.log"})
+    assert "path_a" not in headings(w.widget(0).table) and w.widget(1).pairs is None and w.widget(1).count() == 2
+
+
+def test_json_views_render(tmp_path):
+    """Pictures to look at: tmp_path/<name>.png at a typical dock size."""
+    for name, path, tab in (("cps", SAMPLES / "epoxide.basins.json", 0), ("deloc", SAMPLES / "epoxide.basins.json", 1),
+                            ("eli", SAMPLES / "epoxide.basins.json", 2), ("spin", DATA / "json/nh3li.basins.json", 3)):
+        w = views.view_for({"kind": "basins", "path": path})
+        if name != "cps":
+            w.setCurrentIndex(1)
+            w.widget(1).setCurrentIndex(tab)
+            if name == "eli":
+                w.widget(1).eli.select_row(7)
+        w.resize(900, 420)
+        w.show()
+        app.processEvents()
+        img = w.grab().toImage()
+        w.hide()
+        assert not img.isNull()
+        img.save(str(tmp_path / f"{name}.png"))
+    print(tmp_path)

@@ -194,5 +194,23 @@ topology and basins in `.nosphera2-json` (branch results-json; patches + samples
 Next: merge the fix branch; fix pass for the e2e findings; GUI readers for the new JSON files (prefer JSON, fall back to
 log parsing); presets + "rerun with other settings"; user guide refresh (tools/make_guide.py); final zips; final report.
 
+## 07:15
+Meter 06:48: 5-hour 32 %, weekly 81 %, Fable 75 %.
+Committed: e2e report (14/27 tasks pass; ef3b885), NoSpherA2 results-json patches + samples (d002356), result views for
+seven more output kinds (282e0e6), workflow display intents + panel job states + validated next steps (c386571).
+KNOWN BROKEN until the wiring pass: main.py still connects the old `nextRequested` signature and does not yet use
+`display_plan`, `set_job_state`, `cancelRequested`, `structureRequested`, `apply_carry`, nor the new view kinds
+(`VIEWABLE` in app_results.py: charges, bond_indices, eqc, interaction, polarizability, bond_profile, fractal) and
+`vectorsRequested`.
+Running: opus review-2 fixes in an isolated agent worktree (main, app_*, viewer, scene_*, occ, cube, project);
+opus JSON readers for topology/basins in results.py + views.py.
+Next, strictly in this order:
+1. Merge the review-2 worktree branch into guided-app (resolve conflicts; full suite).
+2. Wiring pass in main/app_*: the host API of c386571, the new view kinds, vectorsRequested arrows in the scene,
+   JSON-first results, e2e items handed to main (M7 select primary in Display, "Made n files", Project tree labels,
+   drop banner, breadcrumb), then rerun tools/e2e_drive.py until all 27 tasks pass; fix what it shows.
+3. User guide + help refresh (tools/make_guide.py), README, final zips + test_bundle, final report. Presets only if
+   time remains.
+
 ## Skipped or blocked
 (none yet)

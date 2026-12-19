@@ -1,0 +1,40 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+Topological analysis of epoxide.gbw: 7 nuclei
+
+---------------- Topological analysis of rho ----------------
+[QTAIM] Bader, Atoms in Molecules: A Quantum Theory, Oxford University Press (1990), DOI 10.1093/oso/9780198551683.001.0001
+[QTAIM] Bader, Chem. Rev. 91 (1991) 893, DOI 10.1021/cr00005a013
+Newton-Raphson on grad rho = 0 with the analytic Hessian. Positions in bohr.
+Accepted when |grad rho| <= 1e-07 * max(1, rho) and <= 0.001 * rho, with rho > 1e-07; points merged below 0.05 bohr; an eigenvalue below 1e-06 * max|lambda| counts as zero.
+
+   #               type       seed          x          y          z          rho     lap(rho)     |grad|     it    near  d(near)
+------------------------------------------------------------------------------------------------------------------------------------------
+   1   (3,-3) attractor    nucleus    0.74636   13.18959    1.51765   2.7939e+02  -1.1652e+06 3.2559e-06      1      O1   0.0000
+   2   (3,-3) attractor    nucleus    0.63595   14.89963    3.61901   1.1238e+02  -2.5888e+05 3.6828e-08      1      C2   0.0000
+   3   (3,-3) attractor    nucleus    1.32726   14.23155    5.16437   4.3544e-01  -1.3424e+01 5.4754e-11      4      H3   0.0665
+   4   (3,-3) attractor    nucleus    0.87148   16.64203    3.25780   4.4237e-01  -1.3553e+01 1.3078e-10      4      H4   0.0678
+   5   (3,-3) attractor    nucleus   -1.66389   13.72609    2.66918   1.1244e+02  -2.5904e+05 4.8553e-08      1      C5   0.0000
+   6   (3,-3) attractor    nucleus   -2.77900   14.58786    1.66064   4.6240e-01  -1.3941e+01 1.7681e-11      4      H6   0.0708
+   7   (3,-3) attractor    nucleus   -2.35333   12.38424    3.54700   4.5976e-01  -1.3918e+01 5.1698e-11      4      H7   0.0700
+   8        (3,-1) bond       bond    0.68187   14.26375    2.83443   2.4624e-01  -3.1735e-01 8.5664e-12      6      C2   1.0110
+   9        (3,-1) bond       bond   -0.75834   13.52803    2.24129   2.4171e-01  -2.8019e-01 1.6350e-11      6      C5   1.0210
+  10        (3,-1) bond       bond    1.09289   14.45473    4.63564   3.3852e-01  -1.5329e+00 5.2574e-13      5      H3   0.6864
+  11        (3,-1) bond       bond    0.79470   16.04705    3.37275   3.4692e-01  -1.6102e+00 2.3116e-13      4      H4   0.6786
+  12        (3,-1) bond       bond   -0.58821   14.38488    3.24442   2.5893e-01  -5.4278e-01 3.8933e-13      4      C2   1.3798
+  13        (3,-1) bond       bond   -2.38740   14.29861    2.00342   3.6970e-01  -1.8229e+00 1.1814e-12      7      H6   0.6662
+  14        (3,-1) bond       bond   -2.10799   12.84155    3.24746   3.6578e-01  -1.7817e+00 1.2864e-10      4      H7   0.6692
+  15        (3,+1) ring       ring   -0.18805   14.00789    2.70320   2.1130e-01   2.6899e-01 3.2707e-08      3      C5   1.5029
+
+Counts: 7 attractor (3,-3), 7 bond (3,-1), 1 ring (3,+1), 0 cage (3,+3)
+Poincare-Hopf (molecular form, isolated molecule): n_NCP - n_BCP + n_RCP - n_CCP = 7 - 7 + 1 - 0 = 1 (expected 1)
+The set of critical points is COMPLETE: the relation holds, no point is degenerate, and n_ring - n_cage matches the bond graph's cycle rank of 1.
+------------------------------------------------------------
+wrote epoxide.topology.json

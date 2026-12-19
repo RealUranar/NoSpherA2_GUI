@@ -17,10 +17,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 
 from .cube import ANGSTROM
 from .structure import ELEMENTS
-from .results import (bond_elements, error_summary, parse_basins, parse_critical_points, parse_dipoles, parse_eqc, parse_npa,
-                      parse_pair_energy, parse_rgbi, read_bond_profile, read_face_values, read_fingerprint, read_fractal,
-                      read_interaction_energies, read_log, read_nbo, read_partition_log, read_polarizabilities, read_xyzq,
-                      tensor, tsc_summary)
+from .results import (basins_for, bond_elements, critical_points_for, error_summary, json_labels, parse_dipoles, parse_eqc,
+                      parse_npa, parse_pair_energy, parse_rgbi, read_basins_json, read_bond_profile, read_face_values,
+                      read_fingerprint, read_fractal, read_interaction_energies, read_log, read_nbo, read_partition_log,
+                      read_polarizabilities, read_topology_json, read_xyzq, tensor, tsc_summary)
 
 BOHR3 = ANGSTROM ** 3  # bohr³ per Å³
 DEBYE = 2.541746473  # D per e bohr
@@ -220,6 +220,11 @@ class DataTable(QWidget):
         if filter_box:
             lay.addWidget(self.filter)
         lay.addWidget(v)
+
+    def set_rows(self, rows):
+        self.model.beginResetModel()
+        self.model.rows = [dict(r) for r in rows]
+        self.model.endResetModel()
 
     def column(self, key):
         return [c[0] for c in self.model.cols].index(key)
@@ -526,29 +531,98 @@ class NboView(QTabWidget):
                              f"{weights[0]['weight_percent']:.1f} %." if weights else "No structures."), split)
 
 
+def _present(rows, cols):
+    """The columns at least one row has a value for: a table from the log has fewer than one from the JSON."""
+    return [c for c in cols if any(_value(r.get(c[0])) is not None for r in rows)]
+
+
+class _PairMatrix(QWidget):
+    """Symmetric heat map of pair values (delocalisation indices) between named items; a click emits the pair's
+    indices."""
+    pairClicked = Signal(int, int)
+
+    def __init__(self, names, pairs):
+        super().__init__()
+        self.names, self.m = names, np.full((len(names), len(names)), np.nan)
+        for i, j, v in pairs:
+            self.m[i, j] = self.m[j, i] = v
+        self.setMinimumSize(220, 220)
+        self.setToolTip("Electron pairs shared between two atoms: darker is more. Click a cell to show both atoms.")
+
+    def _geometry(self):
+        fm, n = self.fontMetrics(), max(len(self.names), 1)
+        left = max((fm.horizontalAdvance(s) for s in self.names), default=0) + 8
+        top = fm.height() + 6
+        return left, top, max(4.0, min((self.width() - left - 4) / n, (self.height() - top - 4) / n))
+
+    def mousePressEvent(self, e):
+        left, top, s = self._geometry()
+        i, j = int((e.position().y() - top) // s), int((e.position().x() - left) // s)
+        if 0 <= i < len(self.names) and 0 <= j < len(self.names) and not np.isnan(self.m[i, j]):
+            self.pairClicked.emit(i, j)
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        c, fm = plot_colours(self), self.fontMetrics()
+        left, top, s = self._geometry()
+        top_max = np.nanmax(self.m) if np.isfinite(self.m).any() else 1.0
+        for k, name in enumerate(self.names):
+            p.setPen(c["text"])
+            p.drawText(QRectF(0, top + k * s, left - 6, s), Qt.AlignRight | Qt.AlignVCenter, name)
+            p.drawText(QRectF(left + k * s - 20, 0, s + 40, top), Qt.AlignCenter, name)
+        for i in range(len(self.names)):
+            for j in range(len(self.names)):
+                r, v = QRectF(left + j * s, top + i * s, s, s), self.m[i, j]
+                p.fillRect(r, c["surface"])
+                if not np.isnan(v):
+                    col = QColor(c["accent"])
+                    col.setAlpha(int(30 + 225 * v / top_max))
+                    p.fillRect(r, col)
+                    if s >= fm.horizontalAdvance("0.00") + 6:
+                        p.setPen(c["surface"] if v > 0.5 * top_max else c["text"])
+                        p.drawText(r, Qt.AlignCenter, f"{v:.2f}")
+                p.setPen(QPen(c["divider"], 1))
+                p.drawRect(r)
+        p.end()
+
+
+_ELI_TYPES = {"lone_pair": "lone pair"}
+
+
 class BasinsView(QTabWidget):
-    """QTAIM atomic basins and ELI-D basins from an -eli_analysis / -qtaim log."""
+    """QTAIM atomic basins and ELI-D basins from an -eli_analysis / -qtaim log or <stem>.basins.json; from the JSON also
+    the delocalisation pairs, each ELI-D basin's type, atoms and contributions, and the spin-resolved ELI-D basins.
+    labels: 0-based atom -> label (from the QTAIM basins when not given)."""
     atomsSelected = Signal(list)
     pointSelected = Signal(object)
     colourAtomsRequested = Signal(object, str)
 
-    def __init__(self, basins, parent=None):
+    def __init__(self, basins, labels=None, parent=None):
         super().__init__(parent)
         q = [{**r, "label1": _plus_one(r["label"]), "volume_a": r.get("volume", math.nan) / BOHR3} for r in
              basins.get("qtaim", [])]
-        e = [{**r, "label1": _plus_one(r["label"]), "volume_a": r.get("volume", math.nan) / BOHR3} for r in
-             basins.get("eli", [])]
+        labels = labels or {_atoms(r["label"], 0)[0]: r["label1"] for r in _nuclear(q)}
+        lab = lambda i: labels.get(i, f"#{i + 1}")
+        eli_rows = lambda rows: [{**r, "label1": _plus_one(r["label"]), "volume_a": r.get("volume", math.nan) / BOHR3,
+                                  "type_t": _ELI_TYPES.get(r.get("type"), r.get("type")),
+                                  "atoms_t": ", ".join(lab(a) for a in r["atoms"]) if "atoms" in r else None} for r in rows]
+        e = eli_rows(basins.get("eli", []))
         vol = ("volume_a", "Volume", ".3f", "Å³", "Space the basin fills (out to the density cut-off), converted from bohr³.")
-        self.qtaim = self.eli = None
+        eli_cols = [("label1", "Basin", "", "", "ELI-D basin: a core shell, a bond or a lone pair."),
+                    ("type_t", "Type", "", "", "Core shell, bond (between the atoms listed) or lone pair."),
+                    ("atoms_t", "Atoms", "", "", "The atoms the basin belongs to."),
+                    ("electrons", "Electrons", ".4f", "e", "Electrons in the basin; about 2 for a bond or a lone pair."),
+                    vol, ("maximum", "ELI-D at attractor", ".3f", "", "Electron localisability at the basin's maximum.")]
+        self.qtaim = self.eli = self.pairs = self.contributions = self.spin = None
         if q:
-            self.qtaim = DataTable(q, [
+            self.qtaim = DataTable(q, _present(q, [
                 ("label1", "Atom", "", "", "QTAIM atom: the region whose density flows to this nucleus."),
                 ("electrons", "Electrons", ".4f", "e", "Electrons inside the atom's basin."),
                 ("charge", "Charge", ".4f", "e", "Nuclear charge minus the electrons in the basin."),
                 vol,
                 ("li", "Localisation index", ".4f", "e", "Electrons that stay within this atom (not shared)."),
                 ("di", "Delocalisation index", ".4f", "e",
-                 "Half the electrons this atom shares with all others; about 1 per single bond.")],
+                 "Half the electrons this atom shares with all others; about 1 per single bond.")]),
                 totals=["electrons", "charge"])
             self.qtaim.set_bars("charge", signed=True)
             self.qtaim.rowsSelected.connect(self._picked)
@@ -562,23 +636,71 @@ class BasinsView(QTabWidget):
             w = _column(self.qtaim)
             w.layout().insertLayout(0, row)
             self.addTab(w, "QTAIM atoms")
+        d = basins.get("delocalisation")
+        if d and d["pairs"]:
+            rows = [{**p, "a1": _plus_one(p["a"]), "b1": _plus_one(p["b"])} for p in d["pairs"]]
+            self.pairs = DataTable(rows, [("a1", "Atom A", "", ""), ("b1", "Atom B", "", ""),
+                                          ("di", "δ(A,B)", ".4f", "e", "Electron pairs atoms A and B share: about 1 for a "
+                                           "single bond, less for a polar one; small but not zero between atoms further apart.")],
+                                   sort=(2, Qt.DescendingOrder), filter_box=False)
+            self.pairs.set_bars("di", signed=False)
+            self.pairs.rowsSelected.connect(lambda rows: rows and self.atomsSelected.emit(
+                sorted({a for r in rows for a in r["atoms"] if a is not None})))
+            index = {r["label"]: k for k, r in enumerate(q)}
+            self.matrix = _PairMatrix([r["label1"] for r in q], [(index[p["a"]], index[p["b"]], p["di"]) for p in d["pairs"]])
+            self.matrix.pairClicked.connect(lambda i, j: self.pairs.select_row(next(
+                k for k, r in enumerate(self.pairs.visible_rows()) if {r["a"], r["b"]} == {q[i]["label"], q[j]["label"]})))
+            split = QSplitter(Qt.Horizontal)
+            split.addWidget(self.pairs)
+            split.addWidget(self.matrix)
+            split.setSizes([300, 300])
+            self.addTab(_column(_note(f"Delocalisation index δ(A,B): electron pairs two QTAIM atoms share (pairs of at least "
+                                      f"{d['threshold']:g} e). Selecting a pair shows both atoms."), split), "Delocalisation")
         if e:
-            self.eli = DataTable(e, [
-                ("label1", "Basin", "", "", "ELI-D basin: a core shell, a bond or a lone pair."),
-                ("electrons", "Electrons", ".4f", "e", "Electrons in the basin; about 2 for a bond or a lone pair."),
-                vol,
-                ("maximum", "ELI-D at attractor", ".3f", "", "Electron localisability at the basin's maximum.")],
-                totals=["electrons"])
+            self.eli = DataTable(e, _present(e, eli_cols), totals=["electrons"])
             self.eli.rowsSelected.connect(self._picked)
-            self.addTab(_column(_note("Electron localisability (ELI-D) basins: where electron pairs sit. "
-                                      "Selecting a row centres the view on its attractor."), self.eli), "ELI-D basins")
+            w = _column(_note("Electron localisability (ELI-D) basins: where electron pairs sit. "
+                              "Selecting a row centres the view on its attractor."), self.eli)
+            if any("contributions" in r for r in e):
+                titles = list(dict.fromkeys(k for r in e for c in r.get("contributions", []) for k in c if k != "from"))
+                self.contribution_cols = [("from_t", "From", "", "", "An atom (QTAIM) or a localised orbital (IBO, NLMO).")] + [
+                    (t, t, ".4f", "e", f"Electrons of the basin that belong to it in the {t} split.") for t in titles]
+                self.contributions = DataTable([], self.contribution_cols, filter_box=False)
+                self.contributions_note = _note("Select a basin to see which atoms and orbitals its electrons come from.")
+                self.eli.rowsSelected.connect(self._contributions)
+                split = QSplitter(Qt.Vertical)
+                split.addWidget(w)
+                split.addWidget(_column(self.contributions_note, self.contributions, margins=0))
+                split.setSizes([300, 150])
+                w = _column(split)
+            self.addTab(w, "ELI-D basins")
+        spin = basins.get("eli_spin")
+        if spin:
+            self.spin_rows = {k: eli_rows(v) for k, v in spin.items()}
+            cols = [eli_cols[0], eli_cols[3], ("n_alpha", "α electrons", ".4f", "e"), ("n_beta", "β electrons", ".4f", "e"),
+                    ("spin", "Spin α − β", ".4f", "e", "Unpaired electrons in the basin."), *eli_cols[4:]]
+            self.spin_pick = QComboBox()
+            self.spin_pick.addItems(list(spin))
+            self.spin_pick.setToolTip("alpha-alpha and beta-beta: where same-spin electron pairs sit; triplet: both together.")
+            self.spin = DataTable(self.spin_rows[self.spin_pick.currentText()], cols)
+            self.spin.rowsSelected.connect(self._picked)
+            self.spin_pick.currentTextChanged.connect(lambda k: self.spin.set_rows(self.spin_rows[k]))
+            w = _column(_note("ELI-D of each spin on its own, for an open-shell wavefunction."), self.spin)
+            w.layout().insertLayout(1, _row("Spin", self.spin_pick))
+            self.addTab(w, "ELI-D by spin")
         if not q and not e:
             self.addTab(_column(_note("No basin tables in this log.")), "Basins")
+
+    def _contributions(self, rows):
+        self.contributions.set_rows([{**x, "from_t": _plus_one(x["from"])} for x in rows[-1].get("contributions", [])]
+                                    if rows else [])
+        self.contributions_note.setText(f"Where the electrons of {rows[-1]['label1']} come from, per split (contributors of "
+                                        "at least 0.0001 e)." if rows else "Select a basin to see where its electrons come from.")
 
     def _picked(self, rows):
         if not rows:
             return
-        self.atomsSelected.emit(sorted({a for r in rows for a in _atoms(r["label"], 0)}))
+        self.atomsSelected.emit(sorted({a for r in rows for a in (r["atoms"] if "atoms" in r else _atoms(r["label"], 0))}))
         r = rows[-1]
         if _value(r.get("x")) is not None:
             self.pointSelected.emit([r["x"], r["y"], r["z"]])
@@ -605,18 +727,25 @@ class CriticalPointsView(QWidget):
         rows = []
         for c in cps:
             atoms = c.get("atoms") or ([c["near"]] if c.get("near") is not None else [])
-            text = "-".join(lab(a) for a in c.get("atoms") or []) or (f"near {lab(c['near'])}" if atoms else "")
-            rows.append({**c, "_dot": CP_COLOURS.get(c["kind"], "#888888"), "kind_t": _CP_NAMES.get(c["kind"], c["kind"]),
-                         "atoms_t": text, "_atoms": atoms,
-                         "d_a": c["d_near"] / ANGSTROM if c.get("d_near") is not None else None})
+            text = "–".join(lab(a) for a in c.get("atoms") or []) or (f"near {lab(c['near'])}" if atoms else "")
+            path = c.get("bond_path")
+            rows.append({**c, "_dot": CP_COLOURS.get(c["kind"], "#888888"), "atoms_t": text, "_atoms": atoms,
+                         "kind_t": "non-nuclear (3,-3)" if c.get("non_nuclear") else _CP_NAMES.get(c["kind"], c["kind"]),
+                         "d_a": c["d_near"] / ANGSTROM if c.get("d_near") is not None else None,
+                         "path_a": path["length"] / ANGSTROM if path else None})
         cols = [("kind_t", "Kind", "", "", "Nuclear: on an atom. Bond: on the path between two bonded atoms. "
                                            "Ring: inside a ring. Cage: inside a cage of rings."),
-                ("atoms_t", "Atoms", "", "", "The atoms the point belongs to, or the nearest one."),
+                ("atoms_t", "Atoms", "", "", "The two atoms a traced bond path links (C2–O1), the atom a nuclear point "
+                                             "sits on, or else the nearest atom."),
                 ("rho", "Density ρ", ".4g", "e/bohr³", "Electron density at the point; larger at stronger bonds."),
                 ("laplacian", "Laplacian ∇²ρ", ".4g", "e/bohr⁵",
                  "Negative: density concentrated (shared, covalent); positive: depleted (closed-shell, ionic).")]
-        if any(r["d_a"] is not None for r in rows):
-            cols.append(("d_a", "Distance to nearest atom", ".3f", "Å"))
+        cols += _present(rows, [
+            ("ellipticity", "Ellipticity", ".3f", "", "How far the density across the bond is from round: near 0 for a "
+             "single or triple bond, larger for a double bond or a strained ring."),
+            ("path_a", "Bond path", ".3f", "Å", "Length of the ridge of density from atom to atom; longer than the distance "
+             "when the bond is bent."),
+            ("d_a", "Distance to nearest atom", ".3f", "Å")])
         self.table = DataTable(rows, cols)
         self.table.rowsSelected.connect(self._picked)
         n, b, r, c, s = poincare_hopf(cps)
@@ -1647,13 +1776,22 @@ def view_for(output: dict) -> QWidget | None:
         return bond_profiles(path)
     if kind == "fractal":
         return FractalView(read_fractal(path))
+    if kind == "critical_points":
+        return CriticalPointsView(read_topology_json(path), json_labels(path))
+    if kind == "basins":
+        w, labels, cps = ResultTabs(), json_labels(path), read_topology_json(path)
+        if cps:
+            w.add(CriticalPointsView(cps, labels), "Critical points")
+        w.add(BasinsView(read_basins_json(path), labels), "Basins")
+        return w
     if kind == "log":
         log = read_log(path)
-        cps, basins = parse_critical_points(log), parse_basins(log)
+        (cps, cps_src), (basins, basins_src) = critical_points_for([output]), basins_for([output])  # the JSON when written
         npa, dipoles, pair = parse_npa(log), parse_dipoles(log), parse_pair_energy(log)
         if not (cps or basins["qtaim"] or basins["eli"] or npa or dipoles or pair):
             return None
-        w, labels = ResultTabs(), log_labels(log, basins)
+        json_src = next((p for p in (cps_src, basins_src) if p and p.suffix == ".json"), None)
+        w, labels = ResultTabs(), json_labels(json_src) if json_src else log_labels(log, basins)
         if npa:
             w.add(ChargesView(npa), "Natural charges")
         if dipoles:
@@ -1663,6 +1801,6 @@ def view_for(output: dict) -> QWidget | None:
         if cps:
             w.add(CriticalPointsView(cps, labels), "Critical points")
         if basins["qtaim"] or basins["eli"]:
-            w.add(BasinsView(basins), "Basins")
+            w.add(BasinsView(basins, labels), "Basins")
         return w
     return None

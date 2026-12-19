@@ -172,6 +172,172 @@ def parse_critical_points(log: str) -> list[dict]:
     return cps
 
 
+FORMATS = {"nosphera2.topology": 1, "nosphera2.basins": 1}  # format name -> the major version this GUI reads
+
+
+def _read_json(path, formats) -> dict:
+    """A results JSON of one of `formats`, its version checked; ValueError with a plain message otherwise."""
+    name = Path(path).name
+    try:
+        d = json.loads(read_text(path))
+    except ValueError:
+        raise ValueError(f"{name} is not a JSON file (it may have been cut short).") from None
+    if not isinstance(d, dict) or d.get("format") not in formats:
+        raise ValueError(f"{name} is not a NoSpherA2 {' or '.join(f.split('.')[1] for f in formats)} result.")
+    major = str(d.get("version", "")).split(".")[0]
+    if not major.isdigit():
+        raise ValueError(f"{name} has no format version.")
+    if int(major) > FORMATS[d["format"]]:
+        raise ValueError(f"{name} was written by a newer NoSpherA2 (format version {d['version']}); this program reads "
+                         f"version {FORMATS[d['format']]}. Update the program, or use the log.")
+    return d
+
+
+def _cp_row(c, topology):
+    kind = _KINDS[c["kind"]]
+    xyz, near, d = [float(v) for v in c["xyz"]], c.get("nearest_atom"), c.get("nearest_atom_distance")
+    row = {"kind": kind, "xyz": xyz, "rho": float(c["rho"]), "laplacian": float(c["laplacian"]), "atoms": [],
+           "near": near, "d_near": d, "hessian": [float(v) for v in c.get("hessian_eigenvalues") or []]}
+    if kind == "nuclear":
+        # the basin run's points carry no non_nuclear flag: an attractor off every nucleus (0.5 bohr, as the log) is one
+        nna = c["non_nuclear"] if topology and "non_nuclear" in c else d is None or d >= 0.5
+        row["atoms"], row["non_nuclear"] = ([] if nna else [near]), bool(nna)
+    if "ellipticity" in c:
+        row["ellipticity"] = float(c["ellipticity"])
+    if c.get("bond_path"):  # traced: the two atoms the path really links
+        row["atoms"] = [int(a) for a in c["bond_path"]["atoms"]]
+        row["bond_path"] = {"atoms": row["atoms"], "length": float(c["bond_path"]["length"])}
+    if c.get("nearest_atoms"):  # -topology traces no path: the two nearest atoms, not necessarily the bonded ones
+        row["nearest_atoms"] = [int(a) for a in c["nearest_atoms"]]
+    return row
+
+
+def read_topology_json(path) -> list[dict]:
+    """Critical points of a <stem>.topology.json (or of a <stem>.basins.json) as parse_critical_points gives them, plus
+    near, d_near (bohr), hessian (eigenvalues), ellipticity (bond and ring points), non_nuclear (attractors);
+    bond_path {"atoms", "length" bohr} only where the path was traced, nearest_atoms for a -topology bond point."""
+    d = _read_json(path, ("nosphera2.topology", "nosphera2.basins"))
+    try:
+        return [_cp_row(c, d["format"] == "nosphera2.topology") for c in d.get("critical_points") or []]
+    except (KeyError, TypeError, ValueError, IndexError):
+        raise ValueError(f"{Path(path).name} has a critical point without kind, position, density or Laplacian.") from None
+
+
+def json_labels(path) -> dict[int, str]:
+    """0-based atom -> "C2" from a results JSON's atom list (whose own labels count from 0 or 1)."""
+    return {int(a["index"]): f"{a['element']}{int(a['index']) + 1}" for a in _read_json(path, FORMATS).get("atoms") or []}
+
+
+def _basin_rows(rows, eli):
+    out = []
+    for b in rows:
+        x, y, z = (float(v) for v in b["attractor"])
+        r = {"index": int(b["index"]) + 1, "label": b["label"], "electrons": float(b["electrons"])}  # numbered from 1, as the log
+        if eli:
+            r.update(volume=float(b["volume"]), maximum=float(b["eli_d"]), x=x, y=y, z=z, type=b.get("type", ""),
+                     atoms=[int(a) for a in b.get("atoms") or []])
+            if "n_alpha" in b:
+                r.update(n_alpha=float(b["n_alpha"]), n_beta=float(b["n_beta"]), spin=float(b["n_alpha"]) - float(b["n_beta"]))
+        else:
+            charge = b.get("charge")
+            r.update(charge=math.nan if charge is None else float(charge), volume=float(b["volume"]), maximum=float(b["rho"]),
+                     x=x, y=y, z=z, li=float(b.get("localisation_index", math.nan)), di=math.nan, atom=b.get("atom"),
+                     non_nuclear=bool(b.get("non_nuclear")))
+        out.append(r)
+    return out
+
+
+def read_basins_json(path) -> dict:
+    """A <stem>.basins.json as parse_basins gives the log: "qtaim" and "eli" rows, plus per QTAIM basin atom (0-based,
+    None for a non-nuclear attractor) and non_nuclear, per ELI-D basin type and atoms (0-based) and, when the run
+    printed them, contributions [{"from": label, <column title>: electrons}]. Besides: "delocalisation" {"threshold",
+    "pairs": [{a, b (labels), atoms (0-based or None), di}]} and "eli_spin" {"alpha-alpha"|...: rows with n_alpha,
+    n_beta, spin}. di (sum_B delta(A,B)/2) is not in the file: it stays nan (basins_for takes it from the log)."""
+    d = _read_json(path, ("nosphera2.basins",))
+    try:
+        q, e = d.get("qtaim") or {}, d.get("eli") or {}
+        out = {"qtaim": _basin_rows(q.get("basins") or [], False), "eli": _basin_rows(e.get("basins") or [], True)}
+        dl = q.get("delocalisation")
+        if dl:
+            out["delocalisation"] = {"threshold": float(dl["threshold"]), "pairs": [
+                {"a": out["qtaim"][i]["label"], "b": out["qtaim"][j]["label"],
+                 "atoms": [out["qtaim"][i]["atom"], out["qtaim"][j]["atom"]], "di": float(p["di"])}
+                for p in dl["pairs"] for i, j in [p["basins"]]]}
+        for col in (e.get("contributions") or {}).get("columns", []):  # one row per contributor, one column per method
+            for r, row in zip(out["eli"], col["basins"]):
+                by = r.setdefault("_by", {})
+                for c in row:
+                    by.setdefault(c["from"], {"from": c["from"]})[col["title"]] = float(c["electrons"])
+        for r in out["eli"]:
+            if "_by" in r:
+                r["contributions"] = list(r.pop("_by").values())
+        if d.get("eli_spin"):
+            out["eli_spin"] = {k: _basin_rows(v["basins"], True) for k, v in d["eli_spin"].items()}
+    except (KeyError, TypeError, ValueError, IndexError):
+        raise ValueError(f"{Path(path).name} has a basin table with missing or unreadable entries.") from None
+    return out
+
+
+def _json_for(outputs, kind, since):
+    """The results JSON of `kind` a job wrote: one among its outputs, else one its log names ("wrote x.basins.json") or
+    one beside a log or wavefunction of the same stem; written at or after `since` when that is given."""
+    suffix = (".topology.json", ".basins.json") if kind == "critical_points" else (".basins.json",)  # a basin run's
+    found = [Path(o["path"]) for o in outputs if o["kind"] in (kind, "basins")]                    # points are in its file
+    for o in outputs:
+        p = Path(o["path"])
+        if o["kind"] == "log" and p.is_file():
+            found += [p.parent / m for m in re.findall(r"^wrote (\S+\.json)\s*$", read_log(p), re.M)]
+        if o["kind"] in ("log", "wavefunction"):
+            found += [p.with_name(p.stem + s) for s in suffix]
+    return next((p for p in found if p.name.endswith(suffix) and p.is_file()
+                 and (since is None or p.stat().st_mtime >= since)), None)
+
+
+def _outputs(src, since):
+    if isinstance(src, (list, tuple)):
+        return list(src)
+    p = Path(src)
+    return classify_outputs([p], since or 0) if p.is_dir() else [classify(p) or {"kind": "log", "path": p}]
+
+
+def critical_points_for(src, since=None) -> tuple[list[dict], Path | None]:
+    """(critical points, the file they came from) for a job's classified outputs, a log or a folder: from the results
+    JSON when the job wrote one (newer than `since`, the job's start, when given), else from the log."""
+    outputs = _outputs(src, since)
+    p = _json_for(outputs, "critical_points", since)
+    if p:
+        try:
+            return read_topology_json(p), p
+        except ValueError:  # a newer or broken file: the log still has the table
+            pass
+    for o in outputs:
+        if o["kind"] == "log" and Path(o["path"]).is_file():
+            cps = parse_critical_points(read_log(o["path"]))
+            if cps:
+                return cps, Path(o["path"])
+    return [], None
+
+
+def basins_for(src, since=None) -> tuple[dict, Path | None]:
+    """(basin tables, the file they came from) as critical_points_for. From the JSON, the delocalisation index of each
+    QTAIM atom (not in the file) is taken from the job's log when it has one."""
+    outputs = _outputs(src, since)
+    logs = [(parse_basins(read_log(o["path"])), Path(o["path"])) for o in outputs
+            if o["kind"] == "log" and Path(o["path"]).is_file()]
+    logs = [(b, p) for b, p in logs if b["qtaim"] or b["eli"]]
+    p = _json_for(outputs, "basins", since)
+    try:
+        b = read_basins_json(p) if p else None
+    except ValueError:  # a newer or broken file: the log still has the tables
+        b = None
+    if b:
+        di = {r["label"]: r["di"] for log, _ in logs for r in log["qtaim"]}
+        for r in b["qtaim"]:
+            r["di"] = di.get(r["label"], math.nan)
+        return b, p
+    return logs[0] if logs else ({"qtaim": [], "eli": []}, None)
+
+
 def _number(s):
     return math.nan if s == "-" else float(s)
 
@@ -578,7 +744,7 @@ def _label(stem, patterns):
 def classify(path) -> dict | None:
     """{"kind", "path", "label"} of one file as classify_outputs describes it; None for a kind it does not know.
     Kinds with a result view besides the design's: charges, bond_indices, eqc, interaction, polarizability,
-    bond_profile, fractal."""
+    bond_profile, fractal, critical_points (<stem>.topology.json), basins (<stem>.basins.json)."""
     p = Path(path)
     kind, label = _classify(p)
     return None if kind == "other" else {"kind": kind, "path": p, "label": label}
@@ -596,6 +762,10 @@ def _classify(p: Path) -> tuple[str, str]:
         return "tsc", "Form factors (binary)"
     if name.endswith(".nbo.json"):
         return "nbo", "NBO analysis"
+    if name.endswith(".topology.json"):
+        return "critical_points", "Critical points"
+    if name.endswith(".basins.json"):
+        return "basins", "Atomic and ELI-D basins"
     if name == "Hirshfeld_surface.dat":
         return "fingerprint", "Fingerprint plot"
     if name in _NAMED or ext in _NAMED:
