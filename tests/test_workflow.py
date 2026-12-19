@@ -884,6 +884,9 @@ def test_structure_follows_the_task(tmp_path):
     assert got[-1] == str(W.EXAMPLES / "tsc_tables/epoxide.cif")
     t.set_input("cif", "")
     assert got[-1] is None and t.structure() is None  # the host empties the view
+    m = W.WorkflowPanel(DEFS["maps"])
+    m.set_input("wfn", str(W.EXAMPLES / "tsc_tables/fixture.tscb"))  # refused by the slot: the view does not read it
+    assert m.structure() is None
     for d in DEFS.values():  # every example names its structure
         q = W.WorkflowPanel(d)
         q.load_example(W.EXAMPLES)

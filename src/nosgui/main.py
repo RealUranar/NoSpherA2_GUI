@@ -21,7 +21,7 @@ from nosgui.runner import JobQueue
 from nosgui.start import StartPage
 from nosgui.viewer import SceneView
 from nosgui.views import view_for
-from nosgui.workflow import WorkflowPanel, command_line, load_workflows
+from nosgui.workflow import WorkflowPanel, command_line, declared, input_problem, load_workflows
 
 ONE_SHOT = {f["flag"] for f in SCHEMA if f["one_shot"]}
 OCC_CARD = {"id": "occ", "title": "Run a quantum-chemical calculation (OCC)", "group": "Tools", "order": 5,
@@ -116,6 +116,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.workflows = {w["id"]: w for w in load_workflows()}
         self.OccPanel, self.view_for = OccPanel, view_for
         self.panels, self.meta, self.icons, self.keys = {}, {}, [], {}
+        self.panel_jobs, self._task_structures = {}, set()  # task id -> its latest job; structures tasks showed
         self.picking, self.occ, self.build_line, self._revealed = None, None, "", set()
         self.queue = JobQueue(self, job_env(self.settings.value("occ_data", "")))
         self.occ_timer = QtCore.QTimer(self, interval=1000, timeout=self._poll_occ)
@@ -412,9 +413,11 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.cancel_btn.clicked.connect(self._cancel_current)
         q = self.queue
         q.changed.connect(self._jobs_changed)
+        q.changed.connect(self._sync_panels)
         q.jobStarted.connect(self._job_started)
         q.output.connect(self._append)
         q.progress.connect(self._progress)
+        q.progress.connect(self._panel_progress)
         q.jobFinished.connect(self._job_finished)
         self.tree.toggled.connect(self.display)
         self.tree.itemClicked.connect(self._tree_clicked)
@@ -456,7 +459,10 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
     def _recent_chosen(self, r):
         if r.get("workflow") in self.workflows or r.get("workflow") == "occ":
             gone = [p for p in r.get("inputs", {}).values() if p and not Path(p).is_file()]
-            self.show_workflow(r["workflow"], {k: p for k, p in r.get("inputs", {}).items() if p and Path(p).is_file()})
+            kept = {k: p for k, p in r.get("inputs", {}).items() if p and Path(p).is_file()}
+            p = self.show_workflow(r["workflow"], carry={"inputs": kept, "options": {}})
+            if r.get("values") and r["workflow"] in self.workflows:
+                p.set_values(r["values"])
             if gone:
                 self.banner.say(f"Some files of that job are gone: {', '.join(Path(p).name for p in gone)}.", "warning")
         else:
@@ -583,7 +589,9 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         w = self.pages.currentWidget()
         return w if w in self.panels.values() else None
 
-    def show_workflow(self, wid, inputs=None, example=False):
+    def show_workflow(self, wid, inputs=None, example=False, carry=None):
+        """Opens a task; inputs: files set into it (as dropped), carry: the panel is cleared and given only these
+        (WorkflowPanel.apply_carry: "What next?", "Run again with these settings")."""
         if wid == "occ":
             return self._show_occ()
         if wid not in self.workflows:
@@ -591,12 +599,16 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         p = self.panels.get(wid) or self._make_panel(self.workflows[wid])
         self.pages.setCurrentWidget(p)
         self._crumb(self.workflows[wid]["title"])
+        self.task_banner.clear("rerun")
+        if carry is not None:
+            p.apply_carry(carry)
         for k, path in (inputs or {}).items():
             if k in p.files:
                 p.set_input(k, path)
         if example:
             self.load_example(p)
         self._show_inputs(p)
+        self._panel_structure(p, p.structure())
         self._task_hints()
         return p
 
@@ -616,9 +628,11 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self._block(p)
         self._atom_labels(p)
         p.runRequested.connect(lambda job: self._run_panel(p, job))
-        p.inputChanged.connect(lambda key, path: self._input_changed(p, key, path))
+        p.cancelRequested.connect(lambda: self._cancel_panel(p))
+        p.inputChanged.connect(lambda key, path: p is self.current_panel() and self._show_inputs(p))
+        p.structureRequested.connect(lambda path: self._panel_structure(p, path))
         p.pickRequested.connect(lambda key: self.start_pick(p))
-        p.nextRequested.connect(lambda wid, carry: self.show_workflow(wid, carry))
+        p.nextRequested.connect(lambda carry: self.show_workflow(carry["target"], carry=carry))
         p.backRequested.connect(self.go_home)
         p.showRequested.connect(self.show_output)
         p.adjustRequested.connect(self.adjust_look)
@@ -632,14 +646,30 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self.banner.say(f"Could not copy the example: {e}", "error")
 
     def _show_inputs(self, p):
-        self.tree.set_inputs({i["label"]: p.files[i["key"]] for i in p.wf["inputs"]})
+        """The Project tree's inputs: the files the task will use (a refused one stays only in its slot)."""
+        self.tree.set_inputs({i["label"]: p.files[i["key"]] for i in p.wf["inputs"]
+                              if p.files[i["key"]] and not input_problem(i, p.files[i["key"]])})
 
-    def _input_changed(self, p, key, path):
-        if p is self.current_panel():
-            self._show_inputs(p)
-        spec = next(i for i in p.wf["inputs"] if i["key"] == key)
-        if spec.get("structure") and path and Path(path).is_file() and path not in self._made:
-            self.load_structure(path)
+    def _panel_structure(self, p, path):
+        """The task's own structure in the 3D view (structureRequested). None: a molecule another task put there
+        leaves (one the user opened stays: a task may start from it, as Hirshfeld from a crystal)."""
+        if p is not self.current_panel():
+            return
+        if path is None:
+            if self.scene.structure is not None and self.shown_structure() in self._task_structures and not self.reading:
+                self.save_scene()
+                self.scene.set_structure(None)
+                self._drop_foreign()
+                self.tree.set_structure(None)
+                self.centre.setCurrentWidget(self.centre.widget(0))
+                self.statusBar().showMessage(f"“{p.wf['title']}” has no molecule to show until its input files are "
+                                             "chosen.", 15000)
+            return
+        full = str(Path(path).resolve())
+        if path in self._made or not Path(path).is_file() or full in (self.shown_structure(), self.reading and str(Path(self.reading).resolve())):
+            return
+        self._task_structures.add(full)
+        self.load_structure(path)
 
     # ---- XCW and OCC (modules of their own) ---------------------------------------------------------------
     def edit_xcw(self, p, key):
@@ -675,7 +705,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self.pages.addWidget(self.occ)
             self.occ.runRequested.connect(self._run_occ)
             self.occ.showRequested.connect(self.show_output)
-            self.occ.nextRequested.connect(lambda wid, carry: self.show_workflow(wid, carry))
+            self.occ.nextRequested.connect(lambda wid, inputs: self.show_workflow(wid, carry={"inputs": inputs, "options": {}}))
             self._occ_wire(self.occ)
         if self.scene.structure is not None and self.occ.xyz is None:
             self._occ_use_view()  # the molecule on screen is the one to compute
@@ -732,12 +762,46 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self.banner.say(str(e), "error")
 
     def _run_panel(self, p, job):
-        if id := self._queue(job["cwd"], job["argv"], job["title"]):
-            self.meta[id].update({"panel": p, "workflow": p.wf["id"], "inputs": dict(p.files)})
-            # the results belong to the structure file the job reads, not to whatever the view shows (or is reading)
-            src = next((p.files[i["key"]] for i in p.wf["inputs"] if i.get("structure") and p.files.get(i["key"])), None)
-            if src and src not in self._made:  # made from the view (Hirshfeld inputs): the view's crystal owns them
-                self.meta[id]["structure"] = str(Path(src).resolve())
+        self.panel_jobs.pop(p.wf["id"], None)  # its earlier job no longer speaks for the panel (_sync_panels)
+        id = self._queue(job["cwd"], job["argv"], job["title"])
+        if not id:
+            return p.set_job_state("idle")  # not queued (no library, a bad folder): the banner says why
+        self.panel_jobs[p.wf["id"]] = id
+        self.meta[id].update({"panel": p, "workflow": p.wf["id"], "inputs": dict(p.files), "values": p.values()})
+        # the results belong to the structure file the job reads, not to whatever the view shows (or is reading)
+        src = p.structure()
+        if src and src not in self._made:  # made from the view (Hirshfeld inputs): the view's crystal owns them
+            self.meta[id]["structure"] = str(Path(src).resolve())
+        self._sync_panels()
+
+    def _cancel_panel(self, p):
+        j = next((j for j in self.queue.jobs if j["id"] == self.panel_jobs.get(p.wf["id"])), None)
+        if j and j["status"] in ("queued", "running"):
+            self.queue.cancel(j["id"])
+        elif p.job in ("queued", "running"):  # its job is gone already
+            p.set_job_state("cancelled")
+
+    def _sync_panels(self):
+        """Every task panel shows its own job: queued (how many ahead), running, or cancelled when it left the queue
+        before it ran (a finished job reaches its panel through show_results)."""
+        live = {j["id"]: j for j in self.queue.jobs}
+        busy = [j["id"] for j in self.queue.jobs if j["status"] in ("queued", "running")]
+        for wid, id in self.panel_jobs.items():
+            p, j = self.panels[wid], live.get(id)
+            if j is None:
+                if p.job in ("queued", "running"):
+                    p.set_job_state("cancelled")
+            elif j["status"] == "queued":
+                n = busy.index(id)
+                p.set_job_state("queued", f"{n} job{'s' * (n != 1)} ahead" if n else "")
+            elif j["status"] == "running" and p.job != "running":
+                p.set_job_state("running", elapsed=time.time() - (j.get("started") or time.time()))
+
+    def _panel_progress(self, title, frac):
+        j = self.queue.current
+        p = j and self.meta.get(j["id"], {}).get("panel")
+        if p is not None and p.job == "running":
+            p.set_job_state("running", title, frac)
 
     def _expert_folder(self):
         if self.folder_edit.text().strip():
@@ -782,12 +846,14 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.cancel_btn.setEnabled(False)
         self.elapsed.setText(duration(secs))
         outs, meta = j["outputs"], self.meta.get(j["id"], {})
+        p = meta.get("panel")
         for o in outs:
-            o["structure"] = meta.get("structure")
+            o["structure"], o["since"] = meta.get("structure"), j["started"]
+            if p is not None and (decl := declared(p.wf, p.run_state or p.state(), o["path"])):
+                o["declared"] = decl["label"]  # the task's own words for it, in the Project tree as in step 4
         self.tree.set_outputs(j, outs, self.can_show)
         if ok:
-            made = [o for o in outs if o["kind"] != "log"]
-            msg = f"Took {duration(secs)}." + (f" Made {len(made)} file{'s' * (len(made) != 1)}." if made else "")
+            msg = f"Took {duration(secs)}." + (f" Made {len(outs)} file{'s' * (len(outs) != 1)}." if outs else "")
             self.step.setText(f"Finished: {j['title']}")
         elif j["status"] == "cancelled":
             msg = "Cancelled."
@@ -798,21 +864,20 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             page = for_error(msg)
             self.banner.say(f"<b>{j['title']} failed.</b> {_html(msg)}", "error", "Show details", lambda: self.show_bottom(0, True), "job",
                             page and ("What does this mean?", lambda: self.show_help(*page.split("#"))))
-        if p := meta.get("panel"):
-            p.show_results(outs, ok, msg)
-            scroll = p.findChild(QtWidgets.QScrollArea)
-            QtCore.QTimer.singleShot(50, lambda: p.result_box and scroll.ensureWidgetVisible(p.result_box, 0, 0))
+        if p is not None:
+            p.show_results(outs, ok, msg)  # it scrolls step 4 into view itself
         if meta.get("occ") and self.occ is not None:
             self.occ.show_results(j)
         if ok:
             self.replace_earlier(j, outs)
-            self.auto_show(outs)
+            self.show_plan(p.display_plan(outs)) if p is not None else self.auto_show(outs)
         if meta.get("then"):
             self._follow_up(j, meta["then"])
         if meta.get("workflow"):
             first = next((v for v in meta["inputs"].values() if v), str(j["cwd"]))
             self._remember("recent_jobs", {"title": j["title"], "path": first, "time": time.time(),
-                                           "workflow": meta["workflow"], "inputs": meta["inputs"]})
+                                           "workflow": meta["workflow"], "inputs": meta["inputs"],
+                                           "values": meta.get("values", {})})
 
     # ---- files -------------------------------------------------------------------------------------------
     def open_dialog(self):

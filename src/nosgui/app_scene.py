@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
-from nosgui.app_results import face_values
+from nosgui.app_results import face_values, surface_values
 from nosgui.crystal import complete_molecules
 from nosgui.project import Call
 from nosgui.scene_crystal import read_cif_crystal
@@ -163,7 +163,7 @@ class SceneGlue:
         if o["kind"] == "cube":
             fn = lambda: [self.scene.preload(p) for p in (o["path"], o.get("colour_by")) if p]
         else:
-            fn = lambda: (read_obj(path), *face_values(path))
+            fn = lambda: (read_obj(path), *surface_values(o))
         self._calls.append(Call(fn, lambda r, e: self._loaded(o, r, e), self))
 
     def _loaded(self, o, r, e):

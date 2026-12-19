@@ -4,31 +4,38 @@ import os, re, subprocess
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from nosgui.results import parse_critical_points, read_face_values, read_log
+from nosgui.results import critical_points_for, read_face_values
 from nosgui.workflow import command_line
 
-VIEWABLE = {"nbo", "fingerprint", "tsc", "table", "log"}
+VIEWABLE = {"nbo", "fingerprint", "tsc", "table", "log", "charges", "bond_indices", "eqc", "interaction",
+            "polarizability", "bond_profile", "fractal", "critical_points", "basins"}
+POINTS = ("log", "critical_points", "basins")  # outputs whose critical points the 3D view draws
+VECTORS = "Atomic dipole arrows"  # the scene key of the arrows a table asks for
+
+
+def points_of(o):
+    """Critical points with positions of an output (its results JSON first, else its log)."""
+    try:
+        return [c for c in critical_points_for([o], o.get("since"))[0] if c.get("xyz")]
+    except (OSError, ValueError):
+        return []
 
 
 class ResultsHost:
     """Mixin of main.Main: outputs to scene objects (keys), result tables, the tree's double-click and menu."""
 
     def can_show(self, o):
-        """True for what the 3D view draws: cubes, surfaces, logs with critical points."""
+        """True for what the 3D view draws: cubes, surfaces, logs and results JSON with critical points."""
         if o["kind"] in ("cube", "surface"):
             return True
-        if o["kind"] == "log":
-            try:
-                return any(c.get("xyz") for c in parse_critical_points(read_log(o["path"])))
-            except OSError:
-                return False
-        return False
+        return o["kind"] in POINTS and bool(points_of(o))
 
     def key(self, o):
         """The scene name of an output: its file name (the Display panel shows it), with the folder when taken."""
-        path = str(o["path"]) + ("#cp" if o["kind"] == "log" else "")
+        cp = o["kind"] in POINTS
+        path = str(o["path"]) + ("#cp" if cp else "")
         if path not in self.keys:
-            p, name = Path(o["path"]), Path(o["path"]).name + (" critical points" if o["kind"] == "log" else "")
+            p, name = Path(o["path"]), Path(o["path"]).name + (" critical points" if cp else "")
             taken, k, n = set(self.keys.values()), name, 1
             while k in taken:
                 k, n = f"{name} ({p.parent.name}{f' {n}' if n > 1 else ''})", n + 1
@@ -58,6 +65,7 @@ class ResultsHost:
             o = {**o, "colour_by": o.get("colour_by") or self.scene.objs[key]["colour_by"]}
             self.scene.remove(key)
             self.statusBar().showMessage(f"{path.name} was rewritten by the last run: the 3D view shows the new one.", 15000)
+        look = o.get("look", {})  # how the task's definition wants it drawn (WorkflowPanel.display_plan)
         if key in self.scene.keys():
             self.scene.set_visible(key, on)
         elif on:
@@ -66,15 +74,16 @@ class ResultsHost:
                 if o["kind"] in ("cube", "surface") and mesh is None and self._big(o):
                     self._load_async(o)  # shows it when read; the tick follows now
                 elif o["kind"] == "cube":
-                    self.scene.add_cube(key, path, colour_by=o.get("colour_by"))
+                    self.scene.add_cube(key, path, colour_by=o.get("colour_by") or look.get("colour_by"), iso=look.get("iso"))
                 elif o["kind"] == "surface":
-                    m, values, title = mesh or (None, *face_values(path))
+                    m, values, title = mesh or (None, *surface_values(o))
                     try:
-                        self.scene.add_surface(key, path, values, title, mesh=m)
+                        self.scene.add_surface(key, path, values, title, mesh=m, cmap=look.get("cmap"),
+                                               clim=values is not None and colour_range(values, look) or None)
                     except (ValueError, IndexError):  # values that do not fit the mesh: draw it plain
                         self.scene.add_surface(key, path, mesh=m)
-                elif o["kind"] == "log":
-                    cps = [c for c in parse_critical_points(read_log(path)) if c.get("xyz")]
+                elif o["kind"] in POINTS:
+                    cps = points_of(o)
                     self.scene.add_points(key, [c["xyz"] for c in cps], [c["kind"] for c in cps], path=path)
             except Exception as e:  # unreadable file: say so, keep the window
                 self.tree.set_checked(o["path"], False)
@@ -103,7 +112,7 @@ class ResultsHost:
             if e is j or e["cwd"] != j["cwd"] or self.meta.get(e["id"], {}).get("workflow") != meta.get("workflow"):
                 continue
             for o in e.get("outputs", []):
-                key = self.keys.get(str(o["path"]) + ("#cp" if o["kind"] == "log" else ""))
+                key = self.keys.get(str(o["path"]) + ("#cp" if o["kind"] in POINTS else ""))
                 if key in self.scene.keys() and str(o["path"]) not in new:
                     self.scene.remove(key)
                     self.tree.set_checked(o["path"], False)
@@ -113,8 +122,8 @@ class ResultsHost:
                 self.display(o)
 
     def auto_show(self, outs):
-        """The first thing worth seeing: the density (coloured by the ESP when both were made), else the first map,
-        surface or critical points; and the first table or plot in Results."""
+        """For a job without a task definition (OCC and its maps, All options): the density (coloured by the ESP when
+        both were made), else the first map, surface or critical points; and the first table or plot in Results."""
         cubes = [o for o in outs if o["kind"] == "cube"]
         rho = next((o for o in cubes if re.search(r"_rho(_WFN)?\.cubeb?$", str(o["path"]))), None)
         esp = next((o for o in cubes if re.search(r"_esp\.cubeb?$", str(o["path"]))), None)
@@ -126,42 +135,72 @@ class ResultsHost:
             if o["kind"] in VIEWABLE - {"table"} and self.open_view(o, quiet=True):
                 break
 
+    def show_plan(self, plan):
+        """A finished task as its definition says (WorkflowPanel.display_plan): the primary entry drawn with its look
+        and selected in Display, every "table" entry opened in Results (the first one in front); the rest stays listed."""
+        for e in plan:  # "Show" on any of them later draws it the same way
+            e["output"]["look"] = {k: e[k] for k in ("colour_by", "values", "iso", "range", "cmap", "centre") if k in e}
+        if p := next((e for e in plan if e["primary"]), None):
+            self.display(p["output"])
+        first, seen = None, set()
+        for e in plan:
+            if e["as"] == "table" and e["path"] not in seen:
+                seen.add(e["path"])
+                w = self.open_view(e["output"], quiet=True)
+                first = first or w
+        if first is not None:
+            self.results.setCurrentIndex(self.results.indexOf(first))
+
     def show_output(self, o):
         if self.can_show(o):
             self.display(o)
             self.tree.setCurrentItem((self.tree.items_for(o["path"]) or [None])[0])
-        if o["kind"] in VIEWABLE:
-            self.open_view(o, quiet=self.can_show(o))
+            if o["kind"] not in VIEWABLE:
+                return
+        self.open_view(o, quiet=self.can_show(o), text=True)
 
-    def open_view(self, o, quiet=False):
-        """Opens a table or plot of the output in the Results tab; quiet: no message when there is none."""
+    def open_view(self, o, quiet=False, text=False):
+        """Opens a table or plot of the output in the Results tab, in place of one of the same file opened before;
+        quiet: no message when there is none; text: without a view, a text file opens as its text."""
         try:
             w = self.view_for(o)
         except Exception as e:  # a result file the parser cannot read: say so, keep the window
             if not quiet:
                 self.banner.say(f"Could not read {Path(o['path']).name}: {e}", "error")
             return None
-        if w is None and o["kind"] in ("table", "log") and not quiet:
+        title = o.get("declared") or o.get("label") or Path(o["path"]).name  # the task's words when a task made it
+        if w is None and (text or o["kind"] in ("table", "log") and not quiet) and (body := text_of(o["path"])) is not None:
             w = QtWidgets.QPlainTextEdit(readOnly=True, objectName="commandPreview")
             w.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont))
-            with open(o["path"], errors="replace") as f:
-                w.setPlainText(f.read(400_000))
+            w.setPlainText(body)
+            title = f"{title} (text: no table for this file)"
         if w is None:
             if not quiet:
-                self.banner.say(f"There is no table or plot for {Path(o['path']).name}.", "info")
+                self.banner.say(f"There is no table or plot for {Path(o['path']).name}, and it is not a text file.", "info")
             return None
         # views send 0-based atoms of the file: a crystal shows each of them (as copies) at several displayed indices
         for name, slot in (("atomsSelected", lambda idx: self.scene.highlight_atoms(self.scene.displayed(idx))),
                            ("colourAtomsRequested", self.scene.colour_atoms),
-                           ("pointSelected", self.scene.centre_on)):
+                           ("pointSelected", self.scene.centre_on),
+                           ("vectorsRequested", self.show_vectors)):
             if hasattr(w, name):  # each view has the signals it needs
                 getattr(w, name).connect(slot)
-        self.results.setCurrentIndex(self.results.addTab(w, o["label"]))
+        for i in range(self.results.count() - 1, -1, -1):  # the same file again (a rerun): its old view goes
+            if self.results.list.item(i).toolTip() == str(o["path"]):
+                self.results.removeTab(i, delete=True)
+        self.results.setCurrentIndex(self.results.addTab(w, title))
         self.results.setTabToolTip(self.results.currentIndex(), str(o["path"]))
         self._results_empty()
         self._reveal(self.bottom_dock)
         self.show_bottom(2)
         return w
+
+    def show_vectors(self, xyz, vectors, title):
+        """A table's arrows (atomic dipoles) in the 3D view; vectors None removes them."""
+        if vectors is None:
+            return self.scene.remove(VECTORS)
+        self.scene.add_vectors(VECTORS, xyz, vectors, title)
+        self._show_scene()
 
     def _results_empty(self):
         self.results_stack.setCurrentIndex(1 if self.results.count() else 0)
@@ -195,7 +234,7 @@ class ResultsHost:
                 return
             m.addAction("Show in folder", lambda: show_in_folder(j["cwd"]))
             m.addAction("Open log", lambda: self.open_view({"kind": "log", "path": j["log"], "label": "Log"}) if j.get("log") else None)
-            m.addAction("Rerun with these settings", lambda: self._job_rerun(j))
+            m.addAction("Run again with these settings…", lambda: self._job_rerun(j))
             m.addAction("Copy command", lambda: QtWidgets.QApplication.clipboard().setText(command_line(j["argv"])))
             if j["status"] in ("queued", "running"):
                 m.addAction("Cancel", lambda: self.queue.cancel(j["id"]))
@@ -206,9 +245,38 @@ class ResultsHost:
                 key = self.key(o)
                 if key in self.scene.keys():
                     m.addAction("Remove from view", lambda: (self.scene.remove(key), self.tree.set_checked(o["path"], False)))
-                if o["kind"] in VIEWABLE:
-                    m.addAction("Open table or text", lambda: self.open_view(o))
+                m.addAction("Open table or text", lambda: self.open_view(o, text=True))
         m.exec(self.tree.viewport().mapToGlobal(pos))
+
+
+def text_of(path, limit=400_000):
+    """The start of a text file, or None for a binary one (a NUL byte) or one that cannot be read."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read(limit)
+    except OSError:
+        return None
+    return None if b"\0" in data[:4096] else data.decode("utf-8", "replace")
+
+
+def surface_values(o):
+    """(per-face values, title) of a surface output: the column its look names ({"path", "column"}), else face_values."""
+    v = o.get("look", {}).get("values")
+    try:
+        return (read_face_values(v["path"])[v["column"]], v["column"].replace("_", " ")) if v else face_values(o["path"])
+    except (OSError, ValueError, KeyError):
+        return face_values(o["path"])
+
+
+def colour_range(values, look):
+    """The colour range a look asks for: "range", or symmetric about "centre" (d_norm: white at 0); None: the view's."""
+    if "range" in look:
+        return tuple(look["range"])
+    if "centre" in look and len(values):
+        c = float(look["centre"])
+        r = float(max(abs(values.max() - c), abs(values.min() - c))) or 1.0
+        return c - r, c + r
+    return None
 
 
 def face_values(obj):

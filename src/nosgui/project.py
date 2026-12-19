@@ -100,7 +100,7 @@ class ProjectTree(QtWidgets.QTreeWidget):
         self.header().setStretchLastSection(False)
         self.header().setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
         self.header().setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeToContents)
-        self.setTextElideMode(QtCore.Qt.ElideMiddle)  # "Density … rho.cube": both ends say what it is; full text in the tooltip
+        self.setTextElideMode(QtCore.Qt.ElideRight)  # labels are words ("Surface coloured by…"): their start says what it is
         self.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.setAccessibleName("Project")
         self.structure = self._top("Structure", "molecule")
@@ -186,7 +186,8 @@ class ProjectTree(QtWidgets.QTreeWidget):
         for o in outputs:
             self._output(it, o, displayable(o))
         self.blockSignals(False)
-        it.setExpanded(True)
+        for other in self.jobs.values():  # the newest job open, earlier ones folded: a short list, not a wall of rows
+            other.setExpanded(other is it)
         if not outputs:
             self._hint(it, "No new files")
 
@@ -200,8 +201,9 @@ class ProjectTree(QtWidgets.QTreeWidget):
 
     def _output(self, parent, o, can_show):
         name = Path(o["path"]).name
-        it = QtWidgets.QTreeWidgetItem(parent, [name if o["kind"] in ("log", "other") else o["label"]])
-        it.setToolTip(0, f"{o['label']}\n{o['path']}")
+        text = o.get("declared") or (name if o["kind"] in ("log", "other") else o["label"])  # the task's words first
+        it = QtWidgets.QTreeWidgetItem(parent, [text])
+        it.setToolTip(0, f"{text}\n{o['path']}")
         it.setData(0, ROLE, ("output", o))
         self._icon(it, KIND_ICON.get(o["kind"], "file"))
         if can_show:

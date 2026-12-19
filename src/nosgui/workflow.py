@@ -660,8 +660,10 @@ def job_cif(path):
 
 def structure_for(d, state):
     """The file the 3D view should show for this task: the first shown structure input that is set, else the input
-    named by "structure_from" (a .job: the CIF it names); None when there is none."""
-    shown = [i for i in d["inputs"] if state.get(i["key"]) and visible(d, i, state)]
+    named by "structure_from" (a .job: the CIF it names); None when there is none. A file its slot refuses (wrong
+    extension) is none: the slot says what is wrong, the view does not try to read it."""
+    shown = [i for i in d["inputs"] if state.get(i["key"]) and visible(d, i, state)
+             and (i.get("kind") == "folder" or ext_ok(i["ext"], state[i["key"]]))]
     p = next((state[i["key"]] for i in shown if i.get("structure")), None)
     if p is None and d.get("structure_from", "none") != "none":
         p = next((state[i["key"]] for i in shown if i["key"] == d["structure_from"]), None)

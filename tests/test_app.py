@@ -387,7 +387,7 @@ def test_results_tab_is_one_list_with_segments(make):
     assert w.results.count() == 0 and w.results_stack.currentIndex() == 0
 
 
-def test_project_tree_elides_in_the_middle_and_follows_its_width():
+def test_project_tree_elides_at_the_end_and_follows_its_width():
     from nosgui.project import ProjectTree
     QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     t = ProjectTree()
@@ -399,7 +399,7 @@ def test_project_tree_elides_in_the_middle_and_follows_its_width():
         t.resize(wd, 300)
         QtWidgets.QApplication.processEvents()
         widths.append(t.columnWidth(0))
-    assert t.textElideMode() == QtCore.Qt.ElideMiddle and title in it.toolTip(0)
+    assert t.textElideMode() == QtCore.Qt.ElideRight and title in it.toolTip(0)
     assert widths[1] - widths[0] == 220
     t.close()
 
@@ -668,3 +668,100 @@ def test_critical_points_restored_in_a_new_session_are_ticked(make, tmp_path):
     assert not w2.scene.objs[key]["visible"]
 
 
+
+
+# ---- wiring pass: the panel's host API ----------------------------------------------------------------------------
+@needs_dll
+def test_each_panel_shows_its_own_job_queued_running_and_cancelled(make):
+    w = make()
+    p1 = w.show_workflow("maps", example=True)
+    p1.set_option("res", 0.02)
+    p1.set_option("radius", 8.0)
+    p1.run_btn.click()
+    assert wait(lambda: p1.job == "running", 10000)
+    p2 = w.show_workflow("charges", example=True)
+    p2.run_btn.click()
+    assert p2.job == "queued" and p2.problem.text() == "Queued: 1 job ahead." and p2.run_btn.text() == "&Cancel"
+    assert p1.problem.text().startswith("Running") and p1.run_btn.isEnabled()
+    p2.run_btn.click()  # Cancel of a queued job: it leaves the queue, the panel says so
+    assert p2.job == "cancelled" and "cancelled" in p2.problem.text() and len(w.queue.jobs) == 1
+    p1.run_btn.click()
+    assert finished(w) and w.queue.jobs[0]["status"] == "cancelled"
+    assert p1.job == "cancelled" and p1.result_box is None and "cancelled" in p1.problem.text()
+
+
+@needs_dll
+def test_the_definition_decides_what_is_drawn_and_which_tables_open(make):
+    w = make()
+    p = w.show_workflow("density_difference", example=True)
+    p.run_btn.click()
+    assert finished(w) and w.queue.jobs[0]["status"] == "done"
+    diff = next(e for e in p.display_plan(w.queue.jobs[0]["outputs"]) if e["primary"])
+    key = w.keys[diff["path"]]
+    assert wait(lambda: key in w.scene.keys(), 30000)
+    assert w.scene.sel == key and w.scene.objs[key]["iso"] == 0.003 and len(w.scene.keys()) == 1
+    q = w.show_workflow("charges", example=True)
+    q.run_btn.click()
+    assert finished(w, 2) and w.queue.jobs[1]["status"] == "done"
+    assert w.results.count() == 1 and type(w.results.widget(0)).__name__ == "AtomValuesView"
+    view = w.results.widget(0)
+    view.arrows.setChecked(True)  # the table's arrows go to the 3D view, and away again
+    from nosgui.app_results import VECTORS
+    assert VECTORS in w.scene.keys()
+    view.arrows.setChecked(False)
+    assert VECTORS not in w.scene.keys()
+    q.run_btn.click()  # the same run again: its table is replaced, not added
+    assert finished(w, 3) and w.results.count() == 1
+
+
+def test_task_structure_replaces_another_tasks_and_keeps_the_users(make, tmp_path):
+    w = make(library=None)
+    w.show_workflow("tsc_tools", example=True)  # a table's own CIF, by "structure_from"
+    assert wait(lambda: w.scene.structure is not None and w.scene.structure.source.name == "epoxide.cif", 10000)
+    p = w.show_workflow("maps")  # nothing chosen yet: the other task's molecule leaves
+    assert p.structure() is None and w.scene.structure is None and w.centre.currentWidget() is not w.scene
+    shutil.copy(REPO / "tests/ccsd_water/water.xyz", tmp_path)
+    w.open_path(tmp_path / "water.xyz")
+    assert wait(lambda: w.scene.structure is not None, 10000)
+    w.show_workflow("rgbi")  # a molecule the user opened stays (a task may start from it)
+    assert w.scene.structure is not None and w.scene.structure.source.name == "water.xyz"
+
+
+@needs_dll
+@pytest.mark.parametrize("wid, option, value", [("maps", "res", 0.15), ("charges", "scheme", "hirshfeld")])
+def test_run_again_with_these_settings_opens_the_task_as_it_ran(make, wid, option, value):
+    w = make()
+    p = w.show_workflow(wid, example=True)
+    p.set_option(option, value)
+    files, values = dict(p.files), p.values()
+    p.run_btn.click()
+    assert finished(w)
+    j = w.queue.jobs[0]
+    p.reset()  # the panel moved on
+    assert p.values() != values
+    w.show_workflow("rgbi")
+    q = w._job_rerun(j)
+    assert q is p and w.current_panel() is p and len(w.queue.jobs) == 1  # opened, not run
+    assert p.values() == values and {k: v for k, v in p.files.items() if v} == {k: v for k, v in files.items() if v}
+    assert not p.problems() and p.job == "idle"
+
+
+def test_next_step_opens_the_target_with_only_what_was_carried(make):
+    w = make(library=None)
+    t = w.show_workflow("tsc_tools", example=True)
+    m = w.show_workflow("maps", example=True)
+    w.show_workflow("basins")
+    w.current_panel().nextRequested.emit({"target": "maps", "inputs": {}, "options": {"res": 0.3}})
+    assert w.current_panel() is m and not any(m.files.values()) and m.values["res"] == 0.3
+    assert any(t.files.values())  # other panels keep theirs
+
+
+def test_any_text_file_opens_as_text_and_a_table_once(make, tmp_path):
+    w = make(library=None)
+    f = tmp_path / "x_nci.mtl"
+    f.write_text("newmtl a\nKd 1 0 0\n")
+    w.show_output({"kind": "other", "path": f, "label": f.name})
+    assert w.results.count() == 1 and "no table" in w.results.tabText(0)
+    w.open_path(DATA / "epoxide.xyzq")
+    w.open_path(DATA / "epoxide.xyzq")
+    assert w.results.count() == 2

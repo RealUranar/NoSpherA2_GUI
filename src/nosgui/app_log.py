@@ -43,7 +43,7 @@ class LogPane:
         self.jobs.header().setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
         row = QtWidgets.QHBoxLayout()
         self.job_buttons = {}
-        for name, fn in (("Cancel", self._job_cancel), ("Remove", self._job_remove), ("Rerun", self._job_rerun),
+        for name, fn in (("Cancel", self._job_cancel), ("Remove", self._job_remove), ("Run again…", self._job_rerun),
                          ("Clear finished", self.queue.clear_finished)):
             b = self.job_buttons[name] = QtWidgets.QPushButton(name)
             b.clicked.connect(fn)
@@ -147,10 +147,21 @@ class LogPane:
             self.queue.changed.emit()
 
     def _job_rerun(self, j=None):
+        """"Run again with these settings": a task's job opens its task with the same files and settings (not run:
+        the user looks first); an "All options" or OCC job, which has no task panel to fill, is queued again."""
         j = j or self._selected_job()
-        id = j and self._queue(j["cwd"], j["argv"], j["title"])
+        if not j:
+            return None
+        meta = self.meta.get(j["id"], {"workflow": None, "inputs": {}})
+        if meta.get("workflow") in self.workflows:
+            p = self.show_workflow(meta["workflow"], carry={"inputs": meta["inputs"], "options": {}})
+            if notes := p.set_values(meta.get("values", {})):
+                self.task_banner.say("Settings of that run that this task no longer takes: " + " ".join(notes), "info",
+                                     tag="rerun")
+            return p
+        id = self._queue(j["cwd"], j["argv"], j["title"])
         if id:
-            self.meta[id] = dict(self.meta.get(j["id"], {"workflow": None, "inputs": {}}))
+            self.meta[id] = {**meta, "structure": self.meta[id]["structure"]}
         return id
 
     def show_bottom(self, tab, end=False):
@@ -181,7 +192,7 @@ class ResultList(QtWidgets.QSplitter):
         super().__init__(QtCore.Qt.Horizontal, childrenCollapsible=False)
         self.list = QtWidgets.QListWidget(objectName="resultList")
         self.list.setAccessibleName("Results")
-        self.list.setTextElideMode(QtCore.Qt.ElideMiddle)
+        self.list.setTextElideMode(QtCore.Qt.ElideRight)
         self.stack = QtWidgets.QStackedWidget()
         self.addWidget(self.list)
         self.addWidget(self.stack)
@@ -196,6 +207,8 @@ class ResultList(QtWidgets.QSplitter):
         v.setContentsMargins(6, 4, 4, 0)
         head = QtWidgets.QHBoxLayout()
         page.title = QtWidgets.QLabel(f"<b>{title}</b>", objectName="resultTitle")
+        page.title.setMinimumWidth(60)  # its full width only when there is room: a long name must not
+        page.title.setToolTip(title)  # widen the dock (and squeeze the Project tree beside it)
         page.file = QtWidgets.QLabel(objectName="hintLabel")
         page.file.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
         head.addWidget(page.title)
