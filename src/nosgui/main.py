@@ -495,7 +495,18 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         if self.a_restore.isChecked() and last and Path(last).is_file():
             self.open_path(last, remember=False)
 
+    def confirm_quit(self):
+        """Asked before closing while a job runs or waits (tests replace it); the default answer is to stay."""
+        if QtGui.QGuiApplication.platformName() == "offscreen":  # no one to ask
+            return True
+        b = QtWidgets.QMessageBox
+        return b.question(self, "Quit", "A calculation is still running. Stop it and quit?\n\nIt cannot keep running "
+                          "in the background once the app is closed.", b.Yes | b.No, b.No) == b.Yes
+
     def closeEvent(self, e):
+        if (self.queue.current or any(j["status"] == "queued" for j in self.queue.jobs)) and not self.confirm_quit():
+            e.ignore()
+            return
         self.save_scene()
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("state", self.saveState(1))

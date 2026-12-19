@@ -844,3 +844,14 @@ def test_dipole_arrows_leave_with_their_molecule_and_their_table(make, tmp_path)
     w.load_structure(tmp_path / "water.xyz")
     assert wait(lambda: w.scene.structure is not None and w.scene.structure.source.name == "water.xyz", 10000)
     assert "Atomic dipole arrows" not in w.scene.keys()
+
+
+def test_closing_while_a_job_waits_asks_first_and_stays_on_no(make):
+    w = make()
+    w.queue.jobs.append({"id": 99, "status": "queued", "title": "x", "argv": [], "cwd": Path(".")})
+    asked = []
+    w.confirm_quit = lambda: asked.append(1) or False
+    e = QtGui.QCloseEvent()
+    w.closeEvent(e)
+    assert asked and not e.isAccepted() and w.queue.jobs[-1]["status"] == "queued"
+    w.queue.jobs.clear()
