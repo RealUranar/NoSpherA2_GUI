@@ -4,7 +4,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 import pyvista as pv
 from pathlib import Path
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 from test_worker import DLL, REPO
 
 pv.OFF_SCREEN = True
@@ -20,7 +20,9 @@ def make(tmp_path):
 
     def make(library=DLL if DLL.exists() else None, ini="s.ini"):
         s = QtCore.QSettings(str(tmp_path / ini), QtCore.QSettings.IniFormat)
-        w = Main(s, tmp_path / "data", library)  # 1500 x 950 unless the settings hold a geometry
+        w = Main(s, tmp_path / "data", library)
+        if not s.value("geometry"):  # the offscreen screen is 800 x 800: the size a 1920 x 1080 screen gets
+            w.resize(1500, 950)
         made.append(w)
         return w
     yield make
@@ -387,7 +389,7 @@ def test_results_tab_is_one_list_with_segments(make):
     assert w.results.count() == 0 and w.results_stack.currentIndex() == 0
 
 
-def test_project_tree_elides_at_the_end_and_follows_its_width():
+def test_project_tree_elides_in_the_middle_and_follows_its_width():
     from nosgui.project import ProjectTree
     QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     t = ProjectTree()
@@ -399,7 +401,7 @@ def test_project_tree_elides_at_the_end_and_follows_its_width():
         t.resize(wd, 300)
         QtWidgets.QApplication.processEvents()
         widths.append(t.columnWidth(0))
-    assert t.textElideMode() == QtCore.Qt.ElideRight and title in it.toolTip(0)
+    assert t.textElideMode() == QtCore.Qt.ElideMiddle and title in it.toolTip(0)
     assert widths[1] - widths[0] == 220
     t.close()
 
@@ -765,3 +767,77 @@ def test_any_text_file_opens_as_text_and_a_table_once(make, tmp_path):
     w.open_path(DATA / "epoxide.xyzq")
     w.open_path(DATA / "epoxide.xyzq")
     assert w.results.count() == 2
+
+
+def test_reopened_job_keeps_folders_and_names_the_files_that_are_gone(make, tmp_path):
+    w = make(library=None)
+    (tmp_path / "model").mkdir()
+    shutil.copy(REPO / "tests/ccsd_water/water.xyz", tmp_path)
+    p = w.reopen_task("tsc_salted", {"wfn": str(tmp_path / "water.xyz"), "model_dir": str(tmp_path / "model"),
+                                     "cif": str(tmp_path / "gone.cif")}, {"source": "folder"})
+    assert p.files["model_dir"] == str(tmp_path / "model") and p.files["wfn"] and not p.files["cif"]
+    assert "gone.cif" in w.task_banner.text.text() and p.values["source"] == "folder"
+
+
+def test_a_structure_the_user_opens_stays_although_a_task_showed_it_first(make, tmp_path):
+    w = make(library=None)
+    own = w.show_workflow("tsc_tools", example=True).structure()
+    assert wait(lambda: w.scene.structure is not None, 10000)
+    w.go_home()
+    w.open_path(own)
+    assert wait(lambda: not w.reading, 10000)
+    w.show_workflow("maps")  # nothing chosen there: a task's molecule would leave, the user's stays
+    assert w.scene.structure is not None
+
+
+def test_a_planned_table_that_cannot_be_read_says_so(make, tmp_path):
+    w = make(library=None)
+    bad = tmp_path / "x.nbo.json"
+    bad.write_text("{not json")
+    w.show_plan([{"key": "t", "path": str(bad), "as": "table", "label": "Table", "primary": False,
+                  "output": {"kind": "nbo", "path": bad, "label": "Table"}}])
+    assert "x.nbo.json" in w.banner.text.text()
+
+
+@needs_dll
+def test_ctrl_enter_runs_the_task_shown_and_never_cancels_it(make):
+    w = make()
+    w.run_current()  # the start page: nothing to run
+    w.show_workflow("maps", example=True)
+    w.run_current()
+    w.run_current()  # its button says Cancel now: not pressed
+    assert len(w.queue.jobs) == 1 and w.queue.jobs[0]["status"] != "cancelled"
+    assert finished(w)
+
+
+def test_esc_ends_picking_wherever_the_focus_is(make):
+    w = make(library=None)
+    w.picking = w.show_workflow("basins")
+    w.keyPressEvent(QtGui.QKeyEvent(QtCore.QEvent.KeyPress, QtCore.Qt.Key_Escape, QtCore.Qt.NoModifier))
+    assert w.picking is None
+
+
+@pytest.mark.parametrize("screen, size", [((1920, 1040), (1500, 950)), ((1366, 728), (1284, 684))])
+def test_first_window_fits_the_screen(screen, size):
+    from nosgui.main import first_geometry
+    avail = QtCore.QRect(0, 40, *screen)
+    g = first_geometry(avail)
+    assert (g.width(), g.height()) == size and avail.contains(g)
+
+
+def test_dipole_arrows_leave_with_their_molecule_and_their_table(make, tmp_path):
+    w = make(library=None)
+    w.load_structure(DATA.parent.parent / "src/nosgui/examples/epoxide/epoxide.cif")
+    assert wait(lambda: w.scene.structure is not None, 10000)
+    t = w.open_view({"kind": "charges", "path": DATA / "epoxide.xyzq", "label": "q"})
+    t.arrows.setChecked(True)
+    assert "Atomic dipole arrows" in w.scene.keys()
+    w.results.removeTab(w.results.indexOf(t), delete=True)
+    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+    assert "Atomic dipole arrows" not in w.scene.keys()
+    t = w.open_view({"kind": "charges", "path": DATA / "epoxide.xyzq", "label": "q"})
+    t.arrows.setChecked(True)
+    shutil.copy(REPO / "tests/ccsd_water/water.xyz", tmp_path)
+    w.load_structure(tmp_path / "water.xyz")
+    assert wait(lambda: w.scene.structure is not None and w.scene.structure.source.name == "water.xyz", 10000)
+    assert "Atomic dipole arrows" not in w.scene.keys()

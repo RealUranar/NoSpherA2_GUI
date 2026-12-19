@@ -125,6 +125,9 @@ def test_error_summary():
         "Unknown option -eli_bogus: it names no ELI-D option this build has.")
     assert error_summary(text("error_cif.log")) == "0 asym atoms is imposible! something is wrong with reading the CIF!"
     assert error_summary(text("topology.log")) is None and error_summary(text("eli_analysis.log")) is None
+    console = ("Error in auto __cdecl WFN::read_gbw(const std::filesystem::path &, std::ostream &) const at: "
+               "D:\\a\\Src\\core\\wfn\\wfn_io.cpp line: 1046 geometry section points to byte 80 of a 700 byte file\n")
+    assert error_summary(console) == "geometry section points to byte 80 of a 700 byte file"  # the worker's stdout
 
 
 def test_critical_points_from_topology():

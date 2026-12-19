@@ -11,7 +11,9 @@ REPO = Path(__file__).resolve().parents[2]
 DEV_LIB = REPO / ".nos-bin" / ("win/NoSpherA2.dll" if os.name == "nt" else "linux/libNoSpherA2.so")
 STRUCTURE_EXT = {".xyz", ".molden", ".input", ".fchk", ".fch", ".wfn", ".wfx", ".cif", ".gbw"}
 KIND_ICON = {"cube": "isosurface", "surface": "surface", "tsc": "tsc", "nbo": "table", "fingerprint": "chart",
-             "table": "table", "wavefunction": "wavefunction", "log": "file", "other": "file", "points": "analysis"}
+             "table": "table", "wavefunction": "wavefunction", "log": "file", "other": "file", "points": "analysis",
+             **dict.fromkeys(("charges", "bond_indices", "eqc", "interaction", "polarizability", "critical_points", "basins"), "table"),
+             **dict.fromkeys(("bond_profile", "fractal"), "chart")}
 STATUS_ICON = {"queued": "queue", "running": "run", "done": "check", "failed": "error", "cancelled": "stop"}
 ROLE = QtCore.Qt.UserRole
 
@@ -100,7 +102,7 @@ class ProjectTree(QtWidgets.QTreeWidget):
         self.header().setStretchLastSection(False)
         self.header().setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
         self.header().setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeToContents)
-        self.setTextElideMode(QtCore.Qt.ElideRight)  # labels are words ("Surface coloured by…"): their start says what it is
+        self.setTextElideMode(QtCore.Qt.ElideMiddle)  # "Surface coloured … (esp.obj)": both ends say what it is
         self.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.setAccessibleName("Project")
         self.structure = self._top("Structure", "molecule")

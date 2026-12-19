@@ -864,6 +864,7 @@ def test_results_fold_the_first_steps_and_long_lists(tmp_path):
     assert sum(r.isVisible() for r in rows) == 6
     more = p.findChild(QtWidgets.QToolButton, "moreOutputs")
     assert more.text() == "3 more files"
+    assert not p.produce.isVisible()  # step 3's plan folds: step 4 lists what was made
     head, first_next = p.steps[3][0], p.findChild(QtWidgets.QPushButton, "nextButton")
     view = p.scroll.viewport().rect()
     for w in (head, first_next):  # results header and the first suggestion in view without scrolling
@@ -927,3 +928,15 @@ def test_a_finished_run_without_its_declared_outputs_says_which_are_missing(toy)
     assert miss is not None and "Density (a_rho.cube)" in miss.text()
     p.show_results([{"kind": "cube", "path": str(tmp / "a_rho.cube"), "label": "Density"}], True, "Took 3 s.")
     assert p.findChild(QtWidgets.QLabel, "missingOutputs") is None
+
+
+def test_a_panel_refilled_while_its_job_runs_keeps_that_jobs_settings(tmp_path):
+    shutil.copytree(W.EXAMPLES / "epoxide", tmp_path / "epoxide")
+    p = W.WorkflowPanel(DEFS["maps"])
+    p.load_example(tmp_path)
+    p.show_results([], True, "Took 1 s.")
+    p.run_btn.click()
+    ran = dict(p.run_state)
+    p.set_job_state("running")
+    p.apply_carry({"inputs": {}, "options": {"res": 0.3}})  # "Run again" of an older job meanwhile
+    assert p.job == "running" and p.run_state == ran

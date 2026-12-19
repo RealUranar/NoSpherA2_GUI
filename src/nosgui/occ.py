@@ -951,7 +951,7 @@ class OccPanel(QtWidgets.QWidget):
         self.dmin.setToolTip("Without an .hkl file: all reflections down to this resolution.")
         self.ff_box = self._follow_box([("CIF", self._with_browse(self.cif, "CIF (*.cif)")),
                                         ("HKL", self._with_browse(self.hkl, "Reflections (*.hkl)")), ("d_min", self.dmin)])
-        self.do_basins = QtWidgets.QCheckBox("Then run &bonding analysis (QTAIM and ELI-D basins)", objectName="followBasins")
+        self.do_basins = QtWidgets.QCheckBox("Then run &bonding analysis (QTAIM, ELI-D)", objectName="followBasins")
         for cb, box, tip in ((self.do_maps, self.maps_box, "A second command on the written wavefunction: electron density and electrostatic potential cubes."),
                              (self.do_ff, self.ff_box, "Chained in the same command: a .tscb table for Olex2 from this wavefunction."),
                              (self.do_basins, None, "A further command on the written wavefunction: charges, volumes and bond populations.")):

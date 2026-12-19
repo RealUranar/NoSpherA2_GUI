@@ -28,8 +28,16 @@ OCC_CARD = {"id": "occ", "title": "Run a quantum-chemical calculation (OCC)", "g
             "icon": "wavefunction", "inputs": [],
             "summary": "Compute a wavefunction for a molecule with the bundled OCC program; the other tasks take it from there."}
 SHORTCUTS = [("Ctrl+O", "Open a file"), ("Alt+Home", "Back to all tasks"), ("Ctrl+E", "All options (expert page)"),
-             ("Alt+R", "Run the task (in the panel)"), ("Esc", "Stop picking atoms"), ("Ctrl+Shift+S", "Save an image of the 3D view"),
-             ("Ctrl+L", "Show the log"), ("F1", "Help for what you are doing")]
+             ("Ctrl+Enter", "Run the task shown"), ("Alt+R", "Run or cancel (in the panel)"),
+             ("Ctrl+1 / Ctrl+2 / Ctrl+3", "Task, Display, Help"), ("Esc", "Stop picking atoms; end a tour"),
+             ("Ctrl+Shift+S", "Export an image of the 3D view"), ("Ctrl+L", "Show the log"), ("F1", "Help for what you are doing")]
+
+
+def first_geometry(avail):
+    """The window on first start: 1500 x 950 where the screen has room, else 94 % of its free area (a 1366 x 768
+    laptop), centred on it so nothing starts off-screen."""
+    size = QtCore.QSize(min(1500, int(avail.width() * 0.94)), min(950, int(avail.height() * 0.94)))
+    return QtWidgets.QStyle.alignedRect(QtCore.Qt.LeftToRight, QtCore.Qt.AlignCenter, size, avail)
 
 
 def _git_hash():
@@ -134,7 +142,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self.restoreGeometry(self.settings.value("geometry"))
             self.restoreState(self.settings.value("state"), 1)
         else:
-            self.resize(1500, 950)
+            self.setGeometry(first_geometry(self.screen().availableGeometry()))
             self.project_dock.hide()  # first start: only what a new user needs; both appear once there is something in them
             self.bottom_dock.hide()
         self.set_library(self.dll)
@@ -230,7 +238,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         display = self.display_scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
         display.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         display.setWidget(body)
-        self.side = QtWidgets.QTabWidget(documentMode=True, minimumWidth=340)
+        self.side = QtWidgets.QTabWidget(documentMode=True, minimumWidth=360)  # the widest panel (OCC) fits beside Help
         self.side.addTab(task, "Task")
         self.side.addTab(display, "Display")
         self.task_dock = self._dock("Task", "taskDock", self.side, QtCore.Qt.RightDockWidgetArea)
@@ -304,6 +312,10 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.a_restore = A("Reopen the last structure on start", lambda on: self.settings.setValue("restore_structure", on),
                            checkable=True)
         self.a_restore.setChecked(self.settings.value("restore_structure", True, bool))
+        for key, fn in (("Ctrl+Return", self.run_current), ("Ctrl+Enter", self.run_current),
+                        ("Ctrl+1", lambda: self._side(0)), ("Ctrl+2", lambda: self._side(1)),
+                        ("Ctrl+3", lambda: self.show_help(*help_context(self.pages.currentWidget())))):
+            QtGui.QShortcut(QtGui.QKeySequence(key), self, fn)
         self.style_menu = QtWidgets.QMenu("Style", self)
         self.a_style = self.style_menu.menuAction()
         self.icons.append((self.a_style, "style"))
@@ -318,6 +330,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         tb.addAction(self.a_open)
         tb.addSeparator()
         sa = self.scene.actions()  # the viewer's own tools (a dict, not QWidget's list)
+        self.icons += [(sa[k], t[1]) for k, t in self.scene._action_table().items()  # recoloured with the theme
+                       if t[1] and k in sa and not sa[k].icon().isNull()]
         for k, a in sa.items():
             if k.startswith("style_"):
                 self.style_menu.addAction(a)
@@ -458,15 +472,24 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
 
     def _recent_chosen(self, r):
         if r.get("workflow") in self.workflows or r.get("workflow") == "occ":
-            gone = [p for p in r.get("inputs", {}).values() if p and not Path(p).is_file()]
-            kept = {k: p for k, p in r.get("inputs", {}).items() if p and Path(p).is_file()}
-            p = self.show_workflow(r["workflow"], carry={"inputs": kept, "options": {}})
-            if r.get("values") and r["workflow"] in self.workflows:
-                p.set_values(r["values"])
-            if gone:
-                self.banner.say(f"Some files of that job are gone: {', '.join(Path(p).name for p in gone)}.", "warning")
+            self.reopen_task(r["workflow"], r.get("inputs", {}), r.get("values", {}))
         else:
             self.open_path(r["path"])
+
+    def reopen_task(self, wid, inputs, values):
+        """A job's task with its files and settings, not run (the user looks first): "Run again with these settings"
+        and recent jobs. Files that are gone are left out; the task banner names them and the settings it skipped."""
+        gone = [p for p in inputs.values() if p and not Path(p).exists()]  # exists: an input may be a folder
+        p = self.show_workflow(wid, carry={"inputs": {k: v for k, v in inputs.items() if v and Path(v).exists()},
+                                           "options": {}})
+        if wid not in self.workflows:
+            return p
+        notes = p.set_values(values or {})
+        if gone:
+            notes = [f"Files of that job that are gone: {', '.join(Path(x).name for x in gone)}; choose them again.", *notes]
+        if notes:
+            self.task_banner.say(" ".join(notes), "warning" if gone else "info", tag="rerun")
+        return p
 
     def _session_start(self):
         last = self.settings.value("last_structure", "")
@@ -477,6 +500,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.save_scene()
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("state", self.saveState(1))
+        if self.project_dock.isVisible():
+            self.settings.setValue("project_width", self.project_dock.width())
         if self.queue.current:
             self.queue.jobs = [j for j in self.queue.jobs if j["status"] != "queued"]
             self.queue.cancel(self.queue.current["id"])  # "cancelled", not "failed"
@@ -503,10 +528,11 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
     def _sizes(self):
         w, h = self.width(), self.height()
         self._task_width()
-        if self.project_dock.isVisible():
-            self.resizeDocks([self.project_dock], [max(200, int(w * 0.16))], QtCore.Qt.Horizontal)
+        if self.project_dock.isVisible():  # the width the user gave it last, else room for a result's name
+            self.resizeDocks([self.project_dock], [int(self.settings.value("project_width", max(240, int(w * 0.18))))],
+                             QtCore.Qt.Horizontal)
         if self.bottom_dock.isVisible():
-            self.resizeDocks([self.bottom_dock], [max(170, int(h * 0.24))], QtCore.Qt.Vertical)
+            self.resizeDocks([self.bottom_dock], [max(170, int(h * 0.3))], QtCore.Qt.Vertical)  # a table shows ~6 rows
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -580,6 +606,21 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.pages.setCurrentWidget(self.start)
         self._crumb("")
         self.stop_pick()
+
+    def _side(self, tab):
+        self.task_dock.show()
+        self.side.setCurrentIndex(tab)
+
+    def run_current(self):
+        """Ctrl+Enter: Run on the page shown (task, OCC or All options); never its Cancel."""
+        b = self.pages.currentWidget().findChild(QtWidgets.QPushButton, "runButton")
+        if b is not None and b.isEnabled() and b.text().replace("&", "").startswith("Run"):
+            b.click()
+
+    def keyPressEvent(self, e):
+        if e.key() == QtCore.Qt.Key_Escape and self.picking:  # Esc nothing else took (the 3D view has its own)
+            return self.stop_pick()
+        super().keyPressEvent(e)
 
     def show_expert(self):
         self.pages.setCurrentWidget(self.expert)
@@ -844,11 +885,15 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         ok, secs = j["status"] == "done", (j["ended"] or time.time()) - j["started"]
         self.bar.hide()
         self.cancel_btn.setEnabled(False)
+        self.cancel_btn.hide()
         self.elapsed.setText(duration(secs))
         outs, meta = j["outputs"], self.meta.get(j["id"], {})
         p = meta.get("panel")
+        cif = next((v for v in meta.get("inputs", {}).values() if v and str(v).lower().endswith(".cif")), None)
         for o in outs:
             o["structure"], o["since"] = meta.get("structure"), j["started"]
+            if cif and o["kind"] == "tsc":
+                o["cif"] = cif  # a table's hashed scatterer ids are shown as this CIF's labels
             if p is not None and (decl := declared(p.wf, p.run_state or p.state(), o["path"])):
                 o["declared"] = decl["label"]  # the task's own words for it, in the Project tree as in step 4
         self.tree.set_outputs(j, outs, self.can_show)
@@ -909,6 +954,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                 self.open_view(o, quiet=show)
             return o
         if p.suffix.lower() in STRUCTURE_EXT:
+            self._task_structures.discard(str(p.resolve()))  # the user's now: another task leaves it in the view
             return self.load_structure(p)
         self.banner.say(f"{p.name}: NoSpherA2's window cannot open {p.suffix or 'this kind of'} files. It reads "
                         "structures (.xyz .cif .gbw .fchk .wfn .wfx .molden), cubes, surfaces (.obj) and result files.", "warning")
@@ -934,8 +980,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
     def show_help(self, page, anchor=None):
         self.help_dock.show()
         self.help_dock.raise_()
-        if self.help.width() < 300:
-            self.resizeDocks([self.help_dock], [380], QtCore.Qt.Horizontal)
+        if self.help.width() < 300:  # narrower on a small window: the task beside it keeps the width its panel needs
+            self.resizeDocks([self.help_dock], [380 if self.width() >= 1500 else 320], QtCore.Qt.Horizontal)
         return self.help.show_page(page, anchor)
 
     def context_help(self):

@@ -210,7 +210,7 @@ class Runner(QtCore.QObject):
             except OSError:
                 log = ""
             # a refusal before the log opens (worker's own message) is only on stdout
-            j["error"] = error_summary(log) or self.stdout.strip() or None
+            j["error"] = error_summary(log) or error_summary(self.stdout) or self.stdout.strip() or None
         self.done.emit(code, crashed)
         self.finished.emit(j)
 

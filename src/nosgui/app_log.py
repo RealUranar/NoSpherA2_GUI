@@ -19,7 +19,7 @@ class LogPane:
         self.step.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
         self.bar = QtWidgets.QProgressBar(textVisible=False, visible=False, maximumWidth=260)
         self.elapsed = QtWidgets.QLabel(objectName="hintLabel")
-        self.cancel_btn = QtWidgets.QPushButton("Cancel", enabled=False)
+        self.cancel_btn = QtWidgets.QPushButton("Cancel", enabled=False, visible=False)  # shown while a job runs
         row.addWidget(self.step, 2)
         row.addWidget(self.bar, 1)
         row.addWidget(self.elapsed)
@@ -76,6 +76,7 @@ class LogPane:
         self.bar.setRange(0, 0)
         self.bar.show()
         self.cancel_btn.setEnabled(True)
+        self.cancel_btn.show()
         self.last_line.setText("")
         self._reveal(self.bottom_dock)
         self._reveal(self.project_dock)
@@ -154,11 +155,7 @@ class LogPane:
             return None
         meta = self.meta.get(j["id"], {"workflow": None, "inputs": {}})
         if meta.get("workflow") in self.workflows:
-            p = self.show_workflow(meta["workflow"], carry={"inputs": meta["inputs"], "options": {}})
-            if notes := p.set_values(meta.get("values", {})):
-                self.task_banner.say("Settings of that run that this task no longer takes: " + " ".join(notes), "info",
-                                     tag="rerun")
-            return p
+            return self.reopen_task(meta["workflow"], meta["inputs"], meta.get("values", {}))
         id = self._queue(j["cwd"], j["argv"], j["title"])
         if id:
             self.meta[id] = {**meta, "structure": self.meta[id]["structure"]}
@@ -192,12 +189,14 @@ class ResultList(QtWidgets.QSplitter):
         super().__init__(QtCore.Qt.Horizontal, childrenCollapsible=False)
         self.list = QtWidgets.QListWidget(objectName="resultList")
         self.list.setAccessibleName("Results")
-        self.list.setTextElideMode(QtCore.Qt.ElideRight)
+        self.list.setWordWrap(True)  # long result names wrap: no sideways scrolling in a narrow list
+        self.list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.list.setResizeMode(QtWidgets.QListView.Adjust)
         self.stack = QtWidgets.QStackedWidget()
         self.addWidget(self.list)
         self.addWidget(self.stack)
         self.setStretchFactor(1, 1)
-        self.setSizes([180, 800])
+        self.setSizes([150, 800])
         self.views = []
         self.list.currentRowChanged.connect(self.stack.setCurrentIndex)
 
@@ -206,12 +205,12 @@ class ResultList(QtWidgets.QSplitter):
         v = QtWidgets.QVBoxLayout(page)
         v.setContentsMargins(6, 4, 4, 0)
         head = QtWidgets.QHBoxLayout()
-        page.title = QtWidgets.QLabel(f"<b>{title}</b>", objectName="resultTitle")
-        page.title.setMinimumWidth(60)  # its full width only when there is room: a long name must not
+        page.title = QtWidgets.QLabel(f"<b>{title}</b>", objectName="resultTitle", wordWrap=True)
+        page.title.setMinimumWidth(60)  # wraps when there is no room: a long name must not
         page.title.setToolTip(title)  # widen the dock (and squeeze the Project tree beside it)
         page.file = QtWidgets.QLabel(objectName="hintLabel")
         page.file.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
-        head.addWidget(page.title)
+        head.addWidget(page.title, 3)  # the name gets the room; the file name shortens first
         head.addWidget(page.file, 1)
         found = leaves(view)
         for tw in [view, *view.findChildren(QtWidgets.QTabWidget)] if found[0][0] else []:
@@ -234,7 +233,11 @@ class ResultList(QtWidgets.QSplitter):
         v.addLayout(head)
         v.addWidget(view, 1)
         self.views.append(view)
-        self.stack.addWidget(page)
+        # in a scroll area: a tall plot scrolls in its page instead of making the dock (and the 3D view) give way for good
+        box = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
+        box.setWidget(page)
+        box.title, box.file = page.title, page.file
+        self.stack.addWidget(box)
         it = QtWidgets.QListWidgetItem(title)
         it.setToolTip(title)
         self.list.addItem(it)

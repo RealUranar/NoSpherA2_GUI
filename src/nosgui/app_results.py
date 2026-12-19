@@ -161,12 +161,14 @@ class ResultsHost:
 
     def open_view(self, o, quiet=False, text=False):
         """Opens a table or plot of the output in the Results tab, in place of one of the same file opened before;
-        quiet: no message when there is none; text: without a view, a text file opens as its text."""
+        quiet: no message when there is no view for it (one that cannot be read always says so); text: without a
+        view, a text file opens as its text."""
+        if o["kind"] == "tsc" and not o.get("cif") and str(self.shown_structure()).lower().endswith(".cif"):
+            o = {**o, "cif": self.shown_structure()}  # ids it does not match stay ids
         try:
             w = self.view_for(o)
-        except Exception as e:  # a result file the parser cannot read: say so, keep the window
-            if not quiet:
-                self.banner.say(f"Could not read {Path(o['path']).name}: {e}", "error")
+        except Exception as e:  # a result file the parser cannot read: say so (quiet or not), keep the window
+            self.banner.say(f"Could not read {Path(o['path']).name}: {e}", "error")
             return None
         title = o.get("declared") or o.get("label") or Path(o["path"]).name  # the task's words when a task made it
         if w is None and (text or o["kind"] in ("table", "log") and not quiet) and (body := text_of(o["path"])) is not None:
@@ -182,7 +184,7 @@ class ResultsHost:
         for name, slot in (("atomsSelected", lambda idx: self.scene.highlight_atoms(self.scene.displayed(idx))),
                            ("colourAtomsRequested", self.scene.colour_atoms),
                            ("pointSelected", self.scene.centre_on),
-                           ("vectorsRequested", self.show_vectors)):
+                           ("vectorsRequested", lambda xyz, v, t, w=w: self.show_vectors(xyz, v, t, w))):
             if hasattr(w, name):  # each view has the signals it needs
                 getattr(w, name).connect(slot)
         for i in range(self.results.count() - 1, -1, -1):  # the same file again (a rerun): its old view goes
@@ -195,11 +197,17 @@ class ResultsHost:
         self.show_bottom(2)
         return w
 
-    def show_vectors(self, xyz, vectors, title):
-        """A table's arrows (atomic dipoles) in the 3D view; vectors None removes them."""
+    def show_vectors(self, xyz, vectors, title, view=None):
+        """A table's arrows (atomic dipoles) in the 3D view; vectors None removes them. They belong to the molecule
+        shown (another one replaces them away, _drop_foreign) and to the table that drew them (closing it removes them)."""
         if vectors is None:
-            return self.scene.remove(VECTORS)
+            return VECTORS in self.scene.keys() and self.scene.remove(VECTORS)
         self.scene.add_vectors(VECTORS, xyz, vectors, title)
+        if VECTORS in self.scene.keys():
+            self.owner[VECTORS] = self.shown_structure()
+            if view is not None:
+                self._vectors_of = mine = id(view)
+                view.destroyed.connect(lambda *_: self._vectors_of == mine and self.show_vectors(None, None, ""))
         self._show_scene()
 
     def _results_empty(self):

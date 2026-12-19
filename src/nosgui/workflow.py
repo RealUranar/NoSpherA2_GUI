@@ -1625,7 +1625,8 @@ class WorkflowPanel(QtWidgets.QWidget):
             self.result_box.setParent(None)
             self.result_box = None
             self.placeholder.show()
-            self.outputs, self.run_state, self.offered = [], None, []
+            busy = self.job in BUSY  # the running job's settings still name what it will make
+            self.outputs, self.run_state, self.offered = [], self.run_state if busy else None, []
         self.finished = None
         if self.job not in BUSY:
             self.job = "idle"
@@ -1922,6 +1923,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         outs = expected_outputs(self.wf, state)
         self.produce.setText("This will produce:\n" + "\n".join(
             f"•  {o['label']} ({output_name(o, self.wf, state).replace('*', '<n>')})" for o in outs) if outs else "")
+        self.produce.setVisible(bool(outs) and not (self.result_box is not None and self.job == "done"))  # step 4 lists them
         busy = self.job in BUSY
         self.run_btn.setEnabled(busy or not probs)
         again = bool(self.finished and not probs and not busy)
@@ -1947,7 +1949,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         if again != self._clock.isActive():
             self._clock.start() if again else self._clock.stop()
         from nosgui import theme  # late: theme pulls in the icon machinery
-        theme.set_prop(self.problem, "state", "problem" if probs and not busy else "ok")
+        theme.set_prop(self.problem, "state", "problem" if (probs or self.job == "failed") and not busy else "ok")
         self.command.setPlainText(command_line(self.argv()))
         n_in = sum(1 for i in self.wf["inputs"] for p in [self.files[i["key"]]] if visible(self.wf, i, state)
                    and ((not p and required(self.wf, i, state)) or (p and input_problem(i, p))))
