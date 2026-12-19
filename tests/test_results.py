@@ -539,6 +539,14 @@ def test_json_is_preferred_to_the_log_when_fresh(tmp_path):
     d = json.loads((PAIR / "epoxide.basins.json").read_text())
     (tmp_path / "epoxide.basins.json").write_text(json.dumps({**d, "version": 2}))
     assert basins_for(log)[1] == log and critical_points_for(log)[1] == log
+    # no start time known: a JSON older than its log is from an earlier run, the log wins
+    shutil.copy(PAIR / "topology.log", tmp_path / "epoxide.log")
+    shutil.copy(PAIR / "epoxide.topology.json", tmp_path)
+    old = (tmp_path / "epoxide.log").stat().st_mtime - 86400
+    os.utime(tmp_path / "epoxide.topology.json", (old, old))
+    assert critical_points_for(tmp_path / "epoxide.log")[1] == tmp_path / "epoxide.log"
+    os.utime(tmp_path / "epoxide.topology.json")  # as new as the log: the JSON
+    assert critical_points_for(tmp_path / "epoxide.log")[1] == tmp_path / "epoxide.topology.json"
     # absent
     (tmp_path / "epoxide.basins.json").unlink()
     assert basins_for(log)[1] == log and basins_for(tmp_path / "nothing.log") == ({"qtaim": [], "eli": []}, None)

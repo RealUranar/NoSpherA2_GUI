@@ -278,6 +278,9 @@ def read_basins_json(path) -> dict:
     return out
 
 
+JSON_SLACK = 60  # s; the log is finished after the JSON it names (timings, summary)
+
+
 def _json_for(outputs, kind, since):
     """The results JSON of `kind` a job wrote: one among its outputs, else one its log names ("wrote x.basins.json") or
     one beside a log or wavefunction of the same stem; written at or after `since` when that is given."""
@@ -289,6 +292,9 @@ def _json_for(outputs, kind, since):
             found += [p.parent / m for m in re.findall(r"^wrote (\S+\.json)\s*$", read_log(p), re.M)]
         if o["kind"] in ("log", "wavefunction"):
             found += [p.with_name(p.stem + s) for s in suffix]
+    if since is None:  # no start time: a JSON clearly older than the job's log is from an earlier run
+        logs = [Path(o["path"]) for o in outputs if o["kind"] == "log" and Path(o["path"]).is_file()]
+        since = max(p.stat().st_mtime for p in logs) - JSON_SLACK if logs else None
     return next((p for p in found if p.name.endswith(suffix) and p.is_file()
                  and (since is None or p.stat().st_mtime >= since)), None)
 
