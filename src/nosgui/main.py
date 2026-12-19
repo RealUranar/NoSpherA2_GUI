@@ -126,6 +126,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.panels, self.meta, self.icons, self.keys = {}, {}, [], {}
         self.picking, self.occ, self.build_line, self._revealed = None, None, "", set()
         self.queue = JobQueue(self, job_env(self.settings.value("occ_data", "")))
+        self.occ_timer = QtCore.QTimer(self, interval=1000, timeout=self._poll_occ)
         self.scene = SceneView()
         self._centre()
         self._task_dock()
@@ -720,7 +721,6 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                              ("nextRequested", lambda *a: a and self.show_workflow(*a[:2])), ("backRequested", self.go_home)):
                 if hasattr(self.occ, name):
                     getattr(self.occ, name).connect(fn)
-            self.occ_timer = QtCore.QTimer(self, interval=1000, timeout=self._poll_occ)
             self._occ_wire(self.occ)
         if self.scene.structure is not None and getattr(self.occ, "xyz", True) is None and hasattr(self.occ, "set_structure"):
             self._occ_use_view()  # the molecule on screen is the one to compute
@@ -741,17 +741,28 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self._show_occ()
 
     def _run_occ(self, jobs):
-        for job in jobs:
-            if id := self._queue(job["cwd"], job["argv"], job.get("title") or "OCC"):
+        """The OCC job now; the jobs on its wavefunction once it ended well and wrote that file anew (_job_finished)."""
+        first, *then = jobs
+        if id := self._queue(first["cwd"], first["argv"], first.get("title") or "OCC"):
+            self.meta[id].update({"occ": True, "workflow": "occ", "inputs": {}, "then": then})
+
+    def _follow_up(self, j, then):
+        if j["status"] != "done":
+            return self.statusBar().showMessage(f"{j['title']} did not finish: the jobs on its wavefunction were not "
+                                                "started.", 15000)
+        old = [p for p in dict.fromkeys(Path(x["needs"]) for x in then if x.get("needs"))
+               if not p.is_file() or p.stat().st_mtime < j["started"] - 1]  # 1 s: coarse file-system clocks
+        if old:
+            return self.banner.say(f"{j['title']} finished but did not write a new {old[0].name}, so the jobs on it were "
+                                   "not started (they would have used an earlier run's file).", "warning", tag="job")
+        for x in then:
+            if id := self._queue(x["cwd"], x["argv"], x["title"]):
                 self.meta[id].update({"occ": True, "workflow": "occ", "inputs": {}})
 
     def _poll_occ(self):
         j = self.queue.current
-        if j and self.meta.get(j["id"], {}).get("occ") and hasattr(self.occ, "update_from_log"):
-            try:
-                self.occ.update_from_log((Path(j["cwd"]) / "NoSpherA2_OCC.log").read_text(errors="replace"))
-            except OSError:
-                pass
+        if j and j["argv"][:1] == ["-occ"] and self.occ is not None:
+            self.occ.update_from_log()  # the panel reads NoSpherA2_OCC.log itself, from where it stopped
 
     # ---- running -----------------------------------------------------------------------------------------
     def _queue(self, cwd, argv, title):
@@ -837,6 +848,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         if ok:
             self.replace_earlier(j, outs)
             self.auto_show(outs)
+        if meta.get("then"):
+            self._follow_up(j, meta["then"])
         if meta.get("workflow"):
             first = next((v for v in meta["inputs"].values() if v), str(j["cwd"]))
             self._remember("recent_jobs", {"title": j["title"], "path": first, "time": time.time(),

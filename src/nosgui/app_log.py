@@ -82,7 +82,7 @@ class LogPane:
         self.banner.clear("job")
         self.tick.start()
         self._tick()
-        if self.meta.get(j["id"], {}).get("occ"):
+        if j["argv"][:1] == ["-occ"]:
             self.occ_timer.start()
 
     def _append(self, text):

@@ -329,3 +329,20 @@ def test_one_rule_for_the_data_folder_and_a_stale_variable_is_passed_over(monkey
     monkeypatch.setenv("NOS_REPO", str(tmp_path / "no clone"))
     monkeypatch.setattr(occ, "DEFAULT_SHARE", tmp_path / "no share")
     assert occ.share_dir() is None and job_env() == {}
+
+
+
+def test_iterations_log_is_read_from_where_the_last_poll_stopped(app, tmp_path):
+    p = panel(tmp_path)
+    p.started = 1
+    text = log("alanine_pbe0").encode()
+    f = tmp_path / occ.OCC_LOG
+    f.write_bytes(text[:2000])
+    for _ in range(30):
+        p.update_from_log()
+    assert p.occ_read == 2000  # nothing read twice
+    with open(f, "ab") as h:
+        h.write(text[2000:])
+    p.update_from_log()
+    assert p.occ_read == len(text) and p.occ_text == text.decode()
+    assert p.parsed["iterations"] == occ.parse_occ_log(text.decode())["iterations"]

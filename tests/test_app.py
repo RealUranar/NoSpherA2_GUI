@@ -444,3 +444,69 @@ def test_occ_without_data_says_so_and_offers_to_locate_it(make, tmp_path, monkey
     w.banner.button.click()
     assert w.occ is not None and w.occ.share == good and w.settings.value("occ_data") == str(good)
     assert w.queue.runner.proc.processEnvironment().value("OCC_DATA_PATH") == str(good)
+
+
+
+@needs_dll
+@pytest.mark.parametrize("first", ["fails", "cancelled", "writes no new wavefunction", "ok"])
+def test_occ_follow_ups_run_only_on_the_wavefunction_of_this_run(make, tmp_path, first):
+    w = make()
+    shutil.copy(REPO / "tests/epoxide_gbw/epoxide.gbw", tmp_path)
+    old = tmp_path / "epoxide_rho.cube"  # stands for the .owf.fchk an earlier run left
+    old.write_text("old")
+    os.utime(old, (1e9, 1e9))
+    argv = {"fails": ["-wfn", "nope.gbw", "-rho"], "cancelled": ["-wfn", "epoxide.gbw", "-rho", "-resolution", "0.01", "-radius", "8"],
+            "writes no new wavefunction": ["-wfn", "epoxide.gbw", "-MO", "5", "-resolution", "0.5"],
+            "ok": ["-wfn", "epoxide.gbw", "-rho", "-resolution", "0.5"]}[first]
+    w._run_occ([{"title": "OCC", "cwd": tmp_path, "argv": argv + ["-out", "occ.log"]},
+                {"title": "Maps", "cwd": tmp_path, "needs": old,
+                 "argv": ["-wfn", "epoxide.gbw", "-esp", "-resolution", "0.5", "-out", "maps.log"]}])
+    if first == "cancelled":
+        assert wait(lambda: w.queue.jobs[0]["status"] == "running")
+        QtCore.QTimer.singleShot(1000, lambda: w.queue.cancel(w.queue.jobs[0]["id"]))
+    assert finished(w)
+    wait(lambda: len(w.queue.jobs) > 1, 2000)  # a follow-up would be queued at once
+    if first == "ok":
+        assert finished(w, 2) and [(j["title"], j["status"]) for j in w.queue.jobs] == [("OCC", "done"), ("Maps", "done")]
+    else:
+        status = {"fails": "failed", "cancelled": "cancelled", "writes no new wavefunction": "done"}[first]
+        assert [(j["title"], j["status"]) for j in w.queue.jobs] == [("OCC", status)]
+    if first == "writes no new wavefunction":
+        assert "epoxide_rho.cube" in w.banner.text.text() and "not started" in w.banner.text.text()
+
+
+def test_occ_log_poll_passes_no_text_and_only_runs_for_the_occ_job(make, tmp_path):
+    w = make()
+    o = w.show_workflow("occ")
+    o.set_xyz(REPO / "tests/ccsd_water/water.xyz")
+    shutil.copy(DATA / "occ_alanine_pbe0.log", tmp_path / "NoSpherA2_OCC.log")
+    o.toml = tmp_path / "water.toml"
+    o.started = 1
+    w.queue.current = {"id": 99, "cwd": tmp_path, "argv": ["-occ", "water.toml"]}
+    w.meta[99] = {"occ": True}
+    for _ in range(60):
+        w._poll_occ()
+    assert o.outlog == "" and o.parsed["iterations"]
+    w.queue.current = {"id": 98, "cwd": tmp_path, "argv": ["-wfn", "water.owf.fchk", "-rho"], "title": "Maps"}
+    w.meta[98] = {"occ": True}
+    w._job_started(w.queue.current)
+    assert not w.occ_timer.isActive()  # the maps after OCC leave the panel's banner alone
+    w.queue.current = None
+
+
+@needs_dll
+def test_occ_and_its_maps_run_with_a_stale_occ_data_path(make, tmp_path, monkeypatch):
+    monkeypatch.setenv("OCC_DATA_PATH", str(tmp_path / "gone" / "occ"))  # as on the owner's PC
+    shutil.copy(REPO / "tests/ccsd_water/water.xyz", tmp_path)
+    w = make()
+    o = w.show_workflow("occ")
+    o.set_xyz(tmp_path / "water.xyz")
+    o.method.set_key("hf")
+    o.basis.set_key("def2-svp")
+    o.do_maps.setChecked(True)
+    o.res.setValue(0.3)
+    o._changed()
+    assert not o.problems(), o.problems()
+    o.run_btn.click()
+    assert finished(w, 2), [j["status"] for j in w.queue.jobs]
+    assert [j["status"] for j in w.queue.jobs] == ["done", "done"], w.log.toPlainText()[-2000:]

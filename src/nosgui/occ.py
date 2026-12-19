@@ -703,6 +703,7 @@ class OccPanel(QtWidgets.QWidget):
         self.share = Path(share or share_dir())
         self.mol, self.xyz, self.toml, self.extra = None, None, None, {}
         self.started, self.outlog, self.files, self.ran = None, "", [], False
+        self.occ_text, self.occ_read = "", 0  # NoSpherA2_OCC.log as far as read
         scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self.body = QtWidgets.QWidget(objectName="occPanel")
@@ -1123,7 +1124,8 @@ class OccPanel(QtWidgets.QWidget):
         return out
 
     def jobs(self, write=True) -> list[dict]:
-        """[{"title", "argv", "cwd"}] in order; writes the input file the first one reads (unless write is False)."""
+        """[{"title", "argv", "cwd"}] in order, the follow-ups with "needs": the wavefunction the first one writes;
+        writes the input file the first one reads (unless write is False)."""
         s, toml = self.settings(), self.toml_path()
         cwd, stem = toml.parent, self.xyz.stem
         if write:
@@ -1139,11 +1141,11 @@ class OccPanel(QtWidgets.QWidget):
         out = [{"title": f"OCC {tag}: {self.xyz.name}", "argv": argv + ["-out", f"{stem}_occ.log"], "cwd": cwd}]
         wfn = self.wavefunction()
         if wfn is not None and self.do_maps.isChecked():
-            out.append({"title": f"Density and ESP maps: {wfn.name}", "cwd": cwd,
+            out.append({"title": f"Density and ESP maps: {wfn.name}", "cwd": cwd, "needs": wfn,
                         "argv": ["-wfn", rel(wfn), "-rho", "-esp", "-resolution", f"{self.res.value():g}",
                                  "-radius", f"{self.radius.value():g}", "-out", f"{stem}_maps.log"]})
         if wfn is not None and self.do_basins.isChecked():
-            out.append({"title": f"Bonding analysis: {wfn.name}", "cwd": cwd,
+            out.append({"title": f"Bonding analysis: {wfn.name}", "cwd": cwd, "needs": wfn,
                         "argv": ["-eli_analysis", rel(wfn), "-acc", "2", "-out", f"{stem}_basins.log"]})
         return out
 
@@ -1229,10 +1231,15 @@ class OccPanel(QtWidgets.QWidget):
     def update_from_log(self, text=""):
         """While a run goes: `text` is new -out log output; the iterations come from NoSpherA2_OCC.log beside the job."""
         self.outlog += text
-        occ = ""
         if self.started and (p := self.toml_path()) and (f := p.parent / OCC_LOG).is_file() and f.stat().st_mtime >= self.started - 1:
-            occ = f.read_text(errors="replace")
-        r = self.parsed = parse_occ_log(occ + "\n" + self.outlog)
+            with open(f, "rb") as h:
+                if h.seek(0, 2) < self.occ_read:  # rewritten by a new run
+                    self.occ_text, self.occ_read = "", 0
+                h.seek(self.occ_read)
+                data = h.read()
+            self.occ_read += len(data)
+            self.occ_text += data.decode(errors="replace").replace("\r\n", "\n")
+        r = self.parsed = parse_occ_log(self.occ_text + "\n" + self.outlog)
         self.plot.set_data(r["iterations"], r["converged"])
         self.plot.show()
         if r["iterations"] and not r["error"]:
@@ -1391,6 +1398,7 @@ class OccPanel(QtWidgets.QWidget):
             return
         jobs = self.jobs()
         self.started, self.outlog, self.files = time.time(), "", []
+        self.occ_text, self.occ_read = "", 0
         self.parsed = parse_occ_log("")
         self.plot.set_data([], False)
         self.levels.set_data(None)
