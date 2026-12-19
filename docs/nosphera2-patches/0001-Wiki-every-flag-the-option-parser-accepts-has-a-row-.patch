@@ -1,0 +1,231 @@
+From 4bf616f0df8d798ae03743dbedb37984af407e00 Mon Sep 17 00:00:00 2001
+From: Lukas Seifert <lukas.manuel.seifert@rwth-aachen.de>
+Date: Sat, 19 Dec 2026 01:39:25 +0100
+Subject: [PATCH 1/2] Wiki: every flag the option parser accepts has a row in
+ the command reference
+
+Adds the 38 flags the parser reads and the page lacked (-nbo_native, -nbo_cube, -nlmo_cube,
+-nbo_lewis, -qtaim, -partition, -hkl_scale, the basin and ELI-D switches, the NBO/NRT sub-options
+-nbo_tm_pairs, -nbo_centres, -nrt_e2_avg(_min), -nrt_tie, -nrt_ref, -salted_fold, -salted_ecp,
+-xcw_weight(_rescale), -xcw_strong_cutoff, -v, -no_date, ...), fills the rows that had no arguments
+and marks every option that ends the parse as one-shot. Corrects rows that contradicted the parser:
+-hirsh is the Hirshfeld atom cube and needs an index, -nrt_arrows takes the search depth, -nbo_47
+reads a FILE47, -nrt is native only, -SALTED_COEFS takes the model and -SALTED several.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ docs/wiki/Command-Reference.md | 100 ++++++++++++++++++++++-----------
+ 1 file changed, 66 insertions(+), 34 deletions(-)
+
+diff --git a/docs/wiki/Command-Reference.md b/docs/wiki/Command-Reference.md
+index 534e126..32513e1 100644
+--- a/docs/wiki/Command-Reference.md
++++ b/docs/wiki/Command-Reference.md
+@@ -90,6 +90,7 @@ you are memory-constrained.
+ | `-charge <n>` | 1 | `0` | Total charge. |
+ | `-dmin <d>` | 1 | `99.0` (off) | Generate a full reflection sphere down to this resolution instead of reading `-hkl`. |
+ | `-hkl_min_max <h1 h2 k1 k2 l1 l2>` | 6 | `-100..100` each | Bound the generated index range. |
++| `-hkl_scale <n>` | 1 | `1` | The `-hkl` file lists h k l in units of 1/n and is taken as it is (no `-dmin`, box or twin images): factors at S = (h,k,l)/n, e.g. the satellites h + m q of a modulated structure. The table keeps the scaled integers. |
+ | `-old_tsc` | 0 | off | Write text `.tsc` instead of binary `.tscb`. |
+ | `-tshb` | 0 | off | With `-ri_fit` or `-SALTED`, write the fitted densities as `experimental.tshb` (Gaussians times real spherical harmonics, keyed like the table's scatterers, version 4) instead of the table; olex2.refine evaluates them analytically. One file per run: every `-mtc`/`-cmtc` part goes into it (an atom from the first part that has it, as in the table) Thakkar-filled atoms and the atoms of a part without orbitals (an `.xyz`) as Slater records in their fill charge, with the relativistic (heavier than Kr) or beyond-+1 ion differences as fitted Gaussians. With `-do_XCW` each lambda step writes `NA2_<lambda>.tshb` instead of its table: an RI fit of the converged density in the `-ri_fit` basis (AutoAux without it), restrained by `-multipole_moments` if given; it is another partition than the XCW table, R1 1.6e-3 to 3.4e-3 between the two on the P1 test. The table is written instead, with a `-tshb:` line giving the reason, for `-IAM`, a grid partition and `-cif`. |
+ | `-tsc_block <n>` | 1 | derived from `-mem` | Reflections per streamed block. `0` means hold the whole table in memory. |
+@@ -185,18 +186,19 @@ CCSD(T) energy and CCSD density, AutoCI 13 min for benzene's CCSD(T) density).
+ How the molecular density is divided among atoms. This is the single choice that
+ most changes the resulting form factors. `PartitionType` is one of `Becke`,
+ `TFVC`, `Hirshfeld`, `RI`, `MBIS`, `EMBIS`; **Hirshfeld is the default** and is
+-what the NoSpherA2 paper describes.
++what the NoSpherA2 paper describes. It takes no flag: `-hirsh` is the Hirshfeld
++atom-density cube of [section 5](#5-density-properties-and-cubes) and needs an atom index.
+ 
+ | Flag | Arguments | Meaning |
+ | --- | --- | --- |
+-| `-hirsh` | 0 | Hirshfeld partitioning (the default; the flag is for being explicit). |
+ | `-becke` | 0 | Becke fuzzy-cell partitioning. Also `-Becke`, `-BECKE`. |
+ | `-tfvc` | 0 | Topological fuzzy Voronoi cells. Also `-TFVC`. |
+ | `-mbis` | 0 | Minimal-basis iterative stockholder. Also `-MBIS`. |
+ | `-embis` | 0 | Extended MBIS. Also `-EMBIS`. MBIS and EMBIS take their exponentials four at a time (`exp_kernel`, within 1 ulp of the CRT; sucrose charges and tsc identical to print precision); `-tune NOS_EXP_CRT` uses the CRT `exp` instead. |
+ | `-ri_fit <basis...>` | 1+ | RI partitioning: fit the density in an auxiliary basis and partition the fit. See [section 8](#8-ri-density-fitting-salted-and-interaction-energies). Also `-RI_FIT`. |
++| `-partition [wfn]` | 0-1 | Partition `<wfn>` or `-wfn` with the scheme selected by the flags above and stop: prints the atomic charges, dipoles, quadrupoles and the molecular dipole, and writes `<stem>.xyzq` (label, x y z in Angstrom, charge in e, dipole in e bohr, traceless quadrupole xx yy zz xy xz yz in e bohr^2). `-acc` sets the grid. |
+ | `-sfac_diffuse <a> <b> <c> <cif> <wfn> <dmin>` | 6 | Diffuse-scattering form factors. One-shot. |
+-| `-atom_sfac <wfn1> <wfn2>` | 2 | Compare the form factors of one atom between two wavefunctions. |
++| `-atom_sfac <wfn1> <wfn2>` | 2 | Compare the form factors of one atom between two wavefunctions. One-shot. |
+ | `-spherical_atoms` | 0 | Write the tabulated spherical atomic densities. One-shot. |
+ 
+ ## 4. Multi-fragment and disorder workflows
+@@ -250,8 +252,12 @@ is a separate flag and several can be written in one run.
+ | `-rdg [wfn]` | 0-1 | off | Reduced density gradient (NCI). |
+ | `-def [wfn]` | 0-1 | off | Static deformation density. Also `-DEF`. |
+ | `-HDEF [wfn]` | 0-1 | off | Hirshfeld deformation density. Also `-hdef`. |
++| `-hirsh <atom>` | 1 | off | Hirshfeld atom density of atom `<atom>` (0-based), `<stem>_hirsh.cube`. The index is read unconditionally: a bare `-hirsh` stops with `invalid stoi argument`. |
+ | `-MO <n>\|all` | 1 | | One molecular orbital, or every one. Repeat for several. |
+ | `-ibo_cube <list>` | 1 | | Runs `-ibo` and writes `<wfn>_IBO_<n>.cube` for the IBOs in `<list>`: the numbers `-ibo` prints, `all`, or `C2:C3` (every bond-like IBO between atoms 2 and 3, labels 1-based, element optional), comma-separated, e.g. `6,C2:C3`. Same grid as `-MO`. |
++| `-nbo_cube <list>` | 1 | | In-house NBO of `-wfn`, then `<wfn>_NBO_<n>.cube` for the NBOs in `<list>`: numbers as the NBO table in `NoSpherA2_cube.log` prints them, `lewis`, or labels with `:` for the blank (`LP:Pd1`, `BD*:Pd1-P6`, `LV:Zn2`), comma-separated. Needs `.gbw`/`.molden` with all MOs. Open shell: the table numbers alpha then beta in one sequence, so a number picks its own spin and a label takes both; the cube's comment names the spin. |
++| `-nlmo_cube <list>` | 1 | | The same for the NLMOs of Lewis NBOs, `<wfn>_NLMO_<n>.cube`; the log gives each one's parent-NBO % and atom weights. |
++| `-nbo_lewis <file.json>` | 1 | search's own | The Lewis structure whose NBOs `-nbo_cube`/`-nlmo_cube` draw, in the format of `-nrt_parent` (a `.native.nbo.json` gives its NRT leader). |
+ | `-s_rho [wfn]` | 0-1 | off | Spin density. |
+ | `-fukui [wfn]` | 0-1 | off | Fukui function. Also `-Fukui`. Needs the virtual orbitals. |
+ | `-esp_isosurface [v]` | 0-1 | `0.002` when bare, else off | ESP mapped onto a density isosurface at value `v`. |
+@@ -263,8 +269,8 @@ is a separate flag and several can be written in one run.
+ | `-density_difference <wfn2>` | 1 | | Subtract the density of a second wavefunction from the first. |
+ | `-atom_dens <wfn> [alpha_MOs] [beta_MOs]` | 1-3 | | Spherically averaged atomic density; MO lists are comma-separated. One-shot. |
+ | `-atom_dens_diff <wfn1> <wfn2>` | 2 | | Difference of two spherically averaged densities. One-shot. |
+-| `-spherical_aver_fukui <wfn1> <wfn2>` | 2 | | Radial Fukui profile to `fukui_averaged_density_wfn.dat`. |
+-| `-spherical_aver_hirsh <...>` | | | Radial Hirshfeld-weight profile. |
++| `-spherical_aver_fukui <wfn1> <wfn2>` | 2 | | Radial Fukui profile to `fukui_averaged_density_wfn.dat`. One-shot. |
++| `-spherical_aver_hirsh <wfn>` | 1 | | Spherically averaged Hirshfeld atom density of every atom, r = 0.001-5 bohr, one `hirsh_averaged_density_<n>.dat` per atom (0-based). `-ECP` must come before it. One-shot. |
+ | `-rho_at_points <points>` | 1 | | Density at explicit points; the file holds a count then `x y z` per line **in bohr**, output goes to `<points>.rho`. Needs `-wfn` first. One-shot. |
+ | `-calc_dens_1D [a1] [a2] [n] [pad]` | 0-4 | `0 1 1000 2.0` | Density along the line between two atoms. Needs `-wfn` and `-ri_fit` first. One-shot. |
+ | `-dipole_moments` | 0 | | Dipole moments of the wavefunction. One-shot, output goes to the log. |
+@@ -293,13 +299,24 @@ delocalisation indices (LI/DI).
+ | --- | --- | --- | --- |
+ | `-topology [wfn]` | 0-1 | | `<wfn>` or `-wfn`. Every critical point of rho — nuclear, bond, ring, cage — with the Poincare-Hopf check. Console output. One-shot. |
+ | `-eli_analysis [wfn] [<resolution> <radius>]` | 0-3 | `0.05` / `3.0` | QTAIM + ELI-D basins of `<wfn>` or `-wfn`, populations, LI/DI. Without `<wfn>` a number that names no file is the resolution. Sets `-resolution` and `-radius`, overwriting ones written before it. |
++| `-qtaim [wfn] [<resolution> <radius>]` | 0-3 | `0.05` / `3.0` | `-eli_analysis` without the ELI-D basins: critical points, QTAIM basins and the delocalisation indices, in `<stem>.qtaim_log`. Sets `-resolution` and `-radius` as `-eli_analysis` does. Refuses `-eli_only` and `-eli_contributions`. |
++| `-eli_only` | 0 | off | With `-eli_analysis`: skip the density critical points and QTAIM basins, ELI-D only. With `-eli_basin_cube`: only that cube, no basin integration. |
++| `-eli_basin_cube <A> <B>` | 2 | | With `-eli_analysis`: a cube of ELI-D inside the A-B bond basins (element or label, e.g. `Pt Zn`), zero outside, at the `-eli_analysis` resolution. |
++| `-eli_mask_cube <region.cube>` | 1 | | With `-eli_analysis`: ELI-D only on the grid of that cube where it is nonzero, zero elsewhere (no basins). |
++| `-no_spin_eli` | 0 | spin basins on | Skip the spin-resolved ELI-D basins (alpha-alpha, beta-beta, triplet) that `-fba` and `-eli_analysis` add for an unrestricted, spin-polarised wavefunction. |
+ | `-eli_contributions` | 0 | off (on in `-fba`) | With `-eli_analysis`, always in `-fba`: split every ELI-D basin population into its contributors, as a table with one column each for QTAIM atoms (Raub-Jansen: each ELI-D integration point goes to the QTAIM basin it lies in), Pipek-Mezey IBOs, Boys IBOs and NLMOs. For a single determinant an orbital's share is n_i ∫_Ω \|φ_i\|², so each column sums to the basin population. The orbital columns need a closed-shell wavefunction with occupations 0/2 (an open shell prints QTAIM only); the IBO columns need ORCA phases and MINAO for every element, the NLMO column a spherical basis on every atom. A skipped column says why. All columns number atoms from 0, as the QTAIM and ELI-D tables do; repeated LP/BD labels carry (1), (2), ... |
+ | `-eli_family [wfn] [points]` | 0-2 | | ELI-D alpha/beta/triplet and ELI-q of `<wfn>` or `-wfn` as point values; with `-wfn` the points file must not carry a wavefunction extension. Console output. One-shot. ELIA and ELI-q_s,2 need the 2-RDM: an ORCA CAS/CI `.gbw` with its `PrintWF det` output as `<stem>.out` beside it; see [Correlated wavefunctions](Correlated-Wavefunctions.md#6-what-is-exact-what-is-approximate-what-is-refused). |
+-| `-fba [wfn]` | 0-1 | | Full bonding analysis of `<wfn>` or `-wfn` in one run: RGBI, Laplacian along every bond, the QTAIM and ELI-D basins of `-eli_analysis`, and native NBO with NPA, E2 and NRT, plus the `-eli_contributions` table. On natural-orbital input the DI is the Mueller one and E2 becomes E2(D) against the sibling `<base>.gbw`; the exact DI/λ needs an ORCA CAS/CI `PrintWF det` output as `<stem>.out` beside the `.gbw`. See [Correlated wavefunctions](Correlated-Wavefunctions.md). |
++| `-fba [wfn]` | 0-1 | | Full bonding analysis of `<wfn>` or `-wfn` in one run: RGBI, Laplacian along every bond, the QTAIM and ELI-D basins of `-eli_analysis`, and native NBO with NPA, E2 and NRT, plus the `-eli_contributions` table. Sets resolution 0.05 and radius 3.0, overwriting a `-resolution`/`-radius` written before it. On natural-orbital input the DI is the Mueller one and E2 becomes E2(D) against the sibling `<base>.gbw`; the exact DI/λ needs an ORCA CAS/CI `PrintWF det` output as `<stem>.out` beside the `.gbw`. See [Correlated wavefunctions](Correlated-Wavefunctions.md). |
+ | `-qtaim_eli <rho.cube> <eli.cube> <atoms> [bg]` | 3-4 | `bg 0` | Mask an ELI-D cube to the QTAIM basins of the listed atoms. `<atoms>` is comma-separated, **0-based**. One-shot. |
+ | `-qtaim_eli <wfn> <atoms> [res] [radius] [bg]` | 2-5 | | The same, computing both fields from a wavefunction. One-shot. |
+ | `-basin_grid <n>` | 1 | `1` | Basin-integration grid level. |
+ | `-basin_cube` | 0 | off | Integrate basins on a cube instead of walking the analytic gradient. |
++| `-basin_analytic` | 0 | | Accepted and ignored: the analytic ELI-D boundaries are the default. |
++| `-basin_step <f>` | 1 | `1.0` | Scale the trajectory step of the streaming basin quadrature by `f` (a fraction of the cube's voxel): same basins, f times fewer steps. A value <= 0 means 1. |
++| `-basin_timing` | 0 | off | Print the wall clock of every stage of the basin analysis: the cube, the critical points, the beta spheres, the quadrature. |
++| `-basin_gpu` / `-no_basin_gpu` | 0 | automatic | Always / never evaluate the streaming QTAIM and ELI-D trajectories' field and the ELI-D maxima climbs on the GPU. Unset: the GPU when one is found, a host evaluation costs at least 15 us (`-tune NOS_BASIN_GPU_MIN_US`) and the device outruns all host threads; the log says which ran and why. |
++| `-no_beta_spheres` / `-beta_spheres` | 0 | beta spheres on | Climb every quadrature point the whole way instead of stopping it at the radius around an attractor that no ascent path can leave. Same basins, many times the time; it is there to check that they are the same. |
++| `-adaptive_step` / `-no_adaptive_step` | 0 | off | Let a straight run of field earn a longer ascent step than the validated one (sucrose 363 -> 296 s, UH6 26 -> 13 s, at up to 8e-4 electrons per basin). |
+ | `-qct` | 0 | off | Interactive QCT (quantum chemical topology) menu. Also `-QCT`. |
+ 
+ Basins walk the analytic gradient by default; `-basin_cube` restores the older
+@@ -332,24 +349,30 @@ transfer and E2(D), and the DI uses the Mueller pair density; see
+ 
+ | Flag | Arguments | Default | Meaning |
+ | --- | --- | --- | --- |
+-| `-nbo [wfn]` | 0-1 | | NBO search, hybrids, E2 and NRT in house, on `<wfn>` or `-wfn`. |
+-| `-nbo_external [wfn]` | 0-1 | | For `<wfn>` or `-wfn`: write a `.47`, run external `gennbo`, parse the output. |
+-| `-nbo_parse <file>` | 1 | | Parse an existing `gennbo` output. |
+-| `-convert_to_47 [wfn]` | 0-1 | | Write the `.47` archive of `<wfn>` or `-wfn` and stop. |
+-| `-nbo_keywords <"...">` | 1 | | Extra `$NBO` keylist entries. |
++| `-nbo [wfn]` | 0-1 | | NBO search, hybrids, E2 and NRT in house, on `<wfn>` or `-wfn`; writes `<stem>.native.nbo.json`. Also `-nbo_native`, the old name. Refuses `-nbo_exe`, `-nbo_keywords` and `-nbo_dir`, which belong to `-nbo_external`. One-shot. |
++| `-nbo_external [wfn]` | 0-1 | | For `<wfn>` or `-wfn`: write a `.47`, run external `gennbo`, parse the output. Reads only `-nbo_keywords`, `-nbo_exe`, `-nbo_json` and `-nbo_dir`; ask for NRT with `-nbo_keywords NRT`. One-shot. |
++| `-nbo_parse <file>` | 1 | | Parse an existing `gennbo` output into `<stem>.nbo.json` (`-nbo_json` renames it). One-shot. |
++| `-convert_to_47 [wfn]` | 0-1 | | Write the `.47` archive of `<wfn>` or `-wfn` and stop; reads `-nbo_keywords`. One-shot. |
++| `-nbo_keywords <"...">` | 1 | | Extra `$NBO` keylist entries, for `-nbo_external` and `-convert_to_47`. |
+ | `-nbo_exe <path>` | 1 | | The `gennbo` executable. On Windows, `wsl:<path>` names a binary inside WSL. |
+ | `-nbo_dir <dir>` | 1 | | Working directory for the external run. |
+-| `-nbo_json <file>` | 1 | | Write the analysis as JSON. |
+-| `-nbo_47 <file>` | 1 | | Name for the written `.47`. |
+-| `-nbo_e2min <kcal>` | 1 | | Drop E2 interactions below this threshold. |
+-| `-nbo_threads <n>` | 1 | | Threads for the native NBO/NRT search. |
+-| `-nbo_keep47` | 0 | off | Do not delete the `.47` afterwards. |
++| `-nbo_json <file>` | 1 | `<stem>.native.nbo.json` / `<stem>.nbo.json` | Where the JSON goes (`-nbo`, `-nbo_external`, `-nbo_parse`). |
++| `-nbo_47 <file>` | 1 | built from the wavefunction | Native: read this existing FILE47 instead of building one from the wavefunction. |
++| `-nbo_e2min <kcal>` | 1 | `0.5` | Native: drop E2 interactions below this threshold from the table. |
++| `-nbo_threads <n>` | 1 | `0` (`-cpus`, else the OpenMP default) | Threads for the native NBO/NRT search. |
++| `-nbo_keep47` | 0 | off | Native: keep the FILE47 it builds in the temporary directory instead of deleting it. |
++| `-nbo_tm_pairs <n>` | 1 | `9` | Native: Lewis pairs (lone pairs + bonds) a d-block metal may hold, 0-9. 9 is the 18-electron space, so M-L back-donation shows; 0 is its valence NAO count, 6, NBO 7's footing. Never lifted silently (the log says when it must be). |
++| `-nbo_centres <k>` | 1 | `2` | Native: also place 3..k-centre bonds (k = 3 or 4; NBO's 3CBOND) over chains of bondable atoms when one- and two-centre blocks fail. Kept if each centre holds 10 % of the orbital and rho(NL) drops 0.05 e per unit against the two-centre search (logged); NRT then moves pairs between bonds and the units. Takes 2-4. |
+ | `-nbo_ref <scf>` | 1 | `<base>.gbw` beside the input | Natural-orbital (correlated) input: the SCF wavefunction whose Fock prices the donor → acceptor transfers, E2(D) = q (F_jj − F_kk). E2 itself stays refused. |
+-| `-nrt` | 0 | off | Run NRT (native) / request it in the keylist (external). |
+-| `-nrt_e2 <n>` | 1 | | NRT E2 threshold. |
+-| `-nrt_arrows` | 0 | off | Report NRT arrow (charge-transfer) contributions. |
+-| `-nrt_bond_scale <f>` | 1 | | Scale factor on the NRT bond orders. |
+-| `-nrt_max <n>` | 1 | | Maximum number of resonance structures kept. |
++| `-nrt` | 0 | off | Native: run NRT after the search. `-nbo_external` does not read it (use `-nbo_keywords NRT`). |
++| `-nrt_e2 <kcal>` | 1 | `2.0` | Donor-acceptor gate on what enters the resonance search, NBO's NRTE2. |
++| `-nrt_e2_avg <percent>` | 1 | `0` = off | Native, implies `-nrt`, closed shell only: E2 per NRT structure whose weight is within `<percent>` of the leading one, each placed under `$CHOOSE`, averaged with the NRT weights renormalised over that set. Channels sum orbitals of one type on the same centres; a channel a structure lacks counts 0. |
++| `-nrt_e2_avg_min <percent>` | 1 | `0` = off | As `-nrt_e2_avg`, over every NRT structure of at least this weight: reaches structures that change a metal core when the near-degenerate ones differ only far away. Check rho(NL) per structure. |
++| `-nrt_tie <fraction>` | 1 | `1e-6` | Among weights within this fraction of the best D(w)^2, take the most parent weight, then single changes, then doubles; `0` = off. |
++| `-nrt_ref <fraction>` | 1 | `0.5` | Multi-reference NRT: every structure of at least this fraction of the leading weight walks its own arrows into the pool and the fit repeats (at most 8 cycles); the structure nearest the resonance hybrid re-anchors the walk each cycle, the leading one is reported as the parent. `0` = off. |
++| `-nrt_arrows <n>` | 1 | `2` | Depth of the arrow-driven candidate generation. |
++| `-nrt_bond_scale <f>` | 1 | `1.75` | Longest bond a candidate may place, f (r_cov,A + r_cov,B); looser than the search's own 1.3 because a resonance structure may bond atoms the parent does not. |
++| `-nrt_max <n>` | 1 | `4000` | Candidate limit, capped by a size guard on big molecules. |
+ | `-nrt_atoms <list>` | 1 | | Restrict the resonance search to these atoms. |
+ | `-nrt_exhaustive` | 0 | off | Enumerate candidates exhaustively. |
+ | `-nrt_no_symmetry` | 0 | off | Skip symmetry detection. |
+@@ -372,7 +395,7 @@ transfer and E2(D), and the DI uses the Mueller pair density; see
+ | `-rgbi_EVs` | 0 | off | Report the RGBI eigenvalues. |
+ 
+ **Every `-nbo_*` and `-nrt*` sub-option must appear *after* the
+-`-nbo`/`-nbo_external`/`-nbo_parse`/`-convert_to_47` flag it belongs to** — they
++`-nbo`/`-nbo_external`/`-nbo_parse`/`-convert_to_47` flag it belongs to** (not `-nbo_cube`, `-nlmo_cube` and `-nbo_lewis`, which are ordinary flags) — they
+ are read by a loop starting at that flag's position, so anything earlier on the
+ line is ignored without a warning.
+ 
+@@ -422,20 +445,22 @@ available from it.
+ | `-multipole_moments <scheme> [lmax]` | 1-2 | off; omitted `lmax` is `0` | Restrain atomic moments up to `lmax` (0-8). The fit restrains atom-centred auxiliary coefficients for charges and dipoles; orders 2 and above use grid-partitioned rows for stability. It does not constrain the total electron count exactly. `Hirshfeld`, `TFVC`, `MBIS` and `EMBIS` supply the targets. `Nuclear`, `Mulliken` and `Sanderson` use atom-centred charge-only order 0; any supplied order is ignored. |
+ | `-multipole_strength <w>` | 1 | `1.0` | Weight of the multipole restraints. Must be positive. |
+ | `-write_ri_coefs` | 0 | | Fit and write `RI_COEFS.npy`. One-shot. |
+-| `-ri_cube <...>` | | | Cube of the fitted density. Also `-RI_CUBE`. |
+-| `-SALTED <model>` | 1 | | Predict the density with a SALTED model — a directory or a `.salted` file. Also `-salted`. |
++| `-ri_cube <coef.npy>` | 1 | | Cube of the density these coefficients give in the `-ri_fit` basis. Needs `-wfn` and `-ri_fit` first. Also `-RI_CUBE`. One-shot. |
++| `-SALTED <model> [model ...]` | 1+ | | Predict the density with a SALTED model — a directory or a `.salted` file. With several, each element is predicted by the first model trained on it and the per-atom blocks are stitched together. Also `-salted`. |
+ | `-no_salted_charge_correction` | 0 | correction on | Keep the predicted coefficients as the model gives them. By default every SALTED prediction (not a `-coef` file) is shifted to hold exactly N = sum over the predicted atoms of (Z - core electrons of the model's ECP block) - `-charge` (or the `-mtc` part's charge) + the charge the spherical fill took on, so the total with the filled atoms is exact. In a table run with a CIF the count is that of the asymmetric unit (each atom weighted by 1 / its site multiplicity, filled atoms with their fill charge; with `-mtc` the part's own asymmetric unit, earlier parts' atoms included), because the displayed cluster around it is cut anywhere and has no known charge; every atom of the cluster moves by the same fraction of its population. Only the l = 0 coefficients move: atom A takes dN max(pop_A, 0) / sum_B max(pop_B, 0) along S_AA^-1 q_A (q: integrals of its l = 0 functions, S_AA: their overlap), the smallest change of its own l = 0 block in the overlap norm, so population ratios and atomic dipoles stay as predicted. The log prints the count before and after, with the part that the spherically filled atoms' charge moved, and warns when the model itself misses by more than 0.5 e (the fill's part not counted). A merged prediction is corrected once, after stitching. The molecules of `-interaction_energy` and `-interaction_energies` are corrected to the charge given after each structure (0 if none). The same correction as SALTED's `prediction.charge_correction: population`, except that an atom with a negative l = 0 population is left alone here, where SALTED shifts it the wrong way. The total charge is not read from an xyz comment line: give it with `-charge`. Must come before `-SALTED_COEFS`. |
+-| `-SALTED_COEFS` | 0 | | Predict and write the coefficients only. Needs `-wfn` (or `-xyz`) first. One-shot. Also `-salted_coefs`. |
++| `-SALTED_COEFS <model>` | 1 | | Predict with this model and write the coefficients only, `SALTED_COEFS.npy`. Needs `-wfn` first. One-shot. Also `-salted_coefs`. |
+ | `-SALTED_distance <model> <xyz> [eigcut]` | 2-3 | | How far each atom of `<xyz>` lies outside the training span of `<model>` (a `.salted` file or a folder, models chosen per atom as `-SALTED` does): the lambda = 0 kernel novelty `nov0` = 1 - \|k0^zeta V\|^2 / (p0.p0)^zeta, 0 inside the span of the model's reference environments and towards 1 outside it, with V V^T the pseudo-inverse of (F0 F0^T)^zeta over eigenvalues above `eigcut` (default `1e-10`, SALTED's; not stored in the file). Also the largest kernel `kmax0` and the cosine to the closest reference environment. One row per atom (1-based) and model: `assigned` is the model `-SALTED` predicts the atom with; for an atom predicted as a first-shell mean of several models it is the first of them and the others are listed as `shared`; a subgroup's model for the same element is an `alternative`. An atom of an element no model has is `filled`, an atom of a model's element with nothing within the cutoff `empty environment` (both go to the spherical fill, `nov0` is printed as `-`). Prints the table and the per-element median and maximum, and writes `<xyz stem>_salted_distance.csv` in the working directory (the model path quoted, with forward slashes; adding the reference row of `kmax0` and p0.p0). For an integer zeta nov0 is also split exactly over the neighbour-pair channels of the lambda = 0 features (the unordered pair of neighbour elements a feature multiplies; the atom's own element is one of its neighbours, since the centre counts in its own density): channel c gets h_c(r, r) / (p0.p0)^zeta of the atom's residual r outside the span of the references, with h_c(x, y) = (x_c.y_c)(x.y)^(zeta-1). The shares are never negative and sum to nov0; at zeta = 1 they are the channel blocks of the linear residual. Under each `ok` row two lines say where the novelty lies, every number a percentage of nov0 unless marked otherwise. `from:` names the (at most two) channels the atom has whose fraction of nov0 most exceeds their share of the atom's own descriptor, its `environment` \|p0_c\|^2 / p0.p0: the excess, fraction - environment, sums to 0 over the channels, and a positive one marks a channel that carries more of the novelty than of the descriptor. Each comes with its fraction, its environment and the ratio of the two, and with `absent` when the references are zero on it (below). The channels are not ranked by their raw fraction because the atom itself counts in its own element's neighbour density: the self channel (C-C for a C) holds most of the descriptor (64-99 % on the phosphazene demo) and so a large fraction of nov0 even where the references cover it (P-P is 48 % of P1's nov0 there, against 88 % of its descriptor; the self channel has the largest fraction in 28 of the 45 atoms and a negative excess in all of them). Nor by the ratio, which a channel with almost no weight in the descriptor would top. The atom's remaining channels follow as `its other channels`. `missing neighbours` are channels on which the atom's features are exactly zero while their share is positive: the combination of reference environments closest to the atom has those neighbours and the atom does not. The two largest are named, the rest given as `others`; all percentages on the line add up to 100 up to rounding. `elements:` does the same for elements (channel (e, e) counts fully to e, (e, f) half to each, for the fraction and the environment alike), with the elements the atom has nothing of as `missing`. Numbers below 10 are printed with two significant digits, values under 0.01 as `<0.01`. On the phosphazene demo with comboV9_4, N8 reads `from: N-P 26 % of nov0 (5.5 % of the descriptor, 4.8x), Cl-Cl 5.7 % (0.77 %, 7.4x, absent), its other channels 56 %; missing neighbours: N-C 4 %, C-C 3.1 %, others 4.9 %`. A closing line names the channels an atom has on which every reference environment of its element is zero among the features the model kept (`Channels absent from the kept features of the model's references: Cl: H-N (atoms 4, 6), N-N (atoms 4, 5, 6, 7), ...` on the same demo); a reference with that element barely inside its cutoff counts as having the channel. A channel the model's FPS kept no feature of cannot be absent this way and is reported apart, from the geometry: an atom has channel (a, b) when a and b both lie within rcut of it (the atom itself counts for its own element; with both neighbour lists where they differ), and a further line, printed only when there are any, names those channels per element (`Channels the model keeps no features for: Cl: N-Cl (atoms 4, 5, 6, 7); H: N-Cl (atom 33); N: N-Cl (atoms 8, 9, 10); P: N-Cl (atoms 1, 2)`). They add nothing to the shares and do not change nov0. For a non-integer zeta there is no split (its shares are no sums of squares). Also writes `<xyz stem>_salted_distance.json`: every row of the CSV, the channel shares per pair (`share` of nov0, `fraction` of nov0, `environment` = \|p0_c\|^2 / p0.p0, `excess` = fraction - environment, `enrichment` = fraction / environment or null where the environment is 0, `absent`) and per element (`share`, `fraction`, `environment`, `excess`, `enrichment`), the absent channels, the atom's channels the model keeps no features for (`unrepresented`), and per model its zeta, every channel it keeps no features for (`unrepresented`) and per species whether K_MM took the Cholesky or the eigendecomposition path. An `eigcut` that is not a number stops. Needs the model's features: a model folded at zeta = 1 (`ENVW`) stops. `-no_gpu_salted` must come before it. One-shot. |
++| `-salted_fold <in.salted> <out.salted> [species]` | 2-3 | | Store the model with its weights and features folded together: smaller and faster to predict, same prediction to rounding; older builds refuse the file. At zeta = 1 `[species]` keeps its l = 0 reference features (REF0), which the subgroup SOAP pick needs. One-shot. |
++| `-salted_ecp <in.salted> <out.salted> <mode>` | 3 | | Mark a model trained on ECP densities (mode as `-ECP`: 1 def2, 2 xTB, 3 pTB); its atoms get the core back at prediction. One-shot. |
+ | `-SALTED_Training` | 0 | | Generate SALTED training data. Needs `-wfn` and `-ri_fit` first. One-shot. |
+ | `-interaction_energy <A> [<qA>] <B> [<qB>]` | 2-4 | charge 0 | Electrostatic interaction between two fitted densities. With `-SALTED` both are predicted, otherwise both are RI-fitted. An integer after a structure is its net charge; a SALTED prediction is corrected to it (see `-no_salted_charge_correction`). An .xyz without one is neutral, a wavefunction keeps its own charge. One-shot. |
+ | `-interaction_energy <A> <A.npy> <B> <B.npy>` | 4 | | The same from pre-computed coefficient files. One-shot. |
+ | `-interaction_energies <job>` | 1 | | Every contacting molecule pair in the crystal, from a job file with one `molecule <structure> [<charge>] [<coef.npy>]` line per unique molecule; the charge works as for `-interaction_energy`. |
+ | `-repulsion_overlap <f>` | 1 | `0.0` | Overlap-repulsion weight in the interaction energy. Must be >= 0. |
+ | `-repulsion_exchange dirac\|pbe\|b88\|r2scan` | 1 | `dirac` | Exchange functional for the repulsion term. |
+-| `-classify_atoms <...>` | | | Geometry-based atom-type classification. |
+-| `-classify_atoms_list <...>` | | | The same over a list of structures. |
+-| `-calc_featomic_descriptor <...>` | | | featomic descriptor for one structure. |
++| `-classify_atoms <model.bin> [out.npy]` | 1-2 | `probabilities.npy` | Element probabilities per atom of `-wfn` from the geometry-aid model, one row per atom. Make the `.bin` with `make_geometry_aid_bin.py`. |
++| `-classify_atoms_list <list> <model.bin>` | 2 | | The same for every structure in `<list>` (one path per line), each written as `<path>.probs.npy`. |
++| `-calc_featomic_descriptor` | 0 | | featomic descriptor of `-wfn`, written to `descriptor.npy` in the working directory (Olex2 reads it there). |
+ | `-calc_featomic_descriptors <list>` | 1 | | One descriptor `.npy` per structure named in the list file. |
+ | `-geometry_aid_cutoff <r>` | 1 | `3.5` | Neighbour cut-off for the geometry-aid model. |
+ | `-geometry_aid_center_weight <w>` | 1 | `1.0` | Weight of the central atom in the descriptor. |
+@@ -461,7 +486,7 @@ The SCF details go to `SCF.log`.
+ | --- | --- | --- | --- |
+ | `-do_XCW` | 0 | off | Run the XCW lambda scan. Needs `-cif`, `-hkl` and `-XCW_settings`. |
+ | `-XCW_settings <file>` | 1 | | Settings file; see [settings-file keywords](#settings-file-keywords). |
+-| `-xcw_partition grid\|ri` | 1 | `grid` | How XCW shares the density among the atoms for F_calc. `grid`: the grid weights (`-hirsh` default). `ri`: an RI fit of the density in the `-ri_fit` basis (AutoAux without one), (mu nu\|P) from occ held in memory over mu <= nu only (half the square; `-tune NOSPHERA2_XCW_RI_FULL` keeps the square, `NOSPHERA2_XCW_RI_PACK_CHECK` compares the two); with `-tshb` each step's `.tshb` is that same fit (`NOSPHERA2_XCW_TSHB_FIT` fits the density anew, `NOSPHERA2_XCW_TSHB_TABLE` writes the `.tscb` beside it); with `-multipole_moments` its atomic moments are restrained to the grid partition of that scheme (`hirshfeld`, `tfvc`, `mbis`, `embis`, exact derivative at fixed shares), to Mulliken charges (linear in D, exact) or to fixed Nuclear / Sanderson charges. `-tfvc`, `-mbis` and `-embis` work on the `grid` route too: their shares are refit to XCW's own density (stand-alone `make_chi` / MBIS / EMBIS fits on the XCW grid, MBIS and EMBIS to 1e-6) inside an SCF solve while the density moves by more than 1e-3 (MBIS/EMBIS loose there, 1e-2 of that move), held once it moves less, and between solves of a step until the refit moves F by less than 1e-5 of max \|F\|. |
++| `-xcw_partition grid\|ri` | 1 | `grid` | How XCW shares the density among the atoms for F_calc. `grid`: the grid weights (Hirshfeld by default). `ri`: an RI fit of the density in the `-ri_fit` basis (AutoAux without one), (mu nu\|P) from occ held in memory over mu <= nu only (half the square; `-tune NOSPHERA2_XCW_RI_FULL` keeps the square, `NOSPHERA2_XCW_RI_PACK_CHECK` compares the two); with `-tshb` each step's `.tshb` is that same fit (`NOSPHERA2_XCW_TSHB_FIT` fits the density anew, `NOSPHERA2_XCW_TSHB_TABLE` writes the `.tscb` beside it); with `-multipole_moments` its atomic moments are restrained to the grid partition of that scheme (`hirshfeld`, `tfvc`, `mbis`, `embis`, exact derivative at fixed shares), to Mulliken charges (linear in D, exact) or to fixed Nuclear / Sanderson charges. `-tfvc`, `-mbis` and `-embis` work on the `grid` route too: their shares are refit to XCW's own density (stand-alone `make_chi` / MBIS / EMBIS fits on the XCW grid, MBIS and EMBIS to 1e-6) inside an SCF solve while the density moves by more than 1e-3 (MBIS/EMBIS loose there, 1e-2 of that move), held once it moves less, and between solves of a step until the refit moves F by less than 1e-5 of max \|F\|. |
+ | `-xcw_casci <orbitals> <electrons>` | 2 | off | Fit the CI weights of that active space instead of the orbitals (closed-shell RHF only). The RHF at lambda 0 is converged once and its orbitals stay fixed; the active space sits above the doubly occupied ones and the internal ones stay doubly occupied. Each lambda of the settings file minimises E + lambda x Criterion over the CI vector (Newton on the unit sphere, from the last step's vector), prints the table row and a line with the four largest determinant weights \|c\|^2 and the active natural occupations, and writes `NA2_<lambda>.*` from the natural orbitals. Not with `-tfvc`, `-mbis`, `-embis` or `gaussian_halt`. Example: `-xcw_casci 2 2`. |
+ | `-xcw_excited <root>` | 1 | off | Fit the population p of one excited state (closed-shell RHF only). The RHF at lambda 0 is converged once, its CIS (TDA) root `<root>` (0 the lowest singlet) gives the unrelaxed excited density D_exc, and p in [0, 1] of D(p) = (1 - p) D_0 + p D_exc is fitted to the data by regula falsi on d Criterion / dp; orbitals, both densities and the atoms' shares stay fixed. Prints the root's excitation energy and oscillator strength, then p, E(p) = E_0 + p omega and the fit, and writes `NA2_0000000.*` from the natural orbitals of D(p). The lambdas of the settings file are not used. Not with `-xcw_casci`, `-tfvc`, `-mbis`, `-embis` or `gaussian_halt`. Example: `-xcw_excited 0`. |
+ | `-xyz <file>` | 1 | | The grown molecule, for a settings file with `grown`. |
+@@ -473,6 +498,9 @@ The SCF details go to `SCF.log`.
+ | `-xcw_incremental` / `-no_xcw_incremental` | 0 | off | Build the two-electron Fock part from the change of the density each iteration. |
+ | `-rgbi` | 0 | off | Roby-Gould bond indices of each refined wavefunction, written to `NA2_<lambda>_RGBI.txt`. |
+ | `-print_F` | 0 | off | Write the F_calc table of every converged lambda step, `NA2_<lambda>_Fcalc.txt`. |
++| `-xcw_weight [robust] <scheme> [values] [c]` | 1+ | `sigma` | Crystallographic weight of the fit, the settings keyword `weight`: `sigma` (1/sigma^2), `unit`, `stl a` ((sin th/lambda)^a), `shelx a b` (WGHT), `shelx_opt a b` (WGHT refit every step), `chebyshev A0 ..` (1/Sum A_r T_r(t), t from Fc), `chebyshev_opt n` (A_r refit every step); `robust` adds Tukey's biweight, `c` default 6. Reads every token up to the next option (a negative number is not one). |
++| `-xcw_weight_rescale 0\|1` | 1 | `1` | `unit`, `stl` and `chebyshev` weights times the k giving S = 1 at the scan's start, held for the scan (CRYSTALS REWEIGHT); the settings keyword `weight_rescale off`. |
++| `-xcw_strong_cutoff <z>` | 1 | `3.0` | z-score above which a reflection counts as strong in the XCW diagnostics; the settings keyword `strong_cutoff` overrides it. |
+ | `-convert_XCW <stdout> <step>` | 2 | | Import lambda steps from a Tonto XCW log. One-shot. |
+ 
+ The lambda table prints the Criterion, GooF^2 against F or F^2 (whichever is
+@@ -627,11 +655,15 @@ interface and can change without notice.
+ | `-test` | Run the built-in test suite. |
+ | `-profiling [root]` | Profiling run; `root` defaults to `tests`. Also `-profile`. |
+ | `-tune NAME[=VALUE]` | Set a developer knob for this run; a bare `NAME` means `1`. Every knob is listed in [Tuning knobs](Tuning-Knobs.md); `-tune list` prints them with their defaults and stops. |
+-| `-partitioning_test` | Partitioning regression test. |
+-| `-test_RI` | RI-fitting regression test. |
+-| `-RI_WFN_DIFF` | Compare a fitted density against the wavefunction it came from. |
+-| `-NNLS_TEST` | Non-negative-least-squares self-test. |
+-| `-lahvatest`, `-lukas_test` | Ad-hoc development tests. |
++| `-partitioning_test` | Partitioning regression test. One-shot. |
++| `-test_RI` | RI-fitting regression test. Needs `-wfn` and `-ri_fit` first. One-shot. |
++| `-RI_WFN_DIFF` | Compare a fitted density against the wavefunction it came from, as a cube. Needs `-wfn` and `-ri_fit` first. One-shot. |
++| `-NNLS_TEST` | Non-negative-least-squares self-test. One-shot. |
++| `-lahvatest`, `-lukas_test` | Ad-hoc development tests. One-shot; `-lukas_test` needs `-wfn` and `-SALTED` first. |
++| `-rgbi_legacy_cutoff` | RGBI atomic subspaces from occupation-number thresholds (the behaviour before the fix, which jumps with geometry). Implies `-rgbi`. |
++| `-v`, `-v2`, `-debug` | Verbose diagnostic output (read before the parser, so position-independent). |
++| `-no_date` | Suppress the date, timings and GPU notes, so the output does not depend on the machine it ran on. |
++| `-no_date_but_gpu` | As `-no_date`, but keeps the GPU notes; for tests whose reference must show that the device did the work. |
+ | `-rkpts`, `-skpts` | Read / save the k-point set. |
+ | `-out <file>` | Rename the log file (read before the parser, so position-independent). |
+ | `-h [word]` | The help, or only its sections whose title contains `word` (`-h gpu`, `-h bonding`); also `--h`, `-help`, `--help`. Printed to the console. |
+-- 
+2.49.0.windows.1
+

@@ -1,0 +1,142 @@
+From 9af8781b9fafb6e13282d31401c378d04efdea39 Mon Sep 17 00:00:00 2001
+From: Lukas Seifert <lukas.manuel.seifert@rwth-aachen.de>
+Date: Sat, 19 Dec 2026 01:41:21 +0100
+Subject: [PATCH 2/2] Wiki: complete the one-shot list and the flag-order rules
+
+The one-shot list now names every option whose parser branch ends the parse (the NBO family,
+-ri_cube, -SALTED_distance, -salted_fold, -salted_ecp, -atom_sfac, the developer tests, ...), and
+the ordering table says that -eli_analysis, -qtaim and -fba reset resolution and radius where the
+parser reaches them, so the analysis flag goes first. Use-Cases commands that the parser refuses
+or ignores are fixed: a bare -hirsh and -nrt_arrows (both read a value), -SALTED_COEFS without
+its model, -nbo_47 after -convert_to_47 and -nbo_keep47 after -nbo_external.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ docs/wiki/Troubleshooting.md | 29 +++++++++++++++++++----------
+ docs/wiki/Use-Cases.md       | 16 ++++++++--------
+ 2 files changed, 27 insertions(+), 18 deletions(-)
+
+diff --git a/docs/wiki/Troubleshooting.md b/docs/wiki/Troubleshooting.md
+index a64eff0..5cfe97f 100644
+--- a/docs/wiki/Troubleshooting.md
++++ b/docs/wiki/Troubleshooting.md
+@@ -49,26 +49,35 @@ them: `WARNING: ignored after -merge, which runs its job and ends the command li
+ `-cube_convert`, `-rho_cube`, `-rho_at_points`, `-calc_dens_1D`,
+ `-atom_dens`, `-atom_dens_diff`, `-combine_mos`, `-dipole_moments`,
+ `-laplacian_bonds`, `-ewal_sum`, `-draw_orbits`, `-spherical_harmonic`,
+-`-spherical_atoms`, `-write_ri_coefs`, `-SALTED_COEFS`, `-SALTED_Training`,
+-`-interaction_energy`, `-convert_XCW`, `-sfac_diffuse`.
++`-spherical_atoms`, `-write_ri_coefs`, `-SALTED_COEFS` (also `-salted_coefs`), `-SALTED_Training`,
++`-interaction_energy`, `-convert_XCW`, `-sfac_diffuse`, `-atom_sfac`,
++`-laplacian_bond_paths`, `-spherical_aver_fukui`, `-spherical_aver_hirsh`,
++`-ri_cube` (also `-RI_CUBE`), `-SALTED_distance`, `-salted_fold`, `-salted_ecp`,
++the whole NBO family `-nbo` (also `-nbo_native`), `-nbo_external`, `-nbo_parse`,
++`-convert_to_47` (each reads its own sub-options first), and the developer tests
++`-test_RI`, `-RI_WFN_DIFF`, `-NNLS_TEST`, `-partitioning_test`, `-lahvatest`, `-lukas_test`.
+ 
+ The rules that follow from that:
+ 
+ | Put this first | Before this | Otherwise |
+ | --- | --- | --- |
+-| `-wfn <file>` | `-rho_at_points`, `-calc_dens_1D`, `-SALTED_COEFS`, `-SALTED_Training` | hard error, "No wavefunction specified" |
+-| `-ri_fit <basis>` | `-calc_dens_1D`, `-SALTED_Training`, `-interaction_energy` | hard error or an unfitted density |
++| `-wfn <file>` | `-rho_at_points`, `-calc_dens_1D`, `-SALTED_COEFS`, `-SALTED_Training`, `-ri_cube`, `-test_RI`, `-RI_WFN_DIFF` | hard error, "No wavefunction specified" |
++| `-ri_fit <basis>` | `-calc_dens_1D`, `-SALTED_Training`, `-interaction_energy`, `-ri_cube`, `-test_RI`, `-RI_WFN_DIFF` | hard error or an unfitted density |
+ | `-radius`, `-resolution` | `-rho_cube` | the defaults 2.0 / 0.1 are used |
+-| `-no_gpu_salted` | `-SALTED_COEFS` | the GPU path runs anyway (the globals are set later) |
++| `-eli_analysis`, `-qtaim`, `-fba` | `-resolution`, `-radius` | the analysis flag resets them to 0.05 / 3.0 (or, for `-eli_analysis` and `-qtaim`, the two numbers after its wavefunction): the grid is not the one you asked for |
++| `-no_gpu_salted` | `-SALTED_COEFS`, `-SALTED_distance` | the GPU path runs anyway (the globals are set later) |
++| `-ECP` | `-spherical_aver_hirsh` | the ECPs are not assigned |
+ | `-old_tsc`, `-tsc_block` | `-merge`, `-tscb` | silently ignored |
+ | `-repulsion_exchange`, `-repulsion_overlap`, `-no_gpu_density` | `-interaction_energy` | never read |
+ | `-nbo` / `-nbo_external` / `-nbo_parse` / `-convert_to_47` | every `-nbo_*` and `-nrt*` sub-option | the sub-options are ignored, with a warning on stderr |
+ 
+ `-acc` can go anywhere: `-eli_analysis`, `-qtaim` and `-fba` run after the
+-whole line is read. They do set the cube grid, though: resolution 0.05 and
+-radius 3.0 (for `-eli_analysis` and `-qtaim`, or the two numbers after the
+-wavefunction), which overwrites a `-resolution` or `-radius` written before
+-them; one written after them wins.
++whole line is read. They do set the cube grid, though, at the point the parser
++reaches them: resolution 0.05 and radius 3.0 (for `-eli_analysis` and `-qtaim`,
++or the two numbers after the wavefunction), which overwrites a `-resolution` or
++`-radius` written before them; one written after them wins. The grid matters
++where a cube is built: the ELI-D basins, `-basin_cube`, fitted densities and any
++property cube of the same run.
+ 
+ The NBO case is the one that looks most wrong: the sub-options are collected by a
+ loop that starts at the position of the parent flag, so `-nrt -nbo x.gbw`
+@@ -169,7 +178,7 @@ box on the second atom where the documentation says the first.
+ 
+ `-def` alone used to write plain rho as the "static deformation density" unless
+ `-hirsh` or `-HDEF` was also given, and `-s_rho` alone crashed. Both are fixed;
+-on an older binary add `-hirsh` and avoid a bare `-s_rho`.
++on an older binary add `-hirsh 0` and avoid a bare `-s_rho`.
+ 
+ Off-centre property and Hirshfeld grids in builds before 18 Sep 2026 scaled the
+ box by 1.89 about the origin for any molecule whose shortest bond exceeds
+diff --git a/docs/wiki/Use-Cases.md b/docs/wiki/Use-Cases.md
+index 505ea98..f263763 100644
+--- a/docs/wiki/Use-Cases.md
++++ b/docs/wiki/Use-Cases.md
+@@ -52,7 +52,7 @@ generated reflection sphere to 1.5 A instead of reading the `.hkl`, writes text
+ .\NoSpherA2.exe -wfn epoxide.gbw -cif epoxide.cif -dmin 1.5 -acc 1 -mult 1 -charge 0 -tfvc -old_tsc -tsc_block 50
+ ```
+ 
+-Swap `-tfvc` for `-becke`, `-mbis`, `-embis` or `-hirsh`. If you generate the
++Swap `-tfvc` for `-becke`, `-mbis` or `-embis`, or drop it for Hirshfeld, the default. If you generate the
+ reflection list, give **both** `-dmin` and `-hkl_min_max` unless your dataset is
+ a complete sphere — see
+ [Troubleshooting](Troubleshooting.md#dmin-alone-generates-a-full-sphere).
+@@ -140,7 +140,7 @@ for the grid once. Keep the resolution coarse while you are finding your feet: a
+ 0.1 A grid on a large molecule is a large file.
+ 
+ ```powershell
+-.\NoSpherA2.exe -wfn epoxide.gbw -resolution 0.5 -radius 2.0 -rho -lap -eli -rdg -DEF -hirsh
++.\NoSpherA2.exe -wfn epoxide.gbw -resolution 0.5 -radius 2.0 -rho -lap -eli -rdg -DEF -hirsh 1
+ ```
+ 
+ ```powershell
+@@ -267,7 +267,7 @@ Run entirely inside NoSpherA2 — no `gennbo` installation. Every sub-option mus
+ come **after** `-nbo`.
+ 
+ ```powershell
+-.\NoSpherA2.exe -nbo nico4.gbw -nrt -nrt_arrows -nbo_e2min 0.5 -nbo_threads 12 -nbo_json nico4_nbo.json
++.\NoSpherA2.exe -nbo nico4.gbw -nrt -nbo_e2min 0.5 -nbo_threads 12 -nbo_json nico4_nbo.json
+ ```
+ 
+ ```powershell
+@@ -277,13 +277,13 @@ Get-Content .\NoSpherA2.log -Tail 80
+ To use an external NBO 7 instead:
+ 
+ ```powershell
+-.\NoSpherA2.exe -nbo_external nico4.gbw -nbo_exe C:\NBO7\bin\gennbo.exe -nbo_keywords "NRT NRTSYM=off" -nbo_keep47
++.\NoSpherA2.exe -nbo_external nico4.gbw -nbo_exe C:\NBO7\bin\gennbo.exe -nbo_keywords "NRT NRTSYM=off"
+ ```
+ 
+-Or just write the archive and stop:
++Or just write the archive, `nico4.47` beside the input, and stop:
+ 
+ ```powershell
+-.\NoSpherA2.exe -convert_to_47 nico4.gbw -nbo_47 nico4.47
++.\NoSpherA2.exe -convert_to_47 nico4.gbw
+ ```
+ 
+ The input must carry a contracted basis: `.gbw`, `.fchk` or `.molden`. A `.wfn`
+@@ -323,12 +323,12 @@ this is what fixes hydroxyl-H populations, at roughly twice the wall time:
+ .\NoSpherA2.exe -wfn mol.xyz -SALTED .\salted_model -esp -resolution 0.2
+ ```
+ 
+-Coefficients only, no field. `-SALTED_COEFS` runs inside the parser, so
++Coefficients only, no field, into `SALTED_COEFS.npy`. `-SALTED_COEFS` takes the model itself and runs inside the parser, so
+ everything it needs — including `-no_gpu_salted` if you want the CPU path — has
+ to come first:
+ 
+ ```powershell
+-.\NoSpherA2.exe -wfn mol.xyz -SALTED .\salted_model -SALTED_COEFS
++.\NoSpherA2.exe -no_gpu_salted -wfn mol.xyz -SALTED_COEFS .\salted_model
+ ```
+ 
+ ## 17. Electrostatic interaction energy between two molecules
+-- 
+2.49.0.windows.1
+
