@@ -138,6 +138,31 @@ def test_bonds_grid_equals_dense(monkeypatch):
     assert len(grid) > 4 * 1400 and np.array_equal(grid, bonds(big))
 
 
+@pytest.mark.parametrize("enc", ["utf-8", "latin-1"])
+def test_cif_with_non_ascii_header_loads_like_the_crystal(enc, tmp_path):
+    import nosgui.crystal as X
+    p = tmp_path / "authors.cif"
+    head = "_publ_contact_author_name 'Łukasz Ábel Íñigo Ýr'\n" if enc == "utf-8" else "_publ_contact_author_name 'Ábel Íñigo'\n"
+    p.write_text(head + (REPO / "tests/epoxide_gbw/epoxide.cif").read_text(), encoding=enc)
+    s = load_structure(p)
+    assert len(s.z) == len(X.read_crystal(p).z) == 7
+
+
+def test_the_3d_view_and_the_crystal_read_every_cif_alike():
+    import nosgui.crystal as X
+    for p in sorted((REPO / "tests").rglob("*.cif")):
+        try:
+            c = X.read_crystal(p)
+        except ValueError as e:
+            with pytest.raises(ValueError):
+                load_structure(p)
+            continue
+        s = load_structure(p)
+        assert s.z.tolist() == c.z.tolist() and np.allclose(s.xyz, X.asymmetric_unit(c)[0].xyz), p
+    with pytest.raises(ValueError, match="'z,' is not a symmetry operation"):  # no data_ line, unquoted operations
+        load_structure(REPO / "tests/alanine_occ/O.cif")
+
+
 def test_unknown_extension(tmp_path):
     with pytest.raises(ValueError, match="no atoms the viewer can read"):
         load_structure(tmp_path / "notes.txt")

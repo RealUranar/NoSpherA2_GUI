@@ -5,6 +5,7 @@ import pytest
 from PySide6 import QtWidgets
 from test_worker import DLL, run_worker
 from nosgui import workflow as W
+from test_workflow import flat
 
 DEFS = {d["id"]: d for d in W.load_workflows()}
 
@@ -37,7 +38,7 @@ def test_sub_options_follow_their_parent_and_groups_are_one_flag():
     t.selectRow(1)
     e.findChild(QtWidgets.QPushButton, "pickButton").click()
     e.add_picked_atom(2)  # H3 picked in the 3D view joins the second fragment
-    assert e.values["frags"][1]["atoms"] == [1, 5, 6, 7, 2] and e.chosen()["-eqc_frag"].startswith("0,2-4 0 2 1,2,5-7 ")
+    assert e.values["frags"][1]["atoms"] == [1, 5, 6, 7, 2] and flat(e.chosen())["-eqc_frag"].startswith("0,2-4 0 2 1,2,5-7 ")
     e.set_option("frags", [])
     assert "Fill in “Fragments”." in e.problems()
 

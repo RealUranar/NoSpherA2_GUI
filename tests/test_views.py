@@ -121,6 +121,18 @@ def test_basins_view():
     assert views.BasinsView({"qtaim": [], "eli": []}).count() == 1
 
 
+def test_non_nuclear_attractors_stay_out_of_atom_colours_and_labels():
+    b = {"qtaim": [{"label": "C0", "charge": .1}, {"label": "NNA near C0", "charge": -.5}, {"label": "H1", "charge": .2}]}
+    v = views.BasinsView(b)
+    assert v.values == [0.1, 0.2] and v.qtaim.visible_rows()[1]["label1"] == "NNA near C1"  # still in the table
+    assert views.log_labels("", b) == {0: "C1", 1: "H2"}
+
+
+def test_fingerprint_drops_pairs_that_are_not_numbers():
+    v = views.FingerprintView(np.array([1.0, np.nan, 1.1]), np.array([1.0, 1.2, np.inf]))
+    assert v.plot.image.width() > 0
+
+
 def test_critical_points_view():
     log = text("topology.log")
     cps = parse_critical_points(log)

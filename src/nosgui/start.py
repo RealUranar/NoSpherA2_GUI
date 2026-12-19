@@ -3,7 +3,7 @@ import time
 from pathlib import Path
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPainter, QPalette, QPen
-from PySide6.QtWidgets import (QBoxLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+from PySide6.QtWidgets import (QApplication, QBoxLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
 GROUPS = ["Refinement", "Maps and surfaces", "Analysis", "Tools"]
@@ -20,7 +20,7 @@ def _icon(name):
 
 
 def needs(wf):
-    return ", ".join(i["label"] for i in wf.get("inputs", []) if i.get("required"))
+    return ", ".join(i["label"] for i in wf.get("inputs", []) if i.get("required") is True)  # not the conditional ones
 
 
 def ago(t, now=None):
@@ -211,8 +211,10 @@ class StartPage(QWidget):
         self.recent.setSpacing(3)
         self.recent.setSizeAdjustPolicy(QListWidget.AdjustToContents)
         self.recent.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.recent.itemActivated.connect(lambda it: self.recentChosen.emit(it.data(Qt.UserRole)))
         self.recent.itemClicked.connect(lambda it: self.recentChosen.emit(it.data(Qt.UserRole)))
+        # Enter; a double-click's activation would choose the item a second time after its click
+        self.recent.itemActivated.connect(lambda it: QApplication.mouseButtons() == Qt.NoButton
+                                          and self.recentChosen.emit(it.data(Qt.UserRole)))
         side.addWidget(self.recent)
         side.addSpacing(8)
         for text, sig in (("All options (expert)", self.expertRequested), ("Getting started guide", self.guideRequested)):

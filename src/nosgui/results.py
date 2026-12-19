@@ -8,19 +8,48 @@ from pathlib import Path
 import numpy as np
 
 
+LOG_TAIL = 4 << 20  # bytes of a log that are parsed: its tables and its error are at the end
+
+
+def read_text(path) -> str:
+    """UTF-8, or Latin-1 when that fails (an older CIF or a file written on Windows): never an encoding error."""
+    b = Path(path).read_bytes()
+    try:
+        return b.decode("utf-8")
+    except UnicodeDecodeError:
+        return b.decode("latin-1")
+
+
+def read_log(path, limit=LOG_TAIL) -> str:
+    """The last `limit` bytes of a log from a line start, newlines as read_text gives them: a 200 MB log of a long
+    run does not freeze the window."""
+    with open(path, "rb") as f:
+        size = f.seek(0, 2)
+        f.seek(max(size - limit, 0))
+        b = f.read()
+    if size > limit:
+        b = b[b.find(b"\n") + 1:]
+    return re.sub(r"\r\n?", "\n", b.decode("utf-8", errors="replace"))
+
+
 def tsc_summary(path) -> dict:
     path = Path(path)
     if path.suffix.lower() == ".tscb":
         # tsc_block.h: int32 header size, header, int32 scatterer payload size, payload, int32 reflection count, rows
+        def read(f, n):
+            b = f.read(n) if n >= 0 else b""
+            if len(b) < n or n < 0:
+                raise ValueError(f"{path.name} is not a complete .tscb file.")
+            return b
         with open(path, "rb") as f:
-            header = f.read(struct.unpack("<i", f.read(4))[0]).decode(errors="replace")
-            n = struct.unpack("<i", f.read(4))[0]
+            header = read(f, struct.unpack("<i", read(f, 4))[0]).decode(errors="replace")
+            n = struct.unpack("<i", read(f, 4))[0]
             if header.startswith("SCATTERER_IDS"):  # n ids of 16 bytes, shown as tsc_block's to_hex_string
-                raw = f.read(16 * n)
+                raw = read(f, 16 * n)
                 scatterers = ["%016x%016x" % struct.unpack_from("<QQ", raw, 16 * i) for i in range(n)]
             else:
-                scatterers = f.read(n).decode(errors="replace").split()
-            reflections = struct.unpack("<i", f.read(4))[0]
+                scatterers = read(f, n).decode(errors="replace").split()
+            reflections = struct.unpack("<i", read(f, 4))[0]
         title = next((l[6:].strip() for l in header.splitlines() if l.startswith("TITLE:")), "")
         return {"scatterers": scatterers, "reflections": reflections, "title": title}
     info, reflections = {}, None
@@ -36,19 +65,29 @@ def tsc_summary(path) -> dict:
 
 
 def read_nbo(path) -> dict:
-    d = json.loads(Path(path).read_text())
+    d = json.loads(read_text(path))
+    if not isinstance(d, dict):
+        raise ValueError(f"{Path(path).name} is not an NBO result (no JSON object).")
     return {"npa": d.get("npa", []), "nbos": d.get("nbos", []), "e2": d.get("e2", []), "nrt": d.get("nrt", {})}
 
 
 def read_face_values(path) -> dict[str, np.ndarray]:
-    with open(path) as f:
-        names = f.readline().lstrip("#").split()
-    data = np.loadtxt(path, comments="#", ndmin=2)
+    lines = read_text(path).splitlines()
+    names = lines[0].lstrip("#").split() if lines and lines[0].startswith("#") else []
+    rows = [l for l in lines[1:] if l.strip() and not l.lstrip().startswith("#")]
+    try:
+        data = np.loadtxt(rows, ndmin=2) if rows else np.zeros((0, 0))
+    except ValueError:
+        data = np.zeros((0, 0))
+    if not names or not data.size or data.shape[1] != len(names):
+        raise ValueError(f"{Path(path).name} is not a complete table (a '#' line of column names, then one number per column).")
     return {n: data[:, i] for i, n in enumerate(names)}
 
 
 def read_fingerprint(path) -> tuple[np.ndarray, np.ndarray]:
     v = read_face_values(path)
+    if "d_i" not in v or "d_e" not in v:
+        raise ValueError(f"{Path(path).name} has no d_i and d_e columns.")
     return v["d_i"], v["d_e"]
 
 
@@ -67,6 +106,8 @@ def parse_progress(tail: str) -> tuple[str, float] | None:
         title = _TITLE.match(line)
         if title:
             width = len(title.group(1)) - 1
+            if width <= 0:
+                return None
             return title.group(1).strip(), min(1.0, (len(bar.group(1)) - 1) / width)
     return None
 
@@ -95,19 +136,22 @@ def parse_critical_points(log: str) -> list[dict]:
     # topology::report_topology: "#  (3,-1) bond  seed  x y z  rho  lap(rho)  |grad|  it  near  d(near)"
     row = re.compile(r"^\s*\d+\s+\(3,[+-][13]\)\s+(\w+)\s+\w+" + r"\s+(\S+)" * 9 + r"\s*$")
     for line in log.splitlines():
-        m = row.match(line)
-        if m:
-            x, y, z, rho, lap = map(float, m.group(2, 3, 4, 5, 6))
+        m = "(3," in line and row.match(line)
+        if not m:
+            continue
+        try:
+            x, y, z, rho, lap, d = map(float, m.group(2, 3, 4, 5, 6, 10))
             near = None if m.group(9) == "-" else int(re.sub(r"\D", "", m.group(9))) - 1  # labelled from 1 here
-            cps.append({"kind": _KINDS[m.group(1)], "xyz": [x, y, z], "rho": rho, "laplacian": lap,
-                        "atoms": [near] if m.group(1) == "attractor" and float(m.group(10)) < 0.5 else [],
-                        "near": near, "d_near": float(m.group(10))})
+        except ValueError:  # a row cut short (cancelled run)
+            continue
+        cps.append({"kind": _KINDS[m.group(1)], "xyz": [x, y, z], "rho": rho, "laplacian": lap,
+                        "atoms": [near] if m.group(1) == "attractor" and d < 0.5 else [], "near": near, "d_near": d})
     if cps:
         return cps
     # eli_analysis: "  CP   8  [bond        ]  converged   H5-C4 bond" then Position / Rho / DelSqRho lines
     block = re.compile(r"^\s*CP\s+\d+\s+\[(\w+)\s*\]\s+\S+\s*(.*)$")
     for line in log.splitlines():
-        m = block.match(line)
+        m = "CP" in line and block.match(line)
         if m:
             what = m.group(2).split()
             atoms = [int(a) for a in re.findall(r"[A-Z][a-z]?(\d+)", what[0])] if what else []  # labelled from 0 here
@@ -116,12 +160,15 @@ def parse_critical_points(log: str) -> list[dict]:
         elif cps:
             key, _, value = line.partition(":")
             key = key.strip()
-            if key == "Position" and cps[-1]["xyz"] is None:
-                cps[-1]["xyz"] = [float(v) for v in value.split()[:3]]
-            elif key == "Rho":
-                cps[-1]["rho"] = float(value)
-            elif key == "DelSqRho":
-                cps[-1]["laplacian"] = float(value)
+            try:  # a value cut short (cancelled run) stays None
+                if key == "Position" and cps[-1]["xyz"] is None and len(value.split()) >= 3:
+                    cps[-1]["xyz"] = [float(v) for v in value.split()[:3]]
+                elif key == "Rho":
+                    cps[-1]["rho"] = float(value)
+                elif key == "DelSqRho":
+                    cps[-1]["laplacian"] = float(value)
+            except ValueError:
+                pass
     return cps
 
 
@@ -132,8 +179,8 @@ def _number(s):
 def _tables(lines):
     """Every "basin  label  <columns>" table as (title line above it, column names, rows); a label may hold spaces."""
     for i, line in enumerate(lines):
-        head = line.split()
-        if head[:2] != ["basin", "label"]:
+        head = "label" in line and line.split()
+        if not head or head[:2] != ["basin", "label"]:
             continue
         cols = head[2:]
         if "sum_B" in cols:  # the LI/DI table, whose third column name has a space
@@ -147,8 +194,12 @@ def _tables(lines):
                     break
                 continue
             row = {"index": int(t[0]), "label": " ".join(t[1:-len(cols)])}
-            row.update((c, _number(v)) for c, v in zip(cols, t[-len(cols):]))
-            rows.append(row)
+            try:
+                row.update((c, _number(v)) for c, v in zip(cols, t[-len(cols):]))
+            except ValueError:  # a row cut short (cancelled run)
+                continue
+            if len(t) > len(cols) + 1:
+                rows.append(row)
         yield title, cols, rows
 
 

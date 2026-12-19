@@ -1,10 +1,11 @@
 """Molecular geometry for the 3D view. Contract in docs/design.md."""
-import json, re, subprocess, sys, tempfile
+import json, re, subprocess, tempfile
 from dataclasses import dataclass
 from pathlib import Path
 import numpy as np
 
 from nosgui.cube import ANGSTROM, read_cube
+from nosgui.results import read_text
 
 # Jmol colours, Cordero 2008 covalent radii (sp3 C, low-spin Mn/Fe/Co); Cordero ends at Cm, Bk-Lr reuse 1.69
 _TABLE = """
@@ -78,14 +79,14 @@ def _z(symbol):
 
 
 def _xyz(path):
-    lines = path.read_text().splitlines()
+    lines = read_text(path).splitlines()
     rows = [l.split()[:4] for l in lines[2 : 2 + int(lines[0])]]
     z = [int(r[0]) if r[0].isdigit() else _z(r[0]) for r in rows]
     return z, np.array([r[1:] for r in rows], float) * ANGSTROM, None
 
 
 def _molden(path):
-    lines = path.read_text().splitlines()
+    lines = read_text(path).splitlines()
     i = next(i for i, l in enumerate(lines) if l.strip().lower().startswith("[atoms]"))
     unit = 1.0 if "au" in lines[i].lower().split() else ANGSTROM
     rows = []
@@ -98,7 +99,7 @@ def _molden(path):
 
 
 def _fchk(path):
-    lines = path.read_text().splitlines()
+    lines = read_text(path).splitlines()
 
     def block(name, dtype):
         i = next(i for i, l in enumerate(lines) if l.startswith(name))
@@ -114,7 +115,7 @@ def _fchk(path):
 
 def _wfn(path):
     z, xyz = [], []
-    for l in path.read_text().splitlines():
+    for l in read_text(path).splitlines():
         if "(CENTRE" in l:
             head, rest = l.split(")", 1)
             xyz.append(re.findall(r"-?\d+\.\d+", rest.split("CHARGE")[0]))
@@ -124,16 +125,12 @@ def _wfn(path):
 
 
 def _wfx(path):
-    t = path.read_text()
+    t = read_text(path)
 
     def block(tag):
         return re.search(rf"<{tag}>(.*?)</{tag}>", t, re.S)[1].split()
 
     return np.array(block("Atomic Numbers"), int), np.array(block("Nuclear Cartesian Coordinates"), float).reshape(-1, 3), None
-
-
-def _cif_number(v):
-    return float(v.split("(")[0])
 
 
 def cell_matrix(a, b, c, alpha, beta, gamma):
@@ -145,43 +142,9 @@ def cell_matrix(a, b, c, alpha, beta, gamma):
 
 
 def _cif(path):
-    tokens, text = [], False
-    for l in path.read_text().splitlines():
-        if l.startswith(";"):
-            text = not text
-            tokens += [] if text else ["?"]  # a multi-line text field is one value we never need
-            continue
-        if not text:
-            tokens += re.findall(r"'[^']*'(?=\s|$)|\"[^\"]*\"|\S+", l.split(" #")[0] if not l.startswith("#") else "")
-    items, loop = {}, None
-    i = 0
-    while i < len(tokens):
-        t = tokens[i]
-        if t.lower() == "loop_":
-            tags = []
-            i += 1
-            while i < len(tokens) and tokens[i].startswith("_"):
-                tags.append(tokens[i].lower())
-                i += 1
-            vals = []
-            while i < len(tokens) and not tokens[i].startswith("_") and tokens[i].lower() not in ("loop_",) and not tokens[i].lower().startswith("data_"):
-                vals.append(tokens[i])
-                i += 1
-            if "_atom_site_fract_x" in tags:
-                loop = {tag: vals[k :: len(tags)] for k, tag in enumerate(tags)}
-            continue
-        if t.startswith("_") and i + 1 < len(tokens):
-            items[t.lower()] = tokens[i + 1]
-            i += 2
-            continue
-        i += 1
-    if loop is None:
-        raise ValueError(f"{path.name} has no atom list with fractional coordinates.")
-    cell = cell_matrix(*(_cif_number(items[f"_cell_{k}"]) for k in
-                         ("length_a", "length_b", "length_c", "angle_alpha", "angle_beta", "angle_gamma"))) * ANGSTROM
-    frac = np.array([[_cif_number(v) for v in loop[f"_atom_site_fract_{k}"]] for k in "xyz"]).T
-    names = loop.get("_atom_site_type_symbol", loop.get("_atom_site_label"))
-    return [_z(n.strip("'\"")) for n in names], frac @ cell, cell
+    from nosgui.crystal import read_crystal  # late: crystal builds on this module; one CIF reader for both
+    c = read_crystal(path)
+    return c.z, c.frac @ c.cell, c.cell
 
 
 def _cube(path):
@@ -206,12 +169,10 @@ def gbw_structure(path, dll):
     path = Path(path).resolve()
     key = (path, path.stat().st_mtime)
     if key not in _GBW:
-        exe = Path(sys.executable)
-        if exe.name.lower() == "pythonw.exe":  # as in runner.py: the worker needs a real stdout
-            exe = exe.with_name("python.exe")
+        from nosgui.worker import command
         with tempfile.TemporaryDirectory() as d:
             job = json.dumps({"dll": str(Path(dll).resolve()), "cwd": d, "argv": ["-wfn", str(path), "-gbw2wfn"]})
-            r = subprocess.run([str(exe), "-m", "nosgui.worker"], input=job, text=True, capture_output=True,
+            r = subprocess.run(command(), input=job, text=True, capture_output=True, cwd=d,
                                timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             out = Path(d) / "converted.wfx"
             if r.returncode != 0 or not out.exists():

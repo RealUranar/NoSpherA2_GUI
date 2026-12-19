@@ -11,6 +11,7 @@ def split_reps(text):
     Returns a list of argument lists; [[]] for empty text."""
     lex = shlex.shlex(text.replace("\\", "\\\\"), posix=True, punctuation_chars=";")
     lex.whitespace_split = True
+    lex.commenters = ""  # nothing on a NoSpherA2 command line is a comment; D:\run#2 is a path
     try:
         tokens = list(lex)
     except ValueError:  # unbalanced quote while typing
@@ -29,7 +30,8 @@ def split_args(text):
 
 
 def build_argv(chosen, extra=""):
-    """chosen: {flag: value text}, in any order. A ';' in the value repeats the flag (-MO 3;5).
+    """chosen: {flag: value text or list of arguments}, in any order. Text is split shell-style and a ';' in it
+    repeats the flag (-MO 3;5); a list (paths from pickers) is taken as it is, never split.
     The parser stops at a one-shot flag (Troubleshooting.md "flag order matters"), and the NBO
     parents are one-shot flags that read their -nbo_*/-nrt* sub-options from the tokens after them.
     -eli_analysis/-qtaim/-fba reset -resolution/-radius written before them.
@@ -40,7 +42,8 @@ def build_argv(chosen, extra=""):
             continue
         group = shots if f["one_shot"] else subs if f["nbo_sub"] else grid if f["sets_grid"] else \
             mtc if f["flag"].startswith("-mtc_") else head
-        for rep in split_reps(chosen[f["flag"]]):
+        v = chosen[f["flag"]]
+        for rep in split_reps(v) if isinstance(v, str) else [v]:
             group += [f["flag"], *rep]
     return grid + head + mtc + split_args(extra) + shots + subs
 
@@ -130,7 +133,7 @@ class FlagForm(QtWidgets.QWidget):
     def _pick(self, edit, box):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self)
         if path:
-            path = f'"{path}"' if " " in path else path
+            path = f'"{path}"' if re.search(r"[\s;']", path) else path
             edit.setText((edit.text() + " " + path).strip())
             box.setChecked(True)
             self.changed.emit()

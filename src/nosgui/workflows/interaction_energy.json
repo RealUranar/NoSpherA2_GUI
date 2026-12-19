@@ -61,7 +61,7 @@
        {"value": "b88", "label": "B88", "flags": {"-repulsion_exchange": "b88"}},
        {"value": "r2scan", "label": "r2SCAN", "flags": {"-repulsion_exchange": "r2scan"}}
      ]},
-    {"key": "k", "label": "Overlap constant", "type": "float", "default": 0.1, "min": 0.001, "max": 100.0, "step": 0.05, "decimals": 3,
+    {"key": "k", "label": "Overlap constant", "type": "float", "default": 0.1, "min": 0.001, "max": 100.0, "step": 0.05, "decimals": 3, "unit": "Eh per e²/bohr³",
      "advanced": true, "show_if": {"repulsion": "overlap"},
      "help": "Repulsion in Hartree = this constant times the overlap integral of the two densities (in e²/bohr³). 0.1 is the value of NoSpherA2's own example; fit it to reference dimer energies for serious work."}
   ],

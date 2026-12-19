@@ -55,7 +55,7 @@
      "help": "The other end of the line."},
     {"key": "npoints", "label": "Points on the line", "type": "int", "default": 1000, "min": 10, "max": 100000, "show_if": {"task": "line"},
      "help": "How many points the line is sampled at. 1000 gives smooth curves."},
-    {"key": "padding", "label": "Extend beyond the atoms by", "type": "float", "default": 2.0, "min": 0.0, "max": 10.0, "step": 0.5, "unit": "Å",
+    {"key": "padding", "label": "Line continues past each atom by", "type": "float", "default": 2.0, "min": 0.0, "max": 10.0, "step": 0.5, "unit": "Å",
      "show_if": {"task": "line"},
      "help": "How far the line continues past each of the two atoms, to see the density die away."},
     {"key": "aux", "label": "Fitting basis", "type": "choice", "default": "combo", "emit_default": true, "advanced": true, "show_if": {"task": "line"},

@@ -6,8 +6,20 @@ and a crash inside an OpenMP region cannot be caught."""
 import ctypes, json, os, sys
 
 
+def command():
+    """The worker's command line. -I: neither the job folder (the cwd) nor PYTHON* variables can put modules on
+    sys.path, so a json.py lying in a data folder is never imported; nosgui comes from site-packages (or the
+    editable install's .pth there)."""
+    exe = os.path.abspath(sys.executable)
+    if os.path.basename(exe).lower() == "pythonw.exe":  # the worker needs real stdout for NoSpherA2's errors
+        exe = os.path.join(os.path.dirname(exe), "python.exe")
+    return [exe, "-I", "-m", "nosgui.worker"]
+
+
 def main():
     job = json.load(sys.stdin)
+    if not os.path.isfile(job["dll"]):
+        sys.exit(f"NoSpherA2 library not found: {job['dll']}")
     if os.name == "nt":
         os.add_dll_directory(os.path.dirname(os.path.abspath(job["dll"])))  # tbb12.dll, libiomp5md.dll
     os.chdir(job["cwd"])

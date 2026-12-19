@@ -1,4 +1,5 @@
 import itertools, math
+from pathlib import Path
 from collections import Counter
 
 import numpy as np
@@ -21,7 +22,8 @@ def formula(s, origin=None, mol=None):
 
 
 def cifs():
-    return [p for p in sorted(T.rglob("*.cif")) if X.cif_blocks(p) and any("_atom_site_fract_x" in b for _, b in X.cif_blocks(p))]
+    # files with a data_ block (O.cif and Zn.cif have none, and operations with unquoted spaces: refused)
+    return [p for p in sorted(T.rglob("*.cif")) if any(n and "_atom_site_fract_x" in b for n, b in X.cif_blocks(p))]
 
 
 def test_parse_symop():
@@ -145,8 +147,8 @@ def test_hbonds_reproduce_cif_table():
 def test_molecules_per_cell_equal_Z(path, part):
     c = X.read_crystal(path)
     s, o = X.unit_cell(c, part=part)
-    assert o.mol.max() + 1 == c.formula_z
-    assert len(s.z) == c.formula_z * len(X.complete_molecules(c, part)[0].z)
+    n = len(X.complete_molecules(c, part)[0].z)  # the copper dimer (wfn_reading) lies on an inversion centre: Z/2 molecules
+    assert len(s.z) == c.formula_z * len(X.asymmetric_unit(c, part)[0].z) and (o.mol.max() + 1) * n == len(s.z)
     f = X.fractional(c, [s.xyz[o.mol == m].mean(0) for m in range(o.mol.max() + 1)])
     assert ((f > -1e-6) & (f < 1)).all()
 
@@ -297,6 +299,44 @@ def test_special_positions_nacl(tmp_path):
     assert c.uiso[0] == pytest.approx(1.2 / (8 * np.pi ** 2)) and c.uiso_su[0] == pytest.approx(0.1 / (8 * np.pi ** 2))
     s, o = X.complete_molecules(c)  # an ionic network: growth must stop, every site once per lattice class
     assert len(s.z) <= 8
+
+
+def _closest(s):
+    x, best = s.xyz / ANGSTROM, np.inf
+    for i in range(0, len(x), 256):
+        d = np.linalg.norm(x[i:i + 256, None] - x[None], axis=-1)
+        d[np.arange(len(d)), np.arange(i, i + len(d))] = np.inf
+        best = min(best, d.min()) if d.size else best
+    return best
+
+
+EXAMPLES = sorted((Path(X.__file__).parent / "examples").rglob("*.cif"))
+
+
+@pytest.mark.parametrize("path", [*EXAMPLES, *(cifs() if T.is_dir() else [])], ids=lambda p: f"{p.parent.name}/{p.name}")
+def test_no_builder_puts_two_atoms_on_one_site(path):
+    try:
+        c = X.read_crystal(path)
+    except ValueError:
+        pytest.skip("not a crystal")
+    builders = {"asu": lambda p: X.asymmetric_unit(c, p), "molecules": lambda p: X.complete_molecules(c, p),
+                "cell": lambda p: X.unit_cell(c, part=p), "cell atoms": lambda p: X.unit_cell(c, False, p),
+                "packing": lambda p: X.packing(c, (-0.5, 1.5), 1, 1, part=p), "cluster": lambda p: X.cluster(c, 4.0, part=p)}
+    for part in X.parts(c) or [None]:  # disorder parts overlap each other by design
+        for name, build in builders.items():
+            if len(c.z) > 300 and name in ("cluster", "packing"):
+                continue  # proteins: seconds each; the cell covers the same code
+            s, o = build(part)
+            assert _closest(s) > 0.3, f"{name}, part {part}: two atoms closer than 0.3 Å"
+
+
+def test_special_positions_nacl_cell_and_cluster_have_each_site_once(tmp_path):
+    p = tmp_path / "nacl.cif"
+    p.write_text(NACL.format(ops=_fm3m()))
+    c = X.read_crystal(p)
+    s, o = X.unit_cell(c)
+    assert Counter(s.symbols) == {"Na": 4, "Cl": 4} and _closest(s) > 2.5
+    assert _closest(X.cluster(c, 5.0)[0]) > 2.5
 
 
 def test_p1_fallback_and_beta(tmp_path):

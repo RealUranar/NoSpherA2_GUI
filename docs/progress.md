@@ -6,7 +6,9 @@ This file is what a restarted session reads first. Newest entries at the bottom 
 ## State
 - Branch `guided-app` in `D:\Claude_NoSpherA2_GUI`; nothing pushed.
 - NoSpherA2 master `1fa19ac` cloned at `.nosphera2/` (gitignored). CI binaries of that commit in `.nos-bin/{win,linux,macos}`.
-- Check-in cron job `5a8741b3` fires at :07/:27/:47 while the session is idle. Delete it at 11:00.
+- Check-ins: the 20-minute job was removed at 03:05 to save usage (meter 85 %); a one-shot `ba911e85` fires at
+  06:04 after the window reset and must re-create a recurring one (delete it at 11:00).
+- Meter 03:02: 5-hour 85 %, weekly 75 %, Fable 70 %. Nothing new is launched before 06:00 except small fixes.
 
 ## Waves
 | Wave | Started | Agents (model: files) | Status |
@@ -132,6 +134,21 @@ Then, in this window (about 12 points left after these two): fix agent for revie
 through the real window + design review; fixes. Stop launching at about 93 % and wait for the 06:00 reset.
 After 06:00: second review round, final zips (3 targets) + test_bundle, presets, more viewer polish (Display tab is
 long; axis labels small; labels overlap ellipsoids), results.classify public, NoSpherA2 JSON patch if time.
+
+## 03:05
+Committed: docs/review-1.md (e1bf463), tours + help + user guide (786c741).
+Running: fix agent for review-1 (runner, worker, forms, workflow, crystal, structure, results, views, texts).
+UX bugs found by the guide writer, to route after the fix agent (main.py, app_*.py, viewer, start.py):
+1. Earlier results stay drawn over a new structure: untick/hide other structures' outputs when the structure changes.
+2. Critical points hide inside ball-and-stick atoms; legend tiny and pale: larger points or switch atoms to wireframe.
+3. Results tab has three nested tab bars: flatten.
+4. After a run the isovalue lives under Display while Task stays open: add an "Adjust look" button in step 4.
+5. Step 3 still says "Ready to run." after a finished run.
+6. Start cards clip text when the panel narrows; the Project tree truncates job names.
+7. Inline code loses its monospace font in the guide shown in the Help pane.
+8. Display tab is long (selected-result controls below the fold); a/b/c axis labels small; labels overlap ellipsoids;
+   the non-positive-definite banner appears at every load.
+9. results.classify should be public (main uses the private name).
 
 ## Skipped or blocked
 (none yet)

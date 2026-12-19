@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QTableView, QTabWidget, QVBoxLayout, QWidget)
 
 from .cube import ANGSTROM
-from .results import (error_summary, parse_basins, parse_critical_points, read_face_values, read_fingerprint, read_nbo,
+from .results import (error_summary, parse_basins, parse_critical_points, read_face_values, read_fingerprint, read_log, read_nbo,
                       tsc_summary)
 
 BOHR3 = ANGSTROM ** 3  # bohr³ per Å³
@@ -72,6 +72,11 @@ def _plus_one(text):
 def _atoms(text, base=1):
     """0-based atom indices named in a label such as "C2-H3 bond" or "( O 1- O 2)"."""
     return list(dict.fromkeys(int(n) - base for n in re.findall(r"\b[A-Z][a-z]? ?(\d+)\b", text)))
+
+
+def _nuclear(rows):
+    """QTAIM basin rows that belong to an atom; a non-nuclear attractor ("NNA near C3") is no atom."""
+    return [r for r in rows if re.fullmatch(r"[A-Z][a-z]?\d+", r["label"])]
 
 
 def _tidy(nbo_name):  # "BD ( 1) C 2- H 3" -> "BD (1) C2-H3"
@@ -465,7 +470,7 @@ class BasinsView(QTabWidget):
             self.qtaim.set_bars("charge", signed=True)
             self.qtaim.rowsSelected.connect(self._picked)
             self.colour = QCheckBox("Colour atoms by QTAIM charge")
-            self.values = [r["charge"] for r in sorted(q, key=lambda r: _atoms(r["label"], 0)[0])]
+            self.values = [r["charge"] for r in sorted(_nuclear(q), key=lambda r: _atoms(r["label"], 0)[0])]
             self.colour.toggled.connect(lambda on: self.colourAtomsRequested.emit(
                 self.values if on else None, "QTAIM charge / e" if on else ""))
             row = QHBoxLayout()
@@ -565,7 +570,10 @@ def colour_map(t):
 
 
 def fingerprint_histogram(di, de, lo=0.4, hi=3.0, step=0.01):
-    """Counts on a square d_i x d_e grid of step Å; the window grows (in 0.2 Å steps) to hold every point."""
+    """Counts on a square d_i x d_e grid of step Å; the window grows (in 0.2 Å steps) to hold every point.
+    Pairs that are not finite numbers are left out."""
+    ok = np.isfinite(di) & np.isfinite(de)
+    di, de = di[ok], de[ok]
     if len(di):
         lo = min(lo, math.floor(min(di.min(), de.min()) / 0.2) * 0.2)
         hi = max(hi, math.ceil(max(di.max(), de.max()) / 0.2) * 0.2)
@@ -877,7 +885,7 @@ class ResultTabs(QTabWidget):
 def log_labels(log, basins=None):
     """0-based atom -> "C2" from the QTAIM basin labels (counted from 0) or the -topology table (counted from 1)."""
     if basins and basins.get("qtaim"):
-        return {_atoms(r["label"], 0)[0]: _plus_one(r["label"]) for r in basins["qtaim"]}
+        return {_atoms(r["label"], 0)[0]: _plus_one(r["label"]) for r in _nuclear(basins["qtaim"])}
     return {int(n) - 1: e + n for e, n in re.findall(r"attractor .*\s([A-Z][a-z]?)(\d+)\s+[\d.]+\s*$", log, re.M)}
 
 
@@ -896,7 +904,7 @@ def view_for(output: dict) -> QWidget | None:
     if kind == "tsc":
         return TscView(path)
     if kind == "log":
-        log = path.read_text(errors="replace")
+        log = read_log(path)
         cps, basins = parse_critical_points(log), parse_basins(log)
         if not cps and not basins["qtaim"] and not basins["eli"]:
             return None

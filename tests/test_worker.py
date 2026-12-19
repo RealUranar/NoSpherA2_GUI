@@ -6,9 +6,10 @@ REPO = Path(os.environ.get("NOS_REPO", Path(__file__).resolve().parents[1] / ".n
 DLL = Path(os.environ.get("NOS_DLL", REPO.parent / ".nos-bin" / ("win/NoSpherA2.dll" if os.name == "nt" else "linux/libNoSpherA2.so")))
 
 
-def run_worker(cwd, argv):
-    job = json.dumps({"dll": str(DLL), "cwd": str(cwd), "argv": argv})
-    return subprocess.run([sys.executable, "-m", "nosgui.worker"], input=job, text=True, capture_output=True, timeout=600)
+def run_worker(cwd, argv, dll=DLL):
+    from nosgui.worker import command
+    job = json.dumps({"dll": str(dll), "cwd": str(cwd), "argv": argv})
+    return subprocess.run(command(), input=job, text=True, capture_output=True, timeout=600, cwd=cwd)
 
 
 @pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
@@ -34,7 +35,7 @@ def test_missing_instruction_set_is_one_clear_line(monkeypatch, capsys):
     monkeypatch.setattr(ctypes, "CDLL", lambda path: fake)
     monkeypatch.setattr(worker.os, "add_dll_directory", lambda d: None, raising=False)
     monkeypatch.setattr(worker.os, "chdir", lambda d: None)
-    monkeypatch.setattr(sys, "stdin", io.StringIO('{"dll": "x", "cwd": ".", "argv": []}'))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"dll": __file__, "cwd": ".", "argv": []})))
     with pytest.raises(SystemExit) as e:
         worker.main()
     assert "instruction set" in str(e.value.code)
@@ -52,3 +53,49 @@ def test_out_without_a_name_is_refused_before_starting(tmp_path):
     app = QtCore.QCoreApplication.instance() or QtCore.QCoreApplication([])
     with pytest.raises(ValueError):
         Runner().start(DLL, tmp_path, ["-wfn", "a.gbw", "-out"])
+
+
+PLANTED = ("json", "ctypes", "os", "nosgui")
+
+
+def plant(folder):
+    """Modules the worker imports, planted in a data folder; each leaves a marker file when imported."""
+    for m in PLANTED:
+        mark = (folder / f"{m}.imported").as_posix()
+        code = f"open({mark!r}, 'w').close()\nraise SystemExit(3)\n"
+        if m == "nosgui":
+            (folder / m).mkdir()
+            (folder / m / "__init__.py").write_text(code)
+        else:
+            (folder / f"{m}.py").write_text(code)
+    return [folder / f"{m}.imported" for m in PLANTED]
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+def test_modules_in_the_job_folder_are_never_imported(tmp_path, monkeypatch):
+    shutil.copy(REPO / "tests/epoxide_gbw/epoxide.gbw", tmp_path)
+    marks = plant(tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))  # -I ignores it too
+    r = run_worker(tmp_path, ["-wfn", "epoxide.gbw", "-rho", "-resolution", "0.5"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not any(m.exists() for m in marks) and (tmp_path / "epoxide_rho.cube").exists()
+
+
+BUNDLED = Path(__file__).resolve().parents[1] / "dist/nosgui-windows-x86_64/python/python.exe"
+
+
+@pytest.mark.parametrize("exe", [sys.executable, BUNDLED], ids=["source-checkout", "bundled"])
+def test_worker_imports_under_isolated_mode(exe, tmp_path):
+    """-I keeps nosgui importable from the editable install (uv run) and from the bundle's site-packages."""
+    if not Path(exe).exists():
+        pytest.skip(f"no {exe}")
+    marks = plant(tmp_path)
+    r = subprocess.run([str(exe), "-I", "-c", "import nosgui.worker, json, ctypes, os; print(nosgui.worker.__file__)"],
+                       cwd=tmp_path, capture_output=True, text=True, timeout=60, env={**os.environ, "PYTHONPATH": str(tmp_path)})
+    assert r.returncode == 0, r.stderr
+    assert not any(m.exists() for m in marks) and Path(r.stdout.strip()).parent.name == "nosgui"
+
+
+def test_missing_library_is_one_plain_line(tmp_path):
+    r = run_worker(tmp_path, ["-wfn", "a.gbw"], dll=tmp_path / "nope" / "NoSpherA2.dll")
+    assert r.returncode == 1 and r.stderr.strip() == f"NoSpherA2 library not found: {tmp_path / 'nope' / 'NoSpherA2.dll'}"

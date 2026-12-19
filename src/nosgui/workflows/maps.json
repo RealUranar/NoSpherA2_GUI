@@ -23,15 +23,15 @@
      "items": [
        {"value": "rho", "label": "Electron density", "flags": {"-rho": ""}, "help": "Where the electrons are; the basic picture of the molecule."},
        {"value": "lap", "label": "Laplacian of the density", "flags": {"-lap": ""}, "help": "Negative where charge is concentrated: bonds and lone pairs show up as lobes."},
-       {"value": "eli", "label": "ELI-D (electron localizability)", "flags": {"-eli": ""}, "help": "Maxima mark cores, bonds and lone pairs; the basis of the ELI-D basins."},
-       {"value": "elf", "label": "ELF (electron localization function)", "flags": {"-elf": ""}, "help": "Between 0 and 1; high where electron pairs are localised."},
+       {"value": "eli", "label": "ELI-D (electron localisability)", "flags": {"-eli": ""}, "help": "Maxima mark cores, bonds and lone pairs; the basis of the ELI-D basins."},
+       {"value": "elf", "label": "ELF (electron localisation function)", "flags": {"-elf": ""}, "help": "Between 0 and 1; high where electron pairs are localised."},
        {"value": "esp", "label": "Electrostatic potential", "flags": {"-esp": ""}, "help": "Where a positive charge would be attracted (negative) or repelled (positive). Slower than the others."},
        {"value": "def", "label": "Deformation density", "flags": {"-def": ""}, "help": "Molecule minus spherical free atoms: what bonding moved."},
        {"value": "rdg", "label": "Reduced density gradient (NCI)", "flags": {"-rdg": ""}, "help": "Shows weak interactions such as hydrogen bonds; comes with a signed density to colour it."}
      ]},
-    {"key": "mo", "label": "Molecular orbitals", "type": "repeat", "flag": "-MO", "match": "\\d+|all",
+    {"key": "mo", "label": "Orbital numbers (HOMO = N/2 for N electrons)", "type": "repeat", "flag": "-MO", "base": 0, "match": "[1-9]\\d*|all",
      "placeholder": "e.g. 11 12, or all",
-     "help": "Orbital numbers, counted from 0 in energy order. For a closed shell with N electrons the HOMO is N/2 - 1 and the LUMO N/2. 'all' writes every orbital, which can be many files."},
+     "help": "Orbitals counted from 1 in energy order: for a closed shell with N electrons the HOMO is N/2 and the LUMO N/2 + 1. 'all' writes every orbital, which can be many files."},
     {"key": "res", "label": "Grid spacing", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.01, "max": 1.0, "step": 0.05, "unit": "Å",
      "help": "Distance between grid points. 0.1 Å gives smooth pictures; 0.2-0.5 Å is quick for a first look. Halving it makes the files 8 times larger."},
     {"key": "radius", "label": "Margin around the molecule", "type": "float", "flag": "-radius", "default": 2.0, "min": 0.5, "max": 30.0, "step": 0.5, "unit": "Å",
@@ -42,7 +42,7 @@
        {"value": "cube", "label": "Text (.cube)"},
        {"value": "cubeb", "label": "Binary (.cubeb)", "flags": {"-cubeb": ""}}
      ]},
-    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+    {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
      "min_text": "All",
      "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
   ],

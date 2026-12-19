@@ -7,6 +7,7 @@ import pytest
 from PySide6 import QtWidgets
 from test_worker import DLL, REPO, run_worker
 from nosgui import workflow as W
+from test_workflow import flat
 
 IDS = ["tsc_dmin", "tsc_disorder", "tsc_rifit", "tsc_salted", "tsc_tools"]
 DEFS = {i: W.validate(json.loads((W.WORKFLOWS / f"{i}.json").read_text(encoding="utf-8")), f"{i}.json") for i in IDS}
@@ -48,6 +49,8 @@ def test_fragments_put_mult_charge_ecp_after_the_whole_list(tmp_path):
     a = p.argv()
     assert a[a.index("-mtc"):] == ["-mtc", "ZP2_part1.gbw", "0.1", "ZP2_part2.gbw", "0.2",
                                    "-mtc_mult", "1", "1", "-mtc_charge", "0", "0", "-mtc_ECP", "0", "0"]
+    p.set_option("frag", [{**r, "charge": c} for r, c in zip(p.values["frag"], ("-1", "2"))])
+    assert p.problems() == [] and p.argv()[-6:-3] == ["-mtc_charge", "n1", "2"]  # a '-' would end the list
     p.set_option("mode", "own_cif")
     assert "-mtc" not in p.argv()
     p.set_option("frag", [])
@@ -71,15 +74,27 @@ def test_tables_labels_and_merge_order(tmp_path):
     assert a == ["-old_tsc", "-merge", "fixture.tscb", "fixture.tscb"]  # -old_tsc must come before the one-shot
 
 
+def test_table_tools_refuse_what_would_do_nothing_or_the_wrong_thing(tmp_path):
+    p = panel("tsc_tools", tmp_path, task="labels")
+    assert any("CIF" in s for s in p.problems()), p.argv()  # without it NoSpherA2 prints the help and exits 0
+    p = panel("tsc_tools", tmp_path / "b", task="to_binary")  # the example table is already binary
+    assert any("needs a .tsc file" in s for s in p.problems()), p.argv()
+    p.set_input("table", tmp_path / "b/tsc_tables/fixture.tsc")
+    p.set_option("task", "to_text")
+    assert any("needs a .tscb file" in s for s in p.problems()), p.argv()
+    p = panel("tsc_tools", tmp_path / "c", task="merge")
+    assert "Choose the second table to merge." in p.problems(), p.argv()
+
+
 # ---- non-default settings through the library ------------------------------------------------
 
 CASES = [
-    ("tsc_dmin", {"partition": "tfvc", "acc": "0", "box": "-3 3 -3 3 -3 3", "table": "tscb"}, {}),
-    ("tsc_dmin", {"partition": "becke", "acc": "0", "mult": 1, "cpus": 2, "dmin": 2.0}, {}),
+    ("tsc_dmin", {"partition": "tfvc", "acc": "1", "box": "-3 3 -3 3 -3 3", "table": "tscb"}, {}),
+    ("tsc_dmin", {"partition": "becke", "acc": "1", "mult": 1, "cpus": 2, "dmin": 2.0}, {}),
     ("tsc_disorder", {"frag": [{"wfn": "ZP2_part1.gbw", "parts": "0,1", "mult": "1", "charge": "0", "ecp": "0"},
                                {"wfn": "ZP2_part2.gbw", "parts": "0,2", "mult": "1", "charge": "0", "ecp": "0"}],
-                      "acc": "0", "table": "tsc", "partition": "becke", "dmin": 1.2}, {}),
-    ("tsc_disorder", {"mode": "own_cif", "acc": "0", "dmin": 1.2,
+                      "acc": "1", "table": "tsc", "partition": "becke", "dmin": 1.2}, {}),
+    ("tsc_disorder", {"mode": "own_cif", "acc": "1", "dmin": 1.2,
                       "cfrag": [{"wfn": "ZP2_part1.gbw", "cif": "ZP2.cif", "parts": "0.1", "mult": "1", "charge": "0", "ecp": "0"},
                                 {"wfn": "ZP2_part2.gbw", "cif": "ZP2.cif", "parts": "0.2", "mult": "1", "charge": "0", "ecp": "0"}]},
      {"cif": ""}),
@@ -127,7 +142,7 @@ def test_salted_asks_for_what_the_chosen_source_needs(tmp_path):
     p = panel("tsc_salted", tmp_path, source="folder")
     assert p.problems() == ["Choose the folder of SALTED models."] and "-coef" not in p.argv()
     p.set_input("model_dir", str(p.cwd()))
-    assert p.problems() == [] and p.chosen()["-SALTED"] == "."
+    assert p.problems() == [] and flat(p.chosen())["-SALTED"] == "."
     p.set_option("source", "model")
     assert p.problems() == ["Choose the SALTED model (.salted)."]
 

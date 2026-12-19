@@ -38,7 +38,7 @@
      "help": "Only for input files that carry no basis set, such as .ffn: the basis set file in NoSpherA2's format (e.g. a file called def2-TZVP). Leave it empty for .gbw, .fchk and .molden."},
     {"key": "mos1", "label": "Orbitals of the first fragment", "type": "repeat", "flag": "-cmos1", "match": "[1-9]\\d*", "required": true,
      "show_if": {"make": "combine"}, "placeholder": "e.g. 12 13",
-     "help": "Orbital numbers, counted from 1 in energy order: for a closed shell with N electrons the HOMO is N/2 and the LUMO N/2 + 1. Every orbital here is combined with every orbital below, two cubes per pair."},
+     "help": "Orbitals counted from 1 in energy order: for a closed shell with N electrons the HOMO is N/2 and the LUMO N/2 + 1. Every orbital here is combined with every orbital below, two cubes per pair."},
     {"key": "mos2", "label": "Orbitals of the second fragment", "type": "repeat", "flag": "-cmos2", "match": "[1-9]\\d*", "required": true,
      "show_if": {"make": "combine"}, "placeholder": "e.g. 8",
      "help": "Orbital numbers of the second fragment, counted from 1 like those above."},

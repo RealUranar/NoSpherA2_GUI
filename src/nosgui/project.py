@@ -42,10 +42,16 @@ def job_env():
 
 def example_root(folder, data_dir):
     """A writable copy of a bundled example under data_dir/examples, made on first use (NoSpherA2 writes next to
-    the wavefunction, and an installed package may be read-only). Returns the root that holds <folder>."""
+    the wavefunction, and an installed package may be read-only). Returns the root that holds <folder>.
+    A bundled file that changed since (a newer version of the app) or went missing is copied again; results stay."""
     root = Path(data_dir) / "examples"
-    if not (root / folder).is_dir():
-        shutil.copytree(EXAMPLES / folder, root / folder, copy_function=shutil.copyfile)  # copyfile: not the read-only bit
+    for src in (EXAMPLES / folder).rglob("*"):
+        dst = root / folder / src.relative_to(EXAMPLES / folder)
+        s = src.stat()
+        if src.is_file() and (not dst.is_file() or (dst.stat().st_size, dst.stat().st_mtime_ns) != (s.st_size, s.st_mtime_ns)):
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dst)  # copyfile: not the read-only bit
+            os.utime(dst, ns=(s.st_atime_ns, s.st_mtime_ns))  # the stamp the next call compares
     return root
 
 

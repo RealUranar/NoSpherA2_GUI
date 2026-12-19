@@ -78,10 +78,11 @@ as for inputs), `placeholder`.
 | `checks` | list of `items[].value` | each ticked item's `flags` dict. |
 | `file` | path; `ext` | `flag path`, or `{key}` in a template (then no `flag`). Example values are file names in the example folder. |
 | `atoms` | list of 0-based indices; `base` (0 or 1 on the command line), `sep` (default `,`), `max` (most atoms; a new pick then replaces the oldest), `ranges` (`true`: runs of three or more written `2-4`, for flags that read ranges) | `flag 1,5`, or `{key}` in a template. Shown as the structure's labels (`C1, O3`), or 1-based numbers before a structure is loaded; typed as labels, numbers counted from 1, or ranges (`C2-C4`). A "Pick in 3D" button emits `pickRequested(key)`; `add_picked_atom(i)` appends. |
-| `repeat` | list of strings; `match` validates each | the flag once per value: `-MO 3 -MO 5`. |
+| `repeat` | list of strings; `match` validates each; `base` (0 or 1): numbers are typed counted from 1 and written counted from `base` | the flag once per value: `-MO 3 -MO 5`. |
 | `rows` | list of `{column key: value}`; `columns` (below) | columns without `flag` go, row after row, after the option's `flag` (`-mtc a.gbw 0.1 b.gbw 0.2`); a column with its own `flag` collects its cells there (`-mtc_mult 1 1`). |
 
-**Columns of `rows`**: `{key, label, type?, flag?, help?, default?, ...}`. `type` is `text` (default), `int`,
+**Columns of `rows`**: `{key, label, type?, flag?, help?, default?, minus?, ...}` (`minus`: the prefix written for a
+leading minus sign, for flags whose list a `-` would end: `"n"` turns -1 into `n1` for `-mtc_charge`). `type` is `text` (default), `int`,
 `float` (checked as numbers), `file` (`ext`; double-click the cell to browse; example values are file names in
 the example folder), `atoms` (`base`, `sep`, `ranges` as for the option; the value is a list of 0-based indices;
 "Pick in 3D" beside the table adds picked atoms to the selected row) or `choice` (`choices: [{value, label}]`, a

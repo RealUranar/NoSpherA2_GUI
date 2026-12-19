@@ -1,4 +1,4 @@
-import json, os, sys, time
+import json, os, time
 from pathlib import Path
 from PySide6 import QtCore
 
@@ -11,6 +11,35 @@ def log_path(cwd, argv):
     if i + 1 >= len(argv) or argv[i + 1].startswith("-"):
         raise ValueError("-out needs a file name")
     return Path(cwd, argv[i + 1])
+
+
+def folder_problem(cwd, log):
+    """A plain sentence when the job's folder or its log's folder is missing; QProcess cannot start in a missing
+    folder and NoSpherA2 writes no log into one."""
+    if not Path(cwd).is_dir():
+        return f"The working folder {cwd} does not exist (any more)."
+    if log is not None and not log.parent.is_dir():
+        return f"The folder for the log, {log.parent}, does not exist."
+
+
+START_TIMEOUT = 30  # s; a worker still "Starting" after this is given up
+TABLES = ("experimental.tsc", "experimental.tscb")  # NoSpherA2's fixed output names: a second run would overwrite
+
+
+def set_aside(cwd, argv):
+    """Rename the form-factor tables in cwd that the job does not read to experimental_<n>.<ext> (first free n),
+    so that no run silently destroys an earlier result. Returns {original: kept}."""
+    named = {os.path.normcase(os.path.abspath(Path(cwd, a))) for a in argv if not a.startswith("-")}
+    moved = {}
+    for name in TABLES:
+        p = Path(cwd, name)
+        if p.is_file() and os.path.normcase(os.path.abspath(p)) not in named:
+            n = 1
+            while (k := p.with_name(f"{p.stem}_{n}{p.suffix}")).exists():
+                n += 1
+            p.rename(k)
+            moved[p] = k
+    return moved
 
 
 class Runner(QtCore.QObject):
@@ -37,6 +66,7 @@ class Runner(QtCore.QObject):
             self.proc.setProcessEnvironment(e)
         self.proc.readyReadStandardOutput.connect(self._stdout)
         self.proc.finished.connect(self._finished)
+        self.proc.errorOccurred.connect(self._error)
         self.timer = QtCore.QTimer(self, interval=300, timeout=self._poll)
         self.job = None
 
@@ -44,7 +74,9 @@ class Runner(QtCore.QObject):
         return self.proc.state() != QtCore.QProcess.NotRunning
 
     def start(self, dll, cwd, argv, title=""):
-        """Raises ValueError for an -out without a file name, before anything starts."""
+        """Raises ValueError for an -out without a file name, before anything starts. A missing folder or a worker
+        that cannot start ends the job as failed (`finished` comes from the event loop, never from inside start)."""
+        from nosgui.worker import command
         self.log = log_path(cwd, argv)
         if self.log is None:
             self.log = Path(cwd, "NoSpherA2.log")
@@ -53,18 +85,55 @@ class Runner(QtCore.QObject):
                     "ended": None, "code": None, "crashed": None, "outputs": [], "error": None}
         # the previous run's log stays until NoSpherA2 rewrites it; stream only once it has changed
         self.old = self._stamp()
-        self.pos, self.stdout, self.bar = 0, "", None
+        self.pos, self.stdout, self.bar, self.kept = 0, "", None, {}
+        if problem := folder_problem(cwd, self.log):
+            return self._fail(problem)
+        try:
+            self.kept = set_aside(cwd, argv)
+        except OSError as e:
+            return self._fail(f"An earlier form-factor table could not be set aside, so the job was not started: {e}")
         self.proc.setWorkingDirectory(str(cwd))
-        exe = Path(sys.executable)
-        if exe.name.lower() == "pythonw.exe":  # the worker needs real stdout for NoSpherA2's errors
-            exe = exe.with_name("python.exe")
-        self.proc.start(str(exe), ["-m", "nosgui.worker"])
-        self.proc.write(json.dumps({"dll": str(dll), "cwd": str(cwd), "argv": argv}).encode())
-        self.proc.closeWriteChannel()
+        exe, *args = command()
+        self.proc.start(exe, args)
+        if self.proc.state() != QtCore.QProcess.NotRunning:
+            self.proc.write(json.dumps({"dll": str(dll), "cwd": str(cwd), "argv": argv}).encode())
+            self.proc.closeWriteChannel()
         self.timer.start()
 
     def cancel(self):
-        self.proc.kill()
+        if self.running():
+            self.proc.kill()
+        elif self.job and self.job["ended"] is None:
+            self._fail("Cancelled before the worker started.")
+
+    def _error(self, error):
+        if error == QtCore.QProcess.FailedToStart:  # no `finished` follows
+            self._fail(f"The worker process could not be started: {self.proc.errorString()}")
+
+    def _put_back(self):
+        """Tables set aside go back unless the job wrote a new one; returns the ones kept under numbered names."""
+        kept = []
+        for p, k in self.kept.items():
+            try:
+                if not p.exists():
+                    k.rename(p)
+                    continue
+            except OSError:
+                pass
+            kept.append(k)
+        self.kept = {}
+        return kept
+
+    def _fail(self, message):
+        """End a job whose worker never ran; deferred so that callers of start() see the job running first."""
+        def end(job=self.job):
+            if job is self.job and job["ended"] is None:
+                self.timer.stop()
+                self._put_back()
+                job.update(ended=time.time(), code=-1, crashed=False, error=message)
+                self.done.emit(-1, False)
+                self.finished.emit(job)
+        QtCore.QTimer.singleShot(0, end)
 
     def _stdout(self):
         text = bytes(self.proc.readAllStandardOutput()).decode(errors="replace")
@@ -80,6 +149,9 @@ class Runner(QtCore.QObject):
 
     def _poll(self, final=False):
         from nosgui.results import parse_progress
+        if self.proc.state() == QtCore.QProcess.Starting and time.time() - self.job["started"] > START_TIMEOUT:
+            self.proc.kill()
+            return self._fail(f"The worker process did not start within {START_TIMEOUT} s.")
         if self.old is not None:
             if self._stamp() in (self.old, None):
                 return
@@ -100,7 +172,9 @@ class Runner(QtCore.QObject):
             self.progress.emit(*bar)
 
     def _finished(self, code, status):
-        from nosgui.results import classify_outputs, error_summary
+        from nosgui.results import classify_outputs, error_summary, read_log
+        if self.job["ended"] is not None:  # already given up on (start timeout)
+            return
         self.timer.stop()
         self._poll(final=True)
         crashed = status != QtCore.QProcess.NormalExit
@@ -108,11 +182,13 @@ class Runner(QtCore.QObject):
         folders = [j["cwd"]]
         if "-wfn" in argv[:-1]:
             folders.append(Path(j["cwd"], argv[argv.index("-wfn") + 1]).parent)
-        j.update(ended=time.time(), code=code, crashed=crashed,
-                 outputs=classify_outputs(list(dict.fromkeys(Path(os.path.abspath(f)) for f in folders)), j["started"]))
+        outputs = [] if crashed else \
+            classify_outputs(list(dict.fromkeys(Path(os.path.abspath(f)) for f in folders)), j["started"])
+        outputs += [{"kind": "tsc", "path": k, "label": f"Earlier table, kept as {k.name}"} for k in self._put_back()]
+        j.update(ended=time.time(), code=code, crashed=crashed, outputs=outputs)
         if code or crashed:
             try:
-                log = self.log.read_text(errors="replace") if self.old is None else ""
+                log = read_log(self.log) if self.old is None else ""
             except OSError:
                 log = ""
             # a refusal before the log opens (worker's own message) is only on stdout
@@ -138,8 +214,9 @@ class JobQueue(QtCore.QObject):
         self.jobs, self.current, self.next_id = [], None, 0
 
     def add(self, dll, cwd, argv, title=""):
-        """Raises ValueError for an -out without a file name, before queueing."""
-        log_path(cwd, argv)
+        """Raises ValueError for an -out without a file name or a missing folder, before queueing."""
+        if problem := folder_problem(cwd, log_path(cwd, argv)):
+            raise ValueError(problem)
         self.next_id += 1
         self.jobs.append({"id": self.next_id, "dll": dll, "cwd": Path(cwd), "argv": list(argv), "title": title,
                           "status": "queued"})

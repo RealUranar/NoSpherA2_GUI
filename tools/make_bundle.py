@@ -185,7 +185,7 @@ def build(variant, a, wheel, req, cache):
 
     tar, pyver = python_tarball(variant, a.python, cache)
     gui = out("git", "rev-parse", "--short", "HEAD")
-    if out("git", "status", "--porcelain", "--untracked-files=no"):
+    if out("git", "status", "--porcelain", "--", "src"):  # untracked files under src/ go into the wheel too
         gui += "+uncommitted changes"
     nos = out("git", "rev-parse", "HEAD", cwd=a.nos_repo)
     site_rel = "python/Lib/site-packages" if target == "windows" else f"python/lib/python{a.python}/site-packages"

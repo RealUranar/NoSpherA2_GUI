@@ -21,7 +21,7 @@ SPEC = {
                                           "min", "max", "step", "unit", "decimals", "choices", "items", "base", "sep",
                                           "columns", "ext", "required", "placeholder", "match", "min_text", "ranges"}),
     "choice": ({"value", "label"}, {"flags", "help", "show_if"}),
-    "column": ({"key", "label"}, {"type", "flag", "ext", "help", "default", "base", "sep", "ranges", "choices"}),
+    "column": ({"key", "label"}, {"type", "flag", "ext", "help", "default", "base", "sep", "ranges", "choices", "minus"}),
     "output": ({"pattern", "kind", "label"}, {"show_if"}),
     "next": ({"text", "workflow"}, {"carry"}),
     "example": ({"folder", "inputs"}, {"options", "test", "differs", "verified"}),
@@ -278,17 +278,12 @@ def at_default(o, v):
     return not v
 
 
-def quote(s):
-    return f'"{s}"' if re.search(r'[\s;"]', s) else s
-
-
 def path_text(p, cwd):
     p = Path(p)
     try:
-        s = str(p.resolve().relative_to(Path(cwd).resolve())) if cwd else str(p)
+        return str(p.resolve().relative_to(Path(cwd).resolve())) if cwd else str(p)
     except ValueError:
-        s = str(p)
-    return quote(s)
+        return str(p)
 
 
 def atom_numbers(o, v):
@@ -335,13 +330,14 @@ def value_text(o, v):
         return f"{v:g}"
     if t == "atoms":
         return atom_numbers(o, v)
-    if t == "repeat":
-        return ";".join(v)  # build_argv repeats the flag per ';'
+    if t == "repeat":  # build_argv repeats the flag per ';'; numbers typed from 1 are shifted to a flag's `base`
+        return ";".join(str(int(x) - 1 + o["base"]) if "base" in o and x.isdigit() else x for x in v)
     return str(v)
 
 
 def render(template, d, state, cwd):
-    """'{wfn} [{res} {radius}]': placeholders filled, a [...] group dropped when all its values are defaults."""
+    """'{wfn} [{res} {radius}]' -> arguments: each word of the template is one argument (a value never splits
+    it, whatever it contains), a [...] group is dropped when all its values are defaults, an empty word is left out."""
     opts = {o["key"]: o for o in d.get("options", [])}
 
     def idle(k):
@@ -351,28 +347,31 @@ def render(template, d, state, cwd):
         k, attr = m[1], m[2]
         v = state.get(k)
         if k not in opts or opts[k]["type"] == "file":
-            return quote(getattr(Path(v), attr)) if attr and v else path_text(v, cwd) if v else ""
-        return quote(value_text(opts[k], v))
+            return getattr(Path(v), attr) if attr and v else path_text(v, cwd) if v else ""
+        return value_text(opts[k], v)
     template = re.sub(r"\[([^\]]*)\]", lambda m: "" if all(idle(k) for k, _ in TOKEN.findall(m[1])) else m[1], template)
-    return " ".join(TOKEN.sub(fill, template).split())
+    return [a for w in template.split() if (a := TOKEN.sub(fill, w))]
 
 
 def cell_text(c, v, cwd):
     t = c.get("type", "text")
     if t == "file":
         return path_text(v, cwd)
-    return atom_numbers(c, v) if t == "atoms" else quote(str(v))
+    s = atom_numbers(c, v) if t == "atoms" else str(v).strip()
+    # a flag whose list a leading '-' would end takes the minus as this prefix (-mtc_charge: n1 is -1)
+    return c["minus"] + s[1:] if "minus" in c and s.startswith("-") else s
 
 
 def chosen_for(d, state, cwd=None):
-    """{flag: value text} for forms.build_argv."""
+    """{flag: argument list, or value text for typed values (split shell-style, ';' repeats)} for forms.build_argv.
+    Paths and template values are lists so that nothing in them (#, spaces, quotes) is ever re-split."""
     out = {}
 
     def put(flags):
         out.update({f: render(t, d, state, cwd) for f, t in flags.items()})
     for i in d["inputs"]:
         if "flag" in i and state.get(i["key"]) and visible(d, i, state):
-            out[i["flag"]] = path_text(state[i["key"]], cwd)
+            out[i["flag"]] = [path_text(state[i["key"]], cwd)]
     put(d.get("fixed", {}))
     for o in d.get("options", []):
         v, t = state.get(o["key"], default(o)), o["type"]
@@ -393,11 +392,11 @@ def chosen_for(d, state, cwd=None):
             for row in v:
                 for c in o["columns"]:
                     (per.setdefault(c["flag"], []) if "flag" in c else main).append(cell_text(c, row[c["key"]], cwd))
-            out[o["flag"]] = " ".join(main)
-            out.update({f: " ".join(cells) for f, cells in per.items()})
+            out[o["flag"]] = main
+            out.update(per)
         elif t == "file":
             if "flag" in o:  # without one it is only used where a template names it
-                out[o["flag"]] = path_text(v, cwd)
+                out[o["flag"]] = [path_text(v, cwd)]
         elif "flag" in o:
             out[o["flag"]] = value_text(o, v)
     return out
@@ -1235,15 +1234,17 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.exampleRequested.emit()
         if self.examples_root:
             return self.load_example(self.examples_root)
-        root = Path(tempfile.mkdtemp(prefix=f"nosgui-{self.wf['id']}-"))
-        shutil.copytree(EXAMPLES / self.wf["example"]["folder"], root / self.wf["example"]["folder"])
-        self.load_example(root)
+        if not getattr(self, "_tmp_examples", None):  # one copy per panel, removed with it
+            self._tmp_examples = root = Path(tempfile.mkdtemp(prefix=f"nosgui-{self.wf['id']}-"))
+            shutil.copytree(EXAMPLES / self.wf["example"]["folder"], root / self.wf["example"]["folder"])
+            self.destroyed.connect(lambda _=None, r=root: shutil.rmtree(r, ignore_errors=True))
+        self.load_example(self._tmp_examples)
 
     def _emit_run(self):
         if not self.problems():
             self.ran, self.failed = True, False
             self.runRequested.emit({"workflow": self.wf["id"], "argv": self.argv(), "cwd": self.cwd(), "title": self.wf["title"]})
-            self._changed()
+        self._changed()  # a file gone since it was chosen: Run turns off and the sentence says which
 
     def _changed(self):
         state, probs = self.state(), self.problems()

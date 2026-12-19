@@ -28,7 +28,7 @@
      "help": "Uses the wavefunction to add a surface coloured by the potential and an extra column in the table. Untick it to skip that step, which takes the longest on big molecules."},
     {"key": "res", "label": "Grid spacing", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.01, "max": 1.0, "step": 0.05, "unit": "Å",
      "help": "Spacing of the grid the surface is cut from. 0.1-0.2 Å gives a smooth surface and a detailed fingerprint; 0.5-0.8 Å is quick for a first look but the surface looks faceted."},
-    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+    {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
      "min_text": "All",
      "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
   ],

@@ -45,12 +45,12 @@
         "help": "Several element models in one folder; each atom gets the model of its element."},
        {"value": "coef", "label": "Saved coefficients (.npy)", "flags": {"-coef": "{coef} [{coef_basis}]"}}
      ]},
-    {"key": "coef_basis", "label": "Their fitting basis", "type": "text", "show_if": {"source": "coef"},
+    {"key": "coef_basis", "label": "Fitting basis of the saved coefficients", "type": "text", "show_if": {"source": "coef"},
      "placeholder": "e.g. cc-pvqz-jkfit",
      "help": "The name of the fitting set the coefficients belong to, as the model or the fit used it. Left empty, NoSpherA2 assumes a generated set (auto_aux), which is right only if the coefficients were made with one."},
     {"key": "dmin", "label": "Resolution limit (d_min)", "type": "float", "flag": "-dmin", "default": 0.0, "min": 0.0, "max": 10.0, "step": 0.05, "decimals": 2, "unit": "Å",
      "min_text": "From the reflection file",
-     "help": "Only when you have no reflection file: the table then holds every reflection down to this d-spacing, a full sphere that is about twice what a complete data set needs."},
+     "help": "Only when you have no reflection file: the table then covers every reflection up to this resolution, Friedel mates included, so about twice as many as a unique data set."},
     {"key": "charge", "label": "Charge", "type": "int", "flag": "-charge", "default": 0, "min": -20, "max": 20,
      "help": "Total charge of the molecule, e.g. -1 for an anion. An .xyz file does not say, so set it here: the predicted density is scaled to hold exactly this many electrons."},
     {"key": "table", "label": "Table format", "type": "choice", "default": "tscb",
@@ -68,13 +68,13 @@
     {"key": "ecp", "label": "Core potentials (ECP)", "type": "choice", "default": "auto", "advanced": true,
      "help": "Only for heavy atoms whose model or coefficients describe the valence electrons alone. Choose the core treatment the model was trained with; the core density is then added back.",
      "choices": [
-       {"value": "auto", "label": "Automatic / none"},
+       {"value": "auto", "label": "Automatic (found in ORCA .gbw files)"},
        {"value": "1", "label": "def2 ECPs (ORCA)", "flags": {"-ECP": "1"}},
-       {"value": "2", "label": "xTB", "flags": {"-ECP": "2"}},
-       {"value": "3", "label": "pTB", "flags": {"-ECP": "3"}},
-       {"value": "0", "label": "Gaussian core shape", "flags": {"-ECP": "0"}}
+       {"value": "2", "label": "Cores of an xTB calculation", "flags": {"-ECP": "2"}},
+       {"value": "3", "label": "Cores of a pTB calculation", "flags": {"-ECP": "3"}},
+       {"value": "0", "label": "Generic Gaussian core (other programs)", "flags": {"-ECP": "0"}}
      ]},
-    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+    {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
      "min_text": "All",
      "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
   ],

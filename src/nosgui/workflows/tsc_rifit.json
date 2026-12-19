@@ -45,9 +45,9 @@
      "choices": [
        {"value": "none", "label": "Nothing (free fit)"},
        {"value": "hirshfeld", "label": "Hirshfeld", "flags": {"-multipole_moments": "Hirshfeld [{lmax}]"}},
-       {"value": "tfvc", "label": "TFVC", "flags": {"-multipole_moments": "TFVC [{lmax}]"}},
-       {"value": "mbis", "label": "MBIS", "flags": {"-multipole_moments": "MBIS [{lmax}]"}},
-       {"value": "embis", "label": "EMBIS", "flags": {"-multipole_moments": "EMBIS [{lmax}]"}},
+       {"value": "tfvc", "label": "TFVC (smooth QTAIM-like cells)", "flags": {"-multipole_moments": "TFVC [{lmax}]"}},
+       {"value": "mbis", "label": "MBIS (atoms adapt to the molecule)", "flags": {"-multipole_moments": "MBIS [{lmax}]"}},
+       {"value": "embis", "label": "EMBIS (MBIS with more shells)", "flags": {"-multipole_moments": "EMBIS [{lmax}]"}},
        {"value": "mulliken", "label": "Mulliken charges", "flags": {"-multipole_moments": "Mulliken"}, "help": "Charges only."},
        {"value": "sanderson", "label": "Sanderson charges", "flags": {"-multipole_moments": "Sanderson"}, "help": "Fixed electronegativity-equalisation charges only."},
        {"value": "nuclear", "label": "Neutral atoms", "flags": {"-multipole_moments": "Nuclear"}, "help": "Every atom's charge held at zero."}
@@ -69,7 +69,7 @@
      "help": "Writes the fit as RI_COEFS.npy (a numpy array, one number per fitting function) and stops; no form-factor table is made. Useful as training data or to look at the fit elsewhere."},
     {"key": "dmin", "label": "Resolution limit (d_min)", "type": "float", "flag": "-dmin", "default": 0.0, "min": 0.0, "max": 10.0, "step": 0.05, "decimals": 2, "unit": "Å",
      "min_text": "From the reflection file", "show_if": {"coefs_only": false},
-     "help": "Only when you have no reflection file: the table then holds every reflection down to this d-spacing, a full sphere that is about twice what a complete data set needs."},
+     "help": "Only when you have no reflection file: the table then covers every reflection up to this resolution, Friedel mates included, so about twice as many as a unique data set."},
     {"key": "table", "label": "Table format", "type": "choice", "default": "tscb", "show_if": {"coefs_only": false},
      "help": "Binary is smaller and faster to read; text can be opened in an editor. 'Fitted densities' writes the fit itself instead of a table, and olex2.refine computes the form factors from it for whatever reflections it needs.",
      "choices": [
@@ -93,13 +93,13 @@
     {"key": "ecp", "label": "Core potentials (ECP)", "type": "choice", "default": "auto", "advanced": true,
      "help": "Only for heavy atoms computed with effective core potentials. For an ORCA .gbw the ECPs are found automatically; set this when they are not.",
      "choices": [
-       {"value": "auto", "label": "Automatic / none"},
+       {"value": "auto", "label": "Automatic (found in ORCA .gbw files)"},
        {"value": "1", "label": "def2 ECPs (ORCA)", "flags": {"-ECP": "1"}},
-       {"value": "2", "label": "xTB", "flags": {"-ECP": "2"}},
-       {"value": "3", "label": "pTB", "flags": {"-ECP": "3"}},
-       {"value": "0", "label": "Gaussian core shape", "flags": {"-ECP": "0"}}
+       {"value": "2", "label": "Cores of an xTB calculation", "flags": {"-ECP": "2"}},
+       {"value": "3", "label": "Cores of a pTB calculation", "flags": {"-ECP": "3"}},
+       {"value": "0", "label": "Generic Gaussian core (other programs)", "flags": {"-ECP": "0"}}
      ]},
-    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+    {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
      "min_text": "All",
      "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
   ],
@@ -113,7 +113,7 @@
   ],
   "next": [
     {"text": "Convert the table or show its atom labels", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}},
-    {"text": "Make the table from the full density instead, for comparison", "workflow": "tsc_hkl", "carry": {"wfn": "wfn", "cif": "cif", "hkl": "hkl"}}
+    {"text": "Make the table from the full density instead, for comparison (this table is kept under a numbered name)", "workflow": "tsc_hkl", "carry": {"wfn": "wfn", "cif": "cif", "hkl": "hkl"}}
   ],
   "example": {
     "folder": "epoxide",

@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from nosgui.cube import ANGSTROM
+from nosgui.results import read_text
 from nosgui.structure import BY_Z, ELEMENTS, UNKNOWN, Structure, bonds, cell_matrix
 
 MERGE_A = 0.05  # atoms closer than this are one site (special positions)
@@ -21,7 +22,7 @@ VDW = {"H": 1.20, "He": 1.40, "Li": 1.82, "Be": 1.53, "B": 1.92, "C": 1.70, "N":
 def cif_blocks(path):
     """[(name, {tag: [values]})] per data block; single items are one-element lists, tags use '_' for '.'."""
     tokens, text = [], None
-    for l in Path(path).read_text(errors="replace").splitlines():
+    for l in read_text(path).splitlines():
         if text is not None:
             if l.startswith(";"):
                 tokens.append("\n" + "\n".join(text))  # a leading newline marks a value that is never a tag
@@ -37,6 +38,9 @@ def cif_blocks(path):
     keyword = lambda t: t.lower() in ("loop_", "global_", "stop_") or t[:5].lower() in ("data_", "save_")
     while i < len(tokens):
         t = tokens[i]
+        if items is None and (t.startswith("_") or t.lower() == "loop_"):  # items before any data_: one unnamed block
+            items = {}
+            blocks.append(("", items))
         if t[:5].lower() == "data_":
             items = {}
             blocks.append((t[5:], items))
@@ -359,18 +363,34 @@ def _compose(c, k, op, cell):
 def _cell_molecules(c, part):
     """Whole molecules of one unit cell (centroid in [0,1)), as a list of (atom, op, cell) arrays."""
     s, o = complete_molecules(c, part)
-    out, centres = [], []
+    units = []
     for k in range(len(c.rot)):
         op, cell = _compose(c, k, o.op, o.cell)
         f = _frac(c, o.atom, op, cell)
         for m in range(o.mol.max() + 1):
             sel = o.mol == m
             shift = -np.floor(f[sel].mean(0) + 1e-6).astype(int)
-            cen = f[sel].mean(0) + shift
-            if any(len(a) == sel.sum() and _same_site(c, cen - x) for (a, _, _), x in zip(out, centres)):
-                continue
-            out.append((o.atom[sel], op[sel], cell[sel] + shift))
-            centres.append(cen)
+            units.append((o.atom[sel], op[sel], cell[sel] + shift))
+    # per site, not per molecule: a molecule on a special position maps onto itself, and the piece of a polymer
+    # that complete_molecules stops after overlaps its own images in part
+    return _distinct(c, units, lattice=True)
+
+
+def _distinct(c, units, lattice):
+    """units without the atoms whose site an earlier atom holds already (with lattice: or a lattice translate of
+    it); units left empty are dropped."""
+    seen, out = {}, []
+    for a, op, t in units:
+        keep = np.ones(len(a), bool)
+        for i, (k, x) in enumerate(zip(a, _frac(c, a, op, t))):
+            prev = seen.setdefault(int(k), [])
+            d = np.array(prev) - x if prev else np.zeros((0, 3))
+            if (_same_site(c, d) if lattice else np.linalg.norm(d @ c.A.T, axis=-1) < MERGE_A).any():
+                keep[i] = False
+            else:
+                prev.append(x)
+        if keep.any():
+            out.append((a[keep], op[keep], t[keep]))
     return out
 
 
@@ -464,7 +484,7 @@ def cluster(c, radius_A, around=None, part=None):
             d = np.linalg.norm(x[:, None] - ref_x[None], axis=-1)
             if d.min() < radius_A:
                 out.append((a, op, t + T))
-    return _build(c, *_flatten(out))
+    return _build(c, *_flatten(_distinct(c, out, lattice=False)))  # a polymer's reference piece overlaps cell units
 
 
 def write_xyz(structure, path, comment=None):

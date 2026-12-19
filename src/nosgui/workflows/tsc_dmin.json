@@ -23,18 +23,17 @@
      "min": 0.05, "max": 10.0, "step": 0.05, "decimals": 2, "unit": "Å",
      "help": "The table holds every reflection with a d-spacing down to this value. Use the resolution of your data or a little finer (0.8 Å for most Mo data sets, about 0.5 Å for high-resolution charge-density data). Smaller values make the table grow with the cube of 1/d_min: 0.4 Å has eight times the reflections of 0.8 Å."},
     {"key": "partition", "label": "Partitioning", "type": "choice", "default": "hirshfeld",
-     "help": "How the molecule's density is shared out among the atoms. Hirshfeld is what HAR means and what most papers use; change it only to compare schemes.",
+     "help": "How the molecule's density is shared out among the atoms. Hirshfeld is the partition of Hirshfeld atom refinement (HAR) and what most papers use; change it only to compare schemes.",
      "choices": [
        {"value": "hirshfeld", "label": "Hirshfeld (standard)", "help": "Each atom gets the share its free, spherical atom would have at that point."},
        {"value": "becke", "label": "Becke", "flags": {"-becke": ""}, "help": "Smooth cell-like division; fast, less physical."},
-       {"value": "tfvc", "label": "TFVC", "flags": {"-tfvc": ""}, "help": "Topological fuzzy Voronoi cells: close to the QTAIM atoms, but smooth."},
-       {"value": "mbis", "label": "MBIS", "flags": {"-mbis": ""}, "help": "Minimal basis iterative stockholder: the atoms adapt to the molecule."},
-       {"value": "embis", "label": "EMBIS", "flags": {"-embis": ""}, "help": "Extended MBIS with more flexible atomic shells."}
+       {"value": "tfvc", "label": "TFVC (smooth QTAIM-like cells)", "flags": {"-tfvc": ""}, "help": "Topological fuzzy Voronoi cells: close to the QTAIM atoms, but smooth."},
+       {"value": "mbis", "label": "MBIS (atoms adapt to the molecule)", "flags": {"-mbis": ""}, "help": "Minimal basis iterative stockholder: the atoms adapt to the molecule."},
+       {"value": "embis", "label": "EMBIS (MBIS with more shells)", "flags": {"-embis": ""}, "help": "Extended MBIS with more flexible atomic shells."}
      ]},
     {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2",
      "help": "How fine the integration grid is. Normal is right for refinements; Low is for a quick test that everything runs.",
      "choices": [
-       {"value": "0", "label": "Rough (only to see that it runs)", "flags": {"-acc": "0"}},
        {"value": "1", "label": "Low (quick test)", "flags": {"-acc": "1"}},
        {"value": "2", "label": "Normal", "flags": {"-acc": "2"}},
        {"value": "3", "label": "High", "flags": {"-acc": "3"}},
@@ -57,13 +56,13 @@
     {"key": "ecp", "label": "Core potentials (ECP)", "type": "choice", "default": "auto", "advanced": true,
      "help": "Only for heavy atoms computed with effective core potentials. For an ORCA .gbw the ECPs are found automatically; set this when they are not, or for xTB/pTB wavefunctions.",
      "choices": [
-       {"value": "auto", "label": "Automatic / none"},
+       {"value": "auto", "label": "Automatic (found in ORCA .gbw files)"},
        {"value": "1", "label": "def2 ECPs (ORCA)", "flags": {"-ECP": "1"}},
-       {"value": "2", "label": "xTB", "flags": {"-ECP": "2"}},
-       {"value": "3", "label": "pTB", "flags": {"-ECP": "3"}},
-       {"value": "0", "label": "Gaussian core shape", "flags": {"-ECP": "0"}}
+       {"value": "2", "label": "Cores of an xTB calculation", "flags": {"-ECP": "2"}},
+       {"value": "3", "label": "Cores of a pTB calculation", "flags": {"-ECP": "3"}},
+       {"value": "0", "label": "Generic Gaussian core (other programs)", "flags": {"-ECP": "0"}}
      ]},
-    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+    {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
      "min_text": "All",
      "help": "How many cores to use. Lower it to keep the computer usable while the job runs."},
     {"key": "mem", "label": "Memory", "type": "int", "flag": "-mem", "default": 1000, "min": 100, "max": 1000000, "step": 500, "unit": "MB", "advanced": true,

@@ -41,6 +41,71 @@ def test_fingerprint_and_face_values():
     assert list(nci) == ["signed_rho"] and len(nci["signed_rho"]) == 20 and nci["signed_rho"][0] == 3.263109e-03
 
 
+def test_utf8_and_latin1_files_are_read(tmp_path):
+    for enc in ("utf-8", "latin-1"):
+        p = tmp_path / f"{enc}.nbo.json"
+        p.write_text('{"npa": [{"element": "O", "note": "Łódź Ábel"}]}' if enc == "utf-8" else '{"npa": [{"note": "Ábel"}]}',
+                     encoding=enc)
+        assert read_nbo(p)["npa"][0]["note"].endswith("Ábel")
+        q = tmp_path / f"{enc}.dat"
+        q.write_text("# d_i d_e Ábel\n1 2 3\n", encoding=enc)
+        assert list(read_face_values(q)) == ["d_i", "d_e", "Ábel"]
+
+
+@pytest.mark.parametrize("cut", [0, 3, 10, 40])
+def test_a_cut_tscb_is_a_value_error(cut, tmp_path):
+    p = tmp_path / "cut.tscb"
+    p.write_bytes((DATA / "ids.tscb").read_bytes()[:cut])
+    with pytest.raises(ValueError, match="not a complete .tscb"):
+        tsc_summary(p)
+
+
+@pytest.mark.parametrize("content", ["", "1.0 2.0", "# d_i d_e x\n1 2\n", "# a b\n1 2\n", "# d_i d_e\n"])
+def test_broken_surface_tables_are_value_errors(content, tmp_path):
+    p = tmp_path / "Hirshfeld_surface.dat"
+    p.write_text(content)
+    with pytest.raises(ValueError):
+        read_fingerprint(p)
+
+
+def test_nbo_json_that_is_not_an_object_is_a_value_error(tmp_path):
+    (tmp_path / "x.nbo.json").write_text("[1, 2]")
+    with pytest.raises(ValueError):
+        read_nbo(tmp_path / "x.nbo.json")
+
+
+def test_parse_progress_survives_bars_without_width():
+    assert parse_progress("[x]\n[##") is None and parse_progress("[]\n[##") is None
+
+
+def test_logs_cut_mid_table_give_the_complete_rows():
+    full = text("eli_analysis.log")
+    rows = parse_basins(full)
+    for n in range(0, len(full), max(1, len(full) // 400)):
+        b, cps = parse_basins(full[:n]), parse_critical_points(full[:n])
+        assert len(b["qtaim"]) <= len(rows["qtaim"]) and len(b["eli"]) <= len(rows["eli"]) and isinstance(cps, list)
+
+
+def test_a_200_mb_log_is_read_from_its_tail_only(tmp_path):
+    """The tables and the error sit at the end; only the last LOG_TAIL bytes are read and parsed.
+    (Bounded size, not wall time, is asserted; the time is printed: ~0.1 s here, 16 s before.)"""
+    from nosgui.results import LOG_TAIL, read_log
+    real = (DATA / "eli_analysis.log").read_bytes()
+    p = tmp_path / "big.log"
+    with open(p, "wb") as f:
+        f.write(b"[ Calculating ]\n[" + b"=" * 50 + b"] 100%\n" + b"x" * 1000 + b"\n")
+        f.seek(200 << 20)  # sparse filler
+        f.write(b"\n" + real)
+    t = time.perf_counter()
+    log = read_log(p)
+    cps, basins, err = parse_critical_points(log), parse_basins(log), error_summary(log)
+    print(f"200 MB log: {time.perf_counter() - t:.2f} s")
+    full = text("eli_analysis.log")
+    assert len(log.encode()) <= LOG_TAIL and log == full
+    assert cps == parse_critical_points(full) and basins == parse_basins(full) and err is None
+    assert read_log(DATA / "topology.log") == text("topology.log")
+
+
 def test_parse_progress():
     # a live tail of -promol_nci: the rho bar finished, the RDG bar at 31 of 51 characters
     assert parse_progress(text("progress_half.txt")) == ("Calculating promolecular RDG", 0.6)

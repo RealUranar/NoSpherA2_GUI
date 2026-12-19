@@ -91,12 +91,91 @@ def test_queue_runs_one_at_a_time_and_survives_cancel_and_failure(tmp_path):
     assert started == ["long", "quick", "bad"] and overlaps == [1, 1, 1]
     assert finished == [("long", "cancelled"), ("quick", "done"), ("bad", "failed")]
     ja, jb, jc = q.jobs
-    assert ja["crashed"] and ja["log"] == long / "NoSpherA2.log"
+    assert ja["crashed"] and ja["log"] == long / "NoSpherA2.log" and ja["outputs"] == []  # a cancelled cube is cut short
     assert jb["code"] == 0 and any(Path(o["path"]).name == "epoxide_rho.cube" for o in jb["outputs"])
     assert not any(Path(o["path"]).name == "epoxide_rho.cube" for o in jc["outputs"])
     assert jc["code"] != 0 and not jc["crashed"] and "does not exist" in jc["error"]
     q.clear_finished()
     assert q.jobs == []
+
+
+def test_a_missing_folder_is_refused_before_queueing(tmp_path):
+    q = JobQueue()
+    with pytest.raises(ValueError, match="does not exist"):
+        q.add(DLL, tmp_path / "missing", ["-wfn", "epoxide.gbw", "-rho"], "first")
+    with pytest.raises(ValueError, match="does not exist"):
+        q.add(DLL, tmp_path, ["-wfn", "epoxide.gbw", "-rho", "-out", "nofolder/job.log"], "log")
+    assert q.jobs == []
+
+
+def test_a_folder_gone_while_queued_fails_the_job_and_the_queue_goes_on(tmp_path):
+    gone, good = tmp_path / "gone", tmp_path / "good"
+    for d in (gone, good):
+        d.mkdir()
+        shutil.copy(EPOXIDE, d)
+    q = JobQueue()
+    fin = []
+    q.jobFinished.connect(lambda j: fin.append((j["title"], j["status"], j["error"])))
+    q.add(DLL, good, ["-wfn", "epoxide.gbw", "-rho", "-resolution", "0.5"], "zero")
+    q.add(DLL, gone, ["-wfn", "epoxide.gbw", "-rho"], "first")
+    q.add(DLL, good, ["-wfn", "epoxide.gbw", "-rho", "-resolution", "0.5"], "second")
+    shutil.rmtree(gone)
+    assert wait(lambda: len(fin) == 3, 60000), fin
+    assert [f[:2] for f in fin] == [("zero", "done"), ("first", "failed"), ("second", "done")]
+    assert fin[1][2] == f"The working folder {gone} does not exist (any more)."
+
+
+def test_a_worker_that_cannot_start_fails_the_job_and_cancel_still_works(tmp_path, monkeypatch):
+    import nosgui.worker
+    shutil.copy(EPOXIDE, tmp_path)
+    monkeypatch.setattr(nosgui.worker, "command", lambda: [str(tmp_path / "no_python.exe"), "-m", "x"])
+    q = JobQueue()
+    fin = []
+    q.jobFinished.connect(lambda j: fin.append((j["title"], j["status"], j["error"])))
+    q.add(DLL, tmp_path, ["-wfn", "epoxide.gbw", "-rho"], "first")
+    q.add(DLL, tmp_path, ["-wfn", "epoxide.gbw", "-rho"], "second")
+    assert wait(lambda: len(fin) == 2, 20000), fin
+    assert [f[:2] for f in fin] == [("first", "failed"), ("second", "failed")]
+    assert fin[0][2].startswith("The worker process could not be started")
+    c = q.add(DLL, tmp_path, ["-wfn", "epoxide.gbw", "-rho"], "cancelled")
+    q.cancel(c)
+    assert wait(lambda: len(fin) == 3, 20000) and fin[2][1] == "cancelled" and q.current is None
+
+
+def test_a_json_py_in_the_job_folder_is_not_imported(tmp_path):
+    from test_worker import plant
+    shutil.copy(EPOXIDE, tmp_path)
+    marks = plant(tmp_path)
+    q = JobQueue()
+    fin = []
+    q.jobFinished.connect(fin.append)
+    q.add(DLL, tmp_path, ["-wfn", "epoxide.gbw", "-rho", "-resolution", "0.5"], "shadow")
+    assert wait(lambda: fin, 60000)
+    assert fin[0]["status"] == "done", fin[0]["error"]
+    assert not any(m.exists() for m in marks)
+
+
+def test_a_second_table_run_keeps_the_first_table_under_a_numbered_name(tmp_path):
+    shutil.copy(EPOXIDE, tmp_path)
+    shutil.copy(REPO / "tests/epoxide_gbw/epoxide.cif", tmp_path)
+    (tmp_path / "experimental_1.tscb").write_bytes(b"older")  # numbers already taken are skipped
+    q = JobQueue()
+    fin = []
+    q.jobFinished.connect(fin.append)
+    table = ["-wfn", "epoxide.gbw", "-cif", "epoxide.cif", "-dmin", "1.5", "-acc", "0"]
+    q.add(DLL, tmp_path, table, "first")
+    assert wait(lambda: fin, 120000) and fin[0]["status"] == "done", fin[0]["error"]
+    first = (tmp_path / "experimental.tscb").read_bytes()
+    q.add(DLL, tmp_path, [*table, "-becke"], "second")
+    q.add(DLL, tmp_path, ["-wfn", "epoxide.gbw", "-rho", "-resolution", "0.5"], "no table")
+    q.add(DLL, tmp_path, ["-tscb", "experimental.tscb"], "reads the table")
+    assert wait(lambda: len(fin) == 4, 120000) and [j["status"] for j in fin] == ["done"] * 4, [j["error"] for j in fin]
+    assert (tmp_path / "experimental_2.tscb").read_bytes() == first and (tmp_path / "experimental_1.tscb").read_bytes() == b"older"
+    assert (tmp_path / "experimental.tscb").read_bytes() != first
+    kept = [o for o in fin[1]["outputs"] if o["path"].name == "experimental_2.tscb"]
+    assert kept and kept[0]["label"] == "Earlier table, kept as experimental_2.tscb"
+    assert not (tmp_path / "experimental_3.tscb").exists()  # the -rho job and the converter (input named) moved nothing
+    assert (tmp_path / "experimental.tsc").exists() and not any("kept" in o["label"] for j in fin[2:] for o in j["outputs"])
 
 
 def test_env_is_merged_into_the_childs_environment():

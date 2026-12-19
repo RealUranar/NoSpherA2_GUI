@@ -4,7 +4,7 @@ import os, re, subprocess
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from nosgui.results import parse_critical_points, read_face_values
+from nosgui.results import parse_critical_points, read_face_values, read_log
 from nosgui.workflow import command_line
 
 VIEWABLE = {"nbo", "fingerprint", "tsc", "table", "log"}
@@ -19,7 +19,7 @@ class ResultsHost:
             return True
         if o["kind"] == "log":
             try:
-                return any(c.get("xyz") for c in parse_critical_points(Path(o["path"]).read_text(errors="replace")))
+                return any(c.get("xyz") for c in parse_critical_points(read_log(o["path"])))
             except OSError:
                 return False
         return False
@@ -54,7 +54,7 @@ class ResultsHost:
                     except (ValueError, IndexError):  # values that do not fit the mesh: draw it plain
                         self.scene.add_surface(key, path, mesh=m)
                 elif o["kind"] == "log":
-                    cps = [c for c in parse_critical_points(path.read_text(errors="replace")) if c.get("xyz")]
+                    cps = [c for c in parse_critical_points(read_log(path)) if c.get("xyz")]
                     self.scene.add_points(key, [c["xyz"] for c in cps], [c["kind"] for c in cps])
             except Exception as e:  # unreadable file: say so, keep the window
                 self.tree.set_checked(o["path"], False)

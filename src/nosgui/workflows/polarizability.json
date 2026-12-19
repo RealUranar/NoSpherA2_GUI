@@ -39,7 +39,7 @@
      "help": "The same calculation with the field pointing along -z (Gaussian: field=z-50)."}
   ],
   "options": [
-    {"key": "efield", "label": "Field strength", "type": "float", "flag": "-e_field", "default": 0.005, "min": 0.0001, "max": 0.1, "step": 0.001,
+    {"key": "efield", "label": "Field strength (0.005 ≈ 2.6 V/nm)", "type": "float", "flag": "-e_field", "default": 0.005, "min": 0.0001, "max": 0.1, "step": 0.001,
      "decimals": 4, "unit": "a.u.",
      "help": "The field used in the six calculations. It must match them, or every polarisability is off by the ratio. Gaussian's field=x+50 is 0.005 a.u.; in ORCA it is the value given to EField."}
   ],

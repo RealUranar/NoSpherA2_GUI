@@ -2,7 +2,7 @@ import copy, json, os, shutil, tomllib
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from pathlib import Path
 import pytest
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtWidgets
 from test_worker import DLL, REPO, run_worker
 from nosgui import workflow as W
 from nosgui.forms import build_argv
@@ -14,6 +14,11 @@ TOML = REPO / "tests/tests.toml"
 @pytest.fixture(scope="module", autouse=True)
 def app():
     return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+def flat(chosen):
+    """chosen() with argument lists shown as text, for short comparisons."""
+    return {k: v if isinstance(v, str) else " ".join(v) for k, v in chosen.items()}
 
 
 def num(t):
@@ -199,7 +204,7 @@ def test_working_folder_defaults_to_the_main_input_and_can_be_changed(toy):
     p.folder.setText(str(tmp / "missing"))
     assert "The working folder under Advanced settings does not exist." in p.problems()
     p.folder.setText(str(tmp.parent))
-    assert p.chosen()["-wfn"] == str(Path(tmp.name) / "a.gbw")
+    assert flat(p.chosen())["-wfn"] == str(Path(tmp.name) / "a.gbw")
 
 
 # ---- option types -> flags -----------------------------------------------------------------
@@ -207,57 +212,100 @@ def test_working_folder_defaults_to_the_main_input_and_can_be_changed(toy):
 def test_inputs_with_flags_are_relative_to_the_working_folder(toy):
     p, tmp = toy
     p.set_input("cif", tmp / "x.cif")
-    assert p.chosen() == {"-wfn": "a.gbw", "-cif": "x.cif", "-rho": "", "-density_difference": ""}
+    assert flat(p.chosen()) == {"-wfn": "a.gbw", "-cif": "x.cif", "-rho": "", "-density_difference": ""}
     (tmp / "my dir").mkdir()
     (tmp / "my dir/c.cif").write_text("x")
     p.set_input("cif", tmp / "my dir/c.cif")
-    assert p.chosen()["-cif"] == f'"{Path("my dir/c.cif")}"'
+    assert p.chosen()["-cif"] == [str(Path("my dir/c.cif"))]
     assert build_argv({"-cif": p.chosen()["-cif"]}) == ["-cif", str(Path("my dir/c.cif"))]
+
+
+ODD = ["run#2", "my dir", "a;b", "it's", "say \"hi\"" if os.name != "nt" else "q'q", "Ünïcode", "end\\"]
+
+
+@pytest.mark.parametrize("name", ODD)
+def test_paths_from_inputs_are_one_argument_whatever_they_contain(name, tmp_path):
+    """A picked path is never shell-split: # (shlex comment), spaces, ;, quotes, a trailing backslash, cp1252."""
+    d = tmp_path / name.rstrip("\\")
+    d.mkdir()
+    shutil.copy(REPO / "tests/epoxide_gbw/epoxide.gbw", d)
+    st = {"wfn": str(d / "epoxide.gbw"), "maps": ["rho"], "res": 0.5}
+    assert build_argv(W.chosen_for(DEFS["maps"], st, tmp_path))[:2] == ["-wfn", str(Path(d.name, "epoxide.gbw"))]
+    assert build_argv(W.chosen_for(DEFS["maps"], st, tmp_path / "elsewhere"))[:2] == ["-wfn", str(d / "epoxide.gbw")]
+    tpl = W.chosen_for(DEFS["basins"], {"wfn": str(d / "epoxide.gbw"), "analysis": "basins", "res": 0.05, "radius": 4.0}, tmp_path)
+    assert build_argv(tpl) == ["-eli_analysis", str(Path(d.name, "epoxide.gbw")), "0.05", "4"]
+
+
+def test_unc_path_is_one_argument():
+    unc = r"\\localhost\no_share#2\my dir\epoxide.gbw"
+    assert build_argv(W.chosen_for(DEFS["maps"], {"wfn": unc, "maps": ["rho"]}, None))[:2] == ["-wfn", unc]
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+def test_a_path_with_a_hash_runs(tmp_path):
+    d = tmp_path / "run#2"
+    d.mkdir()
+    shutil.copy(REPO / "tests/epoxide_gbw/epoxide.gbw", d)
+    argv = build_argv(W.chosen_for(DEFS["maps"], {"wfn": str(d / "epoxide.gbw"), "maps": ["rho"], "res": 0.5}, tmp_path))
+    r = run_worker(tmp_path, argv)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (d / "epoxide_rho.cube").exists() or (tmp_path / "epoxide_rho.cube").exists()
+
+
+@pytest.mark.parametrize("text, args", [
+    (r'-wfn D:\run#2\x.gbw', ["-wfn", r"D:\run#2\x.gbw"]),
+    (r'"D:\my dir\" -x', [r"D:\my dir" + "\\", "-x"]),
+    ('"D:\\a;b\\it\'s.gbw"', ["D:\\a;b\\it's.gbw"]),
+    (r'"\\srv\share\run#2\x y.gbw"', [r"\\srv\share\run#2\x y.gbw"]),
+    ("Ünïcode.gbw 1;2", ["Ünïcode.gbw", "1", "2"])])
+def test_free_text_extra_arguments_keep_hash_and_backslashes(text, args):
+    from nosgui.forms import split_args
+    assert split_args(text) == args
 
 
 def test_bool(toy):
     p, _ = toy
     p.set_option("b", True)
-    assert p.chosen()["-old_tsc"] == ""
+    assert flat(p.chosen())["-old_tsc"] == ""
 
 
 def test_int_and_float_only_when_not_default(toy):
     p, _ = toy
-    assert "-acc" not in p.chosen() and "-resolution" not in p.chosen()
+    assert "-acc" not in flat(p.chosen()) and "-resolution" not in flat(p.chosen())
     p.set_option("n", 4)
     p.set_option("x", 0.25)
-    assert p.chosen()["-acc"] == "4" and p.chosen()["-resolution"] == "0.25"
+    assert flat(p.chosen())["-acc"] == "4" and flat(p.chosen())["-resolution"] == "0.25"
     assert p.findChild(QtWidgets.QSpinBox, "option_n").value() == 4
 
 
 def test_text(toy):
     p, _ = toy
     p.findChild(QtWidgets.QLineEdit, "option_t").setText("rhf")
-    assert p.chosen()["-method"] == "rhf"
+    assert flat(p.chosen())["-method"] == "rhf"
 
 
 def test_choice_flags_and_emit_default(toy):
     p, tmp = toy
-    assert "-becke" not in p.chosen()
+    assert "-becke" not in flat(p.chosen())
     p.findChild(QtWidgets.QComboBox, "option_part").setCurrentIndex(1)
-    assert p.chosen()["-becke"] == ""
+    assert flat(p.chosen())["-becke"] == ""
     # emit_default: the default choice still writes its flags; the [..] group stays out while x is default
     p.set_input("other", tmp / "b.gbw")
-    assert p.chosen()["-density_difference"] == "b.gbw"
+    assert flat(p.chosen())["-density_difference"] == "b.gbw"
     p.set_option("x", 0.2)
-    assert p.chosen()["-density_difference"] == "b.gbw 0.2"
+    assert flat(p.chosen())["-density_difference"] == "b.gbw 0.2"
     p.set_option("always", "n")
-    assert "-density_difference" not in p.chosen()
+    assert "-density_difference" not in flat(p.chosen())
 
 
 def test_checks_and_show_if(toy):
     p, _ = toy
-    assert "-rho" in p.chosen() and "-lap" not in p.chosen()
+    assert "-rho" in flat(p.chosen()) and "-lap" not in flat(p.chosen())
     p.set_option("lap_only", True)
-    assert "-cubeb" not in p.chosen()  # hidden until Lap is ticked
+    assert "-cubeb" not in flat(p.chosen())  # hidden until Lap is ticked
     lap =next(c for c in p.findChildren(QtWidgets.QCheckBox) if c.text() == "Lap")
     lap.setChecked(True)
-    assert {"-rho", "-lap", "-cubeb"} <= set(p.chosen())
+    assert {"-rho", "-lap", "-cubeb"} <= set(flat(p.chosen()))
     form, field, _ = p.rows["lap_only"]
     assert form.isRowVisible(field)
 
@@ -265,7 +313,7 @@ def test_checks_and_show_if(toy):
 def test_file_option(toy):
     p, tmp = toy
     p.set_option("f", str(tmp / "r.hkl"))
-    assert p.chosen()["-hkl"] == "r.hkl"
+    assert flat(p.chosen())["-hkl"] == "r.hkl"
     p.set_option("f", str(tmp / "notes.txt"))
     assert "notes.txt is a .txt file; “F” takes .hkl." in p.problems()
 
@@ -279,13 +327,13 @@ def test_atoms_picked_in_3d_and_typed(toy):
     p.add_picked_atom(0)
     p.add_picked_atom(4)
     p.add_picked_atom(4)
-    assert p.values["atoms"] == [0, 4] and p.chosen()["-group"] == "1,5"
+    assert p.values["atoms"] == [0, 4] and flat(p.chosen())["-group"] == "1,5"
     edit = p.findChild(QtWidgets.QLineEdit, "option_atoms")
     assert edit.text() == "1, 5"  # shown counted from 1, like the labels, whatever the flag's base
     edit.setText("2, x")
     assert "“Atoms”: x is not an atom (type labels like C1, or numbers counted from 1)." in p.problems()
     edit.setText("2 3")
-    assert p.chosen()["-group"] == "2,3" and p.problems() == []
+    assert flat(p.chosen())["-group"] == "2,3" and p.problems() == []
 
 
 def test_atoms_show_labels_and_emit_the_flags_numbering(toy):
@@ -294,7 +342,7 @@ def test_atoms_show_labels_and_emit_the_flags_numbering(toy):
     edit = p.findChild(QtWidgets.QLineEdit, "option_atoms")
     p.add_picked_atom(0)
     p.add_picked_atom(2)
-    assert edit.text() == "O1, C3" and p.chosen()["-group"] == "1,3"  # base 1
+    assert edit.text() == "O1, C3" and flat(p.chosen())["-group"] == "1,3"  # base 1
     edit.setText("c2, 4")
     assert p.values["atoms"] == [1, 3]
     edit.setText("C1")  # atom 1 is an oxygen
@@ -316,27 +364,35 @@ def test_atoms_max_ranges_and_templates(tmp_path):
     p._pick("one")
     p.add_picked_atom(3)
     p.add_picked_atom(5)  # one atom at most: the new pick replaces the old
-    assert p.values["one"] == [5] and p.chosen()["-hirsh"] == "5"
+    assert p.values["one"] == [5] and flat(p.chosen())["-hirsh"] == "5"
     p.findChild(QtWidgets.QLineEdit, "option_one").setText("1 2")
     assert "“One”: pick at most 1 atom." in p.problems()
     p.set_option("two", [0, 2, 3, 4, 7, 8])
-    assert p.chosen()["-calc_dens_1D"] == "0,2-4,7,8 100"  # runs of three or more as ranges
+    assert flat(p.chosen())["-calc_dens_1D"] == "0,2-4,7,8 100"  # runs of three or more as ranges
 
 
 def test_repeat_repeats_the_flag(toy):
     p, _ = toy
     p.findChild(QtWidgets.QLineEdit, "option_mo").setText("3, 5")
-    assert p.chosen()["-MO"] == "3;5"
-    assert build_argv({"-MO": p.chosen()["-MO"]}) == ["-MO", "3", "-MO", "5"]
+    assert flat(p.chosen())["-MO"] == "3;5"
+    assert build_argv({"-MO": flat(p.chosen())["-MO"]}) == ["-MO", "3", "-MO", "5"]
     p.findChild(QtWidgets.QLineEdit, "option_mo").setText("3 homo")
     assert "“MO”: homo is not allowed here." in p.problems()
+
+
+def test_orbitals_are_typed_from_1_in_every_task_and_written_in_the_flags_numbering(tmp_path):
+    st = {"wfn": str(tmp_path / "e.gbw"), "maps": [], "mo": ["12", "all"]}
+    assert build_argv(W.chosen_for(DEFS["maps"], st, tmp_path))[2:] == ["-MO", "11", "-MO", "all"]  # -MO counts from 0
+    p = W.WorkflowPanel(DEFS["maps"])
+    p.findChild(QtWidgets.QLineEdit, "option_mo").setText("0")
+    assert "“Orbital numbers (HOMO = N/2 for N electrons)”: 0 is not allowed here." in p.problems()
 
 
 def test_rows_fill_the_main_flag_and_per_column_flags(toy):
     p, tmp = toy
     p.set_option("frag", [{"wfn": str(tmp / "a.gbw"), "parts": "0.1", "mult": "1"},
                           {"wfn": str(tmp / "b.gbw"), "parts": "0.2", "mult": "2"}])
-    c = p.chosen()
+    c = flat(p.chosen())
     assert c["-mtc"] == "a.gbw 0.1 b.gbw 0.2" and c["-mtc_mult"] == "1 2"
     assert p.findChild(QtWidgets.QTableWidget, "option_frag").rowCount() == 2
     p.findChild(QtWidgets.QPushButton, "addRowButton").click()
@@ -368,7 +424,7 @@ def test_rows_columns_have_types_defaults_help_and_grow(tmp_path):
     assert "“Fragments”, row 1: “Charge” must be a whole number, not x." in p.problems()
     t.cellWidget(0, 2).setCurrentIndex(0)
     t.item(0, 1).setText("-1")
-    assert p.chosen() == {"-wfn": "f.gbw", "-eqc_frag": "0-2 -1 0", "-mtc_mult": "f.gbw"}
+    assert flat(p.chosen()) == {"-wfn": "f.gbw", "-eqc_frag": "0-2 -1 0", "-mtc_mult": "f.gbw"}
     p.set_atom_labels(["C1", "C2", "C3", "H4"])
     assert t.item(0, 0).text() == "C1, C2, C3"
     t.selectRow(0)
@@ -384,9 +440,9 @@ def test_rows_columns_have_types_defaults_help_and_grow(tmp_path):
 def test_positional_templates_drop_default_tails(tmp_path):
     d = DEFS["basins"]
     st = {"wfn": str(tmp_path / "e.gbw"), "analysis": "basins", "res": 0.05, "radius": 3.0}
-    assert W.chosen_for(d, st, tmp_path) == {"-eli_analysis": "e.gbw"}
-    assert W.chosen_for(d, {**st, "radius": 4.0}, tmp_path)["-eli_analysis"] == "e.gbw 0.05 4"
-    assert W.chosen_for(d, {**st, "analysis": "topology", "acc": "4"}, tmp_path) == {"-topology": "e.gbw"}
+    assert flat(W.chosen_for(d, st, tmp_path)) == {"-eli_analysis": "e.gbw"}
+    assert flat(W.chosen_for(d, {**st, "radius": 4.0}, tmp_path))["-eli_analysis"] == "e.gbw 0.05 4"
+    assert flat(W.chosen_for(d, {**st, "analysis": "topology", "acc": "4"}, tmp_path)) == {"-topology": "e.gbw"}
 
 
 # ---- drag and drop, results ----------------------------------------------------------------
@@ -432,6 +488,17 @@ def test_run_emits_the_job_and_shows_the_command(toy):
     assert "Density (a_rho.cube)" in p.findChild(QtWidgets.QLabel, "produceLabel").text()
 
 
+def test_run_checks_again_on_click_and_says_what_went_missing(toy):
+    p, tmp = toy
+    jobs = []
+    p.runRequested.connect(jobs.append)
+    assert p.run_btn.isEnabled()
+    os.remove(tmp / "a.gbw")
+    p.run_btn.click()
+    assert jobs == [] and not p.run_btn.isEnabled()
+    assert p.problem.text() == "a.gbw for “Wavefunction” does not exist (any more)."
+
+
 # ---- conditions, folders, editors, carry ---------------------------------------------------------
 
 MODES = {**TOY, "inputs": [
@@ -463,7 +530,7 @@ def test_file_option_without_flag_feeds_its_template(modes):
     p, tmp = modes
     p.set_input("wfn", tmp / "a.gbw")
     p.set_option("coef", str(tmp / "c.npy"))  # used to raise KeyError
-    assert p.chosen() == {"-rdg": "a.gbw c.npy"}
+    assert flat(p.chosen()) == {"-rdg": "a.gbw c.npy"}
 
 
 def test_inputs_follow_the_chosen_mode(modes):
@@ -474,12 +541,12 @@ def test_inputs_follow_the_chosen_mode(modes):
     p.set_option("mode", "xyz")
     # the wavefunction is hidden now: not emitted, not the working folder, not asked for; the requirement counts now
     assert p.problems() == ["Choose the molecule file first.", "Choose the model folder."]
-    assert p.cwd() is None and "-rdg" not in p.chosen()
+    assert p.cwd() is None and "-rdg" not in flat(p.chosen())
     p.set_input("xyz", tmp / "m.xyz")
     p.set_input("model", tmp / "nothing")
     assert p.problems() == ["The folder nothing for “Model folder” does not exist (any more)."]
     assert p.drop_files([str(tmp / "model")]) == {"model": str(tmp / "model")}
-    assert p.problems() == [] and p.chosen() == {"-SALTED": "model", "-promol_nci": "m.xyz"}
+    assert p.problems() == [] and flat(p.chosen()) == {"-SALTED": "model", "-promol_nci": "m.xyz"}
 
 
 def test_run_needs_a_working_folder_when_no_input_gives_one(tmp_path):
@@ -496,9 +563,9 @@ def test_choices_and_outputs_can_test_a_file_extension(modes):
     p, tmp = modes
     p.set_input("wfn", tmp / "r.cubeb")
     p.set_option("mode", "bin")
-    assert p.problems() == ["“To binary” needs a .cube file as “Wavefunction”."] and "-cube_convert" not in p.chosen()
+    assert p.problems() == ["“To binary” needs a .cube file as “Wavefunction”."] and "-cube_convert" not in flat(p.chosen())
     p.set_input("wfn", tmp / "r.cube")
-    assert p.chosen() == {"-cube_convert": "r.cube"}
+    assert flat(p.chosen()) == {"-cube_convert": "r.cube"}
     assert [o["label"] for o in W.expected_outputs(p.wf, p.state())] == ["Binary"]
 
 
@@ -527,7 +594,7 @@ def test_example_files_and_rows_are_found_in_the_example_folder():
     p.load_example(W.EXAMPLES)
     folder = W.EXAMPLES / "disorder_zp2"
     assert {r["wfn"] for r in p.values["frag"]} == {str(folder / "ZP2_part1.gbw"), str(folder / "ZP2_part2.gbw")}
-    assert p.chosen()["-mtc"] == "ZP2_part1.gbw 0.1 ZP2_part2.gbw 0.2"
+    assert flat(p.chosen())["-mtc"] == "ZP2_part1.gbw 0.1 ZP2_part2.gbw 0.2"
 
 
 # ---- host hooks -----------------------------------------------------------------------------------
@@ -542,6 +609,29 @@ def test_example_root_and_signal_for_the_host(tmp_path):
     p.set_examples_root(None)
     p.findChild(QtWidgets.QPushButton, "exampleButton").click()
     assert p.cwd() != (tmp_path / "epoxide").resolve()  # a fresh temporary copy
+
+
+def test_example_without_a_host_uses_one_temporary_copy_removed_with_the_panel():
+    p = W.WorkflowPanel(DEFS["basins"])
+    button = p.findChild(QtWidgets.QPushButton, "exampleButton")
+    button.click()
+    first = p.cwd()
+    button.click()
+    assert p.cwd() == first and first.is_dir()
+    p.deleteLater()
+    QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+    assert not first.parent.exists()
+
+
+def test_the_example_copy_follows_the_bundled_files(tmp_path):
+    from nosgui.project import example_root
+    root = example_root("epoxide", tmp_path)
+    cif = root / "epoxide/epoxide.cif"
+    cif.write_text("stale")
+    (root / "epoxide/epoxide_rho.cube").write_text("a result")
+    example_root("epoxide", tmp_path)
+    assert cif.read_bytes() == (W.EXAMPLES / "epoxide/epoxide.cif").read_bytes()
+    assert (root / "epoxide/epoxide_rho.cube").read_text() == "a result"  # results are never touched
 
 
 def test_host_can_block_run_and_ready_is_not_a_problem(toy):

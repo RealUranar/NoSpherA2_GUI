@@ -136,6 +136,25 @@ def test_recent(page):
     assert ago(0, 59) == "just now" and ago(0, 86400 * 3) == "3 days ago"
 
 
+def test_recent_double_click_and_enter_choose_once(page):
+    got = caught(page.recentChosen)
+    vp, pos = page.recent.viewport(), page.recent.visualItemRect(page.recent.item(1)).center()
+    QTest.mouseClick(vp, Qt.LeftButton, Qt.NoModifier, pos)
+    QTest.mouseDClick(vp, Qt.LeftButton, Qt.NoModifier, pos)
+    QTest.mouseRelease(vp, Qt.LeftButton, Qt.NoModifier, pos)
+    assert len(got) == 1
+    page.recent.setCurrentRow(1)
+    QTest.keyClick(page.recent, Qt.Key_Return)
+    assert len(got) == 2
+
+
+def test_needs_lists_only_what_is_always_needed():
+    from nosgui.start import needs
+    wf = {"inputs": [{"label": "Wavefunction", "required": True}, {"label": "Model", "required": {"source": "model"}},
+                     {"label": "CIF"}]}
+    assert needs(wf) == "Wavefunction"
+
+
 def test_columns(page):
     xs = lambda: {c.x() for c in page.cards}
     assert len(xs()) >= 2

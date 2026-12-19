@@ -34,7 +34,7 @@
      ]},
     {"key": "no_gpu", "label": "Do not use the graphics card", "type": "bool", "flag": "-no_gpu", "advanced": true,
      "help": "By default parts of the fit run on an NVIDIA graphics card if there is one. Tick this to compute everything on the processor, e.g. to compare with a run on a machine without one: the results differ only in the tenth significant figure."},
-    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+    {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
      "min_text": "All",
      "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
   ],

@@ -28,7 +28,7 @@
        {"value": "cube", "label": "Text (.cube)"},
        {"value": "cubeb", "label": "Binary (.cubeb)", "flags": {"-cubeb": ""}}
      ]},
-    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+    {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
      "min_text": "All",
      "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
   ],

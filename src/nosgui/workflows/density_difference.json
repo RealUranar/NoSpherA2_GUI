@@ -23,7 +23,7 @@
      "help": "Distance between grid points. 0.1 Å gives smooth maps; 0.3-0.5 Å is quick for a first look. Halving it makes the files 8 times larger."},
     {"key": "radius", "label": "Margin around the molecule", "type": "float", "flag": "-radius", "default": 2.0, "min": 0.5, "max": 30.0, "step": 0.5, "unit": "Å",
      "help": "How far the box reaches beyond the outermost atoms. Raise it when the change is in diffuse density, such as an added electron on an anion."},
-    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+    {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
      "min_text": "All",
      "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
   ],
