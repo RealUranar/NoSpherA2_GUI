@@ -6,7 +6,7 @@ This file is what a restarted session reads first. Newest entries at the bottom 
 ## State
 - Branch `guided-app` in `D:\Claude_NoSpherA2_GUI`; nothing pushed.
 - NoSpherA2 master `1fa19ac` cloned at `.nosphera2/` (gitignored). CI binaries of that commit in `.nos-bin/{win,linux,macos}`.
-- Check-ins: the 20-minute job was removed at 03:05 to save usage (meter 85 %); a one-shot `ba911e85` fires at
+- Check-ins: all scheduled check-ins are deleted (last one, `92cc17e0`, at 10:28).
   06:04 after the window reset and must re-create a recurring one (delete it at 11:00).
 - Meter 03:02: 5-hour 85 %, weekly 75 %, Fable 70 %. Nothing new is launched before 06:00 except small fixes.
 
@@ -327,7 +327,21 @@ bond profiles, fractal plot, form-factor table summary with atom labels). Five t
 Window 1 (01:20-06:00): 9 % -> 93 %. Window 2 (06:04-10:50): 8 % -> about 95 % (90 % at 09:52). Weekly meter:
 62 % -> 91 % at 09:52. The 5-hour windows, not the weekly limit, capped what could be used, as planned.
 
-### Amendment 1 (10:30)
+### Amendment 2 (10:28): fast start is ready on its own branch
+- Branch `fast-start` (commit 04e5c47, one commit on top of guided-app at fcd6224-era state; worktree
+  `.claude/worktrees/agent-afbec408d09058126`). NOT merged and NOT in the zips.
+- Measured on the real desktop, three runs each, from process launch: first paint 1.90 / 1.87 / 1.88 s with the
+  branch against 3.94 / 3.93 / 4.01 s without; the 3D view is ready at 4.08 / 4.10 / 4.04 s (about 0.1 s later than
+  before). n = 3 per variant, same sitting, alternating runs.
+- How: `run()` shows the window with a placeholder, then imports the viewer on the GUI thread; `Main()` constructed
+  directly (all tests) stays synchronous. 352 GUI tests pass on the branch including the new `tests/test_faststart.py`.
+- Known gaps: input waits about 2.2 s while the 3D libraries load; the Display tab and the 3D view menu appear only
+  once the view has arrived. The branch was cut before the runner fix 20f0d56: rebase or merge before use.
+- Decision for you: try it (`git switch fast-start`, `uv run nosgui`) and merge if you like the feel.
+- Leftover: branch `worktree-agent-ab53d7629c9887925` is the already-merged review-2 fix branch; it and its
+  worktree folder can be deleted.
+
+### Amendment 1 (10:15)
 - The final report above was written at 09:54, not 10:05.
 - Stuck job: not reproduced in 300 stress jobs under load, so the one observed hang is unexplained. A real hole that
   would cause exactly this was closed (20f0d56): if collecting a finished job's results raised, the queue never heard
