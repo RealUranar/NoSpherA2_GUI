@@ -9,6 +9,6 @@ H=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$H/../.." && pwd)
 export MSYS_NO_PATHCONV=1   # Git Bash: keep /zip etc. as container paths
 docker run --rm -e INSTALL="$INSTALL" \
-    -v "$ROOT/$ZIP:/zip:ro" -v "$H/job.py:/job.py:ro" -v "$H/in_container.sh:/in_container.sh:ro" \
+    -v "$ROOT/$ZIP:/zip:ro" -v "$H/job.py:/job.py:ro" -v "$H/smoke.py:/smoke.py:ro" -v "$H/in_container.sh:/in_container.sh:ro" \
     -v "$ROOT/.nosphera2/tests/epoxide_gbw/epoxide.gbw:/epoxide.gbw:ro" \
     "$IMAGE" sh /in_container.sh

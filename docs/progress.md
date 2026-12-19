@@ -150,5 +150,16 @@ UX bugs found by the guide writer, to route after the fix agent (main.py, app_*.
    the non-positive-definite banner appears at every load.
 9. results.classify should be public (main uses the private name).
 
+## 03:15
+Committed: review-1 fixes (798e60a); full suite 536 passed. Meter 03:11: 5-hour 87 %, weekly 75 %, Fable 71 %.
+Running (last launches before the 06:00 reset): opus UX fix round (the nine items under "03:05"; writes
+docs/screenshots/10-14); sonnet interim zips for all targets + tools/test_bundle/smoke.py.
+After 06:00 (second window, at most 2 agents at a time):
+1. Review round 2 (whole branch incl. main/viewer/tour/help/occ) -> fixes.
+2. Script-driven end-to-end run of all 26 workflows + OCC through the real window; design review from screenshots.
+3. Presets per workflow, "rerun with other settings"; rubber-band selection and clip box in the viewer.
+4. Final zips (3 targets) + all test_bundle runs; README; final report here.
+5. NoSpherA2 JSON output for topology/basins (clone branch) if time remains.
+
 ## Skipped or blocked
 (none yet)

@@ -22,6 +22,8 @@ echo "== imports"
 $P -I -c "import nosgui.main, nosgui.worker, vtk, pyvista, PySide6.QtWidgets; print('imports ok')" || { echo "IMPORT FAILED"; fail=1; }
 echo "== job"
 $P -I /job.py $B/nosphera2/libNoSpherA2.so /epoxide.gbw || { echo "JOB FAILED"; fail=1; }
+echo "== smoke (offscreen)"
+QT_QPA_PLATFORM=offscreen $P -I /smoke.py $B/nosphera2/libNoSpherA2.so /tmp/smoke_scratch || { echo "SMOKE FAILED"; fail=1; }
 echo "== gui"
 timeout 20 xvfb-run -a $B/nosphera2-gui > /tmp/gui.log 2>&1
 rc=$?

@@ -21,6 +21,10 @@ $fail = $false
 if ($LASTEXITCODE) { Write-Host "IMPORT FAILED"; $fail = $true }
 & $py -I $Job "$B\nosphera2\NoSpherA2.dll" $Gbw
 if ($LASTEXITCODE) { Write-Host "JOB FAILED"; $fail = $true }
+$env:QT_QPA_PLATFORM = "offscreen"
+& $py -I (Resolve-Path "$PSScriptRoot\smoke.py").Path "$B\nosphera2\NoSpherA2.dll" "$Dir\smoke scratch"
+if ($LASTEXITCODE) { Write-Host "SMOKE FAILED"; $fail = $true }
+Remove-Item env:QT_QPA_PLATFORM
 
 # launcher detached, no redirection (a GUI that inherits a pipe hangs the caller)
 $before = @(Get-Process pythonw -ErrorAction SilentlyContinue | ForEach-Object Id)
