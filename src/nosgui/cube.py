@@ -3,7 +3,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-import pyvista as pv
 
 ANGSTROM = 1.8897261246  # bohr per Angstrom
 CHUNK = 1 << 23  # bytes of a text cube's values parsed at a time
@@ -89,12 +88,3 @@ def read_cube(path) -> Cube:
         raise ValueError(f"{path.name} is not a complete cube file ({e})") from None
     except ValueError as e:
         raise ValueError(f"{path.name} is not a complete cube file: {e}") from None
-
-
-def to_grid(c: Cube) -> pv.StructuredGrid:
-    nx, ny, nz = c.values.shape
-    idx = np.stack(np.meshgrid(np.arange(nx), np.arange(ny), np.arange(nz), indexing="ij"), -1)
-    p = c.origin + idx @ c.axes
-    g = pv.StructuredGrid(p[..., 0], p[..., 1], p[..., 2])
-    g.point_data["values"] = c.values.ravel(order="F")  # VTK is x-fastest
-    return g

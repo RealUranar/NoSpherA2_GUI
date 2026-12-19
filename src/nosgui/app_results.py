@@ -136,7 +136,7 @@ class ResultsHost:
     def open_view(self, o, quiet=False):
         """Opens a table or plot of the output in the Results tab; quiet: no message when there is none."""
         try:
-            w = self.view_for(o) if self.view_for else None
+            w = self.view_for(o)
         except Exception as e:  # a result file the parser cannot read: say so, keep the window
             if not quiet:
                 self.banner.say(f"Could not read {Path(o['path']).name}: {e}", "error")
@@ -153,8 +153,8 @@ class ResultsHost:
         # views send 0-based atoms of the file: a crystal shows each of them (as copies) at several displayed indices
         for name, slot in (("atomsSelected", lambda idx: self.scene.highlight_atoms(self.scene.displayed(idx))),
                            ("colourAtomsRequested", self.scene.colour_atoms),
-                           ("pointSelected", getattr(self.scene, "centre_on", None))):
-            if slot and hasattr(w, name):
+                           ("pointSelected", self.scene.centre_on)):
+            if hasattr(w, name):  # each view has the signals it needs
                 getattr(w, name).connect(slot)
         self.results.setCurrentIndex(self.results.addTab(w, o["label"]))
         self.results.setTabToolTip(self.results.currentIndex(), str(o["path"]))

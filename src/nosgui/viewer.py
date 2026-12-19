@@ -5,7 +5,6 @@ Tools (selection, measurements, camera, display, clipping, probe, actions) live 
 of SceneView.
 """
 import re
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -843,33 +842,3 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
 
 CubeViewer = SceneView
 
-
-if __name__ == "__main__":
-    # python -m nosgui.viewer [structure] cube [rho.cube@esp.cube] [surface.obj] [--png out.png]
-    app = QtWidgets.QApplication(sys.argv)
-    args = sys.argv[1:]
-    png = args.pop(args.index("--png") + 1) if "--png" in args else None
-    args = [a for a in args if a != "--png"]
-    pv.OFF_SCREEN = bool(png)
-    w = SceneView()
-    for a in args:
-        path, _, cb = a.partition("@")
-        ext = Path(path).suffix.lower()
-        if ext in (".cube", ".cubeb"):
-            w.add_cube(Path(path).name, path, colour_by=cb or None)
-        elif ext == ".obj":
-            w.add_surface(Path(path).name, path)
-        else:
-            from nosgui.structure import load_structure
-            w.set_structure(load_structure(path))
-    w.resize(1000, 750)
-    if png:
-        w.save_image(png)
-    else:
-        win = QtWidgets.QSplitter()
-        win.addWidget(w)
-        win.addWidget(w.controls)
-        win.addWidget(w.mol_controls)
-        win.resize(1500, 750)
-        win.show()
-        sys.exit(app.exec())

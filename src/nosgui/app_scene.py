@@ -25,14 +25,14 @@ class SceneGlue:
 
     def _init_glue(self):
         self.file_labels, self._picked, self._made, self._meshes, self._contacts_tab = [], [], set(), {}, None
+        self._calls, self._handing = [], False
         self.owner = {}  # scene key -> the structure file its output belongs to
         self.reading, self._pending = None, []  # the structure file being read; outputs of it waiting to be drawn
         sc = self.scene
-        for name, slot in (("notice", self._notice),
-                           ("atomClicked", self._atom_clicked), ("crystalChanged", self._task_hints),
-                           ("atomSelectionChanged", self._selection_changed)):
-            if hasattr(sc, name):
-                getattr(sc, name).connect(slot)
+        sc.notice.connect(self._notice)
+        sc.atomClicked.connect(self._atom_clicked)
+        sc.crystalChanged.connect(self._task_hints)
+        sc.atomSelectionChanged.connect(self._selection_changed)
 
     def _notice(self, kind, text):
         """The 3D view's messages: problems in the banner, information quietly in the status bar."""
@@ -91,7 +91,7 @@ class SceneGlue:
                                          "with their structure, or tick them in the Project tree.", 15000)
 
     def _atom_labels(self, p):
-        if hasattr(p, "set_atom_labels") and self.file_labels:
+        if self.file_labels:
             p.set_atom_labels(self.file_labels)
 
     def _atom_clicked(self, info):
@@ -164,7 +164,6 @@ class SceneGlue:
             fn = lambda: [self.scene.preload(p) for p in (o["path"], o.get("colour_by")) if p]
         else:
             fn = lambda: (read_obj(path), *face_values(path))
-        self._calls = getattr(self, "_calls", [])
         self._calls.append(Call(fn, lambda r, e: self._loaded(o, r, e), self))
 
     def _loaded(self, o, r, e):
@@ -217,7 +216,7 @@ class SceneGlue:
     def _task_hints(self):
         """The banner above a task panel: for a Hirshfeld surface with a crystal open, make its inputs from it."""
         p = self.current_panel()
-        if p is not None and p.wf["id"] == "hirshfeld_surface" and getattr(self.scene, "crystal", None) is not None:
+        if p is not None and p.wf["id"] == "hirshfeld_surface" and self.scene.crystal is not None:
             self.task_banner.say(f"The crystal {Path(self.scene.crystal.source).name} is open: its molecule and the "
                                  "molecules around it can be the inputs.", "info", "Make asu.xyz and pack.xyz",
                                  lambda: self.hirshfeld_from_crystal(p), "hirshfeld")
@@ -273,15 +272,13 @@ class SceneGlue:
 
     # ---- OCC's molecule --------------------------------------------------------------------------------------
     def _occ_wire(self, occ):
-        if hasattr(occ, "structureChanged"):
-            occ.structureChanged.connect(self._occ_structure)
-        if hasattr(occ, "slot"):
-            self.occ_use = QtWidgets.QPushButton("Use the molecule shown in the 3D view", visible=False)
-            self.occ_use.setToolTip("Uses the selected atoms, or the whole molecule of the structure shown; written as an "
-                                    ".xyz file next to its source when you press Run.")
-            self.occ_use.clicked.connect(self._occ_use_view)
-            lay = occ.slot.parentWidget().layout()
-            lay.insertWidget(lay.indexOf(occ.slot) + 1, self.occ_use, 0, QtCore.Qt.AlignLeft)
+        occ.structureChanged.connect(self._occ_structure)
+        self.occ_use = QtWidgets.QPushButton("Use the molecule shown in the 3D view", visible=False)
+        self.occ_use.setToolTip("Uses the selected atoms, or the whole molecule of the structure shown; written as an "
+                                ".xyz file next to its source when you press Run.")
+        self.occ_use.clicked.connect(self._occ_use_view)
+        lay = occ.slot.parentWidget().layout()
+        lay.insertWidget(lay.indexOf(occ.slot) + 1, self.occ_use, 0, QtCore.Qt.AlignLeft)
 
     def _view_molecule(self):
         """OCC's molecule from the view and how it was chosen: the selected atoms; else for a crystal the complete
@@ -299,7 +296,7 @@ class SceneGlue:
         return s, f"{len(s.z)} atoms from {name}"
 
     def _occ_offer(self):
-        if self.occ is not None and hasattr(self, "occ_use"):
+        if self.occ is not None:
             s, mine, sel = self.scene.structure, self.occ.structure(), self.scene.selected_atoms()
             self.occ_use.setVisible(s is not None and (mine is None or Path(mine.source) != Path(s.source)
                                                        or bool(sel) and len(sel) != len(mine.z)))
@@ -316,7 +313,7 @@ class SceneGlue:
 
     def _occ_structure(self, s):
         """OCC's molecule changed (an .xyz chosen there): the 3D view shows it."""
-        if s is not None and not getattr(self, "_handing", False) and s is not self.scene.structure and len(s.z):
+        if s is not None and not self._handing and s is not self.scene.structure and len(s.z):
             self.save_scene()
             self.scene.set_structure(s)
             self._drop_foreign()

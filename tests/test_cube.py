@@ -4,7 +4,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from nosgui.cube import ANGSTROM, read_cube, to_grid
+from nosgui.cube import ANGSTROM, read_cube
+from nosgui.viewer import make_grid
 
 
 def independent(path):
@@ -39,7 +40,7 @@ def test_signed_and_nonorthogonal(cubes):
 @pytest.mark.parametrize("key", ["mo", "suc"])
 def test_grid_ordering(cubes, key):
     c = read_cube(cubes[key])
-    g = to_grid(c)
+    g = make_grid(c.values, c.origin, c.axes)
     nx, ny, nz = c.values.shape
     for i, j, k in [(0, 0, 0), (1, 2, 3), (nx - 1, 0, nz - 1), (nx - 1, ny - 1, nz - 1), (2, ny - 1, 1)]:
         f = i + nx * (j + ny * k)  # VTK: x fastest

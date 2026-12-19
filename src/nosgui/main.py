@@ -9,17 +9,18 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui import theme, tour
 from nosgui.app_log import LogPane
-from nosgui.app_results import VIEWABLE, ResultsHost, face_values, show_in_folder  # noqa: F401 (kept importable here)
+from nosgui.app_results import VIEWABLE, ResultsHost
 from nosgui.app_scene import SceneGlue
 from nosgui.forms import SCHEMA, FlagForm, build_argv
-from nosgui.occ import share_dir
 from nosgui.help import HelpPane, context as help_context, for_error, shortcut_table
+from nosgui.occ import OccPanel, share_dir
 from nosgui.project import (REPO, STRUCTURE_EXT, ProjectTree, duration, example_root, find_library, is_library,
                             job_env, settings_for)
 from nosgui.results import classify
 from nosgui.runner import JobQueue
 from nosgui.start import StartPage
 from nosgui.viewer import SceneView
+from nosgui.views import view_for
 from nosgui.workflow import WorkflowPanel, command_line, load_workflows
 
 ONE_SHOT = {f["flag"] for f in SCHEMA if f["one_shot"]}
@@ -29,14 +30,6 @@ OCC_CARD = {"id": "occ", "title": "Run a quantum-chemical calculation (OCC)", "g
 SHORTCUTS = [("Ctrl+O", "Open a file"), ("Alt+Home", "Back to all tasks"), ("Ctrl+E", "All options (expert page)"),
              ("Alt+R", "Run the task (in the panel)"), ("Esc", "Stop picking atoms"), ("Ctrl+Shift+S", "Save an image of the 3D view"),
              ("Ctrl+L", "Show the log"), ("F1", "Help for what you are doing")]
-
-
-def _optional(name, attr):
-    """A module another agent may not have written yet: the attribute, or None."""
-    try:
-        return getattr(__import__(f"nosgui.{name}", fromlist=[attr]), attr)
-    except Exception:  # absent or broken: the window works without it
-        return None
 
 
 def _git_hash():
@@ -121,8 +114,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.data_dir = Path(data_dir or QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.AppDataLocation))
         self.dll = find_library(self.settings.value("dll", "")) if library == "" else library and Path(library)
         self.workflows = {w["id"]: w for w in load_workflows()}
-        self.OccPanel = _optional("occ", "OccPanel")
-        self.view_for = _optional("views", "view_for")
+        self.OccPanel, self.view_for = OccPanel, view_for
         self.panels, self.meta, self.icons, self.keys = {}, {}, [], {}
         self.picking, self.occ, self.build_line, self._revealed = None, None, "", set()
         self.queue = JobQueue(self, job_env(self.settings.value("occ_data", "")))
@@ -224,15 +216,15 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                                              "and slice are set here.", wordWrap=True, objectName="hintLabel")
         v.addWidget(self.display_hint)
         v.addWidget(self.scene.controls)
-        if mol := getattr(self.scene, "mol_controls", None):  # the viewer's molecule (and crystal) panel
-            v.addSpacing(10)
-            self.mol_toggle = QtWidgets.QToolButton(text="Molecule and crystal", objectName="groupHeading", checkable=True,
-                                                    checked=True, autoRaise=True, arrowType=QtCore.Qt.DownArrow,
-                                                    toolButtonStyle=QtCore.Qt.ToolButtonTextBesideIcon)
-            self.mol_toggle.toggled.connect(lambda on: (mol.setVisible(on), self.mol_toggle.setArrowType(
-                QtCore.Qt.DownArrow if on else QtCore.Qt.RightArrow)))
-            v.addWidget(self.mol_toggle)
-            v.addWidget(mol)
+        mol = self.scene.mol_controls  # the viewer's molecule (and crystal) panel
+        v.addSpacing(10)
+        self.mol_toggle = QtWidgets.QToolButton(text="Molecule and crystal", objectName="groupHeading", checkable=True,
+                                                checked=True, autoRaise=True, arrowType=QtCore.Qt.DownArrow,
+                                                toolButtonStyle=QtCore.Qt.ToolButtonTextBesideIcon)
+        self.mol_toggle.toggled.connect(lambda on: (mol.setVisible(on), self.mol_toggle.setArrowType(
+            QtCore.Qt.DownArrow if on else QtCore.Qt.RightArrow)))
+        v.addWidget(self.mol_toggle)
+        v.addWidget(mol)
         v.addStretch()
         display = self.display_scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
         display.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
@@ -299,8 +291,6 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.a_open = A("Open file…", self.open_dialog, "open", QtGui.QKeySequence.Open, "Open a structure, cube or result file")
         self.a_expert = A("All options (expert)", self.show_expert, "settings", "Ctrl+E")
         self.a_lib = A("Locate NoSpherA2 library…", self._pick_library)
-        self.a_save = A("Save image…", self.save_image, "save-image", "Ctrl+Shift+S", "Save the 3D view as an image")
-        self.a_labels = A("Atom labels", lambda on: self.scene.set_labels(on), "labels", tip="Show atom labels", checkable=True)
         self.a_bg = A("Dark 3D background", lambda on: self.scene.set_background("dark" if on else "light"), checkable=True)
         self.a_dark = A("Dark mode", self._set_dark, "background", tip="Dark mode for the whole window", checkable=True)
         self.a_dark.setChecked(theme.tokens()["bg"] == theme.TOKENS["dark"]["bg"])
@@ -313,15 +303,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.a_restore = A("Reopen the last structure on start", lambda on: self.settings.setValue("restore_structure", on),
                            checkable=True)
         self.a_restore.setChecked(self.settings.value("restore_structure", True, bool))
-        self.a_stop_pick = A("Stop picking", self.stop_pick, key="Esc")
-        self.addAction(self.a_stop_pick)
         self.style_menu = QtWidgets.QMenu("Style", self)
-        group = QtGui.QActionGroup(self)
-        for style, text in (("ball-stick", "Ball and stick"), ("sticks", "Sticks"), ("spacefill", "Space filling")):
-            a = self.style_menu.addAction(text, lambda s=style: self.scene.set_style(s))
-            a.setCheckable(True)
-            a.setChecked(style == "ball-stick")
-            group.addAction(a)
         self.a_style = self.style_menu.menuAction()
         self.icons.append((self.a_style, "style"))
         self.a_style.setIcon(theme.icon("style"))
@@ -334,17 +316,12 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         tb.addAction(self.a_home)
         tb.addAction(self.a_open)
         tb.addSeparator()
-        sa = self.scene.actions()
-        sa = sa if isinstance(sa, dict) else {}  # the viewer's own tools when it has them; QWidget.actions() is a list
-        if sa:
-            self.style_menu.clear()
-            for k, a in sa.items():
-                if k.startswith("style_"):
-                    self.style_menu.addAction(a)
-            self.a_labels, self.a_save = sa.get("labels", self.a_labels), sa.get("save_image", self.a_save)
-            if "escape" in sa:  # one Esc: the view's own also ends picking
-                self.removeAction(self.a_stop_pick)
-                sa["escape"].triggered.connect(self.stop_pick)
+        sa = self.scene.actions()  # the viewer's own tools (a dict, not QWidget's list)
+        for k, a in sa.items():
+            if k.startswith("style_"):
+                self.style_menu.addAction(a)
+        self.a_labels, self.a_save = sa["labels"], sa["save_image"]
+        sa["escape"].triggered.connect(self.stop_pick)  # one Esc: the view's own also ends picking
         tb.addAction(self.a_style)
         tb.widgetForAction(self.a_style).setPopupMode(QtWidgets.QToolButton.InstantPopup)
         for a in [self.a_labels, *[sa[k] for k in ("distance", "reset_view") if k in sa], self.a_save]:
@@ -390,28 +367,27 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         m.addAction(self.a_reset)
         m.addSeparator()
         m.addAction(self.a_restore)
-        if sa:
-            m = self.menuBar().addMenu("&3D view")
-            groups = [("Camera", ("reset_view", "fit_selection", "parallel", "spin", "rock", "zoom_", "rotate_", "view_")),
-                      ("Atoms", ("select_", "invert_", "hide_", "show_", "hydrogens")),
-                      ("Measure", ("distance", "angle", "dihedral", "probe", "clear_measurements")),
-                      ("Crystal", ("crystal_",)),
-                      ("Look", ("axes", "scale_bar", "depth_cue", "ssao", "clip"))]
-            used = set()
-            m.addMenu(self.style_menu)
-            m.addAction(self.a_labels)
-            for title, prefixes in groups:
-                sub = m.addMenu(title)
-                for k, a in sa.items():
-                    if k.startswith(prefixes) and k not in used:
-                        sub.addAction(a)
-                        used.add(k)
-                if title == "Crystal":
-                    self.a_contacts = sub.addAction("Table of contacts", self.contacts_table)
-            m.addSeparator()
-            for k in ("save_image", "copy_image", "export_scene"):
-                if k in sa:
-                    m.addAction(sa[k])
+        m = self.menuBar().addMenu("&3D view")
+        groups = [("Camera", ("reset_view", "fit_selection", "parallel", "spin", "rock", "zoom_", "rotate_", "view_")),
+                  ("Atoms", ("select_", "invert_", "hide_", "show_", "hydrogens")),
+                  ("Measure", ("distance", "angle", "dihedral", "probe", "clear_measurements")),
+                  ("Crystal", ("crystal_",)),
+                  ("Look", ("axes", "scale_bar", "depth_cue", "ssao", "clip"))]
+        used = set()
+        m.addMenu(self.style_menu)
+        m.addAction(self.a_labels)
+        for title, prefixes in groups:
+            sub = m.addMenu(title)
+            for k, a in sa.items():
+                if k.startswith(prefixes) and k not in used:
+                    sub.addAction(a)
+                    used.add(k)
+            if title == "Crystal":
+                self.a_contacts = sub.addAction("Table of contacts", self.contacts_table)
+        m.addSeparator()
+        for k in ("save_image", "copy_image", "export_scene"):
+            if k in sa:
+                m.addAction(sa[k])
         m = self.help_menu = self.menuBar().addMenu("&Help")
         for a in (self.a_help, self.a_guide, self.a_keys, self.a_about):
             m.addAction(a)
@@ -446,7 +422,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.tree.customContextMenuRequested.connect(self._tree_menu)
         self.scene.atomPicked.connect(self._atom_picked)
         self.scene.selectionChanged.connect(lambda key: self.display_hint.setVisible(not key))
-        self.display_hint.setVisible(not getattr(self.scene, "sel", ""))
+        self.display_hint.setVisible(not self.scene.sel)
         theme.changed.connect(self._retheme)
         self._retheme()
         self._update_expert()
@@ -574,12 +550,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self._update_expert()
 
     def _block(self, p):
-        why = None if self.dll else "Run needs the NoSpherA2 library: use “Locate NoSpherA2 library…” in the File menu."
-        if hasattr(p, "set_blocked"):
-            p.set_blocked(why)
-        else:
-            p.blocked = lambda: why
-            p._changed()
+        p.set_blocked(None if self.dll else "Run needs the NoSpherA2 library: use “Locate NoSpherA2 library…” in the File menu.")
 
     def _pick_library(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "NoSpherA2 library", str(self.dll or REPO),
@@ -635,19 +606,13 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         if back := p.findChild(QtWidgets.QToolButton, "backButton"):
             back.hide()  # the breadcrumb above does it
         ex = p.findChild(QtWidgets.QPushButton, "exampleButton")
-        if hasattr(p, "exampleRequested") and hasattr(p, "set_examples_root") and "example" in wf:
-            # the panel's own copies into a temp folder; ours keeps one per-user working copy
+        if "example" in wf:  # the panel's own copies into a temp folder; ours keeps one per-user working copy
             p.exampleRequested.connect(lambda: p.set_examples_root(example_root(wf["example"]["folder"], self.data_dir)))
-        elif ex:
-            ex.clicked.disconnect()
-            ex.clicked.connect(lambda: self.load_example(p))
         if ex:
             ex.setToolTip("Fills in a small bundled example (a working copy in your user folder). Its files are reset\n"
                           "to the bundled ones each time, also those you edited (e.g. XCW settings); results stay.")
-        for name, slot in (("editRequested", lambda key, editor: editor == "xcw" and self.edit_xcw(p, key)),
-                           ("logRequested", lambda: self.show_bottom(0, True))):
-            if hasattr(p, name):
-                getattr(p, name).connect(slot)
+        p.editRequested.connect(lambda key, editor: editor == "xcw" and self.edit_xcw(p, key))
+        p.logRequested.connect(lambda: self.show_bottom(0, True))
         self._block(p)
         self._atom_labels(p)
         p.runRequested.connect(lambda job: self._run_panel(p, job))
@@ -657,8 +622,6 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         p.backRequested.connect(self.go_home)
         p.showRequested.connect(self.show_output)
         p.adjustRequested.connect(self.adjust_look)
-        if wf["id"] == "xcw" and not hasattr(p, "editRequested"):
-            self._xcw_button(p)
         p._changed()
         return p
 
@@ -679,16 +642,6 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self.load_structure(path)
 
     # ---- XCW and OCC (modules of their own) ---------------------------------------------------------------
-    def _xcw_button(self, p):
-        key = next((i["key"] for i in p.wf["inputs"] if "setting" in (i["key"] + i["label"]).lower()), None)
-        slot = p.slots.get(key)
-        if slot is None:
-            return
-        b = QtWidgets.QPushButton("Edit settings…")
-        b.clicked.connect(lambda: self.edit_xcw(p, key))
-        lay = slot.parentWidget().layout()
-        lay.insertWidget(lay.indexOf(slot) + 1, b, 0, QtCore.Qt.AlignLeft)
-
     def edit_xcw(self, p, key):
         from nosgui.xcw import XcwEditor
         dlg = QtWidgets.QDialog(self, windowTitle="XCW settings")
@@ -720,12 +673,11 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self.banner.clear("occdata")
             self.occ = self.OccPanel(share)
             self.pages.addWidget(self.occ)
-            for name, fn in (("runRequested", self._run_occ), ("showRequested", lambda *a: a and isinstance(a[0], dict) and self.show_output(a[0])),
-                             ("nextRequested", lambda *a: a and self.show_workflow(*a[:2])), ("backRequested", self.go_home)):
-                if hasattr(self.occ, name):
-                    getattr(self.occ, name).connect(fn)
+            self.occ.runRequested.connect(self._run_occ)
+            self.occ.showRequested.connect(self.show_output)
+            self.occ.nextRequested.connect(lambda wid, carry: self.show_workflow(wid, carry))
             self._occ_wire(self.occ)
-        if self.scene.structure is not None and getattr(self.occ, "xyz", True) is None and hasattr(self.occ, "set_structure"):
+        if self.scene.structure is not None and self.occ.xyz is None:
             self._occ_use_view()  # the molecule on screen is the one to compute
         self._occ_offer()
         self.pages.setCurrentWidget(self.occ)
@@ -850,7 +802,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             p.show_results(outs, ok, msg)
             scroll = p.findChild(QtWidgets.QScrollArea)
             QtCore.QTimer.singleShot(50, lambda: p.result_box and scroll.ensureWidgetVisible(p.result_box, 0, 0))
-        if meta.get("occ") and hasattr(self.occ, "show_results"):
+        if meta.get("occ") and self.occ is not None:
             self.occ.show_results(j)
         if ok:
             self.replace_earlier(j, outs)
@@ -896,12 +848,6 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.banner.say(f"{p.name}: NoSpherA2's window cannot open {p.suffix or 'this kind of'} files. It reads "
                         "structures (.xyz .cif .gbw .fchk .wfn .wfx .molden), cubes, surfaces (.obj) and result files.", "warning")
 
-    def save_image(self):
-        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save image", self.settings.value("last_dir", str(Path.home())) +
-                                                        "/view.png", "PNG image (*.png)")
-        if path:
-            self.scene.save_image(path)
-
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls():
             e.acceptProposedAction()
@@ -915,8 +861,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
     # ---- help --------------------------------------------------------------------------------------------
     def _help_dock(self):
         self.help = HelpPane(list(self.workflows.values()))
-        if hasattr(self.scene, "shortcuts"):
-            self.help.add_text("viewer", shortcut_table(self.scene.shortcuts()))
+        self.help.add_text("viewer", shortcut_table(self.scene.shortcuts()))
         self.help_dock = self._dock("Help", "helpDock", self.help, QtCore.Qt.RightDockWidgetArea)
         self.splitDockWidget(self.task_dock, self.help_dock, QtCore.Qt.Horizontal)
         self.help_dock.hide()
@@ -947,7 +892,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.show_help("user-guide")
 
     def show_shortcuts(self):
-        view = self.scene.shortcuts() if hasattr(self.scene, "shortcuts") else []
+        view = self.scene.shortcuts()
         rows = lambda pairs: "".join(f"<tr><td><b>{_html(k)}</b>&nbsp;&nbsp;</td><td>{_html(t)}</td></tr>" for k, t in pairs)
         dlg = QtWidgets.QDialog(self, windowTitle="Keyboard shortcuts")
         text = QtWidgets.QTextBrowser(openExternalLinks=False)
