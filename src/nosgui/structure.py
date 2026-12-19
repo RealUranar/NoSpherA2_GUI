@@ -157,8 +157,15 @@ _READERS = {".xyz": _xyz, ".molden": _molden, ".input": _molden, ".fchk": _fchk,
 
 
 def read_structure(path):
+    """ValueError with a plain message for a file cut short or garbled (CIF: the CIF reader's own messages)."""
     path = Path(path)
-    z, xyz, cell = _READERS[path.suffix.lower()](path)
+    try:
+        z, xyz, cell = _READERS[path.suffix.lower()](path)
+        np.asarray(xyz, float).reshape(-1, 3)
+    except (IndexError, KeyError, TypeError, AttributeError, StopIteration, ValueError) as e:
+        if isinstance(e, ValueError) and path.suffix.lower() == ".cif":
+            raise
+        raise ValueError(f"{path.name} is not a complete {path.suffix.lstrip('.')} file.") from None
     return Structure(np.asarray(z, int), np.asarray(xyz, float).reshape(-1, 3), cell, path)
 
 

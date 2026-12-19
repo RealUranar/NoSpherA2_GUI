@@ -842,6 +842,7 @@ class Tools:
         self.m_colour.currentIndexChanged.connect(lambda i: self.set_colouring(("element", "fragment")[i]))
         self.m_h.toggled.connect(self.set_hydrogens)
         self.m_meas = QtWidgets.QListWidget(maximumHeight=110)
+        self.m_meas.setAccessibleName("Measurements")
         delete, clear = QtWidgets.QPushButton("Delete"), QtWidgets.QPushButton("Clear")
         row = QtWidgets.QHBoxLayout()
         row.addWidget(delete)

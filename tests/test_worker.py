@@ -112,3 +112,14 @@ def test_worker_keeps_the_user_site_packages(tmp_path):
 def test_missing_library_is_one_plain_line(tmp_path):
     r = run_worker(tmp_path, ["-wfn", "a.gbw"], dll=tmp_path / "nope" / "NoSpherA2.dll")
     assert r.returncode == 1 and r.stderr.strip() == f"NoSpherA2 library not found: {tmp_path / 'nope' / 'NoSpherA2.dll'}"
+
+
+@pytest.mark.parametrize("what", ["text file", "python.exe"])
+def test_a_file_that_is_not_the_library_is_one_plain_line(tmp_path, what):
+    dll = tmp_path / "NoSpherA2.dll"
+    if what == "text file":
+        dll.write_text("not a library")
+    else:
+        dll = Path(sys.executable).with_name("python.exe" if os.name == "nt" else Path(sys.executable).name)
+    r = run_worker(tmp_path, ["-wfn", "a.gbw"], dll=dll)
+    assert r.returncode == 1 and r.stderr.strip() == f"{dll} is not a NoSpherA2 library.", r.stderr

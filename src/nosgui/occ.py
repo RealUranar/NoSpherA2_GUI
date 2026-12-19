@@ -200,8 +200,15 @@ def read_input(path) -> dict:
 
 
 # -- checks and estimates
-def electrons(structure, charge=0) -> int:
-    return int(np.sum(structure.z)) - int(charge)
+def electrons(structure, charge=0, basis=None, share=None) -> int:
+    """Electrons in the calculation: nuclear charges minus `charge`, minus the core electrons an ECP of `basis`
+    replaces (def2 sets carry 28 to 60 for the elements after Kr)."""
+    n = int(np.sum(structure.z)) - int(charge)
+    root = share or share_dir()
+    if basis and root and (p := Path(root, "basis", f"{basis.lower()}.json")).is_file():
+        els = _json(p)["elements"]
+        n -= sum(int(els.get(str(int(z)), {}).get("ecp_electrons", 0)) for z in structure.z)
+    return n
 
 
 def spin_text(n, mult) -> str:
@@ -223,7 +230,7 @@ def validate(settings: dict, structure) -> list[str]:
     mult, charge = int(settings.get("multiplicity", 1)), int(settings.get("charge", 0))
     unres = bool(settings.get("unrestricted", False)) or method == "uhf"
     if structure is not None:
-        n = electrons(structure, charge)
+        n = electrons(structure, charge, basis, share)
         if n <= 0:
             out.append(f"A charge of {charge} leaves {n} electrons.")
         elif mult < 1 or (n + mult - 1) % 2 or mult - 1 > n:
@@ -1422,7 +1429,7 @@ class OccPanel(QtWidgets.QWidget):
         self.df.rename(0, f"automatic ({aux_default(b, 'hf', self.share)})")
         self.ri.rename(0, f"automatic ({aux_default(b, m, self.share, zs)})")
         if self.mol is not None:
-            n = electrons(self.mol, self.charge.value())
+            n = electrons(self.mol, self.charge.value(), b, self.share)
             self.electrons.setText(spin_text(n, self.mult.value()))
         else:
             self.electrons.setText("")

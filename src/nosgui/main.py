@@ -14,8 +14,8 @@ from nosgui.app_scene import SceneGlue
 from nosgui.forms import SCHEMA, FlagForm, build_argv
 from nosgui.occ import share_dir
 from nosgui.help import HelpPane, context as help_context, for_error, shortcut_table
-from nosgui.project import (REPO, STRUCTURE_EXT, ProjectTree, duration, example_root, find_library, job_env,
-                            settings_for)
+from nosgui.project import (REPO, STRUCTURE_EXT, ProjectTree, duration, example_root, find_library, is_library,
+                            job_env, settings_for)
 from nosgui.results import classify
 from nosgui.runner import JobQueue
 from nosgui.start import StartPage
@@ -495,9 +495,9 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.save_scene()
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("state", self.saveState(1))
-        if self.queue.runner.running():
+        if self.queue.current:
             self.queue.jobs = [j for j in self.queue.jobs if j["status"] != "queued"]
-            self.queue.runner.cancel()
+            self.queue.cancel(self.queue.current["id"])  # "cancelled", not "failed"
             self.queue.runner.proc.waitForFinished(3000)
         super().closeEvent(e)
 
@@ -558,15 +558,17 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
 
     # ---- library -----------------------------------------------------------------------------------------
     def set_library(self, path):
-        self.dll = Path(path) if path and Path(path).is_file() else None
+        self.dll = Path(path) if path and Path(path).is_file() and is_library(path) else None
         if path and self.dll:
             self.settings.setValue("dll", str(self.dll))
         self.lib_edit.setText(str(self.dll or path or ""))
         if self.dll:
             self.banner.clear("library")
         else:
-            self.banner.say("The NoSpherA2 library was not found, so tasks cannot run yet. You can still open and look "
-                            "at files.", "warning", "Locate NoSpherA2 library…", self._pick_library, "library")
+            why = (f"{Path(path).name} is not a NoSpherA2 library" if path and Path(path).is_file()
+                   else "The NoSpherA2 library was not found")
+            self.banner.say(f"{why}, so tasks cannot run yet. You can still open and look at files.", "warning",
+                            "Locate NoSpherA2 library…", self._pick_library, "library")
         for p in self.panels.values():
             self._block(p)
         self._update_expert()
@@ -640,7 +642,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             ex.clicked.disconnect()
             ex.clicked.connect(lambda: self.load_example(p))
         if ex:
-            ex.setToolTip("Fills in a small bundled example (a working copy in your user folder).")
+            ex.setToolTip("Fills in a small bundled example (a working copy in your user folder). Its files are reset\n"
+                          "to the bundled ones each time, also those you edited (e.g. XCW settings); results stay.")
         for name, slot in (("editRequested", lambda key, editor: editor == "xcw" and self.edit_xcw(p, key)),
                            ("logRequested", lambda: self.show_bottom(0, True))):
             if hasattr(p, name):

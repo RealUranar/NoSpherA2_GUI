@@ -347,3 +347,13 @@ def test_iterations_log_is_read_from_where_the_last_poll_stopped(app, tmp_path):
     p.update_from_log()
     assert p.occ_read == len(text) and p.occ_text == text.decode()
     assert p.parsed["iterations"] == occ.parse_occ_log(text.decode())["iterations"]
+
+
+def test_electron_count_leaves_out_the_ecp_core(app):
+    hi = Structure(np.array([1, 53]), np.array([[0, 0, 0], [0, 0, 3.0]]), None, Path("hi.xyz"))
+    assert occ.electrons(hi) == 54 and occ.electrons(hi, basis="def2-svp", share=SHARE) == 26  # I: 28-electron ECP
+    assert occ.electrons(water(), basis="def2-svp", share=SHARE) == 10
+    assert not occ.validate({"method": "hf", "basis": "def2-svp", "spherical": True, "_share": SHARE}, hi)
+    p = occ.OccPanel(SHARE)
+    p.set_structure(hi)
+    assert p.electrons.text().startswith("26 electrons")

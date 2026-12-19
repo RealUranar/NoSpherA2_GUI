@@ -384,6 +384,13 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
     def cached(self, path):
         return stamp(path) in self._grids
 
+    def fits(self, key):
+        """False when a cube brings a different number of atoms than the structure (its file or its displayed
+        atoms) has: it was made for another molecule."""
+        o, s = self.objs[key], self.structure
+        n = o.get("natoms")
+        return not n or s is None or n in (len(s.z), len(self.crystal.labels) if self.origin is not None else len(s.z))
+
     def stale(self, key):
         """True when the file a cube object was drawn from has changed since."""
         o = self.objs[key]
@@ -427,7 +434,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         if iso is None:
             iso = MAPPED_ISO if colour_by and kind == "rho" else iso0
         thr = 0.02 * max(abs(slim[0]), abs(slim[1])) if signed else slim[0]
-        self._new(key, fit, kind="cube", path=str(path), stamp=st, grid=g, fine=fine, preset=kind, title=title,
+        self._new(key, fit, kind="cube", path=str(path), stamp=st, natoms=len(c.atoms_z), grid=g, fine=fine, preset=kind, title=title,
                   iso=max(min(iso, 0.5 * float(a.max())), 10.0**LO), pm=bool(v.min() < 0) and kind != "nci",
                   colour_by=None, cb=None, slice=False, axis="z", normal=(0.0, 0.0, 1.0), origin=tuple(g.center),
                   contours=True, interval=None, slim=slim, slog=slog, signed=signed, box=self._data_box(fine, thr))
@@ -467,6 +474,9 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             self._release()
         if o["kind"] == "points":
             self._draw_structure()  # back to the chosen style
+            for k, x in self.objs.items():  # the legend is one for all: the points still shown bring theirs back
+                if x["kind"] == "points" and x["visible"]:
+                    self._draw(k)
         if self.sel == key:
             self.select(next(iter(self.objs), ""))
         self.pl.render()
@@ -709,6 +719,11 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.c_interval = QtWidgets.QLineEdit(maximumWidth=70, placeholderText="auto")
         self.c_interval.setValidator(v)
         self.c_interval.setToolTip("Fixed contour interval; empty: automatic. Negative contours are dashed.")
+        # the form's labels are not buddies (the rows are layouts): screen readers get these names instead
+        for w, name in ((self.c_iso, "Isovalue"), (self.c_iso_box, "Isovalue"), (self.c_opacity, "Opacity"),
+                        (self.c_cb, "Colour by"), (self.c_slice, "Show the slice plane"), (self.c_axis, "Slice axis"),
+                        (self.c_interval, "Contour interval")):
+            w.setAccessibleName(name)
         sl = QtWidgets.QHBoxLayout()
         for w in (self.c_slice, self.c_axis, self.c_contours, self.c_interval):
             sl.addWidget(w)

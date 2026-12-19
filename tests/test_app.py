@@ -1,4 +1,4 @@
-import os, shutil
+import json, os, shutil
 import numpy as np
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
@@ -583,3 +583,66 @@ def test_a_big_cube_unticked_while_it_is_read_stays_hidden(make, tmp_path, monke
     w.tree.items_for(cube)[0].setCheckState(0, QtCore.Qt.Unchecked)
     assert wait(lambda: not w.banner.isVisibleTo(w))
     assert "t_rho.cube" not in w.scene.keys() and w.tree.items_for(cube)[0].checkState(0) == QtCore.Qt.Unchecked
+
+
+@needs_dll
+def test_a_queued_job_taken_out_leaves_the_project_tree(make, tmp_path):
+    w = make()
+    shutil.copy(REPO / "tests/epoxide_gbw/epoxide.gbw", tmp_path)
+    w.folder_edit.setText(str(tmp_path))
+    w.extra.setText("-wfn epoxide.gbw -rho -resolution 0.01 -radius 8")
+    first = w.run_expert()
+    w.extra.setText("-wfn epoxide.gbw -rho -resolution 0.5")
+    middle, last = w.run_expert(), w.run_expert()
+    w.queue.cancel(middle)
+    assert middle not in w.tree.jobs and {first, last} <= set(w.tree.jobs)
+    w.queue.cancel(last)
+    w.queue.cancel(first)
+    assert finished(w)
+
+
+def test_a_file_that_is_no_library_is_not_saved(make, tmp_path):
+    w = make(library=None)
+    fake = tmp_path / "NoSpherA2.dll"
+    fake.write_text("not a library")
+    w.set_library(fake)
+    assert w.dll is None and not w.settings.value("dll") and "not a NoSpherA2 library" in w.banner.text.text()
+
+
+def test_a_cube_of_another_molecule_opened_over_a_structure_says_so(make, tmp_path):
+    from test_viewer import gauss, write_grid_cube
+    w = make()
+    w.open_path(REPO / "tests/ccsd_water/water.xyz")
+    assert wait(lambda: w.scene.structure is not None, 10000)
+    same = write_grid_cube(tmp_path / "w_rho.cube", 0.3 * gauss(n=16, h=0.6), z=(8, 1, 1), xyz=((0, 0, 0),) * 3)
+    w.open_path(same)
+    assert not (w.banner.isVisibleTo(w) and "line up" in w.banner.text.text())
+    other = write_grid_cube(tmp_path / "o_rho.cube", 0.3 * gauss(n=16, h=0.6))  # one atom
+    w.open_path(other)
+    assert w.banner.isVisibleTo(w) and "o_rho.cube" in w.banner.text.text() and "line up" in w.banner.text.text()
+
+
+@needs_dll
+def test_closing_during_a_job_records_it_as_cancelled(make, tmp_path):
+    w = make()
+    shutil.copy(REPO / "tests/epoxide_gbw/epoxide.gbw", tmp_path)
+    w.folder_edit.setText(str(tmp_path))
+    w.extra.setText("-wfn epoxide.gbw -rho -resolution 0.01 -radius 8")
+    w.run_expert()
+    assert wait(lambda: w.queue.jobs[0]["status"] == "running")
+    wait(lambda: False, 800)
+    w.close()
+    assert finished(w, 1) and w.queue.jobs[0]["status"] == "cancelled"
+    assert not json.loads(w.settings.value("recent_jobs", "[]"))
+
+
+
+def test_a_new_contacts_table_deletes_the_old_one(make, tmp_path):
+    import shiboken6
+    w = make()
+    open_cif(w, cif(tmp_path))
+    w.scene.set_hbonds(True)
+    first = w.contacts_table()
+    w.contacts_table()
+    QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+    assert not shiboken6.isValid(first) and w.results.count() == 1

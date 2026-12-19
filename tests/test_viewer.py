@@ -721,3 +721,19 @@ def test_a_failing_atom_colouring_leaves_element_colours_not_half_an_atom_set(w,
     monkeypatch.undo()
     w.colour_atoms(np.array([0.1, -0.2, 0.1]), "q")
     assert "atoms" in w.bars
+
+
+def test_display_controls_have_accessible_names(w):
+    for c in (w.c_iso, w.c_iso_box, w.c_axis, w.c_interval, w.c_opacity, w.m_meas):
+        assert c.accessibleName(), c
+
+
+
+def test_removing_one_set_of_critical_points_keeps_the_legend_of_another(w):
+    w.set_structure(water())
+    w.add_points("a", [[0, 0, 1.0]], ["bond"])
+    w.add_points("b", [[0, 1.0, 0]], ["ring"])
+    w.remove("a")
+    assert w.pl.legend is not None and "b:pts" in names(w)
+    w.remove("b")
+    assert w.pl.legend is None

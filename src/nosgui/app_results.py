@@ -44,6 +44,7 @@ class ResultsHost:
         """Shows (or hides) one output in the 3D view; returns its scene key. An output belongs to the structure its
         job ran on (o["structure"]; else the one shown when it is first drawn): drawn over another one, it says so."""
         key, path, cur = self.key(o), Path(o["path"]), self.shown_structure()
+        opened = cur and not o.get("structure")  # an opened file: compared with the atoms once drawn
         o["structure"] = o.get("structure") or cur
         if on and self.reading and o["structure"] == str(Path(self.reading).resolve()):  # drawn once its atoms are there
             self._pending.append(o)
@@ -79,6 +80,9 @@ class ResultsHost:
                 self.tree.set_checked(o["path"], False)
                 return self.banner.say(f"Could not show {path.name}: {e}", "error")
             self._show_scene()
+            if opened and key in self.scene.keys() and not self.scene.fits(key):
+                self.banner.say(f"{path.name} holds {self.scene.objs[key]['natoms']} atoms, {Path(cur).name} shown now "
+                                f"{len(self.scene.structure.z)}: it may not line up with these atoms.", "info", tag="foreign")
         self.owner[key] = o["structure"] or self.shown_structure()  # a cube opened alone brings its own atoms
         self.tree.set_checked(o["path"], on)
         return key

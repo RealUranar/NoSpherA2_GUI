@@ -33,7 +33,10 @@ def main():
     if os.name == "nt":
         os.add_dll_directory(os.path.dirname(os.path.abspath(job["dll"])))  # tbb12.dll, libiomp5md.dll
     os.chdir(job["cwd"])
-    run = ctypes.CDLL(job["dll"]).nosphera2_run
+    try:
+        run = ctypes.CDLL(job["dll"]).nosphera2_run
+    except (OSError, AttributeError):  # not a library at all, or another one (python.exe, a wrong architecture)
+        sys.exit(f"{job['dll']} is not a NoSpherA2 library.")
     run.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_char_p)]
     # the C++ side takes narrow paths: the ANSI code page on Windows, bytes as the filesystem has them elsewhere
     try:
