@@ -12,6 +12,7 @@ from nosgui.app_log import LogPane
 from nosgui.app_results import VIEWABLE, ResultsHost, face_values, show_in_folder  # noqa: F401 (kept importable here)
 from nosgui.app_scene import SceneGlue
 from nosgui.forms import SCHEMA, FlagForm, build_argv
+from nosgui.occ import share_dir
 from nosgui.help import HelpPane, context as help_context, for_error, shortcut_table
 from nosgui.project import (REPO, STRUCTURE_EXT, ProjectTree, duration, example_root, find_library, job_env,
                             settings_for)
@@ -124,7 +125,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.view_for = _optional("views", "view_for")
         self.panels, self.meta, self.icons, self.keys = {}, {}, [], {}
         self.picking, self.occ, self.build_line, self._revealed = None, None, "", set()
-        self.queue = JobQueue(self, job_env())
+        self.queue = JobQueue(self, job_env(self.settings.value("occ_data", "")))
         self.scene = SceneView()
         self._centre()
         self._task_dock()
@@ -708,7 +709,12 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
 
     def _show_occ(self):
         if self.occ is None:
-            self.occ = self.OccPanel()
+            if (share := share_dir(self.settings.value("occ_data", ""))) is None:
+                return self.banner.say("OCC's data folder (basis sets and methods) was not found, so OCC cannot run. "
+                                       "Choose the folder that holds “basis” and “methods” (occ/share in a NoSpherA2 "
+                                       "folder).", "error", "Locate OCC data…", self._pick_occ_data, "occdata")
+            self.banner.clear("occdata")
+            self.occ = self.OccPanel(share)
             self.pages.addWidget(self.occ)
             for name, fn in (("runRequested", self._run_occ), ("showRequested", lambda *a: a and isinstance(a[0], dict) and self.show_output(a[0])),
                              ("nextRequested", lambda *a: a and self.show_workflow(*a[:2])), ("backRequested", self.go_home)):
@@ -722,6 +728,17 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.pages.setCurrentWidget(self.occ)
         self._crumb(OCC_CARD["title"])
         return self.occ
+
+    def _pick_occ_data(self):
+        path = QtWidgets.QFileDialog.getExistingDirectory(self, "OCC data folder (holds basis and methods)", str(Path.home()))
+        if not path:
+            return
+        if share_dir(path) != Path(path):
+            return self.banner.say(f"{path} holds no “basis” and “methods” folders: it is not OCC's data folder.", "error",
+                                   "Locate OCC data…", self._pick_occ_data, "occdata")
+        self.settings.setValue("occ_data", path)
+        self.queue.runner.set_env(job_env(path))
+        self._show_occ()
 
     def _run_occ(self, jobs):
         for job in jobs:

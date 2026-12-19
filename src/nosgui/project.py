@@ -34,10 +34,11 @@ def settings_for(scope=None):
     return s, None if not scope else Path(QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.GenericDataLocation)) / "AKL" / scope
 
 
-def job_env():
-    """OCC's data files for jobs: inherited when OCC_DATA_PATH is set, else the clone's share folder if there."""
-    share = REPO / ".nosphera2" / "occ" / "share"
-    return {} if "OCC_DATA_PATH" in os.environ or not share.is_dir() else {"OCC_DATA_PATH": share}
+def job_env(occ_data=""):
+    """OCC's data folder for jobs, by occ.share_dir's rule (the one the OCC panel checks against)."""
+    from nosgui.occ import share_dir
+    share = share_dir(occ_data)
+    return {"OCC_DATA_PATH": share} if share else {}
 
 
 def example_root(folder, data_dir):

@@ -428,3 +428,19 @@ def test_a_rerun_shows_the_new_cube_and_replaces_the_earlier_run(make):
     w.scene.remove(key)  # remove and show again: still the new file
     w.display(next(o for o in w.queue.jobs[1]["outputs"] if o["path"] == rho))
     assert w.scene.objs[key]["grid"].dimensions == shown
+
+
+def test_occ_without_data_says_so_and_offers_to_locate_it(make, tmp_path, monkeypatch):
+    from nosgui import occ
+    monkeypatch.setenv("OCC_DATA_PATH", str(tmp_path / "stale"))
+    monkeypatch.setenv("NOS_REPO", str(tmp_path / "no clone"))
+    monkeypatch.setattr(occ, "DEFAULT_SHARE", tmp_path / "no share")
+    w = make()
+    w.show_workflow("occ")
+    assert w.occ is None and w.banner.isVisibleTo(w) and "OCC" in w.banner.text.text()
+    assert w.banner.button.text() == "Locate OCC data…"
+    good = REPO / "occ" / "share"
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getExistingDirectory", lambda *a, **k: str(good))
+    w.banner.button.click()
+    assert w.occ is not None and w.occ.share == good and w.settings.value("occ_data") == str(good)
+    assert w.queue.runner.proc.processEnvironment().value("OCC_DATA_PATH") == str(good)

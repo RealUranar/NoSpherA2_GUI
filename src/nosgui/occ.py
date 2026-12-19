@@ -21,10 +21,16 @@ HARTREE_EV, HARTREE_KJ = 27.211386245988, 2625.4996394799
 OCC_LOG = "NoSpherA2_OCC.log"
 
 
-def share_dir() -> Path:
-    """OCC_DATA_PATH when it holds occ's data (a stale one from another install is common), else the clone's."""
-    env = os.environ.get("OCC_DATA_PATH")
-    return Path(env) if env and Path(env, "basis").is_dir() else DEFAULT_SHARE
+def share_dir(chosen="") -> Path | None:
+    """OCC's data folder for the panel and for the jobs: the one chosen in the window > OCC_DATA_PATH > the bundle's
+    (beside NOSGUI_LIB) > the development clone's; the first that holds basis/ and methods/. A stale OCC_DATA_PATH
+    left by another install is common: it is passed over, not handed to the jobs. None when none is valid."""
+    lib, repo = os.environ.get("NOSGUI_LIB"), os.environ.get("NOS_REPO")
+    for p in (chosen, os.environ.get("OCC_DATA_PATH"), lib and Path(lib).parent / "occ",
+              repo and Path(repo, "occ", "share"), DEFAULT_SHARE):
+        if p and Path(p, "basis").is_dir() and Path(p, "methods").is_dir():
+            return Path(p)
+    return None
 
 
 # -- methods and basis sets

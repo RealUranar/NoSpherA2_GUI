@@ -59,16 +59,19 @@ class Runner(QtCore.QObject):
         super().__init__(parent)
         self.proc = QtCore.QProcess(self)
         self.proc.setProcessChannelMode(QtCore.QProcess.MergedChannels)
-        if env:
-            e = QtCore.QProcessEnvironment.systemEnvironment()
-            for k, v in env.items():
-                e.insert(k, str(v))
-            self.proc.setProcessEnvironment(e)
+        self.set_env(env)
         self.proc.readyReadStandardOutput.connect(self._stdout)
         self.proc.finished.connect(self._finished)
         self.proc.errorOccurred.connect(self._error)
         self.timer = QtCore.QTimer(self, interval=300, timeout=self._poll)
         self.job = None
+
+    def set_env(self, env):
+        """Variables the next jobs get on top of this process's environment."""
+        e = QtCore.QProcessEnvironment.systemEnvironment()
+        for k, v in (env or {}).items():
+            e.insert(k, str(v))
+        self.proc.setProcessEnvironment(e)
 
     def running(self):
         return self.proc.state() != QtCore.QProcess.NotRunning

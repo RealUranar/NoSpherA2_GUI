@@ -306,3 +306,26 @@ def test_panel_jobs_run_end_to_end(app, tmp_path):
     p.nextRequested.connect(lambda wf, carry: got.append((wf, carry)))
     next(b for b in p.findChildren(QtWidgets.QPushButton, "nextButton") if "form factors" in b.text()).click()
     assert got == [("tsc_hkl", {"wfn": str(tmp_path / "water.owf.fchk")})]
+
+
+# ---- review 2: M1 (one rule for OCC's data folder) -------------------------------------------------------------
+def test_one_rule_for_the_data_folder_and_a_stale_variable_is_passed_over(monkeypatch, tmp_path):
+    from nosgui.project import job_env
+    stale = tmp_path / "gone" / "share" / "occ"
+    monkeypatch.setenv("OCC_DATA_PATH", str(stale))  # the owner's PC: a variable left by another install
+    assert occ.share_dir() is not None and occ.share_dir() != stale
+    assert job_env()["OCC_DATA_PATH"] == occ.share_dir()  # the job gets what the panel checked against
+    bundle = tmp_path / "bundle" / "nosphera2"
+    for d in ("occ/basis", "occ/methods"):
+        (bundle / d).mkdir(parents=True)
+    monkeypatch.setenv("NOSGUI_LIB", str(bundle / "NoSpherA2.dll"))
+    assert occ.share_dir() == bundle / "occ"  # the bundle's own data beats the stale variable
+    monkeypatch.setenv("OCC_DATA_PATH", str(SHARE))
+    assert occ.share_dir() == SHARE  # a valid variable is the user's choice
+    assert occ.share_dir(str(bundle / "occ")) == bundle / "occ"  # a folder chosen in the window comes first
+    assert occ.share_dir(str(tmp_path)) == SHARE  # ... when it holds basis/ and methods/
+    monkeypatch.setenv("OCC_DATA_PATH", str(stale))
+    monkeypatch.delenv("NOSGUI_LIB")
+    monkeypatch.setenv("NOS_REPO", str(tmp_path / "no clone"))
+    monkeypatch.setattr(occ, "DEFAULT_SHARE", tmp_path / "no share")
+    assert occ.share_dir() is None and job_env() == {}

@@ -27,21 +27,18 @@ LAUNCHERS = {
     "windows": ("NoSpherA2-GUI.cmd", """@echo off
 rem NoSpherA2 GUI: everything it needs is in this folder
 set "NOSGUI_LIB=%~dp0nosphera2\\NoSpherA2.dll"
-if not defined OCC_DATA_PATH set "OCC_DATA_PATH=%~dp0nosphera2\\occ"
 start "" "%~dp0python\\pythonw.exe" -m nosgui %*
 """.replace("\n", "\r\n")),
     "linux": ("nosphera2-gui", """#!/bin/sh
 # NoSpherA2 GUI: everything it needs is in this folder
 D=$(dirname "$(readlink -f "$0")")
 export NOSGUI_LIB="$D/nosphera2/libNoSpherA2.so"
-export OCC_DATA_PATH="${OCC_DATA_PATH:-$D/nosphera2/occ}"
 exec "$D/python/bin/python3" -m nosgui "$@"
 """),
     "macos": ("NoSpherA2-GUI.command", """#!/bin/sh
 # NoSpherA2 GUI: everything it needs is in this folder
 D=$(cd "$(dirname "$0")" && pwd)
 export NOSGUI_LIB="$D/nosphera2/libNoSpherA2.dylib"
-export OCC_DATA_PATH="${OCC_DATA_PATH:-$D/nosphera2/occ}"
 exec "$D/python/bin/python3" -m nosgui "$@"
 """),
 }
