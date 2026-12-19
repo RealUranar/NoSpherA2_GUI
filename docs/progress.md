@@ -257,5 +257,17 @@ Then: fix the critical/major findings of review 3 if any (one opus agent, short)
 targets from the clean tree + tools/test_bundle runs (sonnet); final report section; delete cron `92cc17e0`.
 Latest possible start of the zips: 10:00.
 
+## 09:25
+Meter 09:22: 5-hour 83 %, weekly 90 %, Fable 79 %.
+Committed: review 3 (ec895c4) and its fixes (0a5ae1f, 7c48753, 256fd3c, 9fa5ccb); guide screenshots regenerated
+(29 pictures, 7.3 MB, shipped in the package), last polish rows, README pictures (27b999d, 01b01ad, 0b34951, 3944de0).
+Running: opus, 25-minute box: window first, 3D view afterwards (first paint), two walkthrough leftovers; sonnet README
+for the NoSpherA2 patch series (docs/nosphera2-patches/README.md).
+Then, in this order, no further source edits afterwards:
+1. Full suite (`uv run pytest -q -p no:cacheprovider`, about 15 min) - run by the controller in the background.
+2. Final zips for windows, linux, macos from the clean tree + tools/test_bundle (win.ps1; linux.sh on ubuntu:24.04,
+   ubuntu:20.04, rockylinux:8; macos_check.py) - sonnet.
+3. Final report section at the end of this file; delete cron `92cc17e0`.
+
 ## Skipped or blocked
 (none yet)
