@@ -3,5 +3,5 @@ __pycache__/
 *.pyc
 .pytest_cache/
 dist/
-.nosphera2/
+.nosphera2*/
 .nos-bin/
