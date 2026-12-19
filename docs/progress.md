@@ -245,5 +245,17 @@ sonnet Linux rendering check in Docker from a snapshot -> docs/linux-render-repo
 Then, in order: run tools/make_guide.py on the real desktop for the guide's screenshots; final zips for the three
 targets from a clean tree + tools/test_bundle runs (sonnet); final report section here; delete cron `92cc17e0`.
 
+## 09:00
+Meter 08:57: 5-hour 77 %, weekly 89 %, Fable 79 %.
+Committed: Linux rendering report (274103b; 3D view renders on software OpenGL in three containers); help/tours/guide
+refresh (8e02ef4: 55 help pages, 5 tours, guide text; screenshots pending); polish pass (a01dd1c..a02e164: wiring
+review fixes, labels in form-factor tables, Export image dialog, llvmpipe legend fix, shortcuts; suite 741 passing,
+e2e 27/27; startup 3.9 s cold, of which 2.7 s is importing pyvista/VTK - left as is).
+Running: opus guide screenshots on the desktop + last polish rows + guide walkthrough (owns source and desktop; commits
+itself); opus review 3 of everything since review 2, read-only -> docs/review-3.md.
+Then: fix the critical/major findings of review 3 if any (one opus agent, short); full suite; final zips for the three
+targets from the clean tree + tools/test_bundle runs (sonnet); final report section; delete cron `92cc17e0`.
+Latest possible start of the zips: 10:00.
+
 ## Skipped or blocked
 (none yet)
