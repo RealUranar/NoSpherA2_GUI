@@ -269,5 +269,63 @@ Then, in this order, no further source edits afterwards:
    ubuntu:20.04, rockylinux:8; macos_check.py) - sonnet.
 3. Final report section at the end of this file; delete cron `92cc17e0`.
 
+## FINAL REPORT (written 10:05, 19 Dec; amended below if the last two agents report before 10:50)
+
+### Where everything is
+- GUI: `D:\Claude_NoSpherA2_GUI`, local branch `guided-app` (about 90 commits on top of `main`; `main` is untouched;
+  nothing pushed). Start from the checkout with `uv run nosgui`.
+- Zips, built from commit 5de4c13 with NoSpherA2 library 1fa19ac: `dist/nosgui-windows-x86_64.zip` (259 MB),
+  `dist/nosgui-linux-x86_64.zip` (367 MB), `dist/nosgui-macos-arm64.zip`, `dist/nosgui-macos-x86_64.zip`;
+  `dist/SHA256SUMS.txt`, `dist/README-zips.txt`. Commits after 5de4c13 changed only docs, test scripts and patch files
+  (and, if the last agent reports, `runner.py`: see the amendment).
+- NoSpherA2 work (nothing pushed): `docs/nosphera2-patches/README.md` explains four patch series and how to apply them.
+  Branches live in `D:\Claude_NoSpherA2_GUI\.nosphera2-wiki` (`wiki-master-gaps`) and `.nosphera2-json`
+  (`results-json`, `parser-fixes`, `occ-solvent`, occ submodule branch `nosphera2-solvent-driver`).
+- Your own NoSpherA2 checkout and the WSL repos were not touched.
+
+### What the application is now
+Start page with 26 guided tasks in plain words + an OCC calculation panel; each task is four steps (files, settings,
+run, results) with bundled example data, presets, queued/running/cancelled states and working "What next?" links.
+3D viewer in the centre (smooth lit surfaces, colour-by, slices, selection, measurements, camera tools, clip plane,
+image and scene export; from a CIF: packing, ellipsoids, hydrogen bonds, disorder parts). Result views for every task
+(charges, NBO/NRT, basins and critical points, fingerprint, bond indices, EQC, interaction energies, polarisability,
+bond profiles, fractal plot, form-factor table summary with atom labels). Five tours, 55 help pages, a user guide with
+29 screenshots. Expert "All options" page with search. Flags and library are NoSpherA2 master 1fa19ac.
+
+### Evidence
+- Full suite on the frozen tree: 758 passed, 1 failed in 19 min; the one failure was a regenerated sample file
+  (fixed in fcd6224; `tests/test_views.py` + `tests/test_results.py` rerun: 82 passed). Not rerun as a whole after that.
+- End-to-end driver on the real desktop (`tools/e2e_drive.py`): all 26 tasks + OCC pass, tours complete
+  (first run before the wiring pass: 14 of 27). Report: `docs/e2e-report.md`, screenshots `docs/e2e/`.
+- Three independent reviews (`docs/review-1.md`, `-2.md`, `-3.md`): 3 critical, 21 major, 39 minor findings; all
+  critical and major ones fixed with tests; skipped minors are listed in the agents' commits and `docs/polish-notes.md`.
+- Linux: 547 of 550 tests pass in WSL (the rest are Windows-only by design); the 3D view renders on software OpenGL in
+  Ubuntu 24.04, 20.04 and Rocky 8 (`docs/linux-test-report.md`, `docs/linux-render-report.md`).
+- Zips: Windows 11 from a fresh unzip (smoke + launcher window), Ubuntu 24.04 / 20.04 / Rocky 8 containers (smoke +
+  launcher under Xvfb). macOS zips: inspected only, never run.
+
+### Known problems and open points
+- Once, on a heavily loaded machine, a bundle smoke run left a finished job in state "running" for 300 s; two reruns
+  passed. An agent is investigating `Runner._finished` (see amendment).
+- Cold start takes about 4 s before the window appears (2.7 s is importing the 3D libraries). A fix is being tried on
+  a separate branch (see amendment); it is not in the zips.
+- The default density surface (opacity 0.75) can look nearly opaque; lowering the default is a matter of taste.
+- `docs/polish-notes.md` lists the remaining cosmetic rows (wide tables scroll sideways in a narrow dock, etc.).
+- OCC: solvent is not offered because the shipped library crashes on it; the `occ-solvent` patches fix that.
+- The delocalisation tab and both-atom bond-point names need the `results-json` patch in the library.
+- macOS: untested. Wayland and real Linux GPU drivers: untested.
+
+### Decisions for you
+1. Merge `guided-app` into `main`? (I did not.)
+2. Which NoSpherA2 patch series to apply; `-fukui` without virtual orbitals now stops the run; the occ commit must go
+   to your occ fork before `occ-solvent` is usable by others (`docs/nosphera2-patches/README.md`).
+3. Housekeeping when you are done looking: the worktrees `.nosphera2`, `.nosphera2-wiki`, `.nosphera2-json` (the last
+   holds a 45-minute NoSpherA2 build), `.nos-bin`, `dist/`, the WSL copy `~/nosgui-linux-test`, and the Docker images
+   pulled tonight; Docker Desktop is still running.
+
+### Usage
+Window 1 (01:20-06:00): 9 % -> 93 %. Window 2 (06:04-10:50): 8 % -> about 95 % (90 % at 09:52). Weekly meter:
+62 % -> 91 % at 09:52. The 5-hour windows, not the weekly limit, capped what could be used, as planned.
+
 ## Skipped or blocked
 (none yet)
