@@ -1,0 +1,4957 @@
+[
+ {
+  "name": "ECP_auto_core",
+  "directory": "TFVC",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "Rh.gbw",
+   "-cif",
+   "Rh.cif",
+   "-hkl",
+   "Rh_ECP_subset.hkl",
+   "-acc",
+   "1",
+   "-old_tsc"
+  ],
+  "inputs": [
+   "Rh.cif",
+   "Rh.gbw",
+   "Rh_ECP_subset.hkl"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.4,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    6416
+   ],
+   [
+    "experimental.tsc",
+    42562
+   ],
+   [
+    "experimental.tscb",
+    22945
+   ],
+   [
+    "gui_job.log",
+    4385
+   ]
+  ]
+ },
+ {
+  "name": "ELI_HgH2_ECP",
+  "directory": "ELI_heavy",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-ECP",
+   "1",
+   "-eli_analysis",
+   "hgh2_ecp.gbw"
+  ],
+  "inputs": [
+   "hgh2_ecp.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 2.6,
+  "outputs": [
+   [
+    "gui_job.log",
+    8321
+   ],
+   [
+    "hgh2_ecp.eli_log",
+    2403
+   ],
+   [
+    "hgh2_ecp.qtaim_log",
+    6988
+   ]
+  ]
+ },
+ {
+  "name": "ELI_NH3Li",
+  "directory": "RGBI",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-eli_analysis",
+   "../RGBI_groups/nh3li.gbw"
+  ],
+  "inputs": [
+   "../RGBI_groups/nh3li.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 15.1,
+  "outputs": [
+   [
+    "gui_job.log",
+    19482
+   ]
+  ]
+ },
+ {
+  "name": "ELI_NH3Li_RI",
+  "directory": "RGBI",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-ri_fit",
+   "def2-universal-jkfit",
+   "-no_spin_eli",
+   "-eli_analysis",
+   "../RGBI_groups/nh3li.gbw",
+   "0.1",
+   "3.0"
+  ],
+  "inputs": [
+   "../RGBI_groups/nh3li.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 4.9,
+  "outputs": [
+   [
+    "gui_job.log",
+    10639
+   ]
+  ]
+ },
+ {
+  "name": "ELI_UH6",
+  "directory": "ELI_heavy",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-eli_analysis",
+   "uh6.gbw"
+  ],
+  "inputs": [
+   "uh6.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 18.1,
+  "outputs": [
+   [
+    "gui_job.log",
+    13722
+   ],
+   [
+    "uh6.eli_log",
+    3206
+   ],
+   [
+    "uh6.qtaim_log",
+    11742
+   ]
+  ]
+ },
+ {
+  "name": "ELI_contributions_epoxide",
+  "directory": "epoxide_gbw",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-no_spin_eli",
+   "-eli_contributions",
+   "-eli_analysis",
+   "epoxide.gbw"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 5.1,
+  "outputs": [
+   [
+    "epoxide.eli_log",
+    13160
+   ],
+   [
+    "epoxide.qtaim_log",
+    12895
+   ],
+   [
+    "gui_job.log",
+    25025
+   ]
+  ]
+ },
+ {
+  "name": "ELI_contributions_epoxide_orca7",
+  "directory": "epoxide_gbw_orca7",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-no_spin_eli",
+   "-eli_contributions",
+   "-eli_analysis",
+   "epoxide.gbw"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 5.5,
+  "outputs": [
+   [
+    "epoxide.eli_log",
+    13160
+   ],
+   [
+    "epoxide.qtaim_log",
+    12895
+   ],
+   [
+    "gui_job.log",
+    25025
+   ]
+  ]
+ },
+ {
+  "name": "HgI2_ECP",
+  "directory": "ECP_HgI2",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "HgI2_def2.gbw",
+   "-cif",
+   "HgI2.cif",
+   "-hkl",
+   "HgI2_subset.hkl",
+   "-acc",
+   "1",
+   "-old_tsc",
+   "-ECP",
+   "1"
+  ],
+  "inputs": [
+   "HgI2.cif",
+   "HgI2_def2.gbw",
+   "HgI2_subset.hkl"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    6333
+   ],
+   [
+    "experimental.tsc",
+    9153
+   ],
+   [
+    "experimental.tscb",
+    5413
+   ],
+   [
+    "gui_job.log",
+    3153
+   ]
+  ]
+ },
+ {
+  "name": "HgI2_ECP_auto",
+  "directory": "ECP_HgI2",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "HgI2_def2.gbw",
+   "-cif",
+   "HgI2.cif",
+   "-hkl",
+   "HgI2_subset.hkl",
+   "-acc",
+   "1",
+   "-old_tsc"
+  ],
+  "inputs": [
+   "HgI2.cif",
+   "HgI2_def2.gbw",
+   "HgI2_subset.hkl"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    6333
+   ],
+   [
+    "experimental.tsc",
+    9153
+   ],
+   [
+    "experimental.tscb",
+    5413
+   ],
+   [
+    "gui_job.log",
+    3153
+   ]
+  ]
+ },
+ {
+  "name": "HgI2_ECP_mtc",
+  "directory": "ECP_HgI2",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-cif",
+   "HgI2.cif",
+   "-hkl",
+   "HgI2_subset.hkl",
+   "-acc",
+   "1",
+   "-old_tsc",
+   "-mtc",
+   "HgI2_def2.gbw",
+   "0",
+   "-mtc_mult",
+   "1",
+   "-mtc_charge",
+   "0",
+   "-mtc_ECP",
+   "1"
+  ],
+  "inputs": [
+   "HgI2.cif",
+   "HgI2_def2.gbw",
+   "HgI2_subset.hkl"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.4,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    6333
+   ],
+   [
+    "experimental.tsc",
+    9153
+   ],
+   [
+    "experimental.tscb",
+    5413
+   ],
+   [
+    "gui_job.log",
+    3192
+   ]
+  ]
+ },
+ {
+  "name": "HgI2_ECP_mtc_auto",
+  "directory": "ECP_HgI2",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-cif",
+   "HgI2.cif",
+   "-hkl",
+   "HgI2_subset.hkl",
+   "-acc",
+   "1",
+   "-old_tsc",
+   "-mtc",
+   "HgI2_def2.gbw",
+   "0",
+   "-mtc_mult",
+   "1",
+   "-mtc_charge",
+   "0",
+   "-mtc_ECP",
+   "0"
+  ],
+  "inputs": [
+   "HgI2.cif",
+   "HgI2_def2.gbw",
+   "HgI2_subset.hkl"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    6333
+   ],
+   [
+    "experimental.tsc",
+    9153
+   ],
+   [
+    "experimental.tscb",
+    5413
+   ],
+   [
+    "gui_job.log",
+    3192
+   ]
+  ]
+ },
+ {
+  "name": "Hybrid_mode",
+  "directory": "Hybrid",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-cif",
+   "ZP2.cif",
+   "-dmin",
+   "0.9",
+   "-acc",
+   "1",
+   "-mtc",
+   "ZP2_part1.gbw",
+   "0.1",
+   "ZP2_part2.gbw",
+   "0.2",
+   "-mtc_mult",
+   "1",
+   "1",
+   "-mtc_charge",
+   "0",
+   "0",
+   "-mtc_ECP",
+   "0",
+   "0"
+  ],
+  "inputs": [
+   "ZP2.cif",
+   "ZP2_part1.gbw",
+   "ZP2_part2.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 1.4,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    13684
+   ],
+   [
+    "experimental.tscb",
+    4392121
+   ],
+   [
+    "gui_job.log",
+    9312
+   ]
+  ]
+ },
+ {
+  "name": "Hybrid_orbitalless_tshb",
+  "directory": "Hybrid",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-cif",
+   "ZP2.cif",
+   "-dmin",
+   "0.9",
+   "-acc",
+   "1",
+   "-ri_fit",
+   "combo_basis_fit",
+   "-tshb",
+   "-mtc",
+   "ZP2_part1.gbw",
+   "0.1",
+   "ZP2_part2.xyz",
+   "0.2",
+   "-mtc_mult",
+   "1",
+   "1",
+   "-mtc_charge",
+   "0",
+   "0",
+   "-mtc_ECP",
+   "0",
+   "0"
+  ],
+  "inputs": [
+   "ZP2.cif",
+   "ZP2_part1.gbw",
+   "ZP2_part2.xyz"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 4.6,
+  "outputs": [
+   [
+    "experimental.tshb",
+    59158
+   ],
+   [
+    "gui_job.log",
+    3285
+   ]
+  ]
+ },
+ {
+  "name": "P1_F2_test_XCW",
+  "directory": "P1_test",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-do_XCW",
+   "-no_gpu",
+   "-cif",
+   "P1_test.cif",
+   "-hkl",
+   "P1_subset.hkl",
+   "-XCW_settings",
+   "test_settings_f2_read.txt",
+   "-no_date"
+  ],
+  "inputs": [
+   "P1_subset.hkl",
+   "P1_test.cif",
+   "test_settings_f2_read.txt"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 18.6,
+  "outputs": [
+   [
+    "NA2_0000000.fchk",
+    284153
+   ],
+   [
+    "NA2_0000000.tscb",
+    153153
+   ],
+   [
+    "NA2_0000000.wfn",
+    395357
+   ],
+   [
+    "NA2_0010000.fchk",
+    284153
+   ],
+   [
+    "NA2_0010000.tscb",
+    153153
+   ],
+   [
+    "NA2_0010000.wfn",
+    395357
+   ],
+   [
+    "NA2_0020000.fchk",
+    284153
+   ],
+   [
+    "NA2_0020000.tscb",
+    153153
+   ],
+   [
+    "NA2_0020000.wfn",
+    395357
+   ],
+   [
+    "NA2_0030000.fchk",
+    284153
+   ],
+   [
+    "NA2_0030000.tscb",
+    153153
+   ],
+   [
+    "NA2_0030000.wfn",
+    395357
+   ],
+   [
+    "NA2_0040000.fchk",
+    284153
+   ],
+   [
+    "NA2_0040000.tscb",
+    153153
+   ],
+   [
+    "NA2_0040000.wfn",
+    395357
+   ],
+   [
+    "NA2_0050000.fchk",
+    284153
+   ],
+   [
+    "NA2_0050000.tscb",
+    153153
+   ],
+   [
+    "NA2_0050000.wfn",
+    395357
+   ],
+   [
+    "NoSpherA2_MBIS.log",
+    6043
+   ],
+   [
+    "SCF.log",
+    25050
+   ],
+   [
+    "gui_job.log",
+    2713
+   ]
+  ]
+ },
+ {
+  "name": "P1_F2_test_XCW_full",
+  "directory": "P1_test",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-do_XCW",
+   "-no_gpu",
+   "-cif",
+   "P1_test.cif",
+   "-hkl",
+   "P1_test.hkl",
+   "-XCW_settings",
+   "test_settings_f2_halt.txt",
+   "-no_date"
+  ],
+  "status": "skipped",
+  "reason": "full (slow)"
+ },
+ {
+  "name": "P1_F2_test_XCW_h2",
+  "directory": "P1_test",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-do_XCW",
+   "-no_gpu",
+   "-cif",
+   "P1_test.cif",
+   "-hkl",
+   "P1_subset.hkl",
+   "-XCW_settings",
+   "h2_test_settings_f2_read.txt",
+   "-no_date"
+  ],
+  "inputs": [
+   "P1_subset.hkl",
+   "P1_test.cif",
+   "h2_test_settings_f2_read.txt"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 14.5,
+  "outputs": [
+   [
+    "NA2_0000000.fchk",
+    284153
+   ],
+   [
+    "NA2_0000000.tscb",
+    153153
+   ],
+   [
+    "NA2_0000000.wfn",
+    395357
+   ],
+   [
+    "NA2_0010000.fchk",
+    284153
+   ],
+   [
+    "NA2_0010000.tscb",
+    153153
+   ],
+   [
+    "NA2_0010000.wfn",
+    395357
+   ],
+   [
+    "NA2_0020000.fchk",
+    284153
+   ],
+   [
+    "NA2_0020000.tscb",
+    153153
+   ],
+   [
+    "NA2_0020000.wfn",
+    395357
+   ],
+   [
+    "NoSpherA2_MBIS.log",
+    6043
+   ],
+   [
+    "SCF.log",
+    19802
+   ],
+   [
+    "gui_job.log",
+    2533
+   ]
+  ]
+ },
+ {
+  "name": "P1_F2_test_XCW_h2_full",
+  "directory": "P1_test",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-do_XCW",
+   "-no_gpu",
+   "-cif",
+   "P1_test.cif",
+   "-hkl",
+   "P1_test.hkl",
+   "-XCW_settings",
+   "h2_test_settings_f2_halt.txt",
+   "-no_date"
+  ],
+  "status": "skipped",
+  "reason": "full (slow)"
+ },
+ {
+  "name": "P1_test_XCW",
+  "directory": "P1_test",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-do_XCW",
+   "-no_gpu",
+   "-cif",
+   "P1_test.cif",
+   "-hkl",
+   "P1_subset.hkl",
+   "-XCW_settings",
+   "test_settings_save.txt",
+   "-no_date"
+  ],
+  "inputs": [
+   "P1_subset.hkl",
+   "P1_test.cif",
+   "test_settings_save.txt"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 19.4,
+  "outputs": [
+   [
+    "NA2_0000000.fchk",
+    284153
+   ],
+   [
+    "NA2_0000000.tscb",
+    153153
+   ],
+   [
+    "NA2_0000000.wfn",
+    395357
+   ],
+   [
+    "NA2_0010000.fchk",
+    284153
+   ],
+   [
+    "NA2_0010000.tscb",
+    153153
+   ],
+   [
+    "NA2_0010000.wfn",
+    395357
+   ],
+   [
+    "NA2_0020000.fchk",
+    284153
+   ],
+   [
+    "NA2_0020000.tscb",
+    153153
+   ],
+   [
+    "NA2_0020000.wfn",
+    395357
+   ],
+   [
+    "NA2_0030000.fchk",
+    284153
+   ],
+   [
+    "NA2_0030000.tscb",
+    153153
+   ],
+   [
+    "NA2_0030000.wfn",
+    395357
+   ],
+   [
+    "NA2_0040000.fchk",
+    284153
+   ],
+   [
+    "NA2_0040000.tscb",
+    153153
+   ],
+   [
+    "NA2_0040000.wfn",
+    395357
+   ],
+   [
+    "NA2_0050000.fchk",
+    284153
+   ],
+   [
+    "NA2_0050000.tscb",
+    153153
+   ],
+   [
+    "NA2_0050000.wfn",
+    395357
+   ],
+   [
+    "NoSpherA2_MBIS.log",
+    6043
+   ],
+   [
+    "SCF.log",
+    24986
+   ],
+   [
+    "gui_job.log",
+    2713
+   ],
+   [
+    "p1_eri.bin",
+    79072552
+   ]
+  ]
+ },
+ {
+  "name": "P1_test_XCW_full",
+  "directory": "P1_test",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-do_XCW",
+   "-no_gpu",
+   "-cif",
+   "P1_test.cif",
+   "-hkl",
+   "P1_test.hkl",
+   "-XCW_settings",
+   "test_settings_halt.txt",
+   "-no_date"
+  ],
+  "status": "skipped",
+  "reason": "full (slow)"
+ },
+ {
+  "name": "P1_test_XCW_gpu",
+  "directory": "P1_test",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-do_XCW",
+   "-cif",
+   "P1_test.cif",
+   "-hkl",
+   "P1_subset.hkl",
+   "-XCW_settings",
+   "test_settings_read.txt",
+   "-no_date",
+   "-gpu_itensor",
+   "-no_gpu_cublas"
+  ],
+  "status": "skipped",
+  "reason": "GPU only"
+ },
+ {
+  "name": "P1_test_XCW_h2",
+  "directory": "P1_test",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-do_XCW",
+   "-no_gpu",
+   "-cif",
+   "P1_test.cif",
+   "-hkl",
+   "P1_subset.hkl",
+   "-XCW_settings",
+   "h2_test_settings_read.txt",
+   "-no_date"
+  ],
+  "inputs": [
+   "P1_subset.hkl",
+   "P1_test.cif",
+   "h2_test_settings_read.txt"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 17.8,
+  "outputs": [
+   [
+    "NA2_0000000.fchk",
+    284153
+   ],
+   [
+    "NA2_0000000.tscb",
+    153153
+   ],
+   [
+    "NA2_0000000.wfn",
+    395357
+   ],
+   [
+    "NA2_0010000.fchk",
+    284153
+   ],
+   [
+    "NA2_0010000.tscb",
+    153153
+   ],
+   [
+    "NA2_0010000.wfn",
+    395357
+   ],
+   [
+    "NA2_0020000.fchk",
+    284153
+   ],
+   [
+    "NA2_0020000.tscb",
+    153153
+   ],
+   [
+    "NA2_0020000.wfn",
+    395357
+   ],
+   [
+    "NoSpherA2_MBIS.log",
+    6043
+   ],
+   [
+    "SCF.log",
+    19802
+   ],
+   [
+    "gui_job.log",
+    2533
+   ]
+  ]
+ },
+ {
+  "name": "P1_test_XCW_h2_full",
+  "directory": "P1_test",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-do_XCW",
+   "-no_gpu",
+   "-cif",
+   "P1_test.cif",
+   "-hkl",
+   "P1_test.hkl",
+   "-XCW_settings",
+   "h2_test_settings_halt.txt",
+   "-no_date"
+  ],
+  "status": "skipped",
+  "reason": "full (slow)"
+ },
+ {
+  "name": "P1_test_XCW_incremental",
+  "directory": "P1_test",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-do_XCW",
+   "-no_gpu",
+   "-xcw_incremental",
+   "-xcw_int_precision",
+   "1e-12",
+   "-cif",
+   "P1_test.cif",
+   "-hkl",
+   "P1_subset.hkl",
+   "-XCW_settings",
+   "test_settings_read.txt",
+   "-no_date"
+  ],
+  "inputs": [
+   "P1_subset.hkl",
+   "P1_test.cif",
+   "test_settings_read.txt"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 14.9,
+  "outputs": [
+   [
+    "NA2_0000000.fchk",
+    284153
+   ],
+   [
+    "NA2_0000000.tscb",
+    153153
+   ],
+   [
+    "NA2_0000000.wfn",
+    395357
+   ],
+   [
+    "NA2_0010000.fchk",
+    284153
+   ],
+   [
+    "NA2_0010000.tscb",
+    153153
+   ],
+   [
+    "NA2_0010000.wfn",
+    395357
+   ],
+   [
+    "NA2_0020000.fchk",
+    284153
+   ],
+   [
+    "NA2_0020000.tscb",
+    153153
+   ],
+   [
+    "NA2_0020000.wfn",
+    395357
+   ],
+   [
+    "NA2_0030000.fchk",
+    284153
+   ],
+   [
+    "NA2_0030000.tscb",
+    153153
+   ],
+   [
+    "NA2_0030000.wfn",
+    395357
+   ],
+   [
+    "NA2_0040000.fchk",
+    284153
+   ],
+   [
+    "NA2_0040000.tscb",
+    153153
+   ],
+   [
+    "NA2_0040000.wfn",
+    395357
+   ],
+   [
+    "NA2_0050000.fchk",
+    284153
+   ],
+   [
+    "NA2_0050000.tscb",
+    153153
+   ],
+   [
+    "NA2_0050000.wfn",
+    395357
+   ],
+   [
+    "NoSpherA2_MBIS.log",
+    6043
+   ],
+   [
+    "SCF.log",
+    25050
+   ],
+   [
+    "gui_job.log",
+    2713
+   ]
+  ]
+ },
+ {
+  "name": "P1_test_XCW_twin",
+  "directory": "P1_test",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-do_XCW",
+   "-no_gpu",
+   "-cif",
+   "P1_test.cif",
+   "-hkl",
+   "P1_subset.hkl",
+   "-XCW_settings",
+   "test_settings_read.txt",
+   "-no_date",
+   "-twin",
+   "-1",
+   "0",
+   "0",
+   "0",
+   "-1",
+   "0",
+   "0",
+   "0",
+   "1"
+  ],
+  "inputs": [
+   "P1_subset.hkl",
+   "P1_test.cif",
+   "test_settings_read.txt"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 15.2,
+  "outputs": [
+   [
+    "NA2_0000000.fchk",
+    284153
+   ],
+   [
+    "NA2_0000000.tscb",
+    298693
+   ],
+   [
+    "NA2_0000000.wfn",
+    395357
+   ],
+   [
+    "NA2_0010000.fchk",
+    284153
+   ],
+   [
+    "NA2_0010000.tscb",
+    298693
+   ],
+   [
+    "NA2_0010000.wfn",
+    395357
+   ],
+   [
+    "NA2_0020000.fchk",
+    284153
+   ],
+   [
+    "NA2_0020000.tscb",
+    298693
+   ],
+   [
+    "NA2_0020000.wfn",
+    395357
+   ],
+   [
+    "NA2_0030000.fchk",
+    284153
+   ],
+   [
+    "NA2_0030000.tscb",
+    298693
+   ],
+   [
+    "NA2_0030000.wfn",
+    395357
+   ],
+   [
+    "NA2_0040000.fchk",
+    284153
+   ],
+   [
+    "NA2_0040000.tscb",
+    298693
+   ],
+   [
+    "NA2_0040000.wfn",
+    395357
+   ],
+   [
+    "NA2_0050000.fchk",
+    284153
+   ],
+   [
+    "NA2_0050000.tscb",
+    298693
+   ],
+   [
+    "NA2_0050000.wfn",
+    395357
+   ],
+   [
+    "NoSpherA2_MBIS.log",
+    6043
+   ],
+   [
+    "SCF.log",
+    25050
+   ],
+   [
+    "gui_job.log",
+    2763
+   ]
+  ]
+ },
+ {
+  "name": "QTAIM_NH3Li",
+  "directory": "RGBI",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-qtaim",
+   "../RGBI_groups/nh3li.gbw"
+  ],
+  "inputs": [
+   "../RGBI_groups/nh3li.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 1.6,
+  "outputs": [
+   [
+    "gui_job.log",
+    8476
+   ]
+  ]
+ },
+ {
+  "name": "RGBI_Groups_NH3BH3_sym",
+  "directory": "RGBI_groups",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "nh3bh3.gbw",
+   "-rgbi",
+   "-rgbi_basis",
+   "nao",
+   "-rgbi-groups",
+   "0,4,5,7",
+   "1,2,3,6"
+  ],
+  "inputs": [
+   "nh3bh3.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "gui_job.log",
+    3831
+   ],
+   [
+    "nh3bh3.rgbi_log",
+    3377
+   ]
+  ]
+ },
+ {
+  "name": "RGBI_Groups_NH3BH3_sym_ANO",
+  "directory": "RGBI_groups",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "nh3bh3.gbw",
+   "-rgbi",
+   "-rgbi_basis",
+   "ano",
+   "-rgbi-groups",
+   "0,4,5,7",
+   "1,2,3,6"
+  ],
+  "inputs": [
+   "nh3bh3.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.4,
+  "outputs": [
+   [
+    "gui_job.log",
+    4637
+   ],
+   [
+    "nh3bh3.rgbi_log",
+    3515
+   ]
+  ]
+ },
+ {
+  "name": "RGBI_NH3Li",
+  "directory": "RGBI",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "../RGBI_groups/nh3li.gbw",
+   "-rgbi",
+   "-rgbi_basis",
+   "nao"
+  ],
+  "inputs": [
+   "../RGBI_groups/nh3li.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "gui_job.log",
+    2470
+   ]
+  ]
+ },
+ {
+  "name": "RGBI_NH3Li_ANO",
+  "directory": "RGBI",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "../RGBI_groups/nh3li.gbw",
+   "-rgbi"
+  ],
+  "inputs": [
+   "../RGBI_groups/nh3li.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "gui_job.log",
+    3048
+   ]
+  ]
+ },
+ {
+  "name": "RGBI_NH3Li_direct",
+  "directory": "RGBI",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-rgbi",
+   "../RGBI_groups/nh3li.gbw",
+   "-rgbi_basis",
+   "nao"
+  ],
+  "inputs": [
+   "../RGBI_groups/nh3li.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "gui_job.log",
+    2470
+   ]
+  ]
+ },
+ {
+  "name": "SALTED",
+  "directory": "SALTED",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-SALTED",
+   "Model",
+   "-cif",
+   "test_cysteine.cif",
+   "-wfn",
+   "test_cysteine.xyz",
+   "-dmin",
+   "0.73",
+   "-no_gpu_salted"
+  ],
+  "inputs": [
+   "test_cysteine.cif",
+   "test_cysteine.xyz"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "experimental.tscb",
+    679457
+   ],
+   [
+    "gui_job.log",
+    2960
+   ]
+  ]
+ },
+ {
+  "name": "SALTED_ECP1",
+  "directory": "SALTED",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-SALTED",
+   "Model",
+   "-cif",
+   "test_cysteine.cif",
+   "-wfn",
+   "test_cysteine.xyz",
+   "-dmin",
+   "0.73",
+   "-no_gpu_salted",
+   "-ECP",
+   "1"
+  ],
+  "inputs": [
+   "test_cysteine.cif",
+   "test_cysteine.xyz"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "experimental.tscb",
+    679457
+   ],
+   [
+    "gui_job.log",
+    2960
+   ]
+  ]
+ },
+ {
+  "name": "SALTED_ECP2",
+  "directory": "SALTED",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-SALTED",
+   "Model",
+   "-cif",
+   "test_cysteine.cif",
+   "-wfn",
+   "test_cysteine.xyz",
+   "-dmin",
+   "0.73",
+   "-no_gpu_salted",
+   "-ECP",
+   "2"
+  ],
+  "inputs": [
+   "test_cysteine.cif",
+   "test_cysteine.xyz"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "experimental.tscb",
+    679457
+   ],
+   [
+    "gui_job.log",
+    2960
+   ]
+  ]
+ },
+ {
+  "name": "SALTED_coef_file",
+  "directory": "SALTED",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "test_cysteine.xyz",
+   "-cif",
+   "test_cysteine.cif",
+   "-dmin",
+   "0.73",
+   "-coef",
+   "test_cysteine.npy",
+   "cc-pvqz-jkfit",
+   "-no_gpu_salted"
+  ],
+  "inputs": [
+   "test_cysteine.cif",
+   "test_cysteine.npy",
+   "test_cysteine.xyz"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "experimental.tscb",
+    679457
+   ],
+   [
+    "gui_job.log",
+    2062
+   ]
+  ]
+ },
+ {
+  "name": "SALTED_disorder_tshb",
+  "directory": "Hybrid",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-SALTED",
+   "../SALTED/Model",
+   "-cif",
+   "ZP2.cif",
+   "-dmin",
+   "0.9",
+   "-no_gpu_salted",
+   "-tshb",
+   "-mtc",
+   "ZP2_part1.gbw",
+   "0.1",
+   "ZP2_part2.gbw",
+   "0.2",
+   "-mtc_mult",
+   "1",
+   "1",
+   "-mtc_charge",
+   "0",
+   "0",
+   "-mtc_ECP",
+   "0",
+   "0"
+  ],
+  "inputs": [
+   "ZP2.cif",
+   "ZP2_part1.gbw",
+   "ZP2_part2.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.5,
+  "outputs": [
+   [
+    "experimental.tshb",
+    65034
+   ],
+   [
+    "gui_job.log",
+    7220
+   ]
+  ]
+ },
+ {
+  "name": "SALTED_disorder_tshb_ECP2",
+  "directory": "Hybrid",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-SALTED",
+   "../SALTED/Model",
+   "-cif",
+   "ZP2.cif",
+   "-dmin",
+   "0.9",
+   "-no_gpu_salted",
+   "-tshb",
+   "-mtc",
+   "ZP2_part1.gbw",
+   "0.1",
+   "ZP2_part2.gbw",
+   "0.2",
+   "-mtc_mult",
+   "1",
+   "1",
+   "-mtc_charge",
+   "0",
+   "0",
+   "-mtc_ECP",
+   "2",
+   "2"
+  ],
+  "inputs": [
+   "ZP2.cif",
+   "ZP2_part1.gbw",
+   "ZP2_part2.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.5,
+  "outputs": [
+   [
+    "experimental.tshb",
+    65034
+   ],
+   [
+    "gui_job.log",
+    7220
+   ]
+  ]
+ },
+ {
+  "name": "SALTED_distance",
+  "directory": "SALTED",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-no_gpu_salted",
+   "-SALTED_distance",
+   "Model",
+   "test_cysteine.xyz"
+  ],
+  "inputs": [
+   "test_cysteine.xyz"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "gui_job.log",
+    5969
+   ],
+   [
+    "test_cysteine_salted_distance.csv",
+    1521
+   ],
+   [
+    "test_cysteine_salted_distance.json",
+    71395
+   ]
+  ]
+ },
+ {
+  "name": "SALTED_fill_tshb",
+  "directory": "SALTED",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-SALTED",
+   "Model",
+   "-cif",
+   "Co110.cif",
+   "-wfn",
+   "Co110.xyz",
+   "-dmin",
+   "0.8",
+   "-no_gpu_salted",
+   "-tshb"
+  ],
+  "inputs": [
+   "Co110.cif",
+   "Co110.xyz"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "experimental.tshb",
+    95879
+   ],
+   [
+    "gui_job.log",
+    4666
+   ]
+  ]
+ },
+ {
+  "name": "SALTED_no_charge_correction",
+  "directory": "SALTED",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-SALTED",
+   "Model",
+   "-cif",
+   "test_cysteine.cif",
+   "-wfn",
+   "test_cysteine.xyz",
+   "-dmin",
+   "0.73",
+   "-no_gpu_salted",
+   "-no_salted_charge_correction"
+  ],
+  "inputs": [
+   "test_cysteine.cif",
+   "test_cysteine.xyz"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "experimental.tscb",
+    679457
+   ],
+   [
+    "gui_job.log",
+    2808
+   ]
+  ]
+ },
+ {
+  "name": "SALTED_write_coefs",
+  "directory": "SALTED",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-no_gpu_salted",
+   "-wfn",
+   "test_cysteine.xyz",
+   "-SALTED_COEFS",
+   "Model"
+  ],
+  "inputs": [
+   "test_cysteine.xyz"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "SALTED_COEFS.npy",
+    9208
+   ],
+   [
+    "gui_job.log",
+    2438
+   ]
+  ]
+ },
+ {
+  "name": "SF_becke",
+  "directory": "epoxide_gbw",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-cif",
+   "epoxide.cif",
+   "-dmin",
+   "1.5",
+   "-acc",
+   "1",
+   "-becke",
+   "-old_tsc",
+   "-tsc_block",
+   "50"
+  ],
+  "inputs": [
+   "epoxide.cif",
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    3287
+   ],
+   [
+    "experimental.tsc",
+    34770
+   ],
+   [
+    "experimental.tscb",
+    19357
+   ],
+   [
+    "gui_job.log",
+    3220
+   ]
+  ]
+ },
+ {
+  "name": "SF_becke_orca7",
+  "directory": "epoxide_gbw_orca7",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-cif",
+   "epoxide.cif",
+   "-dmin",
+   "1.5",
+   "-acc",
+   "1",
+   "-becke",
+   "-old_tsc",
+   "-tsc_block",
+   "50"
+  ],
+  "inputs": [
+   "epoxide.cif",
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    3288
+   ],
+   [
+    "experimental.tsc",
+    34770
+   ],
+   [
+    "experimental.tscb",
+    19357
+   ],
+   [
+    "gui_job.log",
+    3220
+   ]
+  ]
+ },
+ {
+  "name": "SF_embis",
+  "directory": "epoxide_gbw",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-cif",
+   "epoxide.cif",
+   "-dmin",
+   "1.5",
+   "-acc",
+   "1",
+   "-embis",
+   "-old_tsc"
+  ],
+  "inputs": [
+   "epoxide.cif",
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    3287
+   ],
+   [
+    "experimental.tsc",
+    34722
+   ],
+   [
+    "experimental.tscb",
+    19357
+   ],
+   [
+    "gui_job.log",
+    3505
+   ]
+  ]
+ },
+ {
+  "name": "SF_embis_orca7",
+  "directory": "epoxide_gbw_orca7",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-cif",
+   "epoxide.cif",
+   "-dmin",
+   "1.5",
+   "-acc",
+   "1",
+   "-embis",
+   "-old_tsc"
+  ],
+  "inputs": [
+   "epoxide.cif",
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    3288
+   ],
+   [
+    "experimental.tsc",
+    34722
+   ],
+   [
+    "experimental.tscb",
+    19357
+   ],
+   [
+    "gui_job.log",
+    3505
+   ]
+  ]
+ },
+ {
+  "name": "SF_mbis",
+  "directory": "epoxide_gbw",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-cif",
+   "epoxide.cif",
+   "-dmin",
+   "1.5",
+   "-acc",
+   "1",
+   "-mbis",
+   "-old_tsc"
+  ],
+  "inputs": [
+   "epoxide.cif",
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    3287
+   ],
+   [
+    "experimental.tsc",
+    34733
+   ],
+   [
+    "experimental.tscb",
+    19357
+   ],
+   [
+    "gui_job.log",
+    3409
+   ]
+  ]
+ },
+ {
+  "name": "SF_mbis_orca7",
+  "directory": "epoxide_gbw_orca7",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-cif",
+   "epoxide.cif",
+   "-dmin",
+   "1.5",
+   "-acc",
+   "1",
+   "-mbis",
+   "-old_tsc"
+  ],
+  "inputs": [
+   "epoxide.cif",
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    3288
+   ],
+   [
+    "experimental.tsc",
+    34733
+   ],
+   [
+    "experimental.tscb",
+    19357
+   ],
+   [
+    "gui_job.log",
+    3409
+   ]
+  ]
+ },
+ {
+  "name": "TFVC",
+  "directory": "TFVC",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "water.gbw",
+   "-cif",
+   "water.cif",
+   "-dmin",
+   "0.84",
+   "-acc",
+   "1"
+  ],
+  "inputs": [
+   "water.cif",
+   "water.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    3084
+   ],
+   [
+    "experimental.tscb",
+    270725
+   ],
+   [
+    "gui_job.log",
+    2939
+   ]
+  ]
+ },
+ {
+  "name": "TFVC_ECP",
+  "directory": "TFVC",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "Rh.gbw",
+   "-cif",
+   "Rh.cif",
+   "-dmin",
+   "0.84",
+   "-acc",
+   "1",
+   "-ECP",
+   "1"
+  ],
+  "inputs": [
+   "Rh.cif",
+   "Rh.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.4,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    6416
+   ],
+   [
+    "experimental.tscb",
+    897637
+   ],
+   [
+    "gui_job.log",
+    4214
+   ]
+  ]
+ },
+ {
+  "name": "alanine_integrated_occ",
+  "directory": "alanine_integrated_occ",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-occ",
+   "alanine.toml",
+   "-cif",
+   "alanine.cif",
+   "-dmin",
+   "0.5",
+   "-acc",
+   "1"
+  ],
+  "inputs": [
+   "alanine.cif",
+   "alanine.toml"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 1.9,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    4936
+   ],
+   [
+    "NoSpherA2_OCC.log",
+    4950
+   ],
+   [
+    "alanine.owf.json",
+    1854493
+   ],
+   [
+    "experimental.tscb",
+    1564433
+   ],
+   [
+    "gui_job.log",
+    3819
+   ]
+  ]
+ },
+ {
+  "name": "alanine_occ",
+  "directory": "alanine_occ",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-cif",
+   "alanine.cif",
+   "-dmin",
+   "0.5",
+   "-wfn",
+   "alanine.owf.fchk",
+   "-acc",
+   "1"
+  ],
+  "inputs": [
+   "alanine.cif",
+   "alanine.owf.fchk"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.6,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    5436
+   ],
+   [
+    "experimental.tscb",
+    1564433
+   ],
+   [
+    "gui_job.log",
+    3795
+   ]
+  ]
+ },
+ {
+  "name": "ccsd_occ_water",
+  "directory": "ccsd_water",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-occ",
+   "water_ccsd.toml",
+   "-cif",
+   "water.cif",
+   "-dmin",
+   "0.8",
+   "-acc",
+   "1"
+  ],
+  "inputs": [
+   "water.cif",
+   "water_ccsd.toml"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.7,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    2730
+   ],
+   [
+    "NoSpherA2_OCC.log",
+    4655
+   ],
+   [
+    "experimental.tscb",
+    246553
+   ],
+   [
+    "gui_job.log",
+    3316
+   ]
+  ]
+ },
+ {
+  "name": "ccsd_orca_nat",
+  "directory": "ccsd_water",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "water_ccsd.mdci.nat",
+   "-cif",
+   "water.cif",
+   "-dmin",
+   "0.8",
+   "-acc",
+   "1"
+  ],
+  "inputs": [
+   "water.cif",
+   "water_ccsd.mdci.nat"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    2730
+   ],
+   [
+    "experimental.tscb",
+    246553
+   ],
+   [
+    "gui_job.log",
+    2843
+   ]
+  ]
+ },
+ {
+  "name": "ccsd_t_occ_water",
+  "directory": "ccsd_water",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-occ",
+   "water_ccsdt.toml",
+   "-cif",
+   "water.cif",
+   "-dmin",
+   "0.8",
+   "-acc",
+   "1"
+  ],
+  "inputs": [
+   "water.cif",
+   "water_ccsdt.toml"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.4,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    2731
+   ],
+   [
+    "NoSpherA2_OCC.log",
+    4697
+   ],
+   [
+    "experimental.tscb",
+    246553
+   ],
+   [
+    "gui_job.log",
+    3343
+   ]
+  ]
+ },
+ {
+  "name": "ccsd_t_orca_autoci",
+  "directory": "ccsd_water",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "water_ccsdt_autoci.json",
+   "-cif",
+   "water.cif",
+   "-dmin",
+   "0.8",
+   "-acc",
+   "1"
+  ],
+  "inputs": [
+   "water.cif",
+   "water_ccsdt_autoci.json"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    2726
+   ],
+   [
+    "experimental.tscb",
+    246553
+   ],
+   [
+    "gui_job.log",
+    2944
+   ]
+  ]
+ },
+ {
+  "name": "ci_xcw_h2",
+  "directory": "ci_xcw_h2",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-do_XCW",
+   "-no_gpu",
+   "-cif",
+   "h2.cif",
+   "-hkl",
+   "h2.hkl",
+   "-XCW_settings",
+   "casci_settings.txt",
+   "-xcw_casci",
+   "2",
+   "2",
+   "-no_date"
+  ],
+  "inputs": [
+   "casci_settings.txt",
+   "h2.cif",
+   "h2.hkl"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "NA2_0000000.fchk",
+    3433
+   ],
+   [
+    "NA2_0000000.tscb",
+    39437
+   ],
+   [
+    "NA2_0000000.wfn",
+    852
+   ],
+   [
+    "NA2_0001000.fchk",
+    3433
+   ],
+   [
+    "NA2_0001000.tscb",
+    39437
+   ],
+   [
+    "NA2_0001000.wfn",
+    852
+   ],
+   [
+    "NA2_0002000.fchk",
+    3433
+   ],
+   [
+    "NA2_0002000.tscb",
+    39437
+   ],
+   [
+    "NA2_0002000.wfn",
+    852
+   ],
+   [
+    "NA2_0003000.fchk",
+    3433
+   ],
+   [
+    "NA2_0003000.tscb",
+    39437
+   ],
+   [
+    "NA2_0003000.wfn",
+    852
+   ],
+   [
+    "NoSpherA2_MBIS.log",
+    1645
+   ],
+   [
+    "SCF.log",
+    6201
+   ],
+   [
+    "gui_job.log",
+    3176
+   ]
+  ]
+ },
+ {
+  "name": "ci_xcw_h2_excited",
+  "directory": "ci_xcw_h2",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-do_XCW",
+   "-no_gpu",
+   "-cif",
+   "h2.cif",
+   "-hkl",
+   "h2_exc.hkl",
+   "-XCW_settings",
+   "casci_settings.txt",
+   "-xcw_excited",
+   "0",
+   "-no_date"
+  ],
+  "inputs": [
+   "casci_settings.txt",
+   "h2.cif",
+   "h2_exc.hkl"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "NA2_0000000.fchk",
+    3433
+   ],
+   [
+    "NA2_0000000.tscb",
+    39437
+   ],
+   [
+    "NA2_0000000.wfn",
+    852
+   ],
+   [
+    "NoSpherA2_MBIS.log",
+    1647
+   ],
+   [
+    "SCF.log",
+    4908
+   ],
+   [
+    "gui_job.log",
+    1824
+   ]
+  ]
+ },
+ {
+  "name": "convert_to_47",
+  "directory": "epoxide_gbw/NBO",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-convert_to_47",
+   "epoxide.gbw"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "epoxide.47",
+    206318
+   ],
+   [
+    "gui_job.log",
+    1891
+   ]
+  ]
+ },
+ {
+  "name": "convert_to_47_orca7",
+  "directory": "epoxide_gbw_orca7/NBO",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-convert_to_47",
+   "epoxide.gbw"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "epoxide.47",
+    206318
+   ],
+   [
+    "gui_job.log",
+    1891
+   ]
+  ]
+ },
+ {
+  "name": "cube_MO",
+  "directory": "epoxide_gbw",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-MO",
+   "5",
+   "-resolution",
+   "0.5",
+   "-radius",
+   "2.0"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "NoSpherA2_cube.log",
+    589
+   ],
+   [
+    "epoxide_MO_5.cube",
+    27637
+   ],
+   [
+    "gui_job.log",
+    511
+   ]
+  ]
+ },
+ {
+  "name": "cube_MO_orca7",
+  "directory": "epoxide_gbw_orca7",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-MO",
+   "5",
+   "-resolution",
+   "0.5",
+   "-radius",
+   "2.0"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "NoSpherA2_cube.log",
+    589
+   ],
+   [
+    "epoxide_MO_5.cube",
+    27637
+   ],
+   [
+    "gui_job.log",
+    511
+   ]
+  ]
+ },
+ {
+  "name": "cube_elf",
+  "directory": "epoxide_gbw",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-elf",
+   "-resolution",
+   "0.5",
+   "-radius",
+   "2.0"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "NoSpherA2_cube.log",
+    648
+   ],
+   [
+    "epoxide_elf.cube",
+    27658
+   ],
+   [
+    "epoxide_rho.cube",
+    27635
+   ],
+   [
+    "gui_job.log",
+    511
+   ]
+  ]
+ },
+ {
+  "name": "cube_elf_orca7",
+  "directory": "epoxide_gbw_orca7",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-elf",
+   "-resolution",
+   "0.5",
+   "-radius",
+   "2.0"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "NoSpherA2_cube.log",
+    648
+   ],
+   [
+    "epoxide_elf.cube",
+    27658
+   ],
+   [
+    "epoxide_rho.cube",
+    27635
+   ],
+   [
+    "gui_job.log",
+    511
+   ]
+  ]
+ },
+ {
+  "name": "cube_esp",
+  "directory": "epoxide_gbw",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-esp",
+   "-resolution",
+   "0.5",
+   "-radius",
+   "2.0"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "NoSpherA2_cube.log",
+    742
+   ],
+   [
+    "epoxide_esp.cube",
+    27651
+   ],
+   [
+    "epoxide_rho.cube",
+    27635
+   ],
+   [
+    "gui_job.log",
+    511
+   ]
+  ]
+ },
+ {
+  "name": "cube_esp_orca7",
+  "directory": "epoxide_gbw_orca7",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-esp",
+   "-resolution",
+   "0.5",
+   "-radius",
+   "2.0"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "NoSpherA2_cube.log",
+    742
+   ],
+   [
+    "epoxide_esp.cube",
+    27651
+   ],
+   [
+    "epoxide_rho.cube",
+    27635
+   ],
+   [
+    "gui_job.log",
+    511
+   ]
+  ]
+ },
+ {
+  "name": "cube_hirsh",
+  "directory": "epoxide_gbw",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-HDEF",
+   "-hirsh",
+   "1",
+   "-resolution",
+   "0.5",
+   "-radius",
+   "2.0"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.4,
+  "outputs": [
+   [
+    "NoSpherA2_cube.log",
+    1191
+   ],
+   [
+    "epoxide_HDEF_0.cube",
+    27671
+   ],
+   [
+    "epoxide_HDEF_1.cube",
+    27671
+   ],
+   [
+    "epoxide_HDEF_2.cube",
+    27671
+   ],
+   [
+    "epoxide_HDEF_3.cube",
+    27671
+   ],
+   [
+    "epoxide_HDEF_4.cube",
+    27671
+   ],
+   [
+    "epoxide_HDEF_5.cube",
+    27671
+   ],
+   [
+    "epoxide_HDEF_6.cube",
+    27671
+   ],
+   [
+    "epoxide_hirsh.cube",
+    27657
+   ],
+   [
+    "gui_job.log",
+    511
+   ]
+  ]
+ },
+ {
+  "name": "cube_hirsh_orca7",
+  "directory": "epoxide_gbw_orca7",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-HDEF",
+   "-hirsh",
+   "1",
+   "-resolution",
+   "0.5",
+   "-radius",
+   "2.0"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "NoSpherA2_cube.log",
+    1191
+   ],
+   [
+    "epoxide_HDEF_0.cube",
+    27671
+   ],
+   [
+    "epoxide_HDEF_1.cube",
+    27671
+   ],
+   [
+    "epoxide_HDEF_2.cube",
+    27671
+   ],
+   [
+    "epoxide_HDEF_3.cube",
+    27671
+   ],
+   [
+    "epoxide_HDEF_4.cube",
+    27671
+   ],
+   [
+    "epoxide_HDEF_5.cube",
+    27671
+   ],
+   [
+    "epoxide_HDEF_6.cube",
+    27671
+   ],
+   [
+    "epoxide_hirsh.cube",
+    27657
+   ],
+   [
+    "gui_job.log",
+    511
+   ]
+  ]
+ },
+ {
+  "name": "cube_rho",
+  "directory": "epoxide_gbw",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-rho",
+   "-resolution",
+   "0.5",
+   "-radius",
+   "2.0"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "NoSpherA2_cube.log",
+    565
+   ],
+   [
+    "epoxide_rho.cube",
+    27635
+   ],
+   [
+    "gui_job.log",
+    511
+   ]
+  ]
+ },
+ {
+  "name": "cube_rho_orca7",
+  "directory": "epoxide_gbw_orca7",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-rho",
+   "-resolution",
+   "0.5",
+   "-radius",
+   "2.0"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "NoSpherA2_cube.log",
+    565
+   ],
+   [
+    "epoxide_rho.cube",
+    27635
+   ],
+   [
+    "gui_job.log",
+    511
+   ]
+  ]
+ },
+ {
+  "name": "density_difference",
+  "directory": "epoxide_gbw",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-density_difference",
+   "epoxide_61.gbw",
+   "-resolution",
+   "0.5",
+   "-radius",
+   "2.0"
+  ],
+  "inputs": [
+   "epoxide.gbw",
+   "epoxide_61.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "epoxide_61_diff.cube",
+    31971
+   ],
+   [
+    "epoxide_61_rho.cube",
+    31974
+   ],
+   [
+    "epoxide_rho.cube",
+    31971
+   ],
+   [
+    "gui_job.log",
+    683
+   ]
+  ]
+ },
+ {
+  "name": "dipole_moments",
+  "directory": "epoxide_gbw",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-dipole_moments"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.4,
+  "outputs": [
+   [
+    "gui_job.log",
+    1478
+   ]
+  ]
+ },
+ {
+  "name": "dipole_moments_orca7",
+  "directory": "epoxide_gbw_orca7",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-dipole_moments"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.4,
+  "outputs": [
+   [
+    "gui_job.log",
+    1478
+   ]
+  ]
+ },
+ {
+  "name": "disorder_THPP",
+  "directory": "disorder",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-cif",
+   "thpp.cif",
+   "-hkl",
+   "thpp.hkl",
+   "-acc",
+   "1",
+   "-mtc",
+   "olex2/Wfn_job/Part_1/thpp.wfx",
+   "0.1",
+   "olex2/Wfn_job/Part_2/thpp.wfx",
+   "0.2",
+   "-mtc_mult",
+   "1",
+   "1",
+   "-mtc_ECP",
+   "0",
+   "0",
+   "-mtc_charge",
+   "0",
+   "0"
+  ],
+  "inputs": [
+   "olex2/Wfn_job/Part_1/thpp.wfx",
+   "olex2/Wfn_job/Part_2/thpp.wfx",
+   "thpp.cif",
+   "thpp.hkl"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.8,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    13917
+   ],
+   [
+    "experimental.tscb",
+    1559437
+   ],
+   [
+    "gui_job.log",
+    8456
+   ]
+  ]
+ },
+ {
+  "name": "eli_spin_ch3",
+  "directory": "ch3_occ",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "ch3.owf.fchk",
+   "-eli_spin",
+   "-resolution",
+   "0.5",
+   "-radius",
+   "2.0"
+  ],
+  "inputs": [
+   "ch3.owf.fchk"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "NoSpherA2_cube.log",
+    902
+   ],
+   [
+    "ch3.owf_eli_aa.cube",
+    17864
+   ],
+   [
+    "ch3.owf_eli_bb.cube",
+    17862
+   ],
+   [
+    "ch3.owf_eli_triplet.cube",
+    17860
+   ],
+   [
+    "gui_job.log",
+    511
+   ]
+  ]
+ },
+ {
+  "name": "eqc_ch3f_pbe0",
+  "directory": "eqc_ch3f_pbe0",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-eqc",
+   "parent.gbw",
+   "-eqc_frag",
+   "0,2-4",
+   "1",
+   "1",
+   "1",
+   "-1",
+   "1",
+   "-eqc_method",
+   "pbe0"
+  ],
+  "inputs": [
+   "parent.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 1.0,
+  "outputs": [
+   [
+    "gui_job.log",
+    481
+   ],
+   [
+    "parent.eqc_log",
+    2961
+   ],
+   [
+    "parent_eqc_occ.log",
+    5993
+   ]
+  ]
+ },
+ {
+  "name": "eqc_ch3f_wfx",
+  "directory": "eqc_ch3f_wfx",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-eqc_wfn",
+   "parent.wfx",
+   "ch3p.wfx",
+   "fm.wfx"
+  ],
+  "inputs": [
+   "ch3p.wfx",
+   "fm.wfx",
+   "parent.wfx"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "gui_job.log",
+    481
+   ],
+   [
+    "parent.eqc_log",
+    2435
+   ]
+  ]
+ },
+ {
+  "name": "eqc_ethane",
+  "directory": "eqc_ethane",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-eqc",
+   "ethane.gbw",
+   "-eqc_frag",
+   "0,2-4",
+   "0",
+   "2",
+   "1,5-7",
+   "0",
+   "2"
+  ],
+  "inputs": [
+   "ethane.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.6,
+  "outputs": [
+   [
+    "ethane.eqc_log",
+    2930
+   ],
+   [
+    "ethane_eqc_occ.log",
+    5527
+   ],
+   [
+    "gui_job.log",
+    481
+   ]
+  ]
+ },
+ {
+  "name": "eqc_water_fg",
+  "directory": "eqc_water_fg",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-eqc",
+   "water.gbw",
+   "-eqc_frag",
+   "0,1",
+   "0",
+   "2",
+   "2",
+   "0",
+   "2"
+  ],
+  "inputs": [
+   "water.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 1.8,
+  "outputs": [
+   [
+    "gui_job.log",
+    481
+   ],
+   [
+    "water.eqc_log",
+    2925
+   ],
+   [
+    "water_eqc_occ.log",
+    5653
+   ]
+  ]
+ },
+ {
+  "name": "esp_isosurface",
+  "directory": "epoxide_gbw",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-esp_isosurface",
+   "0.01",
+   "-resolution",
+   "0.5",
+   "-radius",
+   "2.0"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "NoSpherA2_cube.log",
+    1156
+   ],
+   [
+    "epoxide_rho_esp.mtl",
+    31487
+   ],
+   [
+    "epoxide_rho_esp.obj",
+    78713
+   ],
+   [
+    "epoxide_rho_esp_shape.mtl",
+    105
+   ],
+   [
+    "epoxide_rho_esp_shape.obj",
+    75537
+   ],
+   [
+    "epoxide_rho_esp_shape.obj.stage1",
+    5
+   ],
+   [
+    "gui_job.log",
+    511
+   ]
+  ]
+ },
+ {
+  "name": "esp_isosurface_orca7",
+  "directory": "epoxide_gbw_orca7",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-esp_isosurface",
+   "0.01",
+   "-resolution",
+   "0.5",
+   "-radius",
+   "2.0"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "NoSpherA2_cube.log",
+    1156
+   ],
+   [
+    "epoxide_rho_esp.mtl",
+    31487
+   ],
+   [
+    "epoxide_rho_esp.obj",
+    78713
+   ],
+   [
+    "epoxide_rho_esp_shape.mtl",
+    105
+   ],
+   [
+    "epoxide_rho_esp_shape.obj",
+    75537
+   ],
+   [
+    "epoxide_rho_esp_shape.obj.stage1",
+    5
+   ],
+   [
+    "gui_job.log",
+    511
+   ]
+  ]
+ },
+ {
+  "name": "fchk_conversion",
+  "directory": "NiP3_fchk",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-b",
+   "def2-TZVP",
+   "-d",
+   "./",
+   "-wfn",
+   "in.ffn",
+   "-fchk",
+   "log.fchk"
+  ],
+  "status": "skipped",
+  "reason": "full (slow)"
+ },
+ {
+  "name": "fractal",
+  "directory": "sucrose_fchk_SF",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-fractal",
+   "sucrose_diff.cube"
+  ],
+  "inputs": [
+   "sucrose_diff.cube"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.8,
+  "outputs": [
+   [
+    "gui_job.log",
+    481
+   ],
+   [
+    "sucrose_diff.cube_fractal_plot",
+    1298
+   ]
+  ]
+ },
+ {
+  "name": "fukui",
+  "directory": "sucrose_fchk_SF",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "sucrose.fchk",
+   "-fukui",
+   "-resolution",
+   "0.8",
+   "-radius",
+   "3.0"
+  ],
+  "inputs": [
+   "sucrose.fchk"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 4.1,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    8309
+   ],
+   [
+    "NoSpherA2_cube.log",
+    15643
+   ],
+   [
+    "gui_job.log",
+    511
+   ],
+   [
+    "sucrose_dual_descriptor.cube",
+    72167
+   ],
+   [
+    "sucrose_fukui.dat",
+    8003
+   ],
+   [
+    "sucrose_fukui_minus.cube",
+    72185
+   ],
+   [
+    "sucrose_fukui_plus.cube",
+    72184
+   ],
+   [
+    "sucrose_fukui_zero.cube",
+    72165
+   ]
+  ]
+ },
+ {
+  "name": "fukui_pbc",
+  "directory": "sucrose_fchk_SF",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "sucrose.fchk",
+   "-cif",
+   "sucrose.cif",
+   "-fukui",
+   "-resolution",
+   "1.5",
+   "-radius",
+   "2.0"
+  ],
+  "inputs": [
+   "sucrose.cif",
+   "sucrose.fchk"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 4.1,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    8309
+   ],
+   [
+    "NoSpherA2_cube.log",
+    15703
+   ],
+   [
+    "gui_job.log",
+    511
+   ],
+   [
+    "sucrose_dual_descriptor.cube",
+    6593
+   ],
+   [
+    "sucrose_fukui.dat",
+    8003
+   ],
+   [
+    "sucrose_fukui_minus.cube",
+    6611
+   ],
+   [
+    "sucrose_fukui_plus.cube",
+    6610
+   ],
+   [
+    "sucrose_fukui_zero.cube",
+    6591
+   ]
+  ]
+ },
+ {
+  "name": "gbw2wfn",
+  "directory": "partition",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "DFT.gbw",
+   "-gbw2wfn",
+   "-wfn_cif"
+  ],
+  "inputs": [
+   "DFT.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "DFT.cif",
+    172479
+   ],
+   [
+    "converted.wfn",
+    273560
+   ],
+   [
+    "converted.wfx",
+    287540
+   ],
+   [
+    "gui_job.log",
+    481
+   ],
+   [
+    "occupied.wfn",
+    37094
+   ]
+  ]
+ },
+ {
+  "name": "grown_water",
+  "directory": "grown",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-cif",
+   "water.cif",
+   "-hkl",
+   "water.hkl",
+   "-wfn",
+   "water.wfx",
+   "-acc",
+   "1"
+  ],
+  "inputs": [
+   "water.cif",
+   "water.hkl",
+   "water.wfx"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 3.9,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    8739
+   ],
+   [
+    "experimental.tscb",
+    1292573
+   ],
+   [
+    "gui_job.log",
+    6132
+   ]
+  ]
+ },
+ {
+  "name": "hirshfeld_surface",
+  "directory": "isosurface",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-hirshfeld_surface",
+   "asu.xyz",
+   "pack.xyz",
+   "-resolution",
+   "0.8"
+  ],
+  "inputs": [
+   "asu.xyz",
+   "pack.xyz"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.8,
+  "outputs": [
+   [
+    "Hirshfeld_surface.dat",
+    70267
+   ],
+   [
+    "Hirshfeld_surface_e.mtl",
+    42883
+   ],
+   [
+    "Hirshfeld_surface_e.obj",
+    204214
+   ],
+   [
+    "Hirshfeld_surface_i.mtl",
+    42893
+   ],
+   [
+    "Hirshfeld_surface_i.obj",
+    204482
+   ],
+   [
+    "Hirshfeld_surface_i.obj.stage1",
+    6
+   ],
+   [
+    "Hirshfeld_surface_norm.mtl",
+    37987
+   ],
+   [
+    "Hirshfeld_surface_norm.obj",
+    204483
+   ],
+   [
+    "gui_job.log",
+    1734
+   ]
+  ]
+ },
+ {
+  "name": "intermolecular_nci",
+  "directory": "intermolecular_nci",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-resolution",
+   "0.5",
+   "-radius",
+   "0.5",
+   "-promol_nci",
+   "unit.xyz",
+   "surrounding.xyz",
+   "-promol_nci_single_thread"
+  ],
+  "inputs": [
+   "surrounding.xyz",
+   "unit.xyz"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 1.5,
+  "outputs": [
+   [
+    "gui_job.log",
+    1558
+   ],
+   [
+    "unit_surrounding_nci.dat",
+    6076
+   ],
+   [
+    "unit_surrounding_nci.mtl",
+    16483
+   ],
+   [
+    "unit_surrounding_nci.obj",
+    52677
+   ],
+   [
+    "unit_surrounding_nci.vmd",
+    1471
+   ],
+   [
+    "unit_surrounding_plot.py",
+    2048
+   ],
+   [
+    "unit_surrounding_rdg.cube",
+    103687
+   ],
+   [
+    "unit_surrounding_signed_rho.cube",
+    103677
+   ],
+   [
+    "unit_surrounding_values.dat",
+    10027
+   ]
+  ]
+ },
+ {
+  "name": "laplacian_bond_paths",
+  "directory": "epoxide_gbw",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-laplacian_bond_paths",
+   "epoxide.gbw"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.8,
+  "outputs": [
+   [
+    "epoxide.gbw_bond_path_0_1.dat",
+    23470
+   ],
+   [
+    "epoxide.gbw_bond_path_0_4.dat",
+    23556
+   ],
+   [
+    "epoxide.gbw_bond_path_1_2.dat",
+    17708
+   ],
+   [
+    "epoxide.gbw_bond_path_1_3.dat",
+    15730
+   ],
+   [
+    "epoxide.gbw_bond_path_1_4.dat",
+    23986
+   ],
+   [
+    "epoxide.gbw_bond_path_4_5.dat",
+    16074
+   ],
+   [
+    "epoxide.gbw_bond_path_4_6.dat",
+    17278
+   ],
+   [
+    "gui_job.log",
+    1149
+   ]
+  ]
+ },
+ {
+  "name": "laplacian_bond_paths_orca7",
+  "directory": "epoxide_gbw_orca7",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-laplacian_bond_paths",
+   "epoxide.gbw"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.5,
+  "outputs": [
+   [
+    "epoxide.gbw_bond_path_0_1.dat",
+    23470
+   ],
+   [
+    "epoxide.gbw_bond_path_0_4.dat",
+    23556
+   ],
+   [
+    "epoxide.gbw_bond_path_1_2.dat",
+    17708
+   ],
+   [
+    "epoxide.gbw_bond_path_1_3.dat",
+    15730
+   ],
+   [
+    "epoxide.gbw_bond_path_1_4.dat",
+    23986
+   ],
+   [
+    "epoxide.gbw_bond_path_4_5.dat",
+    16074
+   ],
+   [
+    "epoxide.gbw_bond_path_4_6.dat",
+    17278
+   ],
+   [
+    "gui_job.log",
+    1149
+   ]
+  ]
+ },
+ {
+  "name": "laplacian_bonds",
+  "directory": "epoxide_gbw",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-laplacian_bonds",
+   "epoxide.gbw"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.4,
+  "outputs": [
+   [
+    "epoxide.gbw_bondwise_laplacian_0_1.dat",
+    27590
+   ],
+   [
+    "epoxide.gbw_bondwise_laplacian_0_4.dat",
+    27590
+   ],
+   [
+    "epoxide.gbw_bondwise_laplacian_1_2.dat",
+    27722
+   ],
+   [
+    "epoxide.gbw_bondwise_laplacian_1_3.dat",
+    27719
+   ],
+   [
+    "epoxide.gbw_bondwise_laplacian_1_4.dat",
+    27574
+   ],
+   [
+    "epoxide.gbw_bondwise_laplacian_4_5.dat",
+    27712
+   ],
+   [
+    "epoxide.gbw_bondwise_laplacian_4_6.dat",
+    27713
+   ],
+   [
+    "gui_job.log",
+    1865
+   ]
+  ]
+ },
+ {
+  "name": "laplacian_bonds_orca7",
+  "directory": "epoxide_gbw_orca7",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-laplacian_bonds",
+   "epoxide.gbw"
+  ],
+  "inputs": [
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "epoxide.gbw_bondwise_laplacian_0_1.dat",
+    27590
+   ],
+   [
+    "epoxide.gbw_bondwise_laplacian_0_4.dat",
+    27590
+   ],
+   [
+    "epoxide.gbw_bondwise_laplacian_1_2.dat",
+    27722
+   ],
+   [
+    "epoxide.gbw_bondwise_laplacian_1_3.dat",
+    27719
+   ],
+   [
+    "epoxide.gbw_bondwise_laplacian_1_4.dat",
+    27574
+   ],
+   [
+    "epoxide.gbw_bondwise_laplacian_4_5.dat",
+    27712
+   ],
+   [
+    "epoxide.gbw_bondwise_laplacian_4_6.dat",
+    27713
+   ],
+   [
+    "gui_job.log",
+    1865
+   ]
+  ]
+ },
+ {
+  "name": "malbac_SF_ECP",
+  "directory": "ECP_SF",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-cif",
+   "malbac.cif",
+   "-hkl",
+   "malbac.hkl",
+   "-wfn",
+   "malbac.gbw",
+   "-acc",
+   "1",
+   "-ECP",
+   "1"
+  ],
+  "inputs": [
+   "malbac.cif",
+   "malbac.gbw",
+   "malbac.hkl"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 2.5,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    9955
+   ],
+   [
+    "experimental.tscb",
+    13206081
+   ],
+   [
+    "gui_job.log",
+    8141
+   ]
+  ]
+ },
+ {
+  "name": "merge_tscs",
+  "directory": "epoxide_gbw",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-old_tsc",
+   "-merge",
+   "fixture.tscb",
+   "fixture.tscb"
+  ],
+  "inputs": [
+   "fixture.tscb",
+   "fixture.tscb"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "combined.tsc",
+    34771
+   ],
+   [
+    "fixture.tsc",
+    34770
+   ],
+   [
+    "gui_job.log",
+    806
+   ]
+  ]
+ },
+ {
+  "name": "merge_tscs_nocheck",
+  "directory": "epoxide_gbw",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-old_tsc",
+   "-merge_nocheck",
+   "fixture.tsc",
+   "fixture.tsc"
+  ],
+  "inputs": [
+   "fixture.tsc",
+   "fixture.tsc"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "combined.tsc",
+    34771
+   ],
+   [
+    "gui_job.log",
+    744
+   ]
+  ]
+ },
+ {
+  "name": "mp2_occ_water",
+  "directory": "ccsd_water",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-occ",
+   "water_mp2.toml",
+   "-cif",
+   "water.cif",
+   "-dmin",
+   "0.8",
+   "-acc",
+   "1"
+  ],
+  "inputs": [
+   "water.cif",
+   "water_mp2.toml"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.4,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    2720
+   ],
+   [
+    "NoSpherA2_OCC.log",
+    3958
+   ],
+   [
+    "experimental.tscb",
+    246553
+   ],
+   [
+    "gui_job.log",
+    3221
+   ]
+  ]
+ },
+ {
+  "name": "mp2_orca_nat",
+  "directory": "ccsd_water",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "water_mp2.mp2nat",
+   "-cif",
+   "water.cif",
+   "-dmin",
+   "0.8",
+   "-acc",
+   "1"
+  ],
+  "inputs": [
+   "water.cif",
+   "water_mp2.mp2nat"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    2718
+   ],
+   [
+    "experimental.tscb",
+    246553
+   ],
+   [
+    "gui_job.log",
+    2901
+   ]
+  ]
+ },
+ {
+  "name": "mp4_occ_water",
+  "directory": "ccsd_water",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-occ",
+   "water_mp4.toml",
+   "-cif",
+   "water.cif",
+   "-dmin",
+   "0.8",
+   "-acc",
+   "1"
+  ],
+  "inputs": [
+   "water.cif",
+   "water_mp4.toml"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.4,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    2728
+   ],
+   [
+    "NoSpherA2_OCC.log",
+    4089
+   ],
+   [
+    "experimental.tscb",
+    246553
+   ],
+   [
+    "gui_job.log",
+    3222
+   ]
+  ]
+ },
+ {
+  "name": "polarizabilities",
+  "directory": "polarizabilities",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-polarizabilities",
+   "zero.wfn",
+   "xp.wfn",
+   "xm.wfn",
+   "yp.wfn",
+   "ym.wfn",
+   "zp.wfn",
+   "zm.wfn"
+  ],
+  "inputs": [
+   "xm.wfn",
+   "xp.wfn",
+   "ym.wfn",
+   "yp.wfn",
+   "zero.wfn",
+   "zm.wfn",
+   "zp.wfn"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.6,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    26140
+   ],
+   [
+    "gui_job.log",
+    7956
+   ],
+   [
+    "polarizabilities.dat",
+    12771
+   ]
+  ]
+ },
+ {
+  "name": "properties",
+  "directory": "sucrose_fchk_SF",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "olex2/Wfn_job/sucrose.wfx",
+   "-cif",
+   "sucrose.cif",
+   "-lap",
+   "-rdg",
+   "-DEF",
+   "-eli",
+   "-resolution",
+   "1.5"
+  ],
+  "inputs": [
+   "olex2/Wfn_job/sucrose.wfx",
+   "sucrose.cif"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.4,
+  "outputs": [
+   [
+    "NoSpherA2_cube.log",
+    1049
+   ],
+   [
+    "gui_job.log",
+    511
+   ],
+   [
+    "olex2/Wfn_job/sucrose_def.cube",
+    6599
+   ],
+   [
+    "olex2/Wfn_job/sucrose_eli.cube",
+    6609
+   ],
+   [
+    "olex2/Wfn_job/sucrose_lap.cube",
+    6595
+   ],
+   [
+    "olex2/Wfn_job/sucrose_rdg.cube",
+    6590
+   ],
+   [
+    "olex2/Wfn_job/sucrose_rho.cube",
+    6573
+   ],
+   [
+    "olex2/Wfn_job/sucrose_signed_rho.cube",
+    6573
+   ]
+  ]
+ },
+ {
+  "name": "ri_fit",
+  "directory": "epoxide_gbw",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-cif",
+   "epoxide.cif",
+   "-dmin",
+   "0.4",
+   "-ri_fit",
+   "combo_basis_fit"
+  ],
+  "inputs": [
+   "epoxide.cif",
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "experimental.tscb",
+    1024501
+   ],
+   [
+    "gui_job.log",
+    2540
+   ]
+  ]
+ },
+ {
+  "name": "ri_fit_multipoles",
+  "directory": "epoxide_gbw",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-cif",
+   "epoxide.cif",
+   "-dmin",
+   "0.4",
+   "-ri_fit",
+   "combo_basis_fit",
+   "-multipole_moments",
+   "Hirshfeld",
+   "2"
+  ],
+  "inputs": [
+   "epoxide.cif",
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.4,
+  "outputs": [
+   [
+    "experimental.tscb",
+    1024501
+   ],
+   [
+    "gui_job.log",
+    6607
+   ]
+  ]
+ },
+ {
+  "name": "ri_fit_multipoles_orca7",
+  "directory": "epoxide_gbw_orca7",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-cif",
+   "epoxide.cif",
+   "-dmin",
+   "0.4",
+   "-ri_fit",
+   "combo_basis_fit",
+   "-multipole_moments",
+   "Hirshfeld",
+   "2"
+  ],
+  "inputs": [
+   "epoxide.cif",
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.4,
+  "outputs": [
+   [
+    "experimental.tscb",
+    1024501
+   ],
+   [
+    "gui_job.log",
+    6607
+   ]
+  ]
+ },
+ {
+  "name": "ri_fit_orca7",
+  "directory": "epoxide_gbw_orca7",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-wfn",
+   "epoxide.gbw",
+   "-cif",
+   "epoxide.cif",
+   "-dmin",
+   "0.4",
+   "-ri_fit",
+   "combo_basis_fit"
+  ],
+  "inputs": [
+   "epoxide.cif",
+   "epoxide.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "experimental.tscb",
+    1024501
+   ],
+   [
+    "gui_job.log",
+    2540
+   ]
+  ]
+ },
+ {
+  "name": "rubredoxin_cmtc",
+  "directory": "rubredoxin_cmtc",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-hkl",
+   "1yk4_h.hkl",
+   "-acc",
+   "1",
+   "-cmtc",
+   "residues/1.gbw",
+   "residues/1.cif",
+   "0",
+   "residues/2.gbw",
+   "residues/2.cif",
+   "0.1",
+   "residues/3.gbw",
+   "residues/3.cif",
+   "0.2",
+   "residues/4.gbw",
+   "residues/4.cif",
+   "0",
+   "-mtc_mult",
+   "1",
+   "1",
+   "1",
+   "1",
+   "-mtc_charge",
+   "0",
+   "0",
+   "0",
+   "0",
+   "-mtc_ECP",
+   "0",
+   "0",
+   "0",
+   "0"
+  ],
+  "inputs": [
+   "1yk4_h.hkl",
+   "residues/1.cif",
+   "residues/1.gbw",
+   "residues/2.cif",
+   "residues/2.gbw",
+   "residues/3.cif",
+   "residues/3.gbw",
+   "residues/4.cif",
+   "residues/4.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 3.6,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    28130
+   ],
+   [
+    "experimental.tscb",
+    233977
+   ],
+   [
+    "gui_job.log",
+    17090
+   ]
+  ]
+ },
+ {
+  "name": "rubredoxin_cmtc_tshb",
+  "directory": "rubredoxin_cmtc",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-hkl",
+   "1yk4_h.hkl",
+   "-acc",
+   "1",
+   "-ri_fit",
+   "combo_basis_fit",
+   "-tshb",
+   "-cmtc",
+   "residues/1.gbw",
+   "residues/1.cif",
+   "0",
+   "residues/2.gbw",
+   "residues/2.cif",
+   "0.1",
+   "residues/3.gbw",
+   "residues/3.cif",
+   "0.2",
+   "residues/4.gbw",
+   "residues/4.cif",
+   "0",
+   "-mtc_mult",
+   "1",
+   "1",
+   "1",
+   "1",
+   "-mtc_charge",
+   "0",
+   "0",
+   "0",
+   "0",
+   "-mtc_ECP",
+   "0",
+   "0",
+   "0",
+   "0"
+  ],
+  "inputs": [
+   "1yk4_h.hkl",
+   "residues/1.cif",
+   "residues/1.gbw",
+   "residues/2.cif",
+   "residues/2.gbw",
+   "residues/3.cif",
+   "residues/3.gbw",
+   "residues/4.cif",
+   "residues/4.gbw"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 6.7,
+  "outputs": [
+   [
+    "experimental.tshb",
+    61627
+   ],
+   [
+    "gui_job.log",
+    7886
+   ]
+  ]
+ },
+ {
+  "name": "sucrose_IAM",
+  "directory": "sucrose_IAM_SF",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-cif",
+   "sucrose.cif",
+   "-hkl",
+   "sucrose.hkl",
+   "-xyz",
+   "sucrose.xyz",
+   "-IAM"
+  ],
+  "inputs": [
+   "sucrose.cif",
+   "sucrose.hkl",
+   "sucrose.xyz"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.3,
+  "outputs": [
+   [
+    "experimental.tscb",
+    2429521
+   ],
+   [
+    "gui_job.log",
+    1417
+   ]
+  ]
+ },
+ {
+  "name": "sucrose_SF",
+  "directory": "sucrose_fchk_SF",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-cif",
+   "sucrose.cif",
+   "-hkl",
+   "olex2/Wfn_job/sucrose.hkl",
+   "-wfn",
+   "olex2/Wfn_job/sucrose.wfx",
+   "-acc",
+   "1"
+  ],
+  "inputs": [
+   "olex2/Wfn_job/sucrose.hkl",
+   "olex2/Wfn_job/sucrose.wfx",
+   "sucrose.cif"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 1.7,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    8307
+   ],
+   [
+    "experimental.tscb",
+    2948509
+   ],
+   [
+    "gui_job.log",
+    7158
+   ]
+  ]
+ },
+ {
+  "name": "sucrose_SF_gpu_fp32",
+  "directory": "sucrose_fchk_SF",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-cif",
+   "sucrose.cif",
+   "-hkl",
+   "olex2/Wfn_job/sucrose.hkl",
+   "-wfn",
+   "olex2/Wfn_job/sucrose.wfx",
+   "-acc",
+   "1",
+   "-gpu_fp32"
+  ],
+  "status": "skipped",
+  "reason": "GPU only"
+ },
+ {
+  "name": "sucrose_SF_gpu_fp64",
+  "directory": "sucrose_fchk_SF",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-cif",
+   "sucrose.cif",
+   "-hkl",
+   "olex2/Wfn_job/sucrose.hkl",
+   "-wfn",
+   "olex2/Wfn_job/sucrose.wfx",
+   "-acc",
+   "1",
+   "-gpu_fp64"
+  ],
+  "status": "skipped",
+  "reason": "GPU only"
+ },
+ {
+  "name": "sucrose_SF_gpu_grid",
+  "directory": "sucrose_fchk_SF",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-cif",
+   "sucrose.cif",
+   "-hkl",
+   "olex2/Wfn_job/sucrose.hkl",
+   "-wfn",
+   "olex2/Wfn_job/sucrose.wfx",
+   "-acc",
+   "1",
+   "-gpu_grid",
+   "-no_date_but_gpu"
+  ],
+  "status": "skipped",
+  "reason": "GPU only"
+ },
+ {
+  "name": "sucrose_ptb",
+  "directory": "sucrose_IAM_SF",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-cif",
+   "sucrose.cif",
+   "-dmin",
+   "0.8",
+   "-wfn",
+   "wfn.xtb",
+   "-mult",
+   "0",
+   "-charge",
+   "0",
+   "-acc",
+   "1",
+   "-ECP",
+   "3"
+  ],
+  "inputs": [
+   "sucrose.cif",
+   "wfn.xtb"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 2.1,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    8178
+   ],
+   [
+    "experimental.tscb",
+    2165269
+   ],
+   [
+    "gui_job.log",
+    7035
+   ]
+  ]
+ },
+ {
+  "name": "sucrose_ptb_no_ECP",
+  "directory": "sucrose_IAM_SF",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-cif",
+   "sucrose.cif",
+   "-dmin",
+   "0.8",
+   "-wfn",
+   "wfn.xtb",
+   "-mult",
+   "0",
+   "-charge",
+   "0",
+   "-acc",
+   "1"
+  ],
+  "inputs": [
+   "sucrose.cif",
+   "wfn.xtb"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 2.1,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    8178
+   ],
+   [
+    "experimental.tscb",
+    2165269
+   ],
+   [
+    "gui_job.log",
+    7035
+   ]
+  ]
+ },
+ {
+  "name": "sucrose_twin",
+  "directory": "sucrose_fchk_SF",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-cif",
+   "sucrose.cif",
+   "-hkl",
+   "olex2/Wfn_job/sucrose.hkl",
+   "-wfn",
+   "olex2/Wfn_job/sucrose.wfx",
+   "-acc",
+   "1",
+   "-twin",
+   "1",
+   "0",
+   "0",
+   "0",
+   "-1",
+   "0",
+   "0",
+   "1",
+   "-2"
+  ],
+  "inputs": [
+   "olex2/Wfn_job/sucrose.hkl",
+   "olex2/Wfn_job/sucrose.wfx",
+   "sucrose.cif"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 1.5,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    8307
+   ],
+   [
+    "experimental.tscb",
+    5410957
+   ],
+   [
+    "gui_job.log",
+    7158
+   ]
+  ]
+ },
+ {
+  "name": "tscb_to_tsc",
+  "directory": "epoxide_gbw",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-tscb",
+   "fixture.tscb"
+  ],
+  "inputs": [
+   "fixture.tscb"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.2,
+  "outputs": [
+   [
+    "fixture.tsc",
+    34770
+   ],
+   [
+    "gui_job.log",
+    481
+   ]
+  ]
+ },
+ {
+  "name": "wfn_reading",
+  "directory": "wfn_reading",
+  "argv": [
+   "-all_charges",
+   "-no_date",
+   "-no_gpu_grid",
+   "-hkl",
+   "test.hkl",
+   "-acc",
+   "1",
+   "-cif",
+   "test.cif",
+   "-wfn",
+   "test.wfn"
+  ],
+  "inputs": [
+   "test.cif",
+   "test.hkl",
+   "test.wfn"
+  ],
+  "exit": 0,
+  "status": "ok",
+  "seconds": 0.5,
+  "outputs": [
+   [
+    "NoSpherA2_MBIS.log",
+    5835
+   ],
+   [
+    "experimental.tscb",
+    7213
+   ],
+   [
+    "gui_job.log",
+    4392
+   ]
+  ]
+ }
+]
