@@ -1,0 +1,48 @@
+{
+  "id": "density_difference",
+  "title": "Difference between two densities",
+  "summary": "Subtract the electron density of one calculation from another to see where the electrons moved.",
+  "when": "Use this to see what changes the density: a better method or basis set, a solvent model or crystal field, an added electron, or a different refinement. Both calculations are put on the same grid; you get the density of each and their difference as maps, and the log says how many electrons moved in total.",
+  "group": "Maps and surfaces",
+  "order": 25,
+  "icon": "maps",
+  "inputs": [
+    {"key": "wfn", "label": "First wavefunction", "flag": "-wfn", "required": true, "structure": true,
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],
+     "missing": "Choose the first wavefunction.",
+     "needs": "The reference: the difference is this one minus the second. It also sets the grid.",
+     "help": "Usually the calculation you trust more, or the one with the extra effect switched on."},
+    {"key": "wfn2", "label": "Second wavefunction", "required": true,
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],
+     "missing": "Choose the second wavefunction to subtract.",
+     "needs": "The same molecule: same atoms in the same order at the same positions. Only method, basis, charge or environment may differ.",
+     "help": "Its density is subtracted point by point on the first one's grid. If the atoms have moved, the difference shows the movement rather than the electronic change."}
+  ],
+  "options": [
+    {"key": "res", "label": "Grid spacing", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.01, "max": 1.0, "step": 0.05, "unit": "Å",
+     "help": "Distance between grid points. 0.1 Å gives smooth maps; 0.3-0.5 Å is quick for a first look. Halving it makes the files 8 times larger."},
+    {"key": "radius", "label": "Margin around the molecule", "type": "float", "flag": "-radius", "default": 2.0, "min": 0.5, "max": 30.0, "step": 0.5, "unit": "Å",
+     "help": "How far the box reaches beyond the outermost atoms. Raise it when the change is in diffuse density, such as an added electron on an anion."},
+    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+     "min_text": "All",
+     "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
+  ],
+  "fixed": {"-density_difference": "{wfn2}"},
+  "outputs": [
+    {"pattern": "{wfn2.stem}_diff.cube", "kind": "cube", "label": "Difference: first minus second density"},
+    {"pattern": "{wfn.stem}_rho.cube", "kind": "cube", "label": "Density of the first wavefunction"},
+    {"pattern": "{wfn2.stem}_rho.cube", "kind": "cube", "label": "Density of the second wavefunction"},
+    {"pattern": "NoSpherA2.log", "kind": "log", "label": "How many electrons moved, in the run log"}
+  ],
+  "next": [
+    {"text": "Draw other maps of the first wavefunction", "workflow": "maps", "carry": {"wfn": "wfn"}},
+    {"text": "Compare atomic charges of the two: critical points and basins", "workflow": "basins", "carry": {"wfn": "wfn2"}}
+  ],
+  "example": {
+    "folder": "density_difference",
+    "inputs": {"wfn": "epoxide.gbw", "wfn2": "epoxide_61.gbw"},
+    "options": {"res": 0.5},
+    "test": "density_difference",
+    "differs": {"-radius": "2.0 is NoSpherA2's default, and the panel leaves defaults out of the command"}
+  }
+}

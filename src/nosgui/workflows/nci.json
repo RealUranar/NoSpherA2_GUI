@@ -1,0 +1,72 @@
+{
+  "id": "nci",
+  "title": "Non-covalent interactions (NCI)",
+  "summary": "Make hydrogen bonds, van der Waals contacts and steric clashes visible as coloured patches between the atoms.",
+  "when": "Use this to see the weak interactions that hold molecules together or fold a molecule onto itself. The patches are where the reduced density gradient is small away from the nuclei; their colour says what they are: blue for attractive (hydrogen bonds), green for weak (van der Waals), red for repulsive (crowded rings). A wavefunction gives the exact picture; two .xyz files give a quick estimate between two molecules without any quantum chemistry.",
+  "group": "Maps and surfaces",
+  "order": 23,
+  "icon": "isosurface",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "structure": true,
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn"],
+     "needs": "For the method “From the wavefunction”. With orbitals: .gbw, .fchk, .wfx, .wfn or .molden.",
+     "help": "The calculation whose density is analysed. It can hold one molecule or a whole cluster; the cubes are written next to it."},
+    {"key": "unit", "label": "First molecule (.xyz)", "structure": true,
+     "ext": [".xyz"],
+     "needs": "For the quick method: the atoms of the first molecule.",
+     "help": "Usually the molecule you are interested in, at its crystal position. Olex2 exports it as asu.xyz."},
+    {"key": "surround", "label": "Second molecule or surroundings (.xyz)",
+     "ext": [".xyz"],
+     "needs": "For the quick method: the atoms it interacts with.",
+     "help": "A neighbour, a guest, or the whole shell of surrounding molecules. Only interactions between the two files are shown, not those inside one of them."}
+  ],
+  "options": [
+    {"key": "method", "label": "Method", "type": "choice", "default": "wfn", "emit_default": true,
+     "help": "From the wavefunction is exact and shows interactions inside a molecule too. The quick method adds up free spherical atoms instead: it needs only the two geometries, takes seconds even for large crystals, and shows only what lies between the two files.",
+     "choices": [
+       {"value": "wfn", "label": "From the wavefunction", "flags": {"-rdg": "{wfn}"},
+        "help": "Writes the reduced density gradient and the signed density as cubes; the 3D view draws the gradient surface coloured by the density."},
+       {"value": "promol", "label": "Quick, from two .xyz files",
+        "flags": {"-promol_nci": "{unit} {surround} [0.95 0.75 0.5 1.0 {colour_max}]"},
+        "help": "Writes a ready-coloured surface between the two molecules, the cubes, the points of the density-gradient scatter plot and a script that draws it."}
+     ]},
+    {"key": "res", "label": "Grid spacing", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.01, "max": 1.0, "step": 0.05, "unit": "Å",
+     "help": "Distance between grid points. NCI patches are thin, so 0.1 Å is needed for good pictures; 0.3-0.5 Å is quick for a first look. Halving it makes the run and the files 8 times larger."},
+    {"key": "radius", "label": "Margin around the atoms", "type": "float", "flag": "-radius", "default": 2.0, "min": 0.5, "max": 30.0, "step": 0.5, "unit": "Å",
+     "help": "From the wavefunction: how far the box reaches beyond the outermost atoms. Quick method: only points within this distance of both molecules are looked at, so the molecules must be closer than twice this value. Smaller is faster."},
+    {"key": "colour_max", "label": "Colour range", "type": "float", "default": 0.015, "min": 0.001, "max": 0.1, "step": 0.005, "decimals": 3, "unit": "e/bohr³", "advanced": true,
+     "show_if": {"method": "promol"},
+     "help": "The signed density at which the surface colour reaches full blue (attractive) or full red (repulsive). Lower it if every patch looks green; raise it if strong hydrogen bonds swamp the rest."},
+    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+     "min_text": "All",
+     "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
+  ],
+  "requires": [
+    {"any": ["wfn", "unit"], "message": "Choose a wavefunction, or the two .xyz files for the quick method."}
+  ],
+  "outputs": [
+    {"pattern": "{wfn.stem}_rdg.cube", "kind": "cube", "label": "Reduced density gradient", "show_if": {"method": "wfn"}},
+    {"pattern": "{wfn.stem}_signed_rho.cube", "kind": "cube", "label": "Signed density (colours the gradient surface)", "show_if": {"method": "wfn"}},
+    {"pattern": "{wfn.stem}_rho.cube", "kind": "cube", "label": "Electron density", "show_if": {"method": "wfn"}},
+    {"pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Details of the run", "show_if": {"method": "wfn"}},
+    {"pattern": "{unit.stem}_{surround.stem}_nci.obj", "kind": "surface", "label": "Interaction surface: blue attractive, green weak, red repulsive", "show_if": {"method": "promol"}},
+    {"pattern": "{unit.stem}_{surround.stem}_nci.dat", "kind": "table", "label": "Signed density on each triangle of the surface", "show_if": {"method": "promol"}},
+    {"pattern": "{unit.stem}_{surround.stem}_values.dat", "kind": "table", "label": "Points of the scatter plot: signed density against gradient", "show_if": {"method": "promol"}},
+    {"pattern": "{unit.stem}_{surround.stem}_rdg.cube", "kind": "cube", "label": "Reduced density gradient", "show_if": {"method": "promol"}},
+    {"pattern": "{unit.stem}_{surround.stem}_signed_rho.cube", "kind": "cube", "label": "Signed density", "show_if": {"method": "promol"}},
+    {"pattern": "{unit.stem}_{surround.stem}_plot.py", "kind": "other", "label": "Python script that draws the scatter plot", "show_if": {"method": "promol"}},
+    {"pattern": "{unit.stem}_{surround.stem}_nci.vmd", "kind": "other", "label": "The same scene for VMD", "show_if": {"method": "promol"}},
+    {"pattern": "{unit.stem}_{surround.stem}_nci.mtl", "kind": "other", "label": "Surface colours for other 3D programs", "show_if": {"method": "promol"}}
+  ],
+  "next": [
+    {"text": "Put numbers on the contacts: critical points and basins", "workflow": "basins", "carry": {"wfn": "wfn"}},
+    {"text": "See all contacts of the molecule: Hirshfeld surface", "workflow": "hirshfeld_surface", "carry": {"asu": "unit", "pack": "surround", "wfn": "wfn"}}
+  ],
+  "example": {
+    "folder": "intermolecular_nci",
+    "inputs": {"unit": "unit.xyz", "surround": "surrounding.xyz"},
+    "options": {"method": "promol", "res": 0.5, "radius": 0.5},
+    "test": "intermolecular_nci",
+    "differs": {"-promol_nci_single_thread": "the test runs the loop on one thread for identical files; the panel uses every core"}
+  }
+}

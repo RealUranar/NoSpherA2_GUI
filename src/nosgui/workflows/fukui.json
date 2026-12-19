@@ -1,0 +1,56 @@
+{
+  "id": "fukui",
+  "title": "Fukui functions: where a molecule reacts",
+  "summary": "Maps and per-atom numbers showing where a molecule most easily takes up or gives away electrons.",
+  "when": "Use this to predict reactive sites: where a nucleophile will attack (f+, from the lowest empty orbital), where an electrophile will attack (f−, from the highest occupied orbital), and the dual descriptor that shows both at once. You get four maps for the 3D view and a table with the values summed per atom for five ways of dividing the molecule into atoms.",
+  "group": "Maps and surfaces",
+  "order": 24,
+  "icon": "maps",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
+     "ext": [".gbw", ".fchk", ".fch", ".molden", ".wfx", ".wfn"],
+     "missing": "Choose a wavefunction file first.",
+     "needs": "Must contain the empty (virtual) orbitals: .gbw, .fchk or .molden do. Most .wfx and .wfn files hold only the occupied ones and give no result.",
+     "help": "The calculation of the molecule. Its highest occupied and lowest empty orbitals give the Fukui functions; the maps are written next to it."},
+    {"key": "cif", "label": "Crystal structure (CIF)", "flag": "-cif",
+     "ext": [".cif"],
+     "needs": "Only for maps over the unit cell instead of a box around the molecule.",
+     "help": "With a CIF the maps are computed on the unit cell with the crystal's periodicity. Leave it empty for the molecule on its own."}
+  ],
+  "options": [
+    {"key": "res", "label": "Grid spacing", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.01, "max": 2.0, "step": 0.05, "unit": "Å",
+     "help": "Distance between grid points. 0.1-0.2 Å for pictures and reliable per-atom numbers; 0.5 Å or more is only for a quick look. The log says how much of each function the grid caught (1.0 is all of it)."},
+    {"key": "radius", "label": "Margin around the molecule", "type": "float", "flag": "-radius", "default": 2.0, "min": 0.5, "max": 30.0, "step": 0.5, "unit": "Å",
+     "help": "How far the box reaches beyond the outermost atoms. The empty orbital behind f+ is often diffuse: raise this to 3-4 Å if the log says that much less than 1.0 of f+ was caught."},
+    {"key": "format", "label": "File format", "type": "choice", "default": "cube", "advanced": true,
+     "help": "Text cubes can be read by every program; binary cubes are about a third smaller and faster to load here.",
+     "choices": [
+       {"value": "cube", "label": "Text (.cube)"},
+       {"value": "cubeb", "label": "Binary (.cubeb)", "flags": {"-cubeb": ""}}
+     ]},
+    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+     "min_text": "All",
+     "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
+  ],
+  "fixed": {"-fukui": ""},
+  "outputs": [
+    {"pattern": "{wfn.stem}_fukui_plus.{format}", "kind": "cube", "label": "f+: where a nucleophile attacks (electrons come in)"},
+    {"pattern": "{wfn.stem}_fukui_minus.{format}", "kind": "cube", "label": "f−: where an electrophile attacks (electrons leave)"},
+    {"pattern": "{wfn.stem}_fukui_zero.{format}", "kind": "cube", "label": "f0: where a radical attacks"},
+    {"pattern": "{wfn.stem}_dual_descriptor.{format}", "kind": "cube", "label": "Dual descriptor: positive accepts, negative gives electrons"},
+    {"pattern": "{wfn.stem}_fukui.dat", "kind": "table", "label": "Per-atom values, frontier orbitals and how much of each function the grid caught"},
+    {"pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Details of the run, with the per-atom table"},
+    {"pattern": "NoSpherA2_MBIS.log", "kind": "log", "label": "Convergence of the MBIS atoms used for one of the per-atom columns"}
+  ],
+  "next": [
+    {"text": "Compare with the electrostatic potential on the surface", "workflow": "esp_surface", "carry": {"wfn": "wfn"}},
+    {"text": "Draw the frontier orbitals themselves", "workflow": "maps", "carry": {"wfn": "wfn", "cif": "cif"}}
+  ],
+  "example": {
+    "folder": "epoxide",
+    "inputs": {"wfn": "epoxide.gbw"},
+    "options": {"res": 0.8, "radius": 3.0},
+    "test": "fukui",
+    "differs": {"-wfn": "the 1 MB epoxide .gbw (it has the empty orbitals) stands in for the test's 4.6 MB sucrose .fchk"}
+  }
+}

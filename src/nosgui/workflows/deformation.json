@@ -1,0 +1,49 @@
+{
+  "id": "deformation",
+  "title": "Hirshfeld atom densities and their deformation",
+  "summary": "Cut the molecule's density into Hirshfeld atoms and draw one atom's density, or how bonding has deformed every atom.",
+  "when": "Use this to see the atoms that a Hirshfeld atom refinement works with: each atom's share of the density, and how that share differs from a free spherical atom (lone pairs, bond charge, polarisation). For the deformation of the whole molecule at once, use the deformation density under Maps.",
+  "group": "Maps and surfaces",
+  "order": 26,
+  "icon": "molecule",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],
+     "missing": "Choose a wavefunction file first.",
+     "needs": "From ORCA (.gbw), Gaussian (.fchk) or another program (.wfx, .wfn, .molden).",
+     "help": "The calculation whose density is divided into atoms. The maps are written next to it."}
+  ],
+  "options": [
+    {"key": "hdef", "label": "Deformation of every atom", "type": "bool", "flag": "-HDEF",
+     "help": "One map per atom: its Hirshfeld density minus the free spherical atom. Positive regions gained electrons through bonding, negative ones lost them. Many files for a large molecule."},
+    {"key": "atom", "label": "Density of one atom", "type": "atoms", "flag": "-hirsh", "base": 0,
+     "placeholder": "Pick one atom in 3D",
+     "help": "The Hirshfeld density of this atom: its share of the molecule's density. Pick one atom in the 3D view; the box shows its number counted from 0 in file order, so C1 is 0. Only the first atom is used."},
+    {"key": "res", "label": "Grid spacing", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.01, "max": 1.0, "step": 0.05, "unit": "Å",
+     "help": "Distance between grid points. 0.1 Å gives smooth maps; 0.3-0.5 Å is quick for a first look. Halving it makes the files 8 times larger."},
+    {"key": "radius", "label": "Margin around the molecule", "type": "float", "flag": "-radius", "default": 2.0, "min": 0.5, "max": 30.0, "step": 0.5, "unit": "Å",
+     "help": "How far the box reaches beyond the outermost atoms, and how far from each atom its density is computed. Raise it for anions or heavy atoms."},
+    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+     "min_text": "All",
+     "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
+  ],
+  "requires": [
+    {"any": ["hdef", "atom"], "message": "Tick the deformation of every atom, or pick an atom."}
+  ],
+  "outputs": [
+    {"pattern": "{wfn.stem}_HDEF_*.cube", "kind": "cube", "label": "Deformation of each atom (one map per atom)", "show_if": {"hdef": true}},
+    {"pattern": "{wfn.stem}_hirsh.cube", "kind": "cube", "label": "Density of the chosen atom", "show_if": {"atom": true}},
+    {"pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Details of the run"}
+  ],
+  "next": [
+    {"text": "Deformation density of the whole molecule, and other maps", "workflow": "maps", "carry": {"wfn": "wfn"}},
+    {"text": "Use these atoms in a refinement: form factors", "workflow": "tsc_hkl", "carry": {"wfn": "wfn"}}
+  ],
+  "example": {
+    "folder": "epoxide",
+    "inputs": {"wfn": "epoxide.gbw"},
+    "options": {"hdef": true, "atom": [1], "res": 0.5},
+    "test": "cube_hirsh",
+    "differs": {"-radius": "2.0 is NoSpherA2's default, and the panel leaves defaults out of the command"}
+  }
+}

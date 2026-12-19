@@ -1,0 +1,45 @@
+{
+  "id": "esp_surface",
+  "title": "Electrostatic potential on the molecular surface",
+  "summary": "Colour the outer surface of the molecule by its electrostatic potential: red where it attracts positive charges, blue where it repels them.",
+  "when": "Use this to see where a molecule would accept or donate a hydrogen bond, where a cation or a nucleophile would approach, or to compare the charge distribution of related molecules. You get one surface of constant electron density, coloured by the potential, shown in the 3D view.",
+  "group": "Maps and surfaces",
+  "order": 21,
+  "icon": "surface",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],
+     "missing": "Choose a wavefunction file first.",
+     "needs": "From ORCA (.gbw), Gaussian (.fchk) or another program (.wfx, .wfn, .molden).",
+     "help": "The calculation whose density gives the surface and whose charges give the potential. The surface files are written next to it."}
+  ],
+  "options": [
+    {"key": "iso", "label": "Density of the surface", "type": "float", "default": 0.002, "min": 0.0001, "max": 0.1, "step": 0.001, "decimals": 4, "unit": "e/bohr³",
+     "help": "The surface goes through all points with this electron density. 0.002 is the usual choice and lies close to the van der Waals surface; 0.001 gives a slightly larger, smoother surface. Higher values move the surface in towards the atoms."},
+    {"key": "res", "label": "Grid spacing", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.01, "max": 1.0, "step": 0.05, "unit": "Å",
+     "help": "Spacing of the grid the surface is cut from. 0.1 Å gives a smooth surface; 0.3-0.5 Å is quick for a first look but looks faceted."},
+    {"key": "radius", "label": "Margin around the molecule", "type": "float", "flag": "-radius", "default": 2.0, "min": 0.5, "max": 30.0, "step": 0.5, "unit": "Å", "advanced": true,
+     "help": "How far the grid reaches beyond the atoms. Values below 2.5 Å are raised to 2.5 Å, which holds the usual surface. Raise it only for a very low surface density on an anion."},
+    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+     "min_text": "All",
+     "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
+  ],
+  "fixed": {"-esp_isosurface": "[{iso}]"},
+  "outputs": [
+    {"pattern": "{wfn.stem}_rho_esp.obj", "kind": "surface", "label": "Surface coloured by the electrostatic potential"},
+    {"pattern": "{wfn.stem}_rho_esp_shape.obj", "kind": "surface", "label": "The same surface without colours"},
+    {"pattern": "{wfn.stem}_rho_esp*.mtl", "kind": "other", "label": "Surface colours for other 3D programs"},
+    {"pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Details of the run: grid, number of triangles, potential range"}
+  ],
+  "next": [
+    {"text": "See the potential inside the molecule as a map", "workflow": "maps", "carry": {"wfn": "wfn"}},
+    {"text": "Look at the contacts in the crystal: Hirshfeld surface", "workflow": "hirshfeld_surface", "carry": {"wfn": "wfn"}}
+  ],
+  "example": {
+    "folder": "epoxide",
+    "inputs": {"wfn": "epoxide.gbw"},
+    "options": {"iso": 0.01, "res": 0.5},
+    "test": "esp_isosurface",
+    "differs": {"-radius": "2.0 is NoSpherA2's default, and the panel leaves defaults out of the command"}
+  }
+}

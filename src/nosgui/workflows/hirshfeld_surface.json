@@ -1,0 +1,54 @@
+{
+  "id": "hirshfeld_surface",
+  "title": "Hirshfeld surface and fingerprint plot",
+  "summary": "Draw the surface where the molecule meets its neighbours in the crystal, coloured by contact distance, and the fingerprint plot of all contacts.",
+  "when": "Use this to see how a molecule packs: which atoms touch the neighbours, where the short contacts and hydrogen bonds are, and how the contacts compare between polymorphs. Red spots on the d_norm surface are contacts shorter than the sum of the van der Waals radii. The fingerprint plot sums up every contact in one picture.",
+  "group": "Maps and surfaces",
+  "order": 22,
+  "icon": "surface",
+  "inputs": [
+    {"key": "asu", "label": "The molecule (.xyz)", "required": true, "structure": true,
+     "ext": [".xyz"],
+     "missing": "Choose the .xyz file of the molecule.",
+     "needs": "The atoms of one molecule (or the asymmetric unit) at their crystal positions. Olex2 exports it as asu.xyz.",
+     "help": "The molecule the surface is drawn around."},
+    {"key": "pack", "label": "Its surroundings (.xyz)", "required": true,
+     "ext": [".xyz"],
+     "missing": "Choose the .xyz file of the surrounding molecules.",
+     "needs": "The neighbouring molecules in the crystal, without the molecule itself. Olex2 exports it as pack.xyz.",
+     "help": "Every atom near the molecule that belongs to another molecule. A shell of whole neighbouring molecules is enough: the surface only depends on atoms within a few Å."},
+    {"key": "wfn", "label": "Wavefunction",
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden"],
+     "needs": "Only to colour the surface by the electrostatic potential. Same molecule, same atom positions as the .xyz file.",
+     "help": "A calculation of the molecule at its crystal geometry, for example the one from a Hirshfeld atom refinement. It replaces the molecule's .xyz file, so its atoms must sit exactly where the .xyz file puts them."}
+  ],
+  "options": [
+    {"key": "esp", "label": "Also colour the surface by the electrostatic potential", "type": "bool", "default": true,
+     "flags": {"-hirshfeld_surface": "{wfn} {pack}"}, "show_if": {"wfn": true},
+     "help": "Uses the wavefunction to add a surface coloured by the potential and an extra column in the table. Untick it to skip that step, which takes the longest on big molecules."},
+    {"key": "res", "label": "Grid spacing", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.01, "max": 1.0, "step": 0.05, "unit": "Å",
+     "help": "Spacing of the grid the surface is cut from. 0.1-0.2 Å gives a smooth surface and a detailed fingerprint; 0.5-0.8 Å is quick for a first look but the surface looks faceted."},
+    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+     "min_text": "All",
+     "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
+  ],
+  "fixed": {"-hirshfeld_surface": "{asu} {pack}"},
+  "outputs": [
+    {"pattern": "Hirshfeld_surface_norm.obj", "kind": "surface", "label": "Surface coloured by d_norm: red = shorter than van der Waals contact, blue = longer"},
+    {"pattern": "Hirshfeld_surface_i.obj", "kind": "surface", "label": "Surface coloured by d_i, the distance to the nearest atom inside"},
+    {"pattern": "Hirshfeld_surface_e.obj", "kind": "surface", "label": "Surface coloured by d_e, the distance to the nearest atom outside"},
+    {"pattern": "Hirshfeld_surface_esp.obj", "kind": "surface", "label": "Surface coloured by the electrostatic potential", "show_if": {"wfn": true, "esp": true}},
+    {"pattern": "Hirshfeld_surface.dat", "kind": "fingerprint", "label": "Fingerprint plot, and per-triangle d_i, d_e, d_norm, shape index and curvedness"},
+    {"pattern": "Hirshfeld_surface_*.mtl", "kind": "other", "label": "Surface colours for other 3D programs"}
+  ],
+  "next": [
+    {"text": "Colour the molecule's own density surface by its potential", "workflow": "esp_surface", "carry": {"wfn": "wfn"}},
+    {"text": "Show the weak interactions between the molecules (NCI)", "workflow": "nci", "carry": {"unit": "asu", "surround": "pack"}}
+  ],
+  "example": {
+    "folder": "hirshfeld_surface",
+    "inputs": {"asu": "asu.xyz", "pack": "pack.xyz"},
+    "options": {"res": 0.8},
+    "test": "hirshfeld_surface"
+  }
+}
