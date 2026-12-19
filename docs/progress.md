@@ -212,5 +212,27 @@ Next, strictly in this order:
 3. User guide + help refresh (tools/make_guide.py), README, final zips + test_bundle, final report. Presets only if
    time remains.
 
+## 07:30
+Meter 07:11: 5-hour 43 %, weekly 83 %, Fable 76 %.
+Committed/merged: JSON readers (b0defb6), presets (25a0164), review-2 fixes merged from the agent worktree (4a279e1;
+its suite: 594 passed), README + docs/architecture.md (a722b5d).
+Running: ONE opus integrator = the wiring pass (host API, new view kinds, vectors, JSON-first, repeat-job, OCC data
+path check, then tools/e2e_drive.py on the real desktop until all 27 tasks pass; updates docs/e2e-report.md; full
+suite; commits itself). Nothing else may edit source while it runs.
+After it: user guide + help refresh for presets/new views/layout (tools/make_guide.py crashed on --help: check);
+final zips (3 targets) + test_bundle runs; third short review of the wiring diff if budget allows; final report.
+
+## 07:55
+Meter 07:51: 5-hour 57 %, weekly 86 %, Fable 77 %.
+Committed: NoSpherA2 `parser-fixes` patches (92aa801): 11 commits in `.nosphera2-json`, 6 code fixes + wiki fixes,
+599 related NoSpherA2 tests pass. Verdicts: solvent crash and RI-fit-of-own-fchk crash got guards (root causes: occ
+`single_point` uses an empty guess with a solvent; `-fchk` writes cartesian d/f shells whose density the reader
+leaves empty); `-repulsion_overlap` and `-partition` behaviour are intended (wiki fixed).
+For the maintainer: should `-fukui` without virtual orbitals stop the whole run (it now does)?
+`tests/alanine_integrated_occ/alanine.owf.json` is tracked but no longer produced; `-nbo` sub-option errors name `-nbo`.
+Running: opus integrator (wiring pass + e2e until 27/27); opus occ fixes in `.nosphera2-json` (branch occ-solvent on
+top of parser-fixes: real solvent support in occ's driver, `output` string form) -> docs/nosphera2-patches/occ-fixes.
+After the integrator: user guide/help refresh, final zips + tests, short review of the wiring diff, final report.
+
 ## Skipped or blocked
 (none yet)

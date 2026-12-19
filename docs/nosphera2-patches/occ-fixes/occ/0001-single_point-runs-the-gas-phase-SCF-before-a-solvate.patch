@@ -1,0 +1,127 @@
+From dc016afebca8c04c426ba187581f30e5fa401771 Mon Sep 17 00:00:00 2001
+From: Lukas Seifert <lukas.manuel.seifert@rwth-aachen.de>
+Date: Sat, 19 Dec 2026 07:59:04 +0100
+Subject: [PATCH] single_point runs the gas-phase SCF before a solvated one;
+ output as a string
+
+single_point(config) with a solvent dereferenced its empty guess (*guess on an
+empty std::optional); only occ scf ran the gas-phase SCF first and passed it.
+The driver now runs it itself when no guess is given and logs dG(solv).
+read_occ_input_file took output = "fchk" only inside the array branch, so the
+string form was ignored; it is a branch of its own now.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/driver/single_point.cpp | 38 +++++++++++++++++++++++++++----------
+ src/io/occ_input.cpp        |  8 ++++----
+ 2 files changed, 32 insertions(+), 14 deletions(-)
+
+diff --git a/src/driver/single_point.cpp b/src/driver/single_point.cpp
+index 5a96606..fa6221f 100644
+--- a/src/driver/single_point.cpp
++++ b/src/driver/single_point.cpp
+@@ -1,6 +1,7 @@
+ #include <fmt/core.h>
+ #include <occ/core/constants.h>
+ #include <occ/core/data_directory.h>
++#include <occ/core/units.h>
+ #include <occ/dft/dft.h>
+ #include <occ/disp/d4.h>
+ #include <occ/driver/acceleration.h>
+@@ -252,6 +253,23 @@ Wavefunction run_solvated_method(const Wavefunction &wfn,
+   }
+ }
+ 
++// The solvated SCF starts from a gas-phase wavefunction; library callers of
++// single_point(config) give none, so run the gas-phase SCF here as occ scf does.
++template <typename T, SpinorbitalKind SK>
++Wavefunction run_solvated_method(Molecule &m, const occ::gto::AOBasis &basis,
++                                 const std::optional<Wavefunction> &guess,
++                                 const OccInput &config) {
++  if (guess)
++    return run_solvated_method<T, SK>(m, basis, guess, config);
++  occ::log::info("No gas-phase wavefunction given: running it first");
++  const Wavefunction gas = run_method<T, SK>(m, basis, config);
++  Wavefunction wfn = run_solvated_method<T, SK>(gas, config);
++  const double esolv = wfn.energy.total - gas.energy.total;
++  occ::log::info("dG(solv) (SMD)   = {:20.12f} Hartree = {:.4f} kJ/mol",
++                 esolv, esolv * occ::units::AU_TO_KJ_PER_MOL);
++  return wfn;
++}
++
+ Wavefunction run_mp2_method(const Wavefunction &scf_wfn,
+                             const OccInput &config) {
+   CorrelationOptions opts;
+@@ -394,29 +412,29 @@ single_point_driver(const OccInput &config,
+     switch (method_kind) {
+     case MethodKind::HF: {
+       if (guess_sk == U || conf_sk == U)
+-        return run_solvated_method<HartreeFock, U>(*guess, config);
++        return run_solvated_method<HartreeFock, U>(m, basis, guess, config);
+       else if (guess_sk == G || conf_sk == G)
+-        return run_solvated_method<HartreeFock, G>(*guess, config);
++        return run_solvated_method<HartreeFock, G>(m, basis, guess, config);
+       else
+-        return run_solvated_method<HartreeFock, R>(*guess, config);
++        return run_solvated_method<HartreeFock, R>(m, basis, guess, config);
+       break;
+     }
+     case MethodKind::DFT: {
+       if (guess_sk == U || conf_sk == U)
+-        return run_solvated_method<DFT, U>(*guess, config);
++        return run_solvated_method<DFT, U>(m, basis, guess, config);
+       else
+-        return run_solvated_method<DFT, R>(*guess, config);
++        return run_solvated_method<DFT, R>(m, basis, guess, config);
+       break;
+     }
+     case MethodKind::MP2: {
+       // MP2 with solvation: run solvated SCF first, then MP2
+       Wavefunction scf_wfn;
+       if (guess_sk == U || conf_sk == U)
+-        scf_wfn = run_solvated_method<HartreeFock, U>(*guess, config);
++        scf_wfn = run_solvated_method<HartreeFock, U>(m, basis, guess, config);
+       else if (guess_sk == G || conf_sk == G)
+-        scf_wfn = run_solvated_method<HartreeFock, G>(*guess, config);
++        scf_wfn = run_solvated_method<HartreeFock, G>(m, basis, guess, config);
+       else
+-        scf_wfn = run_solvated_method<HartreeFock, R>(*guess, config);
++        scf_wfn = run_solvated_method<HartreeFock, R>(m, basis, guess, config);
+ 
+       // Run MP2 calculation
+       return run_mp2_method(scf_wfn, config);
+@@ -426,8 +444,8 @@ single_point_driver(const OccInput &config,
+       // CCSD(T) on a solvated SCF reference (spin-orbital path if unrestricted).
+       Wavefunction scf_wfn =
+           (guess_sk == U || conf_sk == U)
+-              ? run_solvated_method<HartreeFock, U>(*guess, config)
+-              : run_solvated_method<HartreeFock, R>(*guess, config);
++              ? run_solvated_method<HartreeFock, U>(m, basis, guess, config)
++              : run_solvated_method<HartreeFock, R>(m, basis, guess, config);
+       return run_ccsd_method(scf_wfn, config,
+                              method_kind == MethodKind::CCSD_T);
+     }
+diff --git a/src/io/occ_input.cpp b/src/io/occ_input.cpp
+index 8d2d9aa..b626ab0 100644
+--- a/src/io/occ_input.cpp
++++ b/src/io/occ_input.cpp
+@@ -44,12 +44,12 @@ OccInput read_occ_input_file(const std::string path) {
+       if (auto val = elem.value<std::string>()) {
+         result.output.formats.push_back(*val);
+       }
+-      else if (scf["output"].as_string()) {
+-        result.output.formats.clear();
+-        result.output.formats.emplace_back(scf["output"].ref<std::string>());
+-      }
+     }
+   }
++  else if (scf["output"].as_string()) {
++    result.output.formats.clear();
++    result.output.formats.emplace_back(scf["output"].ref<std::string>());
++  }
+   result.electronic.multiplicity = scf["multiplicity"].value_or(result.electronic.multiplicity);
+   result.electronic.spinorbital_kind =  scf["unrestricted"].value_or(result.electronic.spinorbital_kind) ? SpinorbitalKind::Unrestricted : SpinorbitalKind::Restricted;
+   result.driver.driver = scf["driver"].value_or(result.driver.driver);
+-- 
+2.49.0.windows.1
+

@@ -1,0 +1,191 @@
+From 95ae23b2e512fb300eda3ba2b3501cedd3fa867c Mon Sep 17 00:00:00 2001
+From: Lukas Seifert <lukas.manuel.seifert@rwth-aachen.de>
+Date: Sat, 19 Dec 2026 07:59:29 +0100
+Subject: [PATCH] -occ runs occ's SMD solvent; occ reads output = "fchk" itself
+
+occ (nosphera2-solvent-driver) now runs the gas-phase SCF before a solvated one
+and takes output as a string, so the solvent_name refusal and the output
+workaround in wavefunction_from_occ_input go; an unknown solvent name stops
+there instead, since occ's throw is caught by nothing.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ AGENTS.md                      |  7 +++++++
+ CLAUDE.md                      |  7 +++++++
+ Src/core/wfn/ccsd_density.cpp  | 14 +++++++-------
+ Src/core/wfn/ccsd_density.h    |  2 +-
+ UNIT_TESTS_STATUS.md           |  4 ++--
+ docs/wiki/Command-Reference.md |  8 ++++++++
+ occ                            |  2 +-
+ tests/src/CcsdDensityTests.cpp | 25 ++++++++++++++++++++++---
+ 8 files changed, 55 insertions(+), 14 deletions(-)
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 651ab6c..89d4dd0 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -311,6 +311,13 @@ alternative is one flag away in each case.
+ 
+ ## Current Validation Notes
+ 
++As of 2026-12-19 (occ solvent, branch `occ-solvent`, occ branch `nosphera2-solvent-driver`), occ's `single_point` runs the
++gas-phase SCF before a solvated one, so `-occ` with `[scf] solvent_name` runs SMD instead of being refused (water in water
++HF/def2-SVP: dG(solv) -35.2 kJ/mol), an unknown name stops before occ runs, and occ reads `output = "fchk"` itself;
++`CcsdDensity.SolvatedScfLiesBelowTheGasPhase` and `UnknownSolventNameStopsBeforeOccRuns` replace `SolventNameIsRefusedBeforeOccRuns`.
++The OCC/Ccsd/Alanine/TOML selection of `ctest` (`-R "occ|Occ|OCC|Ccsd|Alanine|TomlIntegration"`) on a CPU-only
++`release-windows-tests` build reports **178 passed, 0 failed, 10 skipped** of 188; the full suite was not rerun. See `UNIT_TESTS_STATUS.md`.
++
+ As of 2026-12-19 (parser fixes, branch `parser-fixes`), `-calc_dens_1D`/`-eli_basin_cube` values stop at the next option, `-nbo_47`/`-nbo_keep47`
+ are refused after the .47 writers, `-fukui` without virtual orbitals, `[scf] solvent_name` in `-occ` and `-ri_fit` of a cartesian fchk stop with
+ an error instead of exiting 0 or crashing, and `-occ` honours `output = "fchk"` as a string; four `CliRefusal` tests and
+diff --git a/CLAUDE.md b/CLAUDE.md
+index e831c97..f41ea86 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -253,6 +253,13 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
+ 
+ ## Current Validation Notes
+ 
++As of 2026-12-19 (occ solvent, branch `occ-solvent`, occ branch `nosphera2-solvent-driver`), occ's `single_point` runs the
++gas-phase SCF before a solvated one, so `-occ` with `[scf] solvent_name` runs SMD instead of being refused (water in water
++HF/def2-SVP: dG(solv) -35.2 kJ/mol), an unknown name stops before occ runs, and occ reads `output = "fchk"` itself;
++`CcsdDensity.SolvatedScfLiesBelowTheGasPhase` and `UnknownSolventNameStopsBeforeOccRuns` replace `SolventNameIsRefusedBeforeOccRuns`.
++The OCC/Ccsd/Alanine/TOML selection of `ctest` (`-R "occ|Occ|OCC|Ccsd|Alanine|TomlIntegration"`) on a CPU-only
++`release-windows-tests` build reports **178 passed, 0 failed, 10 skipped** of 188; the full suite was not rerun. See `UNIT_TESTS_STATUS.md`.
++
+ As of 2026-12-19 (parser fixes, branch `parser-fixes`), `-calc_dens_1D`/`-eli_basin_cube` values stop at the next option, `-nbo_47`/`-nbo_keep47`
+ are refused after the .47 writers, `-fukui` without virtual orbitals, `[scf] solvent_name` in `-occ` and `-ri_fit` of a cartesian fchk stop with
+ an error instead of exiting 0 or crashing, and `-occ` honours `output = "fchk"` as a string; four `CliRefusal` tests and
+diff --git a/Src/core/wfn/ccsd_density.cpp b/Src/core/wfn/ccsd_density.cpp
+index a77c3b6..5b8d172 100644
+--- a/Src/core/wfn/ccsd_density.cpp
++++ b/Src/core/wfn/ccsd_density.cpp
+@@ -8,6 +8,7 @@
+ #include <occ/dft/fxc.h>
+ #include <occ/driver/method_parser.h>
+ #include <occ/main/occ_scf.h>
++#include <occ/solvent/parameters.h>
+ #include <toml++/toml.hpp>
+ 
+ #include <algorithm>
+@@ -269,14 +270,13 @@ occ::qm::cc::TDResult td_from_occ_input(const std::string &toml_path, occ::io::O
+ 	return r;
+ }
+ 
+-occ::qm::Wavefunction wavefunction_from_occ_input(const std::string &toml_path, occ::io::OccInput config, std::ostream &log)
++occ::qm::Wavefunction wavefunction_from_occ_input(const std::string &toml_path, const occ::io::OccInput &config, std::ostream &log)
+ {
+-	//occ's single_point dereferences its empty gas-phase guess when a solvent is set; only occ's own CLI supplies one
+-	err_checkf(config.solvent.solvent_name.empty(), "-occ: solvent_name = \"" + config.solvent.solvent_name +
+-		"\" is not supported, occ's solvated SCF needs a gas-phase wavefunction first that -occ does not run; remove the key", log);
+-	//occ's reader takes output = ["fchk"] and drops the string form output = "fchk"
+-	if (const auto out = toml::parse_file(toml_path)["scf"]["output"].value<std::string>())
+-		config.output.formats = { *out };
++	bool known_solvent = true;
++	if (!config.solvent.solvent_name.empty())
++		try { occ::solvent::get_smd_parameters(config.solvent.solvent_name); }
++		catch (const std::runtime_error &) { known_solvent = false; }
++	err_checkf(known_solvent, "-occ: unknown solvent_name \"" + config.solvent.solvent_name + "\", the SMD solvents are the keys of occ/share/solvent/smd.json", log);
+ 	const std::string method = occ::util::to_lower_copy(config.method.name);
+ 	if (method == "casci" || method == "fci")
+ 		return ci_from_occ_input(toml_path, config, log).natural;
+diff --git a/Src/core/wfn/ccsd_density.h b/Src/core/wfn/ccsd_density.h
+index 831ebb7..b69b294 100644
+--- a/Src/core/wfn/ccsd_density.h
++++ b/Src/core/wfn/ccsd_density.h
+@@ -34,4 +34,4 @@ occ::qm::cc::TDResult td_from_occ_input(const std::string &toml_path, occ::io::O
+ 
+ //every -occ toml goes through here: MP2, MP3, MP4, CCSD, CCSD(T), CASCI, FCI and the excited states give their natural
+ //orbitals, anything else is occ's SCF
+-occ::qm::Wavefunction wavefunction_from_occ_input(const std::string &toml_path, occ::io::OccInput config, std::ostream &log);
++occ::qm::Wavefunction wavefunction_from_occ_input(const std::string &toml_path, const occ::io::OccInput &config, std::ostream &log);
+diff --git a/UNIT_TESTS_STATUS.md b/UNIT_TESTS_STATUS.md
+index da93a36..79b39be 100644
+--- a/UNIT_TESTS_STATUS.md
++++ b/UNIT_TESTS_STATUS.md
+@@ -2,9 +2,9 @@
+ 
+ **2026-12-19 RI fit of an fchk NoSpherA2 wrote (`CliRefusal.RiFitOfACartesianFchkExitsNonZero`):** `-fchk` writes cartesian d/f shells; the fchk reader keeps `DM` empty for those (there is no place for them in `Int_Params`' spherical basis) and `density_fit` used the empty matrix, an access violation in the three-centre contraction. `density_fit` now stops when the density matrix does not match the basis. The real fix is a spherical (`-2`/`-3` shell types) `-fchk` writer for spherical input, or cartesian shells in `Int_Params`.
+ 
+-**2026-12-19 `output = "fchk"` as a string (`TomlIntegrationTests.AlanineIntegratedOcc` now also checks `alanine.owf.fchk` is written):** occ's `read_occ_input_file` tests for the string form only inside the array branch, so `alanine.toml`'s `output = "fchk"` gave the default JSON (the tracked `alanine.owf.json` was written that way); `wavefunction_from_occ_input` reads the string form itself. Upstream fix: move the `as_string()` branch in occ/src/io/occ_input.cpp out of the array loop.
++**2026-12-19 `[scf] solvent_name` in an `-occ` input (occ submodule branch `nosphera2-solvent-driver`; `CcsdDensity.SolvatedScfLiesBelowTheGasPhase` and `CcsdDensity.UnknownSolventNameStopsBeforeOccRuns` replace `SolventNameIsRefusedBeforeOccRuns`):** occ's `single_point(config)` passed its empty `std::optional<Wavefunction>` guess to `run_solvated_method` as `*guess` (only occ's own CLI ran the gas-phase SCF first), an access violation under `-occ`. occ's `single_point_driver` now runs the gas-phase SCF itself when no guess is given and logs dG(solv), so `-occ` runs SMD: water in water HF/def2-SVP dG(solv) = -35.2 kJ/mol (-8.4 kcal/mol; PBE -29.1 kJ/mol, experiment -26.4 kJ/mol), the test accepts -4 to -10 kcal/mol. An unknown name stops in `wavefunction_from_occ_input` (occ throws, which nothing catches) before occ runs.
+ 
+-**2026-12-19 `[scf] solvent_name` in an `-occ` input (`CcsdDensity.SolventNameIsRefusedBeforeOccRuns`):** occ's `single_point(config)` passes its empty `std::optional<Wavefunction>` guess to `run_solvated_method` as `*guess` (occ/src/driver/single_point.cpp); only occ's own CLI (`occ_scf.cpp`) runs the gas-phase SCF first and passes it. `-occ` crashed with an access violation; `wavefunction_from_occ_input` refuses the key now. The occ-side fix is to run the gas-phase SCF in `single_point_driver` when no guess is given.
++**2026-12-19 `output = "fchk"` as a string (`TomlIntegrationTests.AlanineIntegratedOcc` checks `alanine.owf.fchk` is written):** occ's `read_occ_input_file` tested for the string form only inside the array branch, so `alanine.toml`'s `output = "fchk"` gave the default JSON. Fixed in occ (`occ/src/io/occ_input.cpp`, branch `nosphera2-solvent-driver`); the parent-side workaround in `wavefunction_from_occ_input` is gone.
+ 
+ **2026-12-19 -fukui without virtual orbitals (`CliRefusal.FukuiWithoutVirtualOrbitalsExitsNonZero`, `cytidine_tonto/OH.wfn`):** the run exited 0, wrote no cube and warned only in NoSpherA2_cube.log; it stops with an error now.
+ 
+diff --git a/docs/wiki/Command-Reference.md b/docs/wiki/Command-Reference.md
+index f102a02..1eceeb5 100644
+--- a/docs/wiki/Command-Reference.md
++++ b/docs/wiki/Command-Reference.md
+@@ -119,6 +119,14 @@ are recomputed every build for J, and exchange stays integral-direct unless ever
+ recomputes everything. Sucrose r2SCAN/def2-SVP: SCF 54.8 s direct, 15.8 s stored (1.16 GB), 28.3 s at
+ `df_store_memory_mb = 500`, the same energy to 1e-12 Eh.
+ 
++`solvent_name = "water"` in `[scf]` runs the SCF in occ's SMD implicit solvent: occ runs the gas-phase SCF first, then
++the solvated one from it, and logs `dG(solv) (SMD)` in `NoSpherA2_OCC.log`. The density used and the files written
++(`<xyz stem>.solvated.owf.<format>` instead of `.owf.`) are the solvated ones. The names are the keys of
++`occ/share/solvent/smd.json` (179, lower case as written there: `water`, `methanol`, `acetonitrile`, `dimethylsulfoxide`,
++`1-octanol`, `n-hexane`, ...); an unknown name stops before occ runs. HF, DFT (restricted and unrestricted) and the
++references of the correlated methods below are solvated; the correlation itself and the TD response are not. Water in
++water, def2-SVP: dG(solv) -35.2 kJ/mol (HF), -29.1 kJ/mol (PBE); experiment -26.4 kJ/mol.
++
+ ### Correlated densities: MP2, CCSD, CCSD(T)
+ 
+ `-occ` with a correlated `method` runs occ's RHF and then the density of that method; the natural orbitals go on to the
+diff --git a/occ b/occ
+index 01e86c2..dc016af 160000
+--- a/occ
++++ b/occ
+@@ -1 +1 @@
+-Subproject commit 01e86c20d7f887da10bace3064497ef81925873b
++Subproject commit dc016afebca8c04c426ba187581f30e5fa401771
+diff --git a/tests/src/CcsdDensityTests.cpp b/tests/src/CcsdDensityTests.cpp
+index 3d5a2b1..ac4d808 100644
+--- a/tests/src/CcsdDensityTests.cpp
++++ b/tests/src/CcsdDensityTests.cpp
+@@ -18,6 +18,7 @@
+ 
+ #include <algorithm>
+ #include <array>
++#include <fstream>
+ #include <sstream>
+ 
+ namespace
+@@ -342,11 +343,29 @@ TEST(CcsdDensity, OccMp4DensityMatchesOrcaAutoci)
+ 	EXPECT_GT(sdq_dev, 1e-4);
+ }
+ 
+-//occ dereferences the empty gas-phase guess of a solvated single point (access violation); refused before occ runs
+-TEST(CcsdDensity, SolventNameIsRefusedBeforeOccRuns)
++//water in water, HF/def2-SVP: the solvated SCF (occ runs the gas phase first) lies below the gas phase by SMD's dG(solv)
++TEST(CcsdDensity, SolvatedScfLiesBelowTheGasPhase)
++{
++	if (!ensure_occ_data_path(nullptr)) GTEST_SKIP() << "OCC_DATA_PATH not set";
++	const std::filesystem::path dir = std::filesystem::temp_directory_path() / "nos_occ_solvent";
++	std::filesystem::create_directories(dir);
++	std::ofstream(dir / "water.xyz") << water;
++	auto energy = [&](const std::string &solvent) {
++		const std::string toml = (dir / (solvent.empty() ? "gas.toml" : "solvated.toml")).string();
++		std::ofstream(toml) << "[scf]\ninput = \"" << (dir / "water.xyz").generic_string() << "\"\nmethod = \"hf\"\nbasis = \"def2-svp\"\n"
++			<< (solvent.empty() ? "" : "solvent_name = \"" + solvent + "\"\n");
++		std::ostringstream log;
++		return wavefunction_from_occ_input(toml, occ::io::read_occ_input_file(toml), log).energy.total;
++	};
++	const double dg = (energy("water") - energy("")) * 627.5095;
++	EXPECT_LT(dg, -4.0);
++	EXPECT_GT(dg, -10.0);
++}
++
++TEST(CcsdDensity, UnknownSolventNameStopsBeforeOccRuns)
+ {
+ 	occ::io::OccInput config;
+-	config.solvent.solvent_name = "water";
++	config.solvent.solvent_name = "no_such_solvent";
+ 	std::ostringstream log;
+ 	EXPECT_EXIT(wavefunction_from_occ_input("no_such_input.toml", config, log), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
+ }
+-- 
+2.49.0.windows.1
+
