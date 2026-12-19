@@ -1,0 +1,11 @@
+{
+ "workflow": "tsc_hkl",
+ "name": "Quick check (accuracy 1)",
+ "values": {
+  "acc": "1"
+ },
+ "note": "A coarse integration grid: shows in a minute that the files fit together. Use Normal (2) for the refinement itself. Wiki: Use cases 3 and 4 (-acc 1).",
+ "created": "2026-12-19",
+ "app": "0.1.0",
+ "schema": 1
+}

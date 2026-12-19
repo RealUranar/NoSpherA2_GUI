@@ -24,12 +24,23 @@ Host API (what the main window calls and connects; everything else is the panel'
                               on inputChanged for inputs with "structure": true.
   nextRequested(dict)         {"target", "inputs": {key: path}, "options": {key: value}}: open the target panel and call
                               its apply_carry(carry), which clears it before filling in only what was carried.
+  values() -> dict / set_values(dict) -> notes
+                              the option values (no input files). "Repeat this job": store values() and the inputs in the job
+                              record; later open the task, call apply_carry({"inputs": {...}}) and then set_values(values).
+                              set_values checks them against the definition as it is now and returns notes on what it skipped
+                              or clamped; when they equal a preset, that preset shows as chosen.
+  apply_preset(name or dict) -> notes, current_preset() -> str|None, presetChanged(str)
+                              presets (nosgui.presets) chosen in the "Settings:" row of step 2; current_preset() is the
+                              applied preset's name while the values still equal it, else None; presetChanged carries the
+                              same ("" for none) whenever it changes. The settings of each task's last run are remembered
+                              (in the app's data folder) and restored when the task is opened again.
 """
-import fnmatch, functools, json, os, re, shlex, shutil, subprocess, tempfile, time
+import contextlib, fnmatch, functools, json, os, re, shlex, shutil, subprocess, tempfile, time
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui.forms import build_argv
+from nosgui import presets as P
 
 HERE = Path(__file__).parent
 WORKFLOWS, EXAMPLES = HERE / "workflows", HERE / "examples"
@@ -819,6 +830,12 @@ JOB_WORDS = {"queued": "Queued", "running": "Running…", "cancelled": "Cancelle
 OUTPUT_ROWS = 6  # more produced files than this fold under "n more files"
 
 
+class Values(dict):
+    """The panel's option values. Callable because values() is the host API while values[key] is older use."""
+    def __call__(self):
+        return dict(self)
+
+
 def _ago(seconds):
     s = int(seconds)
     return "just now" if s < 5 else f"{s} s ago" if s < 60 else f"{s // 60} min ago" if s < 3600 else f"{s // 3600} h ago"
@@ -837,13 +854,16 @@ class WorkflowPanel(QtWidgets.QWidget):
     editRequested = QtCore.Signal(str, str)   # input key, editor name ("xcw")
     exampleRequested = QtCore.Signal()        # before the example is loaded: the host may prepare examples_root
     logRequested = QtCore.Signal()            # "Show log" after a failed run
+    presetChanged = QtCore.Signal(str)        # current_preset() or ""
 
     def __init__(self, workflow, parent=None, examples_root=None):
         super().__init__(parent, acceptDrops=True)
         self.wf = workflow
         self.opts = {o["key"]: o for o in workflow.get("options", [])}
         self.files = {i["key"]: "" for i in workflow["inputs"]}
-        self.values = {k: default(o) for k, o in self.opts.items()}
+        self.values = Values({k: default(o) for k, o in self.opts.items()})
+        self._preset, self._preset_values, self._emitted = None, dict(self.values), None  # see _sync_preset
+        self.preset_combo, self._presets = None, {}
         self.errors, self.setters, self.rows, self.tables = {}, {}, {}, {}
         self.picking, self.pick_row, self.outputs = None, None, []
         self.job, self.job_info, self.fraction, self.started = "idle", "", None, 0.0  # see set_job_state
@@ -871,6 +891,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         for k, v in self.values.items():
             self.set_option(k, v)
         self._changed()
+        self._restore_last()
 
     # -- layout
     def _header(self):
@@ -935,6 +956,8 @@ class WorkflowPanel(QtWidgets.QWidget):
         common = [o for o in self.opts.values() if not o.get("advanced")]
         advanced = [o for o in self.opts.values() if o.get("advanced")]
         self.common_form, self.adv_form = self._form(), self._form()
+        if self.opts:
+            self._preset_row(v)
         v.addLayout(self.common_form)
         if not common:
             v.addWidget(QtWidgets.QLabel("Nothing to choose here: the defaults are right for this task.", wordWrap=True))
@@ -961,6 +984,63 @@ class WorkflowPanel(QtWidgets.QWidget):
         row.addWidget(_help_button("Working folder", "Where NoSpherA2 runs and writes its files and its log. "
                                    "Empty means the folder of the first input file."))
         self.adv_form.addRow("Working folder", row)
+
+    def _preset_row(self, v):
+        row = QtWidgets.QWidget(objectName="presetRow")
+        h = QtWidgets.QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 4)
+        combo = self.preset_combo = QtWidgets.QComboBox(objectName="presetCombo")
+        combo.setAccessibleName("Settings preset")
+        combo.setAccessibleDescription("Settings saved under a name; choosing one sets the options below.")
+        combo.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        combo.setMinimumContentsLength(6)
+        combo.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
+        combo.activated.connect(lambda n: self._choose(combo.itemData(n)))
+        label = QtWidgets.QLabel("Se&ttings:", buddy=combo)
+        save = QtWidgets.QPushButton("Sa&ve as…", objectName="presetSave")
+        save.setAccessibleName("Save these settings as a preset")
+        save.setToolTip("Save the settings below under a name, to use them again or share them.")
+        save.clicked.connect(self._save_dialog)
+        more = QtWidgets.QToolButton(text="⋯", objectName="presetMenu", popupMode=QtWidgets.QToolButton.InstantPopup)
+        more.setAccessibleName("More preset actions")
+        more.setStyleSheet("QToolButton::menu-indicator { image: none; width: 0; }")  # the arrow made it too wide at 380 px
+        more.setToolTip("Rename, delete, export, import; reset to defaults")
+        menu = QtWidgets.QMenu(more)
+        rename = menu.addAction("&Rename…", self._rename_dialog)
+        delete = menu.addAction("&Delete", self._delete_dialog)
+        menu.addSeparator()
+        menu.addAction("&Export…", self._export_dialog)
+        menu.addAction("&Import…", self._import_dialog)
+        menu.addSeparator()
+        menu.addAction("Reset to &defaults", self.apply_preset)
+        menu.aboutToShow.connect(lambda: [a.setEnabled(bool(self._preset and not self._presets[self._preset]["builtin"]))
+                                          for a in (rename, delete)])
+        more.setMenu(menu)
+        h.addWidget(label)
+        h.addWidget(combo, 1)
+        h.addWidget(save)
+        h.addWidget(more)
+        v.addWidget(row)
+        self.preset_note = QtWidgets.QLabel(objectName="presetNote", wordWrap=True, visible=False)
+        self.preset_note.setTextInteractionFlags(QtCore.Qt.TextBrowserInteraction)  # the Reset link takes Tab
+        self.preset_note.setForegroundRole(QtGui.QPalette.PlaceholderText)
+        self.preset_note.linkActivated.connect(lambda _: self.apply_preset())
+        v.addWidget(self.preset_note)
+        self._fill_presets()
+
+    def _fill_presets(self):
+        c, self._presets = self.preset_combo, {p["name"]: p for p in P.list_presets(self.wf["id"])}
+        with QtCore.QSignalBlocker(c):
+            c.clear()
+            c.addItem("Default settings", "")
+            c.setItemData(0, "NoSpherA2's own defaults", QtCore.Qt.ToolTipRole)
+            last = None
+            for p in self._presets.values():
+                if p["builtin"] != last:
+                    c.insertSeparator(c.count())
+                    last = p["builtin"]
+                c.addItem(p["name"], p["name"])
+                c.setItemData(c.count() - 1, ("Built in. " if p["builtin"] else "") + p.get("note", ""), QtCore.Qt.ToolTipRole)
 
     def _option_row(self, form, o):
         key, t, label = o["key"], o["type"], o["label"]
@@ -1298,6 +1378,202 @@ class WorkflowPanel(QtWidgets.QWidget):
             self.setters[key](value)
         self._changed()
 
+    # -- presets and repeatable settings (see nosgui.presets)
+    def set_values(self, values):
+        """Option values as values() gave them, checked against the definition; options not named keep theirs.
+        Returns the notes of the check. When the result equals a preset, that preset shows as chosen."""
+        vals, notes = P.check_values(self.wf, values)
+        self._put(vals)
+        p = next((p for p in P.list_presets(self.wf["id"]) if self._preset_full(p) == self.values), None)
+        self._preset = p and p["name"]
+        self._preset_values = self._preset_full(p)
+        self._changed()
+        return notes
+
+    def current_preset(self):
+        """The applied preset's name while the values still equal it; None for the defaults or once changed."""
+        return self._preset if self._preset and self.values == self._preset_values else None
+
+    def apply_preset(self, preset=None):
+        """A preset by name (built-in or the user's) or as a dict; None or "" is the default settings. Options it does
+        not name go back to their defaults, except file options, which keep their files. Returns the notes of the
+        check against this task (values skipped or clamped); raises presets.PresetError for another task's preset."""
+        if isinstance(preset, str) and preset:
+            p = P.find(self.wf["id"], preset)
+            if p is None:
+                raise P.PresetError(f"There is no preset “{preset}”.")
+        else:
+            p = preset or None
+        notes = P.check(self.wf, p)[1] if p else []
+        before, full = dict(self.values), self._preset_full(p)
+        self._put(full)
+        self._preset, self._preset_values = p and p.get("name"), full
+        changed = [k for k in self.opts if self.values[k] != before[k]]
+        self._flash(changed)
+        labels = [self.opts[k]["label"] for k in changed]
+        self._note(" ".join([f"Changed: {', '.join(labels)}." if labels else "Nothing changed.", *notes]))
+        self._changed()
+        return notes
+
+    def save_preset(self, name, note="", include_files=False):
+        """Saves the current settings as the user's preset `name` (one of that name is replaced) and selects it."""
+        p = P.make(self.wf, name, self.values, note, include_files)
+        P.save(p)
+        self._fill_presets()
+        self._preset, self._preset_values = p["name"], self._preset_full(p)
+        self._note(f"Saved as “{p['name']}”.")
+        self._changed()
+        return p
+
+    def rename_preset(self, old, new):
+        P.rename(self.wf["id"], old, new)
+        self._fill_presets()
+        if self._preset == old:
+            self._preset = new.strip()
+        self._changed()
+
+    def delete_preset(self, name):
+        """Deletes the user's preset; the settings stay as they are (now a change of the defaults)."""
+        P.delete(self.wf["id"], name)
+        self._fill_presets()
+        if self._preset == name:
+            self._preset, self._preset_values = None, self._preset_full(None)
+        self._changed()
+
+    def export_preset(self, path):
+        """Writes the chosen preset, or the current settings as one, to a file to share."""
+        p = self._presets.get(self.current_preset()) if self.preset_combo else None
+        P.export(p or P.make(self.wf, self._preset or f"{self.wf['title']}: my settings", self.values), path)
+
+    def import_preset(self, path):
+        """Reads a preset file (checked against this task), adds it to the list and applies it; returns the notes."""
+        p, notes = P.import_file(self.wf, path)
+        self._fill_presets()
+        self.apply_preset(p["name"])
+        self._note(" ".join([f"Imported “{p['name']}”.", *notes, self.preset_note.text()]))
+        return notes
+
+    def _preset_full(self, p):
+        """Every option's value once preset p (None: the defaults) is applied; file options it does not name keep theirs."""
+        vals = P.check(self.wf, p)[0] if p else {}
+        return {k: vals[k] if k in vals else self.values[k] if P.file_valued(o) else default(o) for k, o in self.opts.items()}
+
+    def _put(self, values):
+        self._batch = True
+        for k, v in values.items():
+            if self.values[k] != v:
+                self.set_option(k, v)
+        self._batch = False
+
+    def _note(self, text):
+        if self.preset_combo:
+            self.preset_note.setText(text)
+            self.preset_note.setVisible(bool(text))
+
+    def _flash(self, keys):
+        """Briefly tints the rows a preset changed (and opens Advanced settings when one of them is there)."""
+        if not keys:
+            return
+        c = self.palette().color(QtGui.QPalette.Highlight)
+        for k in keys:
+            field = self.rows[k][1]
+            field.setAttribute(QtCore.Qt.WA_StyledBackground)
+            field.setStyleSheet(f"#optionField {{ background: rgba({c.red()}, {c.green()}, {c.blue()}, 60); border-radius: 3px; }}")
+        if any(self.opts[k].get("advanced") and visible(self.wf, self.opts[k], self.state()) for k in keys):
+            self.adv_toggle.setChecked(True)
+        QtCore.QTimer.singleShot(1500, self, lambda: [self.rows[k][1].setStyleSheet("") for k in keys])
+
+    def _sync_preset(self):
+        """The combo shows the applied preset, with "(modified)" once the values differ from it."""
+        if self._batch or not self.preset_combo:
+            return
+        c, modified = self.preset_combo, self.values != self._preset_values
+        idx = max(c.findData(self._preset or ""), 0)
+        for i in range(c.count()):
+            if (name := c.itemData(i)) is not None:
+                c.setItemText(i, (name or "Default settings") + (" (modified)" if i == idx and modified else ""))
+        with QtCore.QSignalBlocker(c):
+            c.setCurrentIndex(idx)
+        if modified and self.preset_note.text().startswith(("Changed:", "Nothing changed")):
+            self._note("")  # that note was about the preset as applied
+        if (now := self.current_preset() or "") != self._emitted:
+            self._emitted = now
+            self.presetChanged.emit(now)
+
+    def _restore_last(self):
+        last = P.load_last(self.wf)
+        if not last or not last[0]:
+            return
+        self._put(last[0])
+        p = last[1] and P.find(self.wf["id"], last[1])
+        self._preset, self._preset_values = p and p["name"], self._preset_full(p or None)
+        self._note('Using your settings from last time · <a href="reset">Reset</a>')
+        self._changed()
+
+    def _choose(self, name):
+        if name is not None:
+            self.apply_preset(name)
+
+    def _ask(self, title, text, value=""):
+        s, ok = QtWidgets.QInputDialog.getText(self, title, text, text=value)
+        return s.strip() if ok else None
+
+    def _warn(self, title, e):
+        QtWidgets.QMessageBox.warning(self, title, str(e))
+
+    def _save_dialog(self):
+        d = QtWidgets.QDialog(self, windowTitle="Save settings as a preset")
+        f = QtWidgets.QFormLayout(d)
+        name = QtWidgets.QLineEdit(self._preset if self._preset and not self._presets[self._preset]["builtin"] else "")
+        name.setAccessibleName("Preset name")
+        note = QtWidgets.QLineEdit(placeholderText="optional: when to use these settings")
+        note.setAccessibleName("Note")
+        f.addRow("&Name", name)
+        f.addRow("N&ote", note)
+        files = QtWidgets.QCheckBox("&Include file options (paths on this computer)")
+        files.setToolTip("Input files are never saved; this keeps files chosen under the settings, such as a basis file.")
+        files.setVisible(any(P.file_valued(o) for o in self.opts.values()))
+        f.addRow(files)
+        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Save | QtWidgets.QDialogButtonBox.Cancel)
+        buttons.accepted.connect(d.accept)
+        buttons.rejected.connect(d.reject)
+        f.addRow(buttons)
+        while d.exec():
+            old = P.find(self.wf["id"], name.text().strip())
+            if old and not old["builtin"] and QtWidgets.QMessageBox.question(
+                    self, "Save preset", f"Replace your preset “{old['name']}”?") != QtWidgets.QMessageBox.Yes:
+                continue
+            try:
+                return self.save_preset(name.text(), note.text(), files.isChecked())
+            except P.PresetError as e:
+                self._warn("Save preset", e)
+
+    def _rename_dialog(self):
+        if (new := self._ask("Rename preset", "New name:", self._preset)) is not None:
+            try:
+                self.rename_preset(self._preset, new)
+            except P.PresetError as e:
+                self._warn("Rename preset", e)
+
+    def _delete_dialog(self):
+        if QtWidgets.QMessageBox.question(self, "Delete preset", f"Delete your preset “{self._preset}”? "
+                                          "This cannot be undone.") == QtWidgets.QMessageBox.Yes:
+            self.delete_preset(self._preset)
+
+    def _export_dialog(self):
+        stem = re.sub(r"[^\w-]+", "_", self._preset or self.wf["id"]).strip("_")
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export preset", str(Path.home() / f"{stem}.json"), "Presets (*.json)")
+        if path:
+            self.export_preset(path)
+
+    def _import_dialog(self):
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Import preset", str(Path.home()), "Presets (*.json);;All files (*)")
+        if path:
+            try:
+                self.import_preset(path)
+            except P.PresetError as e:
+                self._warn("Import preset", e)
+
     def add_picked_atom(self, index: int):
         key = self.picking or next((k for k, o in self.opts.items() if o["type"] == "atoms"), None)
         if not key:
@@ -1351,6 +1627,8 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.finished = None
         if self.job not in BUSY:
             self.job = "idle"
+        self._preset, self._preset_values = None, dict(self.values)
+        self._note("")
         self._expand()
         self._batch = False
         self._changed()
@@ -1528,6 +1806,8 @@ class WorkflowPanel(QtWidgets.QWidget):
         texts = [" · ".join(ins) or "No input files",
                  f"{len(changed)} setting{'s' * (len(changed) != 1)} changed: {', '.join(changed[:3])}{', …' if len(changed) > 3 else ''}"
                  if changed else "Default settings"]
+        if self._preset:  # the preset by name, so a reader knows where the settings came from
+            texts[1] = f"“{self._preset}”{' (modified)' if self.values != self._preset_values else ''} · {texts[1]}"
         for (*_, box, summary), text in zip(self.steps[:2], texts):
             summary.setText(text + "   ▸")
             summary.setAccessibleName(f"{text}. Click to show this step.")
@@ -1612,6 +1892,8 @@ class WorkflowPanel(QtWidgets.QWidget):
             job = {"workflow": self.wf["id"], "argv": self.argv(), "cwd": self.cwd(), "title": self.wf["title"]}
             self.set_job_state("queued")
             self.runRequested.emit(job)
+            with contextlib.suppress(OSError):  # not remembering the settings must not stop the run
+                P.save_last(self.wf, self.values, self._preset)
         self._changed()  # a file gone since it was chosen: Run turns off and the sentence says which
 
     def _changed(self):
@@ -1677,6 +1959,7 @@ class WorkflowPanel(QtWidgets.QWidget):
             badge.setAccessibleName(f"Step {num}, {title}: {'failed' if s == 'problem' else word.lower() or s}")
             status.setText(word)
             label.setEnabled(s != "todo")
+        self._sync_preset()
         if not self._batch and (path := self.structure()) != self._structure:
             self._structure = path
             self.structureRequested.emit(path)

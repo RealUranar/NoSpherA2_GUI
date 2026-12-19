@@ -1,0 +1,11 @@
+{
+ "workflow": "hirshfeld_surface",
+ "name": "ESP-coloured, 0.2 Å grid",
+ "values": {
+  "res": 0.2
+ },
+ "note": "The ESP on the Hirshfeld surface at the spacing the wiki uses for Olex2 (the ESP needs a wavefunction). Wiki: Use cases 12 (-resolution 0.2 -esp).",
+ "created": "2026-12-19",
+ "app": "0.1.0",
+ "schema": 1
+}

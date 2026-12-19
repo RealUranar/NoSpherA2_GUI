@@ -1,0 +1,18 @@
+{
+ "workflow": "maps",
+ "name": "Every field at once (0.5 Å grid)",
+ "values": {
+  "maps": [
+   "rho",
+   "lap",
+   "eli",
+   "def",
+   "rdg"
+  ],
+  "res": 0.5
+ },
+ "note": "Density, Laplacian, ELI-D, deformation density and RDG from one grid. Wiki: Use cases 8 (-rho -lap -eli -rdg -DEF).",
+ "created": "2026-12-19",
+ "app": "0.1.0",
+ "schema": 1
+}

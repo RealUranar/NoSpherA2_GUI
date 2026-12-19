@@ -1,0 +1,11 @@
+{
+ "workflow": "basins",
+ "name": "Critical points only",
+ "values": {
+  "analysis": "topology"
+ },
+ "note": "Every critical point from the analytic Hessian, in seconds; no grid to choose. Wiki: Use cases 9 (-topology).",
+ "created": "2026-12-19",
+ "app": "0.1.0",
+ "schema": 1
+}

@@ -1,0 +1,14 @@
+{
+ "workflow": "tsc_dmin",
+ "name": "TFVC, sphere to 1.5 Å, text table",
+ "values": {
+  "dmin": 1.5,
+  "partition": "tfvc",
+  "acc": "1",
+  "table": "tsc"
+ },
+ "note": "Reflections generated to 1.5 Å, TFVC partitioning, a text .tsc. Wiki: Use cases 3 (-dmin 1.5 -acc 1 -tfvc -old_tsc).",
+ "created": "2026-12-19",
+ "app": "0.1.0",
+ "schema": 1
+}

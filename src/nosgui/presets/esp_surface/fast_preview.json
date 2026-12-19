@@ -1,0 +1,11 @@
+{
+ "workflow": "esp_surface",
+ "name": "Fast preview (0.5 Å grid)",
+ "values": {
+  "res": 0.5
+ },
+ "note": "A coarse grid for a first look at the ESP on the density isosurface. Wiki: Use cases 12 (-resolution 0.5 -radius 2.0 -esp_isosurface).",
+ "created": "2026-12-19",
+ "app": "0.1.0",
+ "schema": 1
+}

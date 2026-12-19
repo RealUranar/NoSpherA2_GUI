@@ -282,9 +282,30 @@ Pure helpers for tests and other modules: `validate`, `chosen_for(defn, state, c
 `expected_outputs`, `output_name`, `declared`, `display_plan_for`, `structure_for`, `carry_problems`, `next_missing`,
 `workflow_flags`, `parse_atoms`, `atoms_text`, `carried`.
 
+Settings and presets: `values()` (option values, no input files) and `set_values(dict)` (checked against the
+definition; returns notes on what it skipped or clamped) let the host repeat a job: store `values()` with the inputs,
+later `apply_carry({"inputs": ...})` then `set_values(...)`. `apply_preset(name or dict)` (None: default settings),
+`current_preset()` (the name while the values equal it, else None) and `presetChanged(str)`; `save_preset`,
+`rename_preset`, `delete_preset`, `export_preset(path)`, `import_preset(path)` are what the "Settings:" row calls.
+
 The working folder is the folder of the first shown input that is set; "Working folder" under Advanced overrides
 it. When neither gives one, Run is blocked: "Choose a working folder under Advanced settings: no input file says
 where to run."
+
+## Presets (`presets.py`, `presets/<workflow id>/*.json`)
+
+A preset is a named set of option values for one workflow, so settings that work are set once and can be shared:
+`{"workflow", "name", "values", "note"?, "created", "app", "schema"}`. `values` holds only options that differ from
+the defaults; input files are never in it, file-valued options (a `file` option, `rows` with a `file` column) only
+when "Include file options" was ticked. Built-in presets ship in `src/nosgui/presets/<workflow id>/` (read-only; take
+values from the wiki and say where in `note`, which is the combo's tooltip); the user's live in
+`<data folder>/presets/<workflow id>/`, one file each, and the last run's settings of each task in
+`<data folder>/presets/_last/<workflow id>.json` (restored when the task is opened: "Using your settings from last
+time · Reset"). The data folder follows `NOSGUI_SETTINGS` as `project.settings_for` does; outside the app without it
+there is none, so tests and scripts never touch the owner's presets.
+`presets.check(workflow, preset)` validates against the definition as it is now: a preset of another workflow is
+refused, unknown options skipped, numbers outside min/max clamped, unknown choices skipped, each with a note.
+`tests/test_presets.py` checks every built-in preset and runs it with the workflow's example.
 
 ## Styling hooks
 
@@ -303,6 +324,7 @@ Dynamic property `state` is `"done" | "current" | "todo" | "problem"` (a failed 
 | `dropNote` | "Not used: …" after a drop |
 | `optionLabel`, `optionField`, `optionError`, `helpButton`, `option_<key>` | a settings row; the control is `option_<key>` |
 | `pickButton`, `addRowButton`, `removeRowButton` | atoms and rows controls |
+| `presetRow`, `presetCombo`, `presetSave`, `presetMenu`, `presetNote` | "Settings: [preset ▾] [Save as…] [⋯]" at the top of step 2; the note under it ("Changed: …", "Using your settings from last time · Reset") |
 | `advancedToggle`, `advancedBox`, `folderEdit` | Advanced settings |
 | `produceLabel` | "This will produce: …" |
 | `stepSummary` | the one-line summary of a folded step 1 or 2 (click: open it) |
