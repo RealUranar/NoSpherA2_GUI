@@ -1,0 +1,49 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+List of contributors of pieces of code or functionality:
+      Florian Kleemiss,
+      Emmanuel Hupf,
+      Alessandro Genoni,
+      Lukas M. Seifert,
+      Daniel Bruex,
+      Marti Gimferrer,
+      Anker Nielsen,
+      Lucas Militao,
+      Johannes Bartusel,
+      and many more in communications or by feedback!
+NoSpherA2 uses featomic, Metatensor, and the mdspan library, as well as OCC for the calculation of wavefunctions, when required.
+The used packages are published under BSD-3 clause License or explicit consent for the use in this project was given.
+Please see, respectively:
+   https://github.com/Luthaf/featomic
+   https://github.com/lab-cosmo/metatensor
+   This software utilizes Intel(c) Math Kernel Library (oneMKL), version 2025.2.0.629, for optimized mathematical computations
+OCC can be found at: https://github.com/peterspackman/occ
+OCC was published at        : Spackman, J. Open Source Softw. 2026, 11, 9609, doi:10.21105/joss.09609.
+NoSpherA2 was published at  : Kleemiss et al. Chem. Sci., 2021, 12, 1675 - 1692.
+Slater IAM was published at : Kleemiss et al. J. Appl. Cryst. 2024, 57, 161 - 174.
+ECP correction functions at : Kleemiss et al. J. Appl. Cryst. 2025, 58, 374 - 382.
+Aux basis /RI partitioning  : Seifert et al. Z. Krist. - Cryst. Mat. 2026, 241, 283 - 295.
+Embedding for HAR at        : Landeros-Rivera & Kleemiss, J. Appl. Cryst. 2026, 59, 10.1107/S160057672600717X.
+TFVC partitioning at        : Gimferrer et al. TBA.
+MBIS partitioning at        : Verstraelen et al. J. Chem. Theory Comput. 2016, 12, 3894 - 3912.
+EMBIS partitioning at       : Nielsen & Jensen, J. Chem. Theory Comput. 2025, 21, 8753 - 8761.
+(E)MBIS in NoSpherA2 at     : Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 2026, 14, doi:10.1107/S2052252526010808.
+This Executable was built on: Dec 17 2026 21:03:01 from git commit 1fa19acf
+Reading:                               "sucrose.fchk" done!
+Number of atoms in Wavefunction file: 45 Number of MOs: 432
+[NoSpherA2] Kleemiss et al., Chem. Sci. 12 (2021) 1675, DOI 10.1039/D0SC05526C
+[HAR] Jayatilaka & Dittrich, Acta Cryst. A 64 (2008) 383, DOI 10.1107/S0108767308005709
+[HAR] Capelli et al., IUCrJ 1 (2014) 361, DOI 10.1107/S2052252514014845
+Number of protons: 182
+Number of electrons: 182.000000
+Reading:                                "sucrose.cif" done!
+Error in svec __cdecl read_atoms_from_CIF(std::ifstream &, const ivec &, const cell &, WFN &, const svec &, ivec &, ivec &, ivec &, bvec &, std::ostream &, const bool, const bool)
+		at: D:\a\NoSpherA2\NoSpherA2\Src\core\tsc\cif_atoms.cpp line: 420
+			0 asym atoms is imposible! something is wrong with reading the CIF!

@@ -1,0 +1,8 @@
+nts: 1449984
+Dominant-fragment density discard cutoff: 0.95
+Fragment-sum density keep cutoff: 0.75
+[            Calculating promolecular rho           ]
+[===================================================] 100% 
+Shrunk promolecular NCI work grid to 96 x 128 x 118 grid points, ignoring RDG mask value 101.
+[            Calculating promolecular RDG           ]
+[===============================

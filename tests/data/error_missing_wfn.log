@@ -1,0 +1,12 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+Error in bool __cdecl options::digest_io_options(const std::string &, int &)
+		at: D:\a\NoSpherA2\NoSpherA2\Src\core\options_parse.cpp line: 422
+			-wfn: wavefunction does not exist: missing.gbw

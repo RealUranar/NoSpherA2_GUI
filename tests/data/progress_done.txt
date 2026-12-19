@@ -1,0 +1,28 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+[NCI] Johnson et al., J. Am. Chem. Soc. 132 (2010) 6498, DOI 10.1021/ja100936w
+Promolecular NCI analysis for 2 fragments: unit.xyz and surrounding.xyz
+Grid points: 1449984
+Dominant-fragment density discard cutoff: 0.95
+Fragment-sum density keep cutoff: 0.75
+[            Calculating promolecular rho           ]
+[===================================================] 100% 
+Shrunk promolecular NCI work grid to 96 x 128 x 118 grid points, ignoring RDG mask value 101.
+[            Calculating promolecular RDG           ]
+[===================================================] 100% MTL file written to unit_surrounding_nci.mtl
+OBJ file written to "unit_surrounding_nci.obj"
+Intermolecular NCI surface: 48155 of 48290 RDG = 0.5 faces, unit_surrounding_nci.obj
+Wrote "unit_surrounding_nci.vmd"
+Wrote "unit_surrounding_plot.py"
+Wrote "unit_surrounding_signed_rho.cube"
+Wrote "unit_surrounding_rdg.cube"
+Wrote unit_surrounding_values.dat with 61068 points
+[===================================================] 100% 
+[===================================================] 100% 
