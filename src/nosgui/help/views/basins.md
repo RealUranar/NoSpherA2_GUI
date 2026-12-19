@@ -10,8 +10,8 @@ flux, one basin per nucleus.
 - **Electrons** and **Charge** (e): the electrons inside the atom's basin and the nuclear charge minus them.
   QTAIM charges are usually larger than Hirshfeld charges of the same atom.
 - **Volume** (Å³): out to the density cut-off of the run.
-- **[Localisation index](term:localisation-index)**: electrons that stay on this atom.
-- **Delocalisation index**: half the electrons this atom shares with all others; about 1 per single bond.
+- **[Localisation index](term:localisation-index)** (LI): electrons that stay on this atom.
+- **Delocalisation index** (DI): half the electrons this atom shares with all others; about 1 per single bond.
 
 **Colour atoms by QTAIM charge** colours the molecule (red negative, blue positive); selecting rows lights up atoms.
 

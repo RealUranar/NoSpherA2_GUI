@@ -1684,6 +1684,8 @@ class WorkflowPanel(QtWidgets.QWidget):
                       for c in o["columns"]} for row in v]
             options[k] = v
         self._fill({k: str(folder / name) for k, name in ex["inputs"].items()}, options, results=False)
+        self._preset_values = dict(self.values)  # the example's own values are its starting point, not a modification
+        self._sync_preset()
 
     def apply_carry(self, carry):
         """Starts this task from another one's result (the dict of nextRequested): clears the panel, then sets only

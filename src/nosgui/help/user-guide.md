@@ -205,8 +205,8 @@ a row centres the view on the point.
 
 ### QTAIM atoms, delocalisation and ELI-D basins
 
-**QTAIM atoms**: electrons, charge and volume of each atom; the **localisation index** (electrons that stay on the
-atom) and the **delocalisation index** (half the electrons it shares). **Colour atoms by QTAIM charge** colours the
+**QTAIM atoms**: electrons, charge and volume of each atom; the **localisation index** (LI, electrons that stay
+on the atom) and the **delocalisation index** (DI, half the electrons it shares). **Colour atoms by QTAIM charge** colours the
 molecule. **Delocalisation** (only when NoSpherA2 writes `<name>.basins.json`; from the logs of the bundled library the
 QTAIM atoms table gives the indices per atom): δ(A,B), the electron pairs two atoms share (about 1 for a single bond, 2 for a double bond), as a
 matrix and a list. **ELI-D basins** (Kohout's electron localisability): electrons in each core, bond and

@@ -627,13 +627,14 @@ class BasinsView(QTabWidget):
         self.qtaim = self.eli = self.pairs = self.contributions = self.spin = None
         if q:
             self.qtaim = DataTable(q, _present(q, [
+                # short DI / LI headings and this order: all six columns fit the 670 px Results area at 1400 x 900
                 ("label1", "Atom", "", "", "QTAIM atom: the region whose density flows to this nucleus."),
-                ("electrons", "Electrons", ".4f", "e", "Electrons inside the atom's basin."),
                 ("charge", "Charge", ".4f", "e", "Nuclear charge minus the electrons in the basin."),
-                vol,
-                ("li", "Localisation index", ".4f", "e", "Electrons that stay within this atom (not shared)."),
-                ("di", "Delocalisation index", ".4f", "e",
-                 "Half the electrons this atom shares with all others; about 1 per single bond.")]),
+                ("di", "DI", ".4f", "e",
+                 "Delocalisation index: half the electrons this atom shares with all others; about 1 per single bond."),
+                ("electrons", "Electrons", ".4f", "e", "Electrons inside the atom's basin."),
+                ("li", "LI", ".4f", "e", "Localisation index: electrons that stay within this atom (not shared)."),
+                vol]),
                 totals=["electrons", "charge"])
             self.qtaim.set_bars("charge", signed=True)
             self.qtaim.rowsSelected.connect(self._picked)

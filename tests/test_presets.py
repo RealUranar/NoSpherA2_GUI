@@ -346,3 +346,13 @@ def test_free_text_cannot_smuggle_options(scope, tmp_path):
     o = panel.opts["aux_names"]
     panel._parse(o, "def2 -cif x.cif")  # typed: the reason shows next to the field
     assert "would be read as an option" in panel.errors["aux_names"]
+
+
+def test_example_values_are_not_a_modification():
+    wid = next(w for w, d in sorted(DEFS.items()) if d["example"].get("options") and P.list_presets(w))
+    p = W.WorkflowPanel(DEFS[wid])
+    p.load_example(W.EXAMPLES)
+    assert p.preset_combo.currentText() == "Default settings"
+    k = next(k for k, o in p.opts.items() if o["type"] in ("int", "float"))
+    p.set_option(k, p.values[k] + 1)
+    assert p.preset_combo.currentText() == "Default settings (modified)"
