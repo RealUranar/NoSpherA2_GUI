@@ -26,6 +26,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix="nosgui-e2e-"))
     os.environ["NOSGUI_SETTINGS"] = str(scratch / "settings.ini")
+    # the owner's machine has a stale OCC_DATA_PATH (report B1): the app must run OCC all the same
+    os.environ["OCC_DATA_PATH"] = str(scratch / "no-such-occ-data" / "share" / "occ")
     os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "0"
     sys.path.insert(0, str(ROOT / "src"))
     from PySide6 import QtCore, QtGui, QtWidgets
@@ -35,7 +37,14 @@ def main():
     from nosgui.main import Main
     from nosgui.project import settings_for
     from nosgui.workflow import expected_outputs, output_name
+    from nosgui.views import view_for
     checks = sys.modules[__name__]
+
+    def has_view(o):
+        try:
+            return view_for(o) is not None
+        except Exception:
+            return False
     theme.apply(app, "light")
     settings, data = settings_for()
     m = Main(settings, data)
@@ -165,6 +174,7 @@ def main():
         r["missing_required"] = [i["key"] for i in wf["inputs"] if i.get("required") is True and not p.files[i["key"]]]
         r["atoms"] = len(m.scene.structure.z) if m.scene.structure is not None else None
         r["structure_file"] = Path(m.scene.structure.source).name if m.scene.structure is not None else None
+        r["task_structure"] = p.structure() and Path(p.structure()).name
         r["tree_structure"] = m.tree.structure.child(0).text(0) + " " + m.tree.structure.child(0).text(1) if m.tree.structure.childCount() else ""
         r["steps_before"] = steps_of(p)
         r["run_enabled"] = p.run_btn.isEnabled()
@@ -208,6 +218,16 @@ def main():
                             and m.tree.items_for(o["path"])[0].checkState(0) == QtCore.Qt.Checked]
         r["centre_is_scene"] = m.centre.currentWidget() is m.scene
         r["results_dock"] = results_dock()
+        plan = p.display_plan(j["outputs"]) if j["status"] == "done" else []
+        prim = next((e for e in plan if e["primary"]), None)
+        r["primary"] = m.key(prim["output"]) if prim else None
+        r["selected"] = m.scene.sel
+        r["plan_tables"] = sorted({Path(e["path"]).name for e in plan if e["as"] == "table" and has_view(e["output"])})
+        r["dock_files"] = [Path(m.results.list.item(i).toolTip()).name for i in range(m.results.count())]
+        nb = p.result_box.findChildren(QtWidgets.QPushButton, "nextButton") if p.result_box else []
+        vp = p.scroll.viewport()
+        r["next_visible"] = bool(nb) and vp.rect().contains(nb[0].mapTo(vp, QtCore.QPoint(0, nb[0].height() - 1)))
+        r["problem_after"] = p.problem.text()
         r["tree"] = tree_job(j)
         r["banner"] = m.banner.text.text() if m.banner.isVisibleTo(m) else ""
         r["log_tail"] = m.log.toPlainText().splitlines()[-8:]
@@ -234,6 +254,7 @@ def main():
         if nb:
             x, carry = p.offered[0]  # only the suggestions this run can feed are shown
             want = carry["inputs"]
+            r["next_text"] = nb[0].text()
             QTest.mouseClick(nb[0], L)
             settle(1.0)
             q = m.current_panel()
@@ -571,6 +592,13 @@ def main():
         allres[wid]["wall"] = round(time.time() - t0, 1)
         print("   ", allres[wid].get("status", ""), allres[wid]["wall"], "s", flush=True)
         rj.write_text(json.dumps(allres, indent=1, default=str), encoding="utf-8")
+    for wid in ids:
+        if wid in allres and "crash" not in allres[wid]:
+            allres[wid]["verdict"], allres[wid]["fails"] = verdict(allres[wid])
+    rj.write_text(json.dumps(allres, indent=1, default=str), encoding="utf-8")
+    for wid in ids:
+        if wid in allres:
+            print(f"{wid:20s} {allres[wid].get('verdict', 'crash'):8s} {'; '.join(allres[wid].get('fails', []))}")
     for j in m.queue.jobs:
         if j["status"] in ("queued", "running"):
             m.queue.cancel(j["id"])
@@ -581,6 +609,37 @@ def main():
         shutil.rmtree(scratch, ignore_errors=True)
     print("scratch:", scratch)
     return code
+
+
+def verdict(r):
+    """(pass | partial | fail, what is not right) of one task from what run_task recorded. Fail: it does not load,
+    run or make its files; partial: it runs but shows the wrong or no result, a check disagrees, or the next step is
+    not usable."""
+    hard, soft = [], []
+    if not (r.get("run_enabled") and r.get("problem_text") == "Ready to run."):
+        hard.append(f"not ready: {r.get('problem_text')}")
+    if r.get("task_structure") and r.get("structure_file") != r["task_structure"]:
+        hard.append(f"3D shows {r.get('structure_file')}, task's is {r['task_structure']}")
+    if r.get("status") != "done":
+        hard.append(f"job {r.get('status')}: {r.get('error')}")
+    if missing := [e["pattern"] for e in r.get("expected", []) if e["kind"] != "log" and not (e["found"] and e["listed"])]:
+        hard.append(f"outputs missing or unlisted: {missing}")
+    if r.get("primary") and (r["primary"] not in r.get("scene_shown", []) or r.get("selected") != r["primary"]):
+        soft.append(f"primary {r['primary']} not drawn+selected (shown {r.get('scene_shown')}, selected {r.get('selected')!r})")
+    if missing := [t for t in r.get("plan_tables", []) if t not in r.get("dock_files", [])]:
+        soft.append(f"tables not opened: {missing}")
+    if bad := [c for c in r.get("checks", []) if not c.startswith("ok")]:
+        soft.append(f"checks: {bad}")
+    if r.get("banner"):
+        soft.append(f"banner: {r['banner'][:120]}")
+    if nx := r.get("next"):
+        if nx.get("opened") != nx.get("to"):
+            soft.append(f"next opened {nx.get('opened')} not {nx.get('to')}")
+        elif nx.get("problems") and "then add" not in r.get("next_text", ""):
+            soft.append(f"next step cannot run: {nx['problems'][:2]}")
+        if not r.get("next_visible"):
+            soft.append("What next? below the fold")
+    return ("fail" if hard else "partial" if soft else "pass"), hard + soft
 
 
 # ---- independent cross-checks: parse the files ourselves and compare with what the window shows ----------------
@@ -654,7 +713,8 @@ def check(wid, j, cwd, r):
             got.setdefault(k, v)
         bad = [k for k, v in npa.items() if k in got and abs(float(got[k]) - v) > 1e-4]
         say(bool(npa) and not bad and abs(sum(npa.values())) < 1e-3, f"NPA charges json vs report for {len(npa)} atoms, sum {sum(npa.values()):+.5f}; O1 {npa.get('O1')}")
-        shown = next((x for x in rows if x and x[0] == "O1" and len(x) > 1 and _num(x[1]) is not None), None)
+        nbo_rows = _table_rows({"results_dock": [x for x in r.get("results_dock", []) if "NBO" in x["title"]]}) or rows
+        shown = next((x for x in nbo_rows if x and x[0] == "O1" and len(x) > 1 and _num(x[1]) is not None), None)
         say(shown is not None and abs(_num(shown[1]) - npa["O1"]) < 1e-3, f"Charges tab O1: {shown[:3] if shown else 'not in the first rows of any table'}")
     if wid == "charges":
         lines = (cwd / "epoxide.xyzq").read_text().splitlines()[2:]

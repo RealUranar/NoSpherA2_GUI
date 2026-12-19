@@ -1,5 +1,64 @@
 # End-to-end check of every start-page task (real window, real OpenGL)
 
+## After the wiring pass (2026-12-19, second run of the day)
+
+Same driver, same desktop, window and throw-away settings scope; the driver now also sets `OCC_DATA_PATH` to a folder
+that does not exist (the owner's stale value, B1) and records, per task, the plan's primary object, what Display has
+selected, which plan tables opened, and whether the first *What next?* button is inside the panel's visible area. It
+prints a verdict per task (`verdict()` in the driver: fail = does not load, run or make its files; partial = wrong or
+missing result, a cross-check mismatch, a banner, an unusable or hidden next step). Four full runs were needed; the
+table is the fourth (screenshots and `docs/e2e/results.json` are from it). No process was left behind (tasklist).
+
+| # | Task | Verdict | What is shown now |
+|---|---|---|---|
+| 1-5 | tsc_hkl, tsc_dmin, tsc_disorder, tsc_rifit, tsc_salted | pass | molecule + form-factor table; tsc_dmin's next step sets *Write labels* and carries table + CIF |
+| 6 | xcw | pass | table of the last λ step |
+| 7 | maps | pass | density coloured by ESP, selected in Display |
+| 8 | esp_surface | pass | ESP surface |
+| 9 | hirshfeld_surface | pass | **d_norm** (red-white-blue, white at 0) + fingerprint |
+| 10 | nci | pass | **NCI surface** coloured by signed density (±colour_max) |
+| 11 | fukui | pass | f+ |
+| 12 | density_difference | pass | **the difference** (±0.003); example now DFT vs HF, 0.2 e moved |
+| 13 | deformation | pass | the chosen atom's map |
+| 14 | basins | pass | critical points (JSON first) + QTAIM and ELI-D tables |
+| 15 | fba | pass | critical points + QTAIM, ELI-D, NBO, bond indices, five-scheme charges, Laplacian profiles |
+| 16 | nbo | pass | NBO tabs |
+| 17 | charges | pass | **MBIS table** (arrows on demand) |
+| 18 | rgbi | pass | **bond index table** |
+| 19 | ibo | pass | IBO |
+| 20 | eqc | pass | **EQC terms table** |
+| 21 | interaction_energy | pass | **the epoxide crystal** (CIF the .job names) + **pair/lattice table** |
+| 22 | properties | pass | **atomic dipole table** |
+| 23 | polarizability | pass | **tensor table** |
+| 24 | convert_wfn | pass | molecule (nothing else to show) |
+| 25 | tsc_tools | pass | **its own CIF** + table |
+| 26 | cube_tools | pass | **fractal plot** |
+| 27 | OCC panel | pass | quick look and DFT + maps both run **with the stale OCC_DATA_PATH**; density coloured by ESP |
+
+**Totals: 27 pass, 0 partial, 0 fail.** Tours *first* (13 steps; "Running" is skipped for a sub-second job), *viewer*
+(6) and *occ* (5) complete; every anchor found and on screen, no bubble over its target; the tour's own maps job
+now finishes and Display has the new density selected (M7). First-time mistakes: missing .hkl (Run off, slot says
+so), wrong file on a slot (slot message only: no banner, not listed under Inputs, view does not try to read it), NBO
+with a .wfn (refused with the reason), cancel while running ("Running… 0:02", then step 3 "Cancelled", no "failed"),
+same example twice (one table per file, replaced), second task while one runs ("Queued: 1 job ahead.").
+
+What changed (code): the main window uses the panel's host API (job states from the queue, `display_plan` instead
+of its own guessing, `structureRequested`, `nextRequested` + `apply_carry`, no scrolling of the panel); every result
+kind with a view opens in Results (deduplicated per file), anything else opens as text; atomic dipole arrows in the 3D
+view (`SceneView.add_vectors`); hiding the selected object selects a shown one; Project tree and Results titles use the
+task's own words, earlier jobs fold away; "Run again with these settings…" in the tree and the Jobs tab opens the task
+with the job's files and settings (not run). Found by the driver and fixed: a text cube was held open while it was read,
+so a rerun right after opening a task failed on Windows ("remove: … being used by another process") — it is now read
+in one go; a long result name widened the bottom dock and squeezed the Project tree to 80 px, pushing *What next?* out
+of view.
+
+Still open (none blocks a task): form-factor tables list hashed ids, not labels (old minor 9); Project tree rows of
+finished jobs are still elided when the dock is narrow; the OCC panel after the occ tour's Help dock is cut on the left
+(old minor); step 3's "This will produce" list stays open after a run, so on long output lists step 4 starts low;
+the Log tab still shows citations at its end for tasks whose numbers are in tables now.
+
+## Before the wiring pass
+
 Branch `guided-app` at e2a4435, 2026-12-19, Windows 11, window 1400 x 900, light theme, throw-away settings scope
 (`NOSGUI_SETTINGS` in a temp folder; deleted afterwards). Driver: `tools/e2e_drive.py` (rerun with
 `uv run python tools/e2e_drive.py [--only id,...] [--out docs/e2e]`; `E2E_KEEP=1` keeps the example folders).
