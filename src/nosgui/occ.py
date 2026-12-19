@@ -411,7 +411,7 @@ MANAGED = {"threads", "input", "method", "basis", "charge", "multiplicity", "unr
            "ci_root", "td_roots", "td_root", "td_triplet", "td_relaxed", "td_functional"}
 COMPONENTS = [("nuclear.repulsion", "Nuclear repulsion"), ("electronic.kinetic", "Kinetic energy"),
               ("electronic.nuclear", "Electron–nucleus attraction"), ("electronic.2e", "Electron–electron repulsion"),
-              ("electronic.dft_xc", "Exchange–correlation (DFT)")]
+              ("electronic.dft_xc", "  of which exchange–correlation (DFT)")]  # inside the 2e term: rows add up without it
 UNITS = [("Hartree", 1.0, "{:.8f}"), ("kJ/mol", HARTREE_KJ, "{:.2f}"), ("eV", HARTREE_EV, "{:.4f}")]
 
 
