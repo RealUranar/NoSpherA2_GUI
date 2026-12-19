@@ -45,22 +45,56 @@ def build_argv(chosen, extra=""):
     return grid + head + mtc + split_args(extra) + shots + subs
 
 
-class FlagForm(QtWidgets.QTabWidget):
+class FlagForm(QtWidgets.QWidget):
+    """Every NoSpherA2 flag, one row each under its section heading; the search box filters rows and sections."""
     changed = QtCore.Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.rows = {}
-        pages = {}
+        self.rows, self.text, self.sections = {}, {}, {}
+        self.search = QtWidgets.QLineEdit(placeholderText="Search flags and descriptions, e.g. resolution, esp, hkl",
+                                          clearButtonEnabled=True)
+        self.search.setAccessibleName("Search options")
+        self.search.textChanged.connect(self.filter)
+        self.none = QtWidgets.QLabel("No option matches.", objectName="hintLabel", visible=False)
+        page = QtWidgets.QWidget()
+        col = QtWidgets.QVBoxLayout(page)
         for f in SCHEMA:
-            if f["section"] not in pages:
-                page = QtWidgets.QWidget()
-                pages[f["section"]] = QtWidgets.QFormLayout(page)
-                scroll = QtWidgets.QScrollArea(widgetResizable=True)
-                scroll.setWidget(page)
-                self.addTab(scroll, f["section"].split(". ", 1)[1][:24])
-                self.setTabToolTip(self.count() - 1, f["section"])
-            pages[f["section"]].addRow(*self._row(f))
+            if f["section"] not in self.sections:
+                head = QtWidgets.QLabel(f["section"].split(". ", 1)[1], objectName="groupHeading")
+                form = QtWidgets.QFormLayout()
+                form.setFieldGrowthPolicy(QtWidgets.QFormLayout.AllNonFixedFieldsGrow)
+                col.addSpacing(6)
+                col.addWidget(head)
+                col.addLayout(form)
+                self.sections[f["section"]] = (head, form, [])
+            head, form, flags = self.sections[f["section"]]
+            form.addRow(*self._row(f))
+            flags.append(f["flag"])
+            self.text[f["flag"]] = " ".join([f["flag"], *f["aliases"], f["desc"]]).lower()
+        col.addStretch(1)
+        scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        scroll.setWidget(page)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.search)
+        lay.addWidget(self.none)
+        lay.addWidget(scroll, 1)
+
+    def filter(self, text):
+        """Shows the rows whose flag, alias or description holds every word of text (ticked rows always). Returns the count."""
+        words, n = text.lower().split(), 0
+        for head, form, flags in self.sections.values():
+            shown = 0
+            for flag in flags:
+                ok = all(w in self.text[flag] for w in words) or self.rows[flag][0].isChecked()
+                form.setRowVisible(self.rows[flag][0], ok)
+                shown += ok
+            head.setVisible(bool(shown))
+            n += shown
+        self.none.setVisible(not n)
+        return n
 
     def _row(self, f):
         box = QtWidgets.QCheckBox(f["flag"] + (" (one-shot)" if f["one_shot"] else ""))
@@ -71,22 +105,25 @@ class FlagForm(QtWidgets.QTabWidget):
         box.toggled.connect(self.changed)
         edit = None
         right = QtWidgets.QWidget()
-        lay = QtWidgets.QHBoxLayout(right)
+        lay = QtWidgets.QVBoxLayout(right)
         lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(1)
         if f["nargs"] != "0":
+            line = QtWidgets.QHBoxLayout()
             edit = QtWidgets.QLineEdit(placeholderText=f["syntax"] or "values (see tooltip)")
             edit.setToolTip(tip + "\nSeparate repetitions of the flag with ';'.")
             edit.textEdited.connect(lambda t, b=box: b.setChecked(bool(t.strip())) or self.changed.emit())
-            edit.setMinimumWidth(160)
-            lay.addWidget(edit, 2)
+            line.addWidget(edit, 1)
             if FILE_ARG.search(f["syntax"]):
                 pick = QtWidgets.QToolButton(text="…")
+                pick.setAccessibleName(f"Choose a file for {f['flag']}")
                 pick.clicked.connect(lambda _=False, e=edit, b=box: self._pick(e, b))
-                lay.addWidget(pick)
+                line.addWidget(pick)
+            lay.addLayout(line)
         desc = re.sub(r"`|\[([^\]]*)\]\([^)]*\)", lambda m: m[1] or "", f["desc"])  # strip markdown
-        label = QtWidgets.QLabel(desc[:70] + ("…" if len(desc) > 70 else ""), toolTip=tip)
+        label = QtWidgets.QLabel(desc.split("\n")[0], toolTip=tip, wordWrap=True, objectName="hintLabel")
         label.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
-        lay.addWidget(label, 3)
+        lay.addWidget(label)
         self.rows[f["flag"]] = (box, edit)
         return box, right
 

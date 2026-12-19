@@ -1,0 +1,199 @@
+"""The main window's helpers: where the library is, example working copies, a call off the GUI thread, and the
+"Project" tree (structure, inputs, then one node per job with its outputs; a tick shows an output in the 3D view)."""
+import os, shutil, threading, time
+from pathlib import Path
+from PySide6 import QtCore, QtWidgets
+
+from nosgui import theme
+from nosgui.workflow import EXAMPLES
+
+REPO = Path(__file__).resolve().parents[2]
+DEV_LIB = REPO / ".nos-bin" / ("win/NoSpherA2.dll" if os.name == "nt" else "linux/libNoSpherA2.so")
+STRUCTURE_EXT = {".xyz", ".molden", ".input", ".fchk", ".fch", ".wfn", ".wfx", ".cif", ".gbw"}
+KIND_ICON = {"cube": "isosurface", "surface": "surface", "tsc": "tsc", "nbo": "table", "fingerprint": "chart",
+             "table": "table", "wavefunction": "wavefunction", "log": "file", "other": "file", "points": "analysis"}
+STATUS_ICON = {"queued": "queue", "running": "run", "done": "check", "failed": "error", "cancelled": "stop"}
+ROLE = QtCore.Qt.UserRole
+
+
+def find_library(saved=""):
+    """NOSGUI_LIB (a bundle's launcher) > the saved choice > the development build; None when none exists."""
+    for p in (os.environ.get("NOSGUI_LIB"), saved, DEV_LIB):
+        if p and Path(p).is_file():
+            return Path(p)
+    return None
+
+
+def job_env():
+    """OCC's data files for jobs: inherited when OCC_DATA_PATH is set, else the clone's share folder if there."""
+    share = REPO / ".nosphera2" / "occ" / "share"
+    return {} if "OCC_DATA_PATH" in os.environ or not share.is_dir() else {"OCC_DATA_PATH": share}
+
+
+def example_root(folder, data_dir):
+    """A writable copy of a bundled example under data_dir/examples, made on first use (NoSpherA2 writes next to
+    the wavefunction, and an installed package may be read-only). Returns the root that holds <folder>."""
+    root = Path(data_dir) / "examples"
+    if not (root / folder).is_dir():
+        shutil.copytree(EXAMPLES / folder, root / folder, copy_function=shutil.copyfile)  # copyfile: not the read-only bit
+    return root
+
+
+def duration(seconds):
+    m, s = divmod(int(seconds), 60)
+    return f"{m // 60} h {m % 60} min" if m >= 60 else f"{m} min {s:02d} s" if m else f"{s} s"
+
+
+class Call(QtCore.QObject):
+    """fn() in a thread; done(result, error) arrives on the GUI thread."""
+    done = QtCore.Signal(object, object)
+
+    def __init__(self, fn, on_done, parent):
+        super().__init__(parent)
+        self.done.connect(on_done, QtCore.Qt.QueuedConnection)
+        self.done.connect(self.deleteLater, QtCore.Qt.QueuedConnection)
+        threading.Thread(target=self._run, args=(fn,), daemon=True).start()
+
+    def _run(self, fn):
+        try:
+            r, e = fn(), None
+        except Exception as x:  # shown to the user as a banner
+            r, e = None, x
+        self.done.emit(r, e)
+
+
+class ProjectTree(QtWidgets.QTreeWidget):
+    """Items carry ROLE = ("output", output dict) | ("job", id) | ("file", path); ROLE + 1 = icon name."""
+    toggled = QtCore.Signal(dict, bool)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setHeaderHidden(True)
+        self.setColumnCount(2)
+        self.header().setStretchLastSection(False)
+        self.header().setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
+        self.header().setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeToContents)
+        self.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        self.setAccessibleName("Project")
+        self.structure = self._top("Structure", "molecule")
+        self.inputs = self._top("Inputs", "folder")
+        self.opened = None
+        self.jobs = {}
+        self.set_structure(None)
+        self.set_inputs({})
+        self.itemChanged.connect(self._changed)
+
+    def _top(self, text, icon):
+        it = QtWidgets.QTreeWidgetItem(self, [text])
+        self._icon(it, icon)
+        f = it.font(0)
+        f.setBold(True)
+        it.setFont(0, f)
+        it.setExpanded(True)
+        return it
+
+    def _icon(self, it, name):
+        it.setData(0, ROLE + 1, name)
+        it.setIcon(0, theme.icon(name, "text_muted" if name in ("file", "folder") else None))
+
+    def retheme(self):
+        it = QtWidgets.QTreeWidgetItemIterator(self)
+        while it.value():
+            if name := it.value().data(0, ROLE + 1):
+                self._icon(it.value(), name)
+            it += 1
+
+    @staticmethod
+    def _hint(parent, text):
+        parent.takeChildren()
+        it = QtWidgets.QTreeWidgetItem(parent, [text])
+        it.setForeground(0, QtWidgets.QApplication.palette().placeholderText())
+        it.setFlags(QtCore.Qt.ItemIsEnabled)
+
+    def set_structure(self, path, atoms=0):
+        if path is None:
+            return self._hint(self.structure, "None yet: open a file or pick a task")
+        self.structure.takeChildren()
+        it = QtWidgets.QTreeWidgetItem(self.structure, [Path(path).name, f"{atoms} atom{'s' * (atoms != 1)}"])
+        it.setToolTip(0, str(path))
+        it.setData(0, ROLE, ("file", str(path)))
+        self._icon(it, "molecule")
+
+    def set_inputs(self, labelled):
+        """labelled: {label: path}, empty paths left out."""
+        files = {k: v for k, v in labelled.items() if v}
+        if not files:
+            return self._hint(self.inputs, "Files you give a task appear here")
+        self.inputs.takeChildren()
+        for label, p in files.items():
+            it = QtWidgets.QTreeWidgetItem(self.inputs, [Path(p).name])
+            it.setToolTip(0, f"{label}\n{p}")
+            it.setData(0, ROLE, ("file", str(p)))
+            self._icon(it, "file")
+
+    def update_job(self, j):
+        it = self.jobs.get(j["id"])
+        if it is None:
+            it = self.jobs[j["id"]] = QtWidgets.QTreeWidgetItem(self, [j["title"] or "Job"])
+            it.setData(0, ROLE, ("job", j["id"]))
+            f = it.font(0)
+            f.setBold(True)
+            it.setFont(0, f)
+        started = j.get("started")
+        it.setText(1, time.strftime("%H:%M", time.localtime(started)) if started else j["status"])
+        it.setToolTip(0, f"{j['title']}: {j['status']}")
+        self._icon(it, STATUS_ICON.get(j["status"], "queue"))
+        return it
+
+    def set_outputs(self, j, outputs, displayable):
+        it = self.update_job(j)
+        it.takeChildren()
+        self.blockSignals(True)
+        for o in outputs:
+            self._output(it, o, displayable(o))
+        self.blockSignals(False)
+        it.setExpanded(True)
+        if not outputs:
+            self._hint(it, "No new files")
+
+    def add_opened(self, o, can_show):
+        if self.opened is None:
+            self.opened = self._top("Opened files", "open")
+        self.blockSignals(True)
+        it = self._output(self.opened, o, can_show)
+        self.blockSignals(False)
+        return it
+
+    def _output(self, parent, o, can_show):
+        name = Path(o["path"]).name
+        it = QtWidgets.QTreeWidgetItem(parent, [name if o["kind"] in ("log", "other") else o["label"]])
+        it.setToolTip(0, f"{o['label']}\n{o['path']}")
+        it.setData(0, ROLE, ("output", o))
+        self._icon(it, KIND_ICON.get(o["kind"], "file"))
+        if can_show:
+            it.setFlags(it.flags() | QtCore.Qt.ItemIsUserCheckable)
+            it.setCheckState(0, QtCore.Qt.Unchecked)
+        return it
+
+    def items_for(self, path):
+        it, out = QtWidgets.QTreeWidgetItemIterator(self), []
+        while it.value():
+            d = it.value().data(0, ROLE)
+            if d and d[0] == "output" and str(d[1]["path"]) == str(path):
+                out.append(it.value())
+            it += 1
+        return out
+
+    def set_checked(self, path, on):
+        self.blockSignals(True)
+        for it in self.items_for(path):
+            if it.flags() & QtCore.Qt.ItemIsUserCheckable:
+                it.setCheckState(0, QtCore.Qt.Checked if on else QtCore.Qt.Unchecked)
+        self.blockSignals(False)
+
+    def _changed(self, it, col):
+        d = it.data(0, ROLE)
+        if col == 0 and d and d[0] == "output" and it.flags() & QtCore.Qt.ItemIsUserCheckable:
+            on = it.checkState(0) == QtCore.Qt.Checked
+            self.set_checked(d[1]["path"], on)  # the same file under another node follows
+            self.toggled.emit(d[1], on)
