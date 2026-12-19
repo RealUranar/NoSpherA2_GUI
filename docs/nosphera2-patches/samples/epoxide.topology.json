@@ -3,6 +3,7 @@
 	"version": 1,
 	"source": "epoxide.gbw",
 	"units": "bohr, atomic units",
+	"label_base": 1,
 	"atoms": [
 		{
 			"index": 0,

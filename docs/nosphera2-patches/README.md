@@ -210,3 +210,13 @@ Fields are at full precision (shortest round-trip doubles).
 - `-partition` prints its table to stdout, not the `-out` log (documented, not changed). `-write_ri_coefs` ends the run.
 - Ni(CO)4 `-fba` fails after 19 s (Boys localisation not converged).
 - `-nbo` sub-option errors name `-nbo` (parser-fixes note).
+
+## Update, 19 Dec, after this README was written
+
+`results-json` now has six commits (three more: ef6ff81, 5147dcc, 016a214) and the patch folder holds 0001-0006.
+
+- Both JSON files carry `"label_base"` (topology 1, basins 0) next to `"units"`, so the label difference noted above is explicit. `version` stays 1: only a key was added.
+- A failed JSON write now only warns in the log (`could not write <file>: <reason>`); the run keeps its exit status. Test: `ResultsJson.AnUnwritableJsonWarnsAndTheRunFinishes`.
+- The parallel-test concern above does not hold: the three tests that write `nh3li.basins.json` already share one resource lock (checked with `ctest --show-only=json-v1`).
+- Reported by the agent: the basin/topology selection at `-j 8`, three runs in a row, 63 passed, 0 failed, 3 skipped (no GPU) of 66 each time. The full NoSpherA2 suite was not rerun.
+- Apply with `git am --keep-cr` (three CRLF golden files are patched).

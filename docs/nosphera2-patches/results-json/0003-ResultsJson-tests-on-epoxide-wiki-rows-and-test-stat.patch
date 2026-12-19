@@ -1,7 +1,7 @@
 From 55d143dc04b4bec036e1a71d887cd451159365ec Mon Sep 17 00:00:00 2001
 From: Lukas Seifert <lukas.manuel.seifert@rwth-aachen.de>
 Date: Sat, 19 Dec 2026 06:44:15 +0100
-Subject: [PATCH 3/3] ResultsJson tests on epoxide, wiki rows and test status
+Subject: [PATCH 3/6] ResultsJson tests on epoxide, wiki rows and test status
  for the JSON files
 
 The topology JSON closes Poincare-Hopf with 7 nuclear attractors, the basins JSON matches the log's

@@ -1,0 +1,87 @@
+From 5147dcc35b2bdbcd167f8468e910b140dac3027f Mon Sep 17 00:00:00 2001
+From: Lukas Seifert <lukas.manuel.seifert@rwth-aachen.de>
+Date: Sat, 19 Dec 2026 09:38:50 +0100
+Subject: [PATCH 5/6] Topology and basins JSON say which index their atom
+ labels count from
+
+topology.json labels atoms as the topology log does (O1, 1-based), basins.json as the basin log does (O0,
+0-based); the logs stay as they are. Both files now carry "label_base" (1 or 0) next to "units", and the
+ResultsJson tests check every atom label against element + index + label_base. The change only adds a
+key, so a reader written against the earlier samples still works and "version" stays 1.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Src/core/analysis/eli_analysis.cpp | 2 +-
+ Src/core/analysis/topology.cpp     | 2 +-
+ docs/wiki/Command-Reference.md     | 6 +++---
+ tests/src/ResultsJsonTests.cpp     | 4 ++++
+ 4 files changed, 9 insertions(+), 5 deletions(-)
+
+diff --git a/Src/core/analysis/eli_analysis.cpp b/Src/core/analysis/eli_analysis.cpp
+index 5f2f792..4f9d73a 100644
+--- a/Src/core/analysis/eli_analysis.cpp
++++ b/Src/core/analysis/eli_analysis.cpp
+@@ -689,7 +689,7 @@ void ELI_analysis(const WFN &wavy, options &opt) {
+ 		}
+ 	};
+ 	const bool fill_cores = !ecp_atoms.empty();
+-	nlohmann::ordered_json bj{ { "format", "nosphera2.basins" }, { "version", 1 }, { "source", opt.wfn.generic_string() }, { "units", "bohr, electrons, atomic units" },
++	nlohmann::ordered_json bj{ { "format", "nosphera2.basins" }, { "version", 1 }, { "source", opt.wfn.generic_string() }, { "units", "bohr, electrons, atomic units" }, { "label_base", 0 },
+ 		{ "settings", { { "resolution_angstrom", grid_spacing }, { "radius_angstrom", radius }, { "accuracy", opt.accuracy }, { "basin_grid", opt.basin_grid },
+ 			{ "qtaim_basins", stream_qtaim ? "analytic" : "cube" }, { "eli_basins", stream_eli ? "analytic" : "cube" }, { "density", fld ? "fitted" : "orbitals" },
+ 			{ "qtaim_only", opt.qtaim_only }, { "eli_only", opt.eli_only }, { "ecp_core_fill", fill_cores } } }, { "atoms", nlohmann::ordered_json::array() } };
+diff --git a/Src/core/analysis/topology.cpp b/Src/core/analysis/topology.cpp
+index 0371628..0a77000 100644
+--- a/Src/core/analysis/topology.cpp
++++ b/Src/core/analysis/topology.cpp
+@@ -454,7 +454,7 @@ namespace topology
+ 	std::string write_topology_json(const result& r, const std::vector<nucleus>& nuclei, const std::filesystem::path& source, const std::filesystem::path& json)
+ 	{
+ 		using nlohmann::ordered_json;
+-		ordered_json j{ { "format", "nosphera2.topology" }, { "version", 1 }, { "source", source.generic_string() }, { "units", "bohr, atomic units" },
++		ordered_json j{ { "format", "nosphera2.topology" }, { "version", 1 }, { "source", source.generic_string() }, { "units", "bohr, atomic units" }, { "label_base", 1 },
+ 			{ "atoms", ordered_json::array() }, { "critical_points", ordered_json::array() } };
+ 		for (int a = 0; a < (int)nuclei.size(); a++)
+ 			j["atoms"].push_back({ { "index", a }, { "element", constants::atnr2letter(nuclei[a].Z) }, { "label", std::string(constants::atnr2letter(nuclei[a].Z)) + std::to_string(a + 1) },
+diff --git a/docs/wiki/Command-Reference.md b/docs/wiki/Command-Reference.md
+index 77b5f98..899e848 100644
+--- a/docs/wiki/Command-Reference.md
++++ b/docs/wiki/Command-Reference.md
+@@ -291,9 +291,9 @@ delocalisation indices (LI/DI).
+ 
+ | Flag | Arguments | Default | Meaning |
+ | --- | --- | --- | --- |
+-| `-topology [wfn]` | 0-1 | | `<wfn>` or `-wfn`. Every critical point of rho — nuclear, bond, ring, cage — with the Poincare-Hopf check. Console output, and `<stem>.topology.json` beside the wavefunction (atoms, every point with signature, position in bohr, rho, Laplacian, Hessian eigenvalues, ellipticity, nearest atom; for a bond point its two nearest nuclei as `nearest_atoms`, since `-topology` traces no bond paths; the Poincare-Hopf counts). One-shot. |
+-| `-eli_analysis [wfn] [<resolution> <radius>]` | 0-3 | `0.05` / `3.0` | QTAIM + ELI-D basins of `<wfn>` or `-wfn`, populations, LI/DI. Without `<wfn>` a number that names no file is the resolution. Sets `-resolution` and `-radius`, overwriting ones written before it. Also writes `<stem>.basins.json` beside the wavefunction: the settings, atoms, critical points (with the traced bond path's atoms), the QTAIM basins with LI and the DI pairs above 0.01, the ELI-D basins with type and atoms, the `-eli_contributions` columns and the spin-resolved basins when they are computed, at full precision. |
+-| `-qtaim [wfn] [<resolution> <radius>]` | 0-3 | `0.05` / `3.0` | `-eli_analysis` without the ELI-D basins: critical points, QTAIM basins, LI/DI; `<stem>.qtaim_log` and `<stem>.basins.json` without the `eli` block. |
++| `-topology [wfn]` | 0-1 | | `<wfn>` or `-wfn`. Every critical point of rho — nuclear, bond, ring, cage — with the Poincare-Hopf check. Console output, and `<stem>.topology.json` beside the wavefunction (atoms labelled as the log does, element + 1-based index, `"label_base": 1`; every point with signature, position in bohr, rho, Laplacian, Hessian eigenvalues, ellipticity, nearest atom; for a bond point its two nearest nuclei as `nearest_atoms`, since `-topology` traces no bond paths; the Poincare-Hopf counts). One-shot. |
++| `-eli_analysis [wfn] [<resolution> <radius>]` | 0-3 | `0.05` / `3.0` | QTAIM + ELI-D basins of `<wfn>` or `-wfn`, populations, LI/DI. Without `<wfn>` a number that names no file is the resolution. Sets `-resolution` and `-radius`, overwriting ones written before it. Also writes `<stem>.basins.json` beside the wavefunction: the settings, atoms (labelled as the basin log does, element + 0-based index, `"label_base": 0`; `index` is 0-based in both files), critical points (with the traced bond path's atoms), the QTAIM basins with LI and the DI pairs above 0.01, the ELI-D basins with type and atoms, the `-eli_contributions` columns and the spin-resolved basins when they are computed, at full precision. |
++| `-qtaim [wfn] [<resolution> <radius>]` | 0-3 | `0.05` / `3.0` | `-eli_analysis` without the ELI-D basins: critical points, QTAIM basins, LI/DI; `<stem>.qtaim_log` and `<stem>.basins.json` without the `eli` block. A JSON that cannot be written (read-only folder, full disk) is reported as `could not write <file>: <reason>` and the run finishes as it would have. |
+ | `-eli_contributions` | 0 | off (on in `-fba`) | With `-eli_analysis`, always in `-fba`: split every ELI-D basin population into its contributors, as a table with one column each for QTAIM atoms (Raub-Jansen: each ELI-D integration point goes to the QTAIM basin it lies in), Pipek-Mezey IBOs, Boys IBOs and NLMOs. For a single determinant an orbital's share is n_i ∫_Ω \|φ_i\|², so each column sums to the basin population. The orbital columns need a closed-shell wavefunction with occupations 0/2 (an open shell prints QTAIM only); the IBO columns need ORCA phases and MINAO for every element, the NLMO column a spherical basis on every atom. A skipped column says why. All columns number atoms from 0, as the QTAIM and ELI-D tables do; repeated LP/BD labels carry (1), (2), ... |
+ | `-eli_family [wfn] [points]` | 0-2 | | ELI-D alpha/beta/triplet and ELI-q of `<wfn>` or `-wfn` as point values; with `-wfn` the points file must not carry a wavefunction extension. Console output. One-shot. ELIA and ELI-q_s,2 need the 2-RDM: an ORCA CAS/CI `.gbw` with its `PrintWF det` output as `<stem>.out` beside it; see [Correlated wavefunctions](Correlated-Wavefunctions.md#6-what-is-exact-what-is-approximate-what-is-refused). |
+ | `-fba [wfn]` | 0-1 | | Full bonding analysis of `<wfn>` or `-wfn` in one run: RGBI, Laplacian along every bond, the QTAIM and ELI-D basins of `-eli_analysis`, and native NBO with NPA, E2 and NRT, plus the `-eli_contributions` table; `<stem>.basins.json` as `-eli_analysis` writes it. On natural-orbital input the DI is the Mueller one and E2 becomes E2(D) against the sibling `<base>.gbw`; the exact DI/λ needs an ORCA CAS/CI `PrintWF det` output as `<stem>.out` beside the `.gbw`. See [Correlated wavefunctions](Correlated-Wavefunctions.md). |
+diff --git a/tests/src/ResultsJsonTests.cpp b/tests/src/ResultsJsonTests.cpp
+index 4b074d6..c472ecf 100644
+--- a/tests/src/ResultsJsonTests.cpp
++++ b/tests/src/ResultsJsonTests.cpp
+@@ -68,6 +68,8 @@ TEST(ResultsJson, TopologyJsonHasTheNucleiAndClosesPoincareHopf)
+ 	const json j = run.read("epoxide.topology.json");
+ 	EXPECT_EQ(j["format"], "nosphera2.topology");
+ 	ASSERT_EQ(j["atoms"].size(), 7u);
++	EXPECT_EQ(j["label_base"], 1);
++	for (const json& a : j["atoms"]) EXPECT_EQ(a["label"], a["element"].get<std::string>() + std::to_string(a["index"].get<int>() + 1));
+ 	int nuclear = 0;
+ 	for (const json& c : j["critical_points"]) {
+ 		if (c["signature"] == "(3,-1)") {
+@@ -97,6 +99,8 @@ TEST(ResultsJson, BasinsJsonCarriesTheNumbersOfTheLogTables)
+ 	EXPECT_NE(run.log.find("wrote epoxide.basins.json"), std::string::npos);
+ 	const json j = run.read("epoxide.basins.json");
+ 	EXPECT_EQ(j["format"], "nosphera2.basins");
++	EXPECT_EQ(j["label_base"], 0);
++	for (const json& a : j["atoms"]) EXPECT_EQ(a["label"], a["element"].get<std::string>() + std::to_string(a["index"].get<int>()));
+ 	const json& q = j["qtaim"]["basins"];
+ 	const auto rows = table_rows(run.log, "QTAIM Analysis (atomic quadrature grids):");
+ 	ASSERT_EQ(q.size(), rows.size());
+-- 
+2.49.0.windows.1
+

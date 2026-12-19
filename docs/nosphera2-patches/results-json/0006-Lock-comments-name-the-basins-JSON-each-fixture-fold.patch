@@ -1,0 +1,106 @@
+From 016a214b8fb22153a57ed79afefce7a5e1181aba Mon Sep 17 00:00:00 2001
+From: Lukas Seifert <lukas.manuel.seifert@rwth-aachen.de>
+Date: Sat, 19 Dec 2026 09:39:13 +0100
+Subject: [PATCH 6/6] Lock comments name the basins JSON each fixture folder
+ receives; test status
+
+The toml tests that write <stem>.basins.json into a fixture folder (ELI_NH3Li, ELI_NH3Li_RI and
+QTAIM_NH3Li into tests/RGBI_groups, the ELI_heavy and both epoxide folders) already share that
+folder's RESOURCE_LOCK, so ctest -j serialises them; the comments now say so. Three runs in a row of
+the basin/topology selection at -j 8: 63 passed, 0 failed, 3 skipped of 66 each.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ AGENTS.md                               |  4 ++++
+ CLAUDE.md                               |  4 ++++
+ UNIT_TESTS_STATUS.md                    |  2 ++
+ tests/src/SetIntegrationTestLocks.cmake | 10 ++++++----
+ 4 files changed, 16 insertions(+), 4 deletions(-)
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5465619..a2abfe8 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -311,6 +311,10 @@ alternative is one flag away in each case.
+ 
+ ## Current Validation Notes
+ 
++As of 2026-12-19 (results JSON follow-ups, branch `results-json`), a JSON that cannot be written warns and the run finishes,
++and both JSON files carry `"label_base"`; `ResultsJson` has 3 tests. The basin/topology selection of `ctest -j 8` on a CPU-only
++`release-windows-tests` build reports **63 passed, 0 failed, 3 skipped** of 66 in three runs in a row. See `UNIT_TESTS_STATUS.md`.
++
+ As of 2026-12-19 (topology and basin JSON, branch `results-json`), `-topology` writes `<stem>.topology.json` and the basin
+ analysis (`-eli_analysis`, `-qtaim`, `-fba`) `<stem>.basins.json`, each with one log line `wrote <file>` that the seven basin goldens
+ now end with; `ResultsJson` (2) is new. The topology/ELI/QTAIM/NBO selection of `ctest` on a CPU-only `release-windows-tests`
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0936c84..ddfab70 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -253,6 +253,10 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
+ 
+ ## Current Validation Notes
+ 
++As of 2026-12-19 (results JSON follow-ups, branch `results-json`), a JSON that cannot be written warns and the run finishes,
++and both JSON files carry `"label_base"`; `ResultsJson` has 3 tests. The basin/topology selection of `ctest -j 8` on a CPU-only
++`release-windows-tests` build reports **63 passed, 0 failed, 3 skipped** of 66 in three runs in a row. See `UNIT_TESTS_STATUS.md`.
++
+ As of 2026-12-19 (topology and basin JSON, branch `results-json`), `-topology` writes `<stem>.topology.json` and the basin
+ analysis (`-eli_analysis`, `-qtaim`, `-fba`) `<stem>.basins.json`, each with one log line `wrote <file>` that the seven basin goldens
+ now end with; `ResultsJson` (2) is new. The topology/ELI/QTAIM/NBO selection of `ctest` on a CPU-only `release-windows-tests`
+diff --git a/UNIT_TESTS_STATUS.md b/UNIT_TESTS_STATUS.md
+index b38208e..69b90ca 100644
+--- a/UNIT_TESTS_STATUS.md
++++ b/UNIT_TESTS_STATUS.md
+@@ -1,5 +1,7 @@
+ # Unit Test Status
+ 
++**2026-12-19 results JSON follow-ups (`ResultsJson.AnUnwritableJsonWarnsAndTheRunFinishes` new, the two other `ResultsJson` tests extended, branch `results-json`):** a JSON that cannot be written logs `could not write <file>: <reason>` and the run keeps its exit status (the test blocks `epoxide.topology.json` and `epoxide.basins.json` with a directory of that name, for `-topology` and `-qtaim`); both files carry `"label_base"` (topology 1, basins 0) and the tests check every atom label against element + index + label_base. Parallel runs: every toml test that writes a `<stem>.basins.json` into a fixture folder already shares that folder's `RESOURCE_LOCK` (`ELI_NH3Li`, `ELI_NH3Li_RI`, `QTAIM_NH3Li` write `tests/RGBI_groups/nh3li.basins.json` under `integration_RGBI_groups`; the ELI_heavy, epoxide_gbw and epoxide_gbw_orca7 writers under their folder's lock, confirmed with `ctest --show-only=json-v1`), the `ResultsJson` tests run on a private copy and the `BondwiseCoverageEliTests` that call `ELI_analysis` directly write into their scratch folder, so only the comments of `SetIntegrationTestLocks.cmake` changed. `ctest --preset release-windows-tests -R "ELI|QTAIM|Qtaim|Topology|Delocalization|ResultsJson|StreamingBasin|BetaSphere" -j 8` on a CPU-only build (clang-cl), three runs in a row: **63 passed, 0 failed, 3 skipped** (the `BasinGpu` tests, no device) of 66 each time; the full suite was not rerun.
++
+ **2026-12-19 machine-readable topology and basin results (`ResultsJson.TopologyJsonHasTheNucleiAndClosesPoincareHopf`, `ResultsJson.BasinsJsonCarriesTheNumbersOfTheLogTables`, branch `results-json`):** `-topology` writes `<stem>.topology.json` and `-eli_analysis` / `-qtaim` / `-fba` write `<stem>.basins.json` (nlohmann `ordered_json` as `-SALTED_distance` does, shortest round-trip doubles), each announced by one log line `wrote <file>`; that line is the only change to the seven basin goldens (`nh3li_eli`, `nh3li_eli_ri`, `nh3li_qtaim`, `hgh2_ecp_eli`, `uh6_eli`, `eli_contributions`, `eli_contributions_orca7`), appended at their end. The tests run epoxide.gbw in-process in a scratch folder: the topology JSON has 7 nuclear attractors and a closed Poincare-Hopf sum, every nuclear point within 5e-5 bohr of its C/O nucleus and 0.1 bohr of its H (the Gaussian density's maxima sit off the nuclei: 1.5e-5 bohr at C and O, up to 0.066 at H, so the 1e-6 first asked for does not hold); the basins JSON matches every QTAIM row of the log to its printed digits, its electrons plus the outside sum to 24 within 5e-3, and it has as many ELI-D basins as the table. `ctest --preset release-windows-tests -j 8 -R "ELI|QTAIM|Qtaim|Topology|Delocalization|Nbo|ResultsJson|StreamingBasin|BetaSphere|Bondwise"` on a CPU-only build (clang-cl): **159 passed, 0 failed, 6 skipped** of 165; the full suite was not rerun.
+ 
+ **2026-12-09 Grown models: no zero weights (`cell::choose_kept_operations`, `CellMathIoTests.GrownI4barChainGivesNoImageZeroWeight`, `CellMathIoTests.NoValidKeptSetThrows`):** the D.L search of 2026-10-17 returned the best-ranked kept set of the first stage that had one and left `set_sym_fact_from_position_counts` to solve its weights, which could give a model atom weight 0 (the I-4 chain C1, 2z, -4 kept {1, -4^3, I, I.-4^3} with weights 1, 1, 0). It now ranks the kept sets as before (stages: every applied operation deleted, the closed ones, none; within a stage fewest k-point classes, most inversion partners, fewest operations) and keeps the first whose weights count every position once to 1e-8 with every |weight| > 1e-6, a C++ copy of `reference_weights` in the symmetry-weights notebook (where the first-ranked set already passes, the result is unchanged). The weight solve is `cell::position_count_weights`, shared with `set_sym_fact_from_position_counts`. Keeping every operation is the last candidate, which always passes (weights 1/(|stabiliser| |family|)); if it fails anyway the search throws `std::runtime_error` "A valid crystallographic model of the unit cell cannot be produced from the given species. Please check that symmetry operations are applied correctly." The I-4 chain now keeps {1, 2z, I, I.2z} with weights 1/2, 1/2, 1; `NoValidKeptSetThrows` gives a P-1 atom a wrong multiplicity so that no kept set reaches its positions. `ctest --test-dir build/cl-cpu-tests -j 8` (CPU-only `release-windows-tests` configured with MSVC 14.52 `cl`, `CMAKE_GENERATOR=Ninja`, and `ws2_32.lib ntdll.lib userenv.lib` added to the link flags because featomic's cargo probe reported no system libraries under `cl`): **1553 passed, 0 failed, 25 skipped** (2 disabled) of 1580, 245 s.
+diff --git a/tests/src/SetIntegrationTestLocks.cmake b/tests/src/SetIntegrationTestLocks.cmake
+index 5063e5d..4c166b0 100644
+--- a/tests/src/SetIntegrationTestLocks.cmake
++++ b/tests/src/SetIntegrationTestLocks.cmake
+@@ -67,7 +67,8 @@ set_tests_properties(
+         RESOURCE_LOCK integration_ECP_HgI2
+ )
+ 
+-# Tests using tests/RGBI_groups (RGBI_NH3Li/RGBI_NH3Li_ANO read nh3li.gbw from there too)
++# Tests using tests/RGBI_groups (RGBI_NH3Li/RGBI_NH3Li_ANO read nh3li.gbw from there too; ELI_NH3Li, ELI_NH3Li_RI and
++# QTAIM_NH3Li all write nh3li.basins.json beside it)
+ set_tests_properties(
+     TomlIntegrationTests.RGBI_Groups_NH3BH3_sym
+     TomlIntegrationTests.RGBI_Groups_NH3BH3_sym_ANO
+@@ -81,7 +82,7 @@ set_tests_properties(
+         RESOURCE_LOCK integration_RGBI_groups
+ )
+ 
+-# Tests using tests/ELI_heavy
++# Tests using tests/ELI_heavy: both write NoSpherA2.log there (and each its own <stem>.basins.json)
+ set_tests_properties(
+     TomlIntegrationTests.ELI_HgH2_ECP
+     TomlIntegrationTests.ELI_UH6
+@@ -156,7 +157,8 @@ set_tests_properties(
+ 
+ # Tests using tests/epoxide_gbw: all of them write NoSpherA2.log there, the SF_* ones
+ # the same experimental.tsc, the cube_* ones the same epoxide_rho.cube; the label converter
+-# tests read the fixture.tsc that tscb_to_tsc rewrites
++# tests read the fixture.tsc that tscb_to_tsc rewrites; ELI_contributions_epoxide writes epoxide.basins.json
++# there, which the ResultsJson tests do not touch (they run on a private copy of epoxide.gbw)
+ set_tests_properties(
+     TomlIntegrationTests.RiFit
+     TomlIntegrationTests.RiFitMultipoles
+@@ -183,7 +185,7 @@ set_tests_properties(
+         RESOURCE_LOCK integration_epoxide_gbw
+ )
+ 
+-# The same tests on the ORCA 7 files in tests/epoxide_gbw_orca7, with their own shared NoSpherA2.log and cubes
++# The same tests on the ORCA 7 files in tests/epoxide_gbw_orca7, with their own shared NoSpherA2.log, cubes and epoxide.basins.json
+ set_tests_properties(
+     TomlIntegrationTests.RiFit_orca7
+     TomlIntegrationTests.RiFitMultipoles_orca7
+-- 
+2.49.0.windows.1
+

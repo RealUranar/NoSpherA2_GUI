@@ -1,0 +1,143 @@
+From ef6ff81d126d0b3353314b7e6390a2d30ef4737e Mon Sep 17 00:00:00 2001
+From: Lukas Seifert <lukas.manuel.seifert@rwth-aachen.de>
+Date: Sat, 19 Dec 2026 09:38:28 +0100
+Subject: [PATCH 4/6] A JSON that cannot be written warns instead of stopping
+ the run
+
+The topology and basins JSON are extras beside the log tables. A write that fails (read-only folder, full
+disk, a directory of that name) now logs "could not write <file>: <reason>" and the run finishes with its
+normal exit status, instead of err_checkf ending it after the analysis was done. Both writers go through
+topology::write_results_json, which checks the stream after close so a full disk is caught too.
+ResultsJson.AnUnwritableJsonWarnsAndTheRunFinishes blocks both names with a directory.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Src/core/analysis/eli_analysis.cpp |  7 +++----
+ Src/core/analysis/topology.cpp     | 24 ++++++++++++++++++------
+ Src/core/analysis/topology.h       |  6 ++++--
+ tests/src/ResultsJsonTests.cpp     | 15 ++++++++++++++-
+ 4 files changed, 39 insertions(+), 13 deletions(-)
+
+diff --git a/Src/core/analysis/eli_analysis.cpp b/Src/core/analysis/eli_analysis.cpp
+index 7061519..5f2f792 100644
+--- a/Src/core/analysis/eli_analysis.cpp
++++ b/Src/core/analysis/eli_analysis.cpp
+@@ -698,10 +698,9 @@ void ELI_analysis(const WFN &wavy, options &opt) {
+ 			{ "xyz", l_w.get_atom_pos(a) } });
+ 	const auto write_json = [&bj, &opt]() {
+ 		const std::filesystem::path p = opt.wfn.parent_path() / (opt.wfn.stem().string() + ".basins.json");
+-		std::ofstream f(p);
+-		err_checkf(f.good(), "Could not write " + p.string(), std::cout);
+-		f << bj.dump(1, '\t') << "\n";
+-		std::cout << "wrote " << p.generic_string() << std::endl;
++		//the JSON is an extra beside the log tables: a failed write warns and the run goes on
++		const std::string why = topology::write_results_json(p, bj.dump(1, '\t') + "\n");
++		std::cout << (why.empty() ? "wrote " + p.generic_string() : "could not write " + p.generic_string() + ": " + why) << std::endl;
+ 	};
+ 	if (fill_cores) {
+ 		std::cout << "ECP cores of " << ecp_atoms.size() << " atoms filled with Thakkar densities: " << std::fixed << std::setprecision(1) << ecp_electrons << " electrons added for the QTAIM basins" << std::endl;
+diff --git a/Src/core/analysis/topology.cpp b/Src/core/analysis/topology.cpp
+index 55bf42c..0371628 100644
+--- a/Src/core/analysis/topology.cpp
++++ b/Src/core/analysis/topology.cpp
+@@ -3,6 +3,8 @@
+ #include "constants.h"
+ #include "citations.h"
+ #include <nlohmann/json.hpp>
++#include <cerrno>
++#include <system_error>
+ #include <fstream>
+ #include <iomanip>
+ #include <iostream>
+@@ -432,12 +434,24 @@ namespace topology
+ 		const result r = analyze_topology(wavy, n, opt);
+ 		report_topology(r, n, log, opt);
+ 		const std::filesystem::path json = wfn_path.parent_path() / (wfn_path.stem().string() + ".topology.json");
+-		write_topology_json(r, n, wfn_path, json);
+-		log << "wrote " << json.generic_string() << std::endl;
++		//the JSON is an extra beside the log tables: a failed write warns and the run keeps its exit status
++		const std::string why = write_topology_json(r, n, wfn_path, json);
++		log << (why.empty() ? "wrote " + json.generic_string() : "could not write " + json.generic_string() + ": " + why) << std::endl;
+ 		return r.complete;
+ 	}
+ 
+-	void write_topology_json(const result& r, const std::vector<nucleus>& nuclei, const std::filesystem::path& source, const std::filesystem::path& json)
++	std::string write_results_json(const std::filesystem::path& file, const std::string& text)
++	{
++		errno = 0;
++		std::ofstream f(file);
++		if (f) f << text;
++		if (f) f.close(); //close flushes, so a full disk shows here
++		if (f) return "";
++		if (std::filesystem::is_directory(file)) return "a directory of that name exists";
++		return errno ? std::generic_category().message(errno) : "the stream failed";
++	}
++
++	std::string write_topology_json(const result& r, const std::vector<nucleus>& nuclei, const std::filesystem::path& source, const std::filesystem::path& json)
+ 	{
+ 		using nlohmann::ordered_json;
+ 		ordered_json j{ { "format", "nosphera2.topology" }, { "version", 1 }, { "source", source.generic_string() }, { "units", "bohr, atomic units" },
+@@ -468,8 +482,6 @@ namespace topology
+ 		j["poincare_hopf"] = { { "n_attractor", r.n_attractor }, { "n_nna", r.n_nna }, { "n_bond", r.n_bond }, { "n_ring", r.n_ring }, { "n_cage", r.n_cage },
+ 			{ "n_degenerate", r.n_degenerate }, { "sum", r.sum }, { "expected", r.target }, { "satisfied", r.balanced }, { "graph_consistent", r.graph_consistent },
+ 			{ "complete", r.complete }, { "diagnosis", r.diagnosis } };
+-		std::ofstream f(json);
+-		err_checkf(f.good(), "Could not write " + json.string(), std::cout);
+-		f << j.dump(1, '\t') << "\n";
++		return write_results_json(json, j.dump(1, '\t') + "\n");
+ 	}
+ }
+diff --git a/Src/core/analysis/topology.h b/Src/core/analysis/topology.h
+index c0830c6..ce2522d 100644
+--- a/Src/core/analysis/topology.h
++++ b/Src/core/analysis/topology.h
+@@ -450,8 +450,10 @@ namespace topology
+ 	}
+ 
+ 	void report_topology(const result& r, const std::vector<nucleus>& nuclei, std::ostream& log, const options& opt = {});
+-	//<stem>.topology.json: atoms, points and the Poincare-Hopf counts, all in bohr and a.u.
+-	void write_topology_json(const result& r, const std::vector<nucleus>& nuclei, const std::filesystem::path& source, const std::filesystem::path& json);
++	//writes text to file; "" on success, else why not (read-only folder, disk full, a directory of that name)
++	std::string write_results_json(const std::filesystem::path& file, const std::string& text);
++	//<stem>.topology.json: atoms, points and the Poincare-Hopf counts, all in bohr and a.u.; the write_results_json reason or ""
++	std::string write_topology_json(const result& r, const std::vector<nucleus>& nuclei, const std::filesystem::path& source, const std::filesystem::path& json);
+ 	//-topology <wfn>: true when the critical point set is complete, so the caller can exit non-zero
+ 	bool report(const std::filesystem::path& wfn_path, std::ostream& log);
+ }
+diff --git a/tests/src/ResultsJsonTests.cpp b/tests/src/ResultsJsonTests.cpp
+index b405a15..4b074d6 100644
+--- a/tests/src/ResultsJsonTests.cpp
++++ b/tests/src/ResultsJsonTests.cpp
+@@ -17,11 +17,13 @@ namespace {
+ 		fs::path dir, previous;
+ 		std::string log;
+ 		int rc = -1;
+-		explicit epoxide_run(const std::vector<std::string>& flags)
++		//blocked: a directory created under that name first, so the JSON cannot be written there
++		explicit epoxide_run(const std::vector<std::string>& flags, const char* blocked = nullptr)
+ 			: dir(fs::temp_directory_path() / ("nos_results_json_" + std::to_string(std::chrono::high_resolution_clock::now().time_since_epoch().count()))),
+ 			  previous(fs::current_path())
+ 		{
+ 			fs::create_directories(dir);
++			if (blocked) fs::create_directory(dir / blocked);
+ 			fs::copy_file(nos_test_repo_root() / "tests" / "epoxide_gbw" / "epoxide.gbw", dir / "epoxide.gbw");
+ 			std::vector<std::string> args{ "NoSpherA2", "-no_date" };
+ 			args.insert(args.end(), flags.begin(), flags.end());
+@@ -124,3 +126,14 @@ TEST(ResultsJson, BasinsJsonCarriesTheNumbersOfTheLogTables)
+ 	for (const json& e : j["eli"]["basins"])
+ 		for (const json& a : e["atoms"]) EXPECT_GE(a.get<int>(), 0) << e["label"];
+ }
++
++TEST(ResultsJson, AnUnwritableJsonWarnsAndTheRunFinishes)
++{
++	const epoxide_run topo({ "-topology", "epoxide.gbw" }, "epoxide.topology.json");
++	EXPECT_EQ(topo.rc, 0) << topo.log;
++	EXPECT_NE(topo.log.find("could not write epoxide.topology.json: "), std::string::npos) << topo.log;
++	const epoxide_run qtaim({ "-qtaim", "epoxide.gbw" }, "epoxide.basins.json");
++	EXPECT_EQ(qtaim.rc, 0) << qtaim.log;
++	EXPECT_NE(qtaim.log.find("could not write epoxide.basins.json: "), std::string::npos) << qtaim.log;
++	EXPECT_NE(qtaim.log.find("QTAIM Analysis (atomic quadrature grids):"), std::string::npos);
++}
+-- 
+2.49.0.windows.1
+
