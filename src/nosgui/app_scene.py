@@ -148,7 +148,7 @@ class SceneGlue:
     # ---- cubes and surfaces off the GUI thread ---------------------------------------------------------------
     def _big(self, o):
         paths = [o["path"]] + ([o["colour_by"]] if o.get("colour_by") else [])
-        return sum(Path(p).stat().st_size for p in paths if Path(p).is_file() and str(p) not in self.scene._grids) > ASYNC_BYTES
+        return sum(Path(p).stat().st_size for p in paths if Path(p).is_file() and not self.scene.cached(p)) > ASYNC_BYTES
 
     def _load_async(self, o):
         """Read a big cube (and the cube that colours it) or surface in a thread, then show it."""

@@ -137,6 +137,12 @@ def load_grids(path):
     return c, g, fine
 
 
+def stamp(path):
+    """(path, mtime, size): a cube read under this key is the file's current content."""
+    st = Path(path).stat()
+    return str(path), st.st_mtime_ns, st.st_size
+
+
 def _same_frame(a, b):
     return a.dimensions == b.dimensions and np.allclose(a.points[[0, -1]], b.points[[0, -1]])
 
@@ -332,7 +338,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
 
     def _new(self, key, fit=None, **o):
         fit = not self.objs if fit is None else fit
-        self.remove(key)
+        self.remove(key, release=False)  # the new object's grids are still to be taken from the cache
         self.objs[key] = dict(visible=True, opacity=SURFACE_OPACITY, actors=set(), widget=None) | o
         self._draw(key)
         if fit:  # first thing in the scene: frame it, later additions keep the camera
@@ -340,21 +346,42 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.select(key)
 
     def _load(self, path):
-        p = str(path)
-        if p not in self._grids:
-            self._grids[p] = load_grids(path)
-        return self._grids[p]
+        """The grids of a cube file, read again whenever the file changed (NoSpherA2 rewrites fixed names)."""
+        k = stamp(path)
+        if k not in self._grids:
+            self._grids[k] = load_grids(path)
+        return self._grids[k]
 
     def preload(self, path):
         """Read and grid a cube file ahead of add_cube; safe to call from a worker thread (numpy and VTK data only)."""
         return self._load(path)
 
+    def cached(self, path):
+        return stamp(path) in self._grids
+
+    def stale(self, key):
+        """True when the file a cube object was drawn from has changed since."""
+        o = self.objs[key]
+        if o["kind"] != "cube" or o.get("stamp") is None:
+            return False
+        try:
+            return stamp(o["path"]) != o["stamp"] or bool(o["colour_by"]) and stamp(o["colour_by"]) != o["cb_stamp"]
+        except OSError:  # deleted meanwhile: keep what is drawn
+            return False
+
+    def _release(self):
+        """Forget grids no object shows: the objects hold their own, a removed cube's memory goes with it."""
+        used = {str(p) for o in self.objs.values() for p in (o.get("path"), o.get("colour_by")) if p}
+        for k in [k for k in self._grids if k[0] not in used]:
+            del self._grids[k]
+
     def add_cube(self, key, path, colour_by=None, iso=None):
         """Isosurfaces of a cube: a file path, or an already-read Cube (then `key` stands for the file name)."""
         if isinstance(path, Cube):
-            self._grids[key] = load_grids(path)
-            path = key
-        c, g, fine = self._load(path)
+            c, g, fine = load_grids(path)
+            path, st = key, None
+        else:
+            (c, g, fine), st = self._load(path), stamp(path)
         v = c.values
         fit = not self.objs
         if self.structure is None:
@@ -375,12 +402,13 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         if iso is None:
             iso = MAPPED_ISO if colour_by and kind == "rho" else iso0
         thr = 0.02 * max(abs(slim[0]), abs(slim[1])) if signed else slim[0]
-        self._new(key, fit, kind="cube", path=str(path), grid=g, fine=fine, preset=kind, title=title,
+        self._new(key, fit, kind="cube", path=str(path), stamp=st, grid=g, fine=fine, preset=kind, title=title,
                   iso=max(min(iso, 0.5 * float(a.max())), 10.0**LO), pm=bool(v.min() < 0) and kind != "nci",
                   colour_by=None, cb=None, slice=False, axis="z", normal=(0.0, 0.0, 1.0), origin=tuple(g.center),
                   contours=True, interval=None, slim=slim, slog=slog, signed=signed, box=self._data_box(fine, thr))
         if colour_by:
             self._edit(key, colour_by=str(colour_by))
+        self._release()
 
     @staticmethod
     def _data_box(g, thr):
@@ -405,11 +433,13 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         p["rgb"] = np.array([pv.Color(CP_COLOURS.get(k, "#ff00ff")).int_rgb for k in kinds], dtype=np.uint8).reshape(-1, 3)
         self._new(key, kind="points", mesh=p, kinds=list(kinds), labels=labels, opacity=1.0, nuclear=nuclear)
 
-    def remove(self, key):
+    def remove(self, key, release=True):
         o = self.objs.pop(key, None)
         if o is None:
             return
         self._clear(key, o)
+        if release:
+            self._release()
         if o["kind"] == "points":
             self._draw_structure()  # back to the chosen style
         if self.sel == key:
@@ -697,9 +727,10 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             return
         for g in (o["grid"], o["fine"]):
             g.point_data.pop("mapped", None)
-        o["cb"] = None
+        o["cb"] = o["cb_stamp"] = None
         if p:
             _, cg, cf = self._load(p)
+            o["cb_stamp"] = stamp(p)
             if _same_frame(o["grid"], cg):  # same grid (NoSpherA2 writes all cubes of a run on one): exact, no sampling
                 o["grid"]["mapped"], o["fine"]["mapped"], o["cb"] = cg["values"], cf["values"], "same"
             else:

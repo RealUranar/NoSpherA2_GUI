@@ -401,3 +401,30 @@ def test_project_tree_elides_in_the_middle_and_follows_its_width():
     assert t.textElideMode() == QtCore.Qt.ElideMiddle and title in it.toolTip(0)
     assert widths[1] - widths[0] == 220
     t.close()
+
+
+# ---- review 2 ----------------------------------------------------------------------------------------------------
+@needs_dll
+def test_a_rerun_shows_the_new_cube_and_replaces_the_earlier_run(make):
+    from nosgui.cube import read_cube
+    w = make()
+    p = w.show_workflow("maps", example=True)
+    assert wait(lambda: w.scene.structure is not None, 30000)
+    p.set_option("res", 0.5)
+    p.set_option("maps", ["rho", "esp"])
+    p.run_btn.click()
+    assert finished(w) and w.queue.jobs[0]["status"] == "done"
+    rho = next(o["path"] for o in w.queue.jobs[0]["outputs"] if str(o["path"]).endswith("_rho.cube"))
+    key = w.keys[str(rho)]
+    first = w.scene.objs[key]["grid"].dimensions
+    p.set_option("res", 0.25)
+    p.set_option("maps", ["rho"])
+    p.run_btn.click()
+    assert finished(w, 2) and w.queue.jobs[1]["status"] == "done"
+    shown = w.scene.objs[key]["grid"].dimensions
+    assert shown == read_cube(rho).values.shape != first
+    assert w.scene.objs[key]["colour_by"].endswith("_esp.cube")  # the look stays
+    assert "rewritten" in w.statusBar().currentMessage()
+    w.scene.remove(key)  # remove and show again: still the new file
+    w.display(next(o for o in w.queue.jobs[1]["outputs"] if o["path"] == rho))
+    assert w.scene.objs[key]["grid"].dimensions == shown

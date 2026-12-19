@@ -818,6 +818,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         if meta.get("occ") and hasattr(self.occ, "show_results"):
             self.occ.show_results(j)
         if ok:
+            self.replace_earlier(j, outs)
             self.auto_show(outs)
         if meta.get("workflow"):
             first = next((v for v in meta["inputs"].values() if v), str(j["cwd"]))

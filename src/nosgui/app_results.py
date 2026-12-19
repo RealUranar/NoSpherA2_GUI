@@ -49,6 +49,10 @@ class ResultsHost:
             other = Path(o["structure"])
             self.banner.say(f"{path.name} was made for {other.name}, not for {Path(cur).name} shown now: it may not line "
                             "up with these atoms.", "info", f"Show {other.name}", lambda: self.open_path(other), "foreign")
+        if on and key in self.scene.keys() and self.scene.stale(key):  # a rerun rewrote the file: draw it anew
+            o = {**o, "colour_by": o.get("colour_by") or self.scene.objs[key]["colour_by"]}
+            self.scene.remove(key)
+            self.statusBar().showMessage(f"{path.name} was rewritten by the last run: the 3D view shows the new one.", 15000)
         if key in self.scene.keys():
             self.scene.set_visible(key, on)
         elif on:
@@ -82,6 +86,23 @@ class ResultsHost:
             self.scene.select(key)
         self.side.setCurrentIndex(1)
         self.display_scroll.verticalScrollBar().setValue(0)
+
+    def replace_earlier(self, j, outs):
+        """A finished run: what earlier runs of the same task in the same folder show leaves the view, files this run
+        rewrote are redrawn."""
+        meta, new = self.meta.get(j["id"], {}), {str(o["path"]) for o in outs}
+        for e in self.queue.jobs:
+            if e is j or e["cwd"] != j["cwd"] or self.meta.get(e["id"], {}).get("workflow") != meta.get("workflow"):
+                continue
+            for o in e.get("outputs", []):
+                key = self.keys.get(str(o["path"]) + ("#cp" if o["kind"] == "log" else ""))
+                if key in self.scene.keys() and str(o["path"]) not in new:
+                    self.scene.remove(key)
+                    self.tree.set_checked(o["path"], False)
+        for o in outs:
+            key = self.keys.get(str(o["path"]))
+            if key in self.scene.keys() and self.scene.objs[key]["visible"] and self.scene.stale(key):
+                self.display(o)
 
     def auto_show(self, outs):
         """The first thing worth seeing: the density (coloured by the ESP when both were made), else the first map,

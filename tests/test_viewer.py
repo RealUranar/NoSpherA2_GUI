@@ -631,7 +631,7 @@ def test_add_cube_takes_a_read_cube_and_surfaces_a_read_mesh(w, tmp_path):
     assert w.objs["x_rho.cube"]["preset"] == "rho" and "x_rho.cube:+" in names(w) and w.structure is not None
     g = w.preload(path)  # also from a thread: add_cube then only draws
     w.add_cube("by path", path)
-    assert w._grids[str(path)] is g and ds(w, "by path:+").n_points == ds(w, "x_rho.cube:+").n_points
+    assert w.cached(path) and ds(w, "by path:+").n_points == ds(w, "x_rho.cube:+").n_points
     obj = tmp_path / "t.obj"
     obj.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
     from nosgui.scene_io import read_obj
@@ -645,3 +645,40 @@ def test_structure_is_framed_with_room_around_it(w):
     h = 2 * c.GetDistance() * np.tan(np.radians(c.GetViewAngle() / 2))  # view height at the focal plane
     span = np.ptp(w.structure.xyz[:, 1]) + 2 * w.atom_r.max()
     assert span / h < 0.8  # the molecule does not fill the view
+
+
+# ---- review 2: C1 (cube cache), M5 (per-atom values) ------------------------------------------------------------
+def test_a_cube_rewritten_under_the_same_name_is_drawn_from_the_new_file(w, tmp_path):
+    p = write_grid_cube(tmp_path / "a_rho.cube", 0.3 * gauss(n=16, h=0.6))
+    w.add_cube("a", p)
+    assert w.objs["a"]["grid"].dimensions == (16, 16, 16)
+    write_grid_cube(p, 3.0 * gauss(n=20, h=0.5))  # cube B at the same path
+    w.add_cube("a", p)
+    assert w.objs["a"]["grid"].dimensions == (20, 20, 20) and w.objs["a"]["grid"]["values"].max() > 2.0
+    write_grid_cube(p, 0.03 * gauss(n=20, h=0.5))  # same size, other values
+    w.remove("a")
+    w.add_cube("a", p)
+    assert w.objs["a"]["grid"]["values"].max() < 0.031
+    assert w.stale("a") is False
+    write_grid_cube(p, 0.3 * gauss(n=12, h=0.6))
+    assert w.stale("a") is True  # the window re-adds it instead of only ticking it visible
+
+
+def test_removed_cubes_free_their_grids(w, tmp_path):
+    import gc, tracemalloc
+    paths = [write_grid_cube(tmp_path / f"c{i}_rho.cube", 0.3 * gauss(n=14, h=0.6)) for i in range(31)]
+    w.add_cube("k0", paths[0])
+    w.remove("k0")
+    gc.collect()
+    tracemalloc.start()
+    base = tracemalloc.get_traced_memory()[0]
+    one = 0
+    for i, p in enumerate(paths[1:]):
+        w.add_cube(f"k{i}", p)
+        one = max(one, tracemalloc.get_traced_memory()[0] - base)
+        w.remove(f"k{i}")
+    gc.collect()
+    held = tracemalloc.get_traced_memory()[0] - base
+    tracemalloc.stop()
+    assert not w._grids and one > 300_000  # a refined cube is ~0.7 MB while shown ...
+    assert held < one / 4  # ... and not kept once removed (30 kept would be 30x one)
