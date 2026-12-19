@@ -3,7 +3,7 @@ the project tree on the left, log / jobs / result tables at the bottom.
 
 The bottom dock is app_log.LogPane, showing results app_results.ResultsHost, the glue around the 3D scene
 app_scene.SceneGlue; all three are mixins of Main."""
-import json, sys, time
+import functools, json, os, sys, time
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -19,7 +19,6 @@ from nosgui.project import (REPO, STRUCTURE_EXT, ProjectTree, duration, example_
 from nosgui.results import classify
 from nosgui.runner import JobQueue
 from nosgui.start import StartPage
-from nosgui.viewer import SceneView
 from nosgui.views import view_for
 from nosgui.workflow import WorkflowPanel, command_line, declared, input_problem, load_workflows
 
@@ -110,11 +109,22 @@ class Banner(QtWidgets.QFrame):
             self.hide()
 
 
+def needs_scene(f):
+    """An entry point that can be reached before the 3D view exists (run() builds it after the first paint): it waits
+    for the scene through Main.when_scene, and runs at once (returning its result) when the scene is there."""
+    @functools.wraps(f)
+    def g(self, *a, **k):
+        return self.when_scene(lambda: f(self, *a, **k))
+    return g
+
+
 class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
     structureLoaded = QtCore.Signal(str)
 
-    def __init__(self, settings=None, data_dir=None, library=""):
-        """library: path, None for none, "" to look it up (NOSGUI_LIB > saved > development build)."""
+    def __init__(self, settings=None, data_dir=None, library="", defer_scene=False):
+        """library: path, None for none, "" to look it up (NOSGUI_LIB > saved > development build).
+        defer_scene: the 3D view (pyvista/VTK, ~2.7 s to import) is left out; the caller installs it later with
+        install_scene(); until then a placeholder shows and when_scene() queues what needs it."""
         super().__init__()
         self.setWindowTitle("NoSpherA2")
         self.setAcceptDrops(True)
@@ -128,7 +138,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.picking, self.occ, self.build_line, self._revealed = None, None, "", set()
         self.queue = JobQueue(self, job_env(self.settings.value("occ_data", "")))
         self.occ_timer = QtCore.QTimer(self, interval=1000, timeout=self._poll_occ)
-        self.scene = SceneView()
+        self.scene, self._scene_waiting = None, []
         self._centre()
         self._task_dock()
         self._project_dock()
@@ -147,7 +157,41 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self.bottom_dock.hide()
         self.set_library(self.dll)
         tour.install(self, self.help_menu)
-        self._session_start()
+        if not defer_scene:
+            self.install_scene()
+        self.when_scene(self._session_start)
+
+    # ---- the 3D view, which may arrive after the first paint ---------------------------------------------
+    def when_scene(self, fn):
+        """Runs fn now if the 3D view exists (returning its result), else once it is installed."""
+        if self.scene is not None:
+            return fn()
+        self._scene_waiting.append(fn)
+
+    def install_scene(self):
+        """Imports the viewer (pyvista, VTK, matplotlib) and installs it; on the GUI thread."""
+        from nosgui.viewer import SceneView
+        self._install_scene(SceneView())
+
+    def _install_scene(self, scene):
+        """Everything of the window that needs the 3D view: centre, Display tab, its actions in the toolbar and
+        menus, signals, the glue, the shortcuts in Help; then what waited for it (when_scene), in order."""
+        self.scene = scene
+        self.centre.addWidget(scene)
+        self.centre.removeWidget(self.placeholder)
+        self.placeholder.deleteLater()
+        self.centre.setCurrentIndex(0)
+        self.display_scroll.setWidget(self._display_body())
+        self._scene_actions()
+        self.help.add_text("viewer", shortcut_table(scene.shortcuts()))
+        scene.atomPicked.connect(self._atom_picked)
+        scene.selectionChanged.connect(lambda key: self.display_hint.setVisible(not key))
+        self.display_hint.setVisible(not scene.sel)
+        self._glue_scene()
+        self._retheme()
+        waiting, self._scene_waiting = self._scene_waiting, []
+        for fn in waiting:
+            fn()
 
     # ---- layout ------------------------------------------------------------------------------------------
     def _centre(self):
@@ -177,7 +221,10 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         v.addStretch(3)
         self.centre = QtWidgets.QStackedWidget(minimumWidth=320)  # the empty-state text must not set the window's width
         self.centre.addWidget(empty)
-        self.centre.addWidget(self.scene)
+        self.placeholder = QtWidgets.QLabel("Preparing the 3D view…", alignment=QtCore.Qt.AlignCenter,
+                                            objectName="hintLabel")
+        self.centre.addWidget(self.placeholder)
+        self.centre.setCurrentWidget(self.placeholder)
         w = QtWidgets.QWidget()
         lay = QtWidgets.QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -218,6 +265,18 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.task_banner = Banner()
         v.addWidget(self.task_banner)
         v.addWidget(self.pages, 1)
+        display = self.display_scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
+        display.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        display.setWidget(QtWidgets.QLabel("Preparing the 3D view…", alignment=QtCore.Qt.AlignCenter,
+                                           objectName="hintLabel"))
+        self.side = QtWidgets.QTabWidget(documentMode=True, minimumWidth=360)  # the widest panel (OCC) fits beside Help
+        self.side.addTab(task, "Task")
+        self.side.addTab(display, "Display")
+        self.task_dock = self._dock("Task", "taskDock", self.side, QtCore.Qt.RightDockWidgetArea)
+        self.task_dock.setTitleBarWidget(QtWidgets.QWidget())  # the tabs name it; a second title is chrome
+
+    def _display_body(self):
+        """The Display tab: the 3D view's controls."""
         body = QtWidgets.QWidget()
         v = QtWidgets.QVBoxLayout(body)
         v.addWidget(QtWidgets.QLabel("Selected result", objectName="groupHeading"))  # what a user changes most: first
@@ -235,14 +294,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         v.addWidget(self.mol_toggle)
         v.addWidget(mol)
         v.addStretch()
-        display = self.display_scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
-        display.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
-        display.setWidget(body)
-        self.side = QtWidgets.QTabWidget(documentMode=True, minimumWidth=360)  # the widest panel (OCC) fits beside Help
-        self.side.addTab(task, "Task")
-        self.side.addTab(display, "Display")
-        self.task_dock = self._dock("Task", "taskDock", self.side, QtCore.Qt.RightDockWidgetArea)
-        self.task_dock.setTitleBarWidget(QtWidgets.QWidget())  # the tabs name it; a second title is chrome
+        return body
 
     def _expert_page(self):
         page = QtWidgets.QWidget()
@@ -300,7 +352,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.a_open = A("Open file…", self.open_dialog, "open", QtGui.QKeySequence.Open, "Open a structure, cube or result file")
         self.a_expert = A("All options (expert)", self.show_expert, "settings", "Ctrl+E")
         self.a_lib = A("Locate NoSpherA2 library…", self._pick_library)
-        self.a_bg = A("Dark 3D background", lambda on: self.scene.set_background("dark" if on else "light"), checkable=True)
+        self.a_bg = A("Dark 3D background", lambda on: self.when_scene(lambda: self.scene.set_background(
+            "dark" if on else "light")), checkable=True)
         self.a_dark = A("Dark mode", self._set_dark, "background", tip="Dark mode for the whole window", checkable=True)
         self.a_dark.setChecked(theme.tokens()["bg"] == theme.TOKENS["dark"]["bg"])
         self.a_help = A("Help", self.context_help, "help", "F1", "Help for what you are doing (F1)")
@@ -329,22 +382,11 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         tb.addAction(self.a_home)
         tb.addAction(self.a_open)
         tb.addSeparator()
-        sa = self.scene.actions()  # the viewer's own tools (a dict, not QWidget's list)
-        self.icons += [(sa[k], t[1]) for k, t in self.scene._action_table().items()  # recoloured with the theme
-                       if t[1] and k in sa and not sa[k].icon().isNull()]
-        for k, a in sa.items():
-            if k.startswith("style_"):
-                self.style_menu.addAction(a)
-        self.a_labels, self.a_save = sa["labels"], sa["save_image"]
-        sa["escape"].triggered.connect(self.stop_pick)  # one Esc: the view's own also ends picking
         tb.addAction(self.a_style)
         tb.widgetForAction(self.a_style).setPopupMode(QtWidgets.QToolButton.InstantPopup)
-        for a in [self.a_labels, *[sa[k] for k in ("distance", "reset_view") if k in sa], self.a_save]:
-            tb.addAction(a)  # the view's tools: icon only with a tooltip; icon + text is for the primary actions
-            tb.widgetForAction(a).setToolButtonStyle(QtCore.Qt.ToolButtonIconOnly)
         spacer = QtWidgets.QWidget()
         spacer.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
-        tb.addWidget(spacer)
+        self._tb_spacer = tb.addWidget(spacer)  # the 3D view's tools go before it (_scene_actions)
         self.queue_btn = QtWidgets.QToolButton(autoRaise=True, toolButtonStyle=QtCore.Qt.ToolButtonTextBesideIcon)
         self.queue_btn.setAccessibleName("Jobs")
         self.queue_btn.clicked.connect(lambda: self.show_bottom(1))
@@ -356,20 +398,18 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         tb.addAction(self.a_help)
         self.toolbar = tb
 
-        m = self.menuBar().addMenu("&File")
+        m = self.file_menu = self.menuBar().addMenu("&File")
         m.addAction(self.a_open)
         self.recent_menu = m.addMenu("Open &recent")
         m.addSeparator()
-        m.addAction(self.a_save)
         m.addAction(self.a_lib)
         m.addSeparator()
         m.addAction("&Quit", self.close, QtGui.QKeySequence.Quit)
-        m = self.menuBar().addMenu("&View")
+        m = self.view_menu = self.menuBar().addMenu("&View")
         m.addAction(self.a_home)
         m.addAction(self.a_expert)
         m.addSeparator()
         m.addMenu(self.style_menu)
-        m.addAction(self.a_labels)
         m.addAction(self.a_bg)
         m.addAction(self.a_dark)
         m.addSeparator()
@@ -381,7 +421,29 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         m.addAction(self.a_reset)
         m.addSeparator()
         m.addAction(self.a_restore)
-        m = self.menuBar().addMenu("&3D view")
+        m = self.help_menu = self.menuBar().addMenu("&Help")
+        for a in (self.a_help, self.a_guide, self.a_keys, self.a_about):
+            m.addAction(a)
+        self._fill_recent_menu()
+
+    def _scene_actions(self):
+        """The 3D view's own tools in the toolbar, File, View and the 3D view menu."""
+        sa = self.scene.actions()  # the viewer's own tools (a dict, not QWidget's list)
+        self.icons += [(sa[k], t[1]) for k, t in self.scene._action_table().items()  # recoloured with the theme
+                       if t[1] and k in sa and not sa[k].icon().isNull()]
+        for k, a in sa.items():
+            if k.startswith("style_"):
+                self.style_menu.addAction(a)
+        self.a_labels, self.a_save = sa["labels"], sa["save_image"]
+        sa["escape"].triggered.connect(self.stop_pick)  # one Esc: the view's own also ends picking
+        tb = self.toolbar
+        for a in [self.a_labels, *[sa[k] for k in ("distance", "reset_view") if k in sa], self.a_save]:
+            tb.insertAction(self._tb_spacer, a)  # icon only with a tooltip; icon + text is for the primary actions
+            tb.widgetForAction(a).setToolButtonStyle(QtCore.Qt.ToolButtonIconOnly)
+        self.file_menu.insertAction(self.a_lib, self.a_save)
+        self.view_menu.insertAction(self.a_bg, self.a_labels)
+        m = QtWidgets.QMenu("&3D view", self)
+        self.menuBar().insertMenu(self.help_menu.menuAction(), m)
         groups = [("Camera", ("reset_view", "fit_selection", "parallel", "spin", "rock", "zoom_", "rotate_", "view_")),
                   ("Atoms", ("select_", "invert_", "hide_", "show_", "hydrogens")),
                   ("Measure", ("distance", "angle", "dihedral", "probe", "clear_measurements")),
@@ -402,10 +464,6 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         for k in ("save_image", "copy_image", "export_scene"):
             if k in sa:
                 m.addAction(sa[k])
-        m = self.help_menu = self.menuBar().addMenu("&Help")
-        for a in (self.a_help, self.a_guide, self.a_keys, self.a_about):
-            m.addAction(a)
-        self._fill_recent_menu()
 
     def _wire(self):
         s = self.start
@@ -436,9 +494,6 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.tree.itemClicked.connect(self._tree_clicked)
         self.tree.itemDoubleClicked.connect(self._tree_double)
         self.tree.customContextMenuRequested.connect(self._tree_menu)
-        self.scene.atomPicked.connect(self._atom_picked)
-        self.scene.selectionChanged.connect(lambda key: self.display_hint.setVisible(not key))
-        self.display_hint.setVisible(not self.scene.sel)
         theme.changed.connect(self._retheme)
         self._retheme()
         self._update_expert()
@@ -475,6 +530,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         else:
             self.open_path(r["path"])
 
+    @needs_scene
     def reopen_task(self, wid, inputs, values):
         """A job's task with its files and settings, not run (the user looks first): "Run again with these settings"
         and recent jobs. Files that are gone are left out; the task banner names them and the settings it skipped."""
@@ -507,7 +563,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         if (self.queue.current or any(j["status"] == "queued" for j in self.queue.jobs)) and not self.confirm_quit():
             e.ignore()
             return
-        self.save_scene()
+        self.when_scene(self.save_scene)  # (before the 3D view there is nothing to save; queued, never run)
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("state", self.saveState(1))
         if self.project_dock.isVisible():
@@ -567,7 +623,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         dark = theme.tokens()["bg"] == theme.TOKENS["dark"]["bg"]
         self.a_dark.setChecked(dark)
         self.a_bg.setChecked(dark)
-        self.scene.set_background("dark" if dark else "light")
+        self.when_scene(lambda: self.scene.set_background("dark" if dark else "light"))
 
     def _set_dark(self, on):
         mode = "dark" if on else "light"
@@ -622,6 +678,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.task_dock.show()
         self.side.setCurrentIndex(tab)
 
+    @needs_scene
     def run_current(self):
         """Ctrl+Enter: Run on the page shown (task, OCC or All options); never its Cancel."""
         b = self.pages.currentWidget().findChild(QtWidgets.QPushButton, "runButton")
@@ -641,6 +698,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         w = self.pages.currentWidget()
         return w if w in self.panels.values() else None
 
+    @needs_scene
     def show_workflow(self, wid, inputs=None, example=False, carry=None):
         """Opens a task; inputs: files set into it (as dropped), carry: the panel is cleared and given only these
         (WorkflowPanel.apply_carry: "What next?", "Run again with these settings")."""
@@ -879,6 +937,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.expert_note.setText(note)
         self.expert_run.setEnabled(bool(self.dll and argv))
 
+    @needs_scene
     def run_expert(self):
         cwd = self._expert_folder()
         if not cwd.is_dir():
@@ -944,6 +1003,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         for p in paths:
             self.open_path(p)
 
+    @needs_scene
     def open_path(self, path, remember=True):
         """Shows a file by its kind: a structure, a cube or surface in 3D, a result as its table or plot."""
         p = Path(path)
@@ -983,7 +1043,6 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
     # ---- help --------------------------------------------------------------------------------------------
     def _help_dock(self):
         self.help = HelpPane(list(self.workflows.values()))
-        self.help.add_text("viewer", shortcut_table(self.scene.shortcuts()))
         self.help_dock = self._dock("Help", "helpDock", self.help, QtCore.Qt.RightDockWidgetArea)
         self.splitDockWidget(self.task_dock, self.help_dock, QtCore.Qt.Horizontal)
         self.help_dock.hide()
@@ -1014,7 +1073,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.show_help("user-guide")
 
     def show_shortcuts(self):
-        view = self.scene.shortcuts()
+        view = self.scene.shortcuts() if self.scene is not None else []  # before the 3D view: the window's own
         rows = lambda pairs: "".join(f"<tr><td><b>{_html(k)}</b>&nbsp;&nbsp;</td><td>{_html(t)}</td></tr>" for k, t in pairs)
         dlg = QtWidgets.QDialog(self, windowTitle="Keyboard shortcuts")
         text = QtWidgets.QTextBrowser(openExternalLinks=False)
@@ -1063,8 +1122,20 @@ def run():
     app.setApplicationName("nosgui")
     settings, data_dir = settings_for()
     theme.apply(app, settings.value("theme", "auto"))
-    w = Main(settings, data_dir)
+    w = Main(settings, data_dir, defer_scene=True)
     w.show()
     for a in sys.argv[1:]:
-        w.open_path(a)
+        w.open_path(a)  # waits for the 3D view
+    timing = os.environ.get("NOSGUI_STARTUP_TIMING")  # measurement only: print first paint and scene ready, then quit
+    if timing:
+        app.processEvents()
+        print(f"first paint {time.time():.3f}", flush=True)
+
+    def scene():
+        w.install_scene()
+        if timing:
+            app.processEvents()
+            print(f"scene ready {time.time():.3f}", flush=True)
+            QtCore.QTimer.singleShot(0, app.quit)
+    QtCore.QTimer.singleShot(50, scene)  # after the window has painted; input meanwhile is queued
     sys.exit(app.exec())

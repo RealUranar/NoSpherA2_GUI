@@ -599,7 +599,10 @@ class Tours(QtCore.QObject):
         m.queue.jobStarted.connect(lambda j: self.fire("job_started"))
         m.queue.jobFinished.connect(lambda j: self.fire("job_done" if j["status"] == "done" else "job_failed"))
         m.side.currentChanged.connect(lambda i: self.fire("tab:" + m.side.tabText(i).lower()))
-        sc = m.scene
+        m.when_scene(self._scene_events)
+
+    def _scene_events(self):
+        sc = self.m.scene
         sc.c_iso.valueChanged.connect(lambda _: self.fire("iso"))
         sc.c_iso_box.editingFinished.connect(lambda: self.fire("iso"))
         sc.modeChanged.connect(lambda mode: self.fire(f"mode:{mode}"))
@@ -639,6 +642,10 @@ class Tours(QtCore.QObject):
         self.m.task_banner.clear("tour")
 
     def start(self, tid):
+        """Waits for the 3D view (the steps point into it)."""
+        return self.m.when_scene(lambda: self._start(tid))
+
+    def _start(self, tid):
         if self.tour is not None:
             self.tour.close(False)
         self.m.task_banner.clear("tour")
