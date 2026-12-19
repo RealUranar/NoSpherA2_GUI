@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QHeaderView, QLabel, QLineEdit, QListWidget, QMenu, QPushButton, QSplitter, QStyledItemDelegate,
                                QTableView, QTabWidget, QVBoxLayout, QWidget)
 
+from .crystal import read_crystal, scatterer_ids
 from .cube import ANGSTROM
 from .structure import ELEMENTS
 from .results import (basins_for, bond_elements, critical_points_for, error_summary, json_labels, parse_dipoles, parse_eqc,
@@ -201,6 +202,9 @@ class DataTable(QWidget):
         v.setSelectionMode(QAbstractItemView.ExtendedSelection)
         v.setEditTriggers(QAbstractItemView.NoEditTriggers)
         v.verticalHeader().hide()
+        row = v.fontMetrics().height() + 10  # compact rows (the header style's padding would make them 30 px)
+        v.verticalHeader().setMinimumSectionSize(row)
+        v.verticalHeader().setDefaultSectionSize(row)
         v.setWordWrap(False)
         v.horizontalHeader().setHighlightSections(False)
         v.sortByColumn(*(sort or (-1, Qt.AscendingOrder)))
@@ -1254,12 +1258,19 @@ def _size(n):
 
 
 class TscView(QWidget):
-    """What a .tsc / .tscb form-factor table holds."""
-    def __init__(self, path, parent=None):
+    """What a .tsc / .tscb form-factor table holds; with the CIF it was made from, hashed scatterer ids show as the
+    CIF's atom labels (the file is not changed)."""
+    def __init__(self, path, cif=None, parent=None):
         super().__init__(parent)
         path = Path(path)
         s = tsc_summary(path)
-        sc = s["scatterers"]
+        ids = {}
+        if cif and sc_hashed(s["scatterers"]):
+            try:
+                ids = scatterer_ids(read_crystal(cif))
+            except (OSError, ValueError):
+                pass
+        sc = [ids.get(x, x) for x in s["scatterers"]]
         named = [re.match(r"[A-Z][a-z]?", x) for x in sc]
         rows = [{"n": i + 1, "scatterer": x, "element": m[0] if m else ""} for i, (x, m) in enumerate(zip(sc, named))]
         counts = Counter(r["element"] for r in rows if r["element"])
@@ -1268,7 +1279,10 @@ class TscView(QWidget):
         sentence = QLabel(f"Form factors for {len(sc)} atoms and {refl} reflections. "
                           "Use this file in olex2.refine / as .tsc input.", wordWrap=True)
         what = ("Elements: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) if counts and all(named) else
-                "Scatterers are stored as hashed ids, not names." if sc else "No scatterers listed.")
+                "Scatterers are stored as hashed ids, not names; open the table from its task to see the CIF's labels."
+                if sc else "No scatterers listed.")
+        if ids and all(named):
+            what += f". The file stores ids; the labels are from {Path(cif).name}."
         self.table = DataTable(rows, [("n", "#", "d", ""), ("scatterer", "Scatterer", "", "", "Atom label or id as in the file."),
                                       ("element", "Element", "", "")])
         self.sentence = sentence
@@ -1761,7 +1775,7 @@ def view_for(output: dict) -> QWidget | None:
     if kind == "fingerprint":
         return FingerprintView(*read_fingerprint(path), read_face_values(path))
     if kind == "tsc":
-        return TscView(path)
+        return TscView(path, output.get("cif"))
     if kind == "charges":
         return xyzq_view(read_xyzq(path)) if path.suffix.lower() == ".xyzq" else partition_view(read_partition_log(read_log(path)))
     if kind == "bond_indices":
@@ -1804,3 +1818,8 @@ def view_for(output: dict) -> QWidget | None:
             w.add(BasinsView(basins, labels), "Basins")
         return w
     return None
+
+
+def sc_hashed(scatterers):
+    """True for SCATTERER_IDS entries (32 hex digits) rather than labels."""
+    return bool(scatterers) and all(re.fullmatch(r"[0-9a-f]{32}", x) for x in scatterers)

@@ -175,6 +175,11 @@ def test_tsc_view():
     assert "Form factors for 7 atoms and 56 reflections." in v.sentence.text()
     assert column(v.table, "element") == ["O", "C", "H", "H", "C", "H", "H"]
     assert "7 atoms and 33 reflections" in views.TscView(DATA / "ids.tscb").sentence.text()
+    cif = views.Path(views.__file__).parent / "examples/tsc_tables/epoxide.cif"
+    for f in ("ids.tsc", "ids.tscb"):  # labels as NoSpherA2's -tsc_labels resolves them; the file is not changed
+        v = views.view_for({"kind": "tsc", "path": DATA / f, "cif": cif})
+        assert column(v.table, "scatterer") == ["O1", "C2", "H2a", "H2b", "C3", "H3a", "H3b"]
+    assert column(views.TscView(DATA / "labels.tsc", cif).table, "scatterer")[0] == "O1"
 
 
 def test_log_summary():

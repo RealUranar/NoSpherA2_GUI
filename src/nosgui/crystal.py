@@ -575,3 +575,12 @@ def short_contacts(structure, origin, tolerance_A=0.0):
     d = np.linalg.norm(x[:, None] - x[None], axis=-1)
     hit = np.triu((d < r[:, None] + r[None] + tolerance_A) & (origin.mol[:, None] != origin.mol[None]), 1)
     return [(int(i), int(j), float(d[i, j])) for i, j in np.argwhere(hit)]
+
+
+def scatterer_ids(c: Crystal) -> dict[str, str]:
+    """SCATTERER_IDS entry -> CIF label, resolved as NoSpherA2's -tsc_labels does (tsc_label_converter.cpp): the id is
+    atoms.h's atomID of the atom's fractions as written (int32 steps of 16 / INT32_MAX), its disorder part and Z."""
+    def q(f):  # std::llround: halves away from zero
+        return int(math.copysign(math.floor(abs(f) * (2147483647 / 16.0) + 0.5), f)) & 0xFFFFFFFF
+    return {"%016x%016x" % (q(f[0]) | q(f[1]) << 32, q(f[2]) | (int(p) & 0xFFFF) << 32 | int(z) << 48): label
+            for label, f, p, z in zip(c.labels, c.frac, c.part, c.z)}
