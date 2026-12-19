@@ -45,6 +45,10 @@ class ResultsHost:
         job ran on (o["structure"]; else the one shown when it is first drawn): drawn over another one, it says so."""
         key, path, cur = self.key(o), Path(o["path"]), self.shown_structure()
         o["structure"] = o.get("structure") or cur
+        if on and self.reading and o["structure"] == str(Path(self.reading).resolve()):  # drawn once its atoms are there
+            self._pending.append(o)
+            self.tree.set_checked(o["path"], True)
+            return key
         if on and cur and o["structure"] != cur:
             other = Path(o["structure"])
             self.banner.say(f"{path.name} was made for {other.name}, not for {Path(cur).name} shown now: it may not line "

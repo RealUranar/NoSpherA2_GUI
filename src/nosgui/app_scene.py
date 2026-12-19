@@ -25,6 +25,7 @@ class SceneGlue:
     def _init_glue(self):
         self.file_labels, self._picked, self._made, self._meshes, self._contacts_tab = [], [], set(), {}, None
         self.owner = {}  # scene key -> the structure file its output belongs to
+        self.reading, self._pending = None, []  # the structure file being read; outputs of it waiting to be drawn
         sc = self.scene
         for name, slot in (("notice", self._notice),
                            ("atomClicked", self._atom_clicked), ("crystalChanged", self._task_hints),
@@ -43,15 +44,17 @@ class SceneGlue:
         """Reads the structure (and a CIF's crystal) in a thread (a .gbw goes through the library) and shows it."""
         path = Path(path)
         self.statusBar().showMessage(f"Reading {path.name}…")
-        self._loading = path
+        self._loading = self.reading = path
         self._call = Call(lambda: read_with_crystal(path, self.dll), lambda r, e: self._structure_read(path, r, e), self)
 
     def _structure_read(self, path, r, e):
         self.statusBar().clearMessage()
-        if e is not None:
-            return self.banner.say(f"Could not read {path.name}: {e}", "error")
         if path != self._loading:  # a later file was asked for meanwhile
             return
+        self.reading, pending, self._pending = None, self._pending, []
+        if e is not None:
+            self.banner.say(f"Could not read {path.name}: {e}", "error")
+            return [self.display(o) for o in pending]
         s, crystal = r
         if not len(s.z):
             return self.banner.say(f"{path.name} holds no atoms, so the 3D view keeps what it shows.", "warning")
@@ -68,6 +71,8 @@ class SceneGlue:
         self._occ_offer()
         self._task_hints()
         self.restore_scene(path)
+        for o in pending:
+            self.display(o)
         self.structureLoaded.emit(str(path))
 
     def _drop_foreign(self):

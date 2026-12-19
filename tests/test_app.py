@@ -510,3 +510,25 @@ def test_occ_and_its_maps_run_with_a_stale_occ_data_path(make, tmp_path, monkeyp
     o.run_btn.click()
     assert finished(w, 2), [j["status"] for j in w.queue.jobs]
     assert [j["status"] for j in w.queue.jobs] == ["done", "done"], w.log.toPlainText()[-2000:]
+
+
+
+@needs_dll
+def test_results_of_a_run_started_before_its_structure_was_read_stay(make, monkeypatch):
+    import threading
+    import nosgui.app_scene
+    go, real = threading.Event(), nosgui.app_scene.read_with_crystal
+    monkeypatch.setattr(nosgui.app_scene, "read_with_crystal", lambda path, dll: go.wait(60) and real(path, dll))
+    w = make()
+    p = w.show_workflow("maps", example=True)
+    p.set_option("res", 0.5)
+    p.run_btn.click()  # at once: the .gbw is still being read
+    assert finished(w) and w.queue.jobs[0]["status"] == "done"
+    go.set()
+    assert wait(lambda: w.scene.structure is not None and w.scene.structure.source.suffix == ".gbw", 30000)
+    wait(lambda: False, 300)
+    rho = next(o["path"] for o in w.queue.jobs[0]["outputs"] if str(o["path"]).endswith("_rho.cube"))
+    assert w.keys[str(rho)] in w.scene.keys() and w.tree.items_for(rho)[0].checkState(0) == QtCore.Qt.Checked
+    assert "another structure" not in w.statusBar().currentMessage()
+    assert not (w.banner.isVisibleTo(w) and "was made for" in w.banner.text.text())
+    assert w.owner[w.keys[str(rho)]] == str(Path(p.files["wfn"]).resolve())

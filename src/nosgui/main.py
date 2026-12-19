@@ -779,6 +779,10 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
     def _run_panel(self, p, job):
         if id := self._queue(job["cwd"], job["argv"], job["title"]):
             self.meta[id].update({"panel": p, "workflow": p.wf["id"], "inputs": dict(p.files)})
+            # the results belong to the structure file the job reads, not to whatever the view shows (or is reading)
+            src = next((p.files[i["key"]] for i in p.wf["inputs"] if i.get("structure") and p.files.get(i["key"])), None)
+            if src and src not in self._made:  # made from the view (Hirshfeld inputs): the view's crystal owns them
+                self.meta[id]["structure"] = str(Path(src).resolve())
 
     def _expert_folder(self):
         if self.folder_edit.text().strip():
