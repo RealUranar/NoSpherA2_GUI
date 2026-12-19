@@ -66,8 +66,16 @@
      "help": "Repulsion in Hartree = this constant times the overlap integral of the two densities (in e²/bohr³). 0.1 is the value of NoSpherA2's own example; fit it to reference dimer energies for serious work."}
   ],
   "outputs": [
-    {"pattern": "NoSpherA2.log", "kind": "log", "label": "Energy terms and the breakdown by atom pair, in the run log", "show_if": {"mode": "pair"}},
-    {"pattern": "interaction_energies.txt", "kind": "table", "label": "Energy terms of every contacting pair in kJ/mol, plus the lattice energy if asked", "show_if": {"mode": "crystal"}}
+    {"key": "pair", "pattern": "NoSpherA2.log", "kind": "log", "label": "Energy terms and the breakdown by atom pair, in the run log", "show_if": {"mode": "pair"}},
+    {"key": "crystal", "pattern": "interaction_energies.txt", "kind": "table", "label": "Energy terms of every contacting pair in kJ/mol, plus the lattice energy if asked", "show_if": {"mode": "crystal"}}
+  ],
+  "display": [
+    {"output": "crystal", "as": "table", "view": "pair_energies"},
+    {"output": "pair", "as": "table", "view": "interaction_energy"}
+  ],
+  "structure_from": "job",
+  "next": [
+    {"text": "Draw the electrostatic potential of the first molecule", "workflow": "esp_surface", "carry": {"wfn": "a"}}
   ],
   "example": {
     "folder": "epoxide_pairs",

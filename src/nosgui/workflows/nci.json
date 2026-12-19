@@ -45,18 +45,23 @@
      "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
   ],
   "outputs": [
-    {"pattern": "{wfn.stem}_rdg.cube", "kind": "cube", "label": "Reduced density gradient", "show_if": {"method": "wfn"}},
-    {"pattern": "{wfn.stem}_signed_rho.cube", "kind": "cube", "label": "Signed density (colours the gradient surface)", "show_if": {"method": "wfn"}},
-    {"pattern": "{wfn.stem}_rho.cube", "kind": "cube", "label": "Electron density", "show_if": {"method": "wfn"}},
-    {"pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Details of the run", "show_if": {"method": "wfn"}},
-    {"pattern": "{unit.stem}_{surround.stem}_nci.obj", "kind": "surface", "label": "Interaction surface: blue attractive, green weak, red repulsive", "show_if": {"method": "promol"}},
-    {"pattern": "{unit.stem}_{surround.stem}_nci.dat", "kind": "table", "label": "Signed density on each triangle of the surface", "show_if": {"method": "promol"}},
-    {"pattern": "{unit.stem}_{surround.stem}_values.dat", "kind": "table", "label": "Points of the scatter plot: signed density against gradient", "show_if": {"method": "promol"}},
-    {"pattern": "{unit.stem}_{surround.stem}_rdg.cube", "kind": "cube", "label": "Reduced density gradient", "show_if": {"method": "promol"}},
-    {"pattern": "{unit.stem}_{surround.stem}_signed_rho.cube", "kind": "cube", "label": "Signed density", "show_if": {"method": "promol"}},
-    {"pattern": "{unit.stem}_{surround.stem}_plot.py", "kind": "other", "label": "Python script that draws the scatter plot", "show_if": {"method": "promol"}},
-    {"pattern": "{unit.stem}_{surround.stem}_nci.vmd", "kind": "other", "label": "The same scene for VMD", "show_if": {"method": "promol"}},
-    {"pattern": "{unit.stem}_{surround.stem}_nci.mtl", "kind": "other", "label": "Surface colours for other 3D programs", "show_if": {"method": "promol"}}
+    {"key": "rdg", "pattern": "{wfn.stem}_rdg.cube", "kind": "cube", "label": "Reduced density gradient", "show_if": {"method": "wfn"}},
+    {"key": "signed_rho", "pattern": "{wfn.stem}_signed_rho.cube", "kind": "cube", "label": "Signed density (colours the gradient surface)", "show_if": {"method": "wfn"}},
+    {"key": "rho", "pattern": "{wfn.stem}_rho.cube", "kind": "cube", "label": "Electron density", "show_if": {"method": "wfn"}},
+    {"key": "log", "pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Details of the run", "show_if": {"method": "wfn"}},
+    {"key": "surface", "pattern": "{unit.stem}_{surround.stem}_nci.obj", "kind": "surface", "label": "Interaction surface: blue attractive, green weak, red repulsive", "show_if": {"method": "promol"}},
+    {"key": "surface_values", "pattern": "{unit.stem}_{surround.stem}_nci.dat", "kind": "table", "label": "Signed density on each triangle of the surface", "show_if": {"method": "promol"}},
+    {"key": "scatter", "pattern": "{unit.stem}_{surround.stem}_values.dat", "kind": "table", "label": "Points of the scatter plot: signed density against gradient", "show_if": {"method": "promol"}},
+    {"key": "pair_rdg", "pattern": "{unit.stem}_{surround.stem}_rdg.cube", "kind": "cube", "label": "Reduced density gradient", "show_if": {"method": "promol"}},
+    {"key": "pair_signed_rho", "pattern": "{unit.stem}_{surround.stem}_signed_rho.cube", "kind": "cube", "label": "Signed density", "show_if": {"method": "promol"}},
+    {"key": "plot_script", "pattern": "{unit.stem}_{surround.stem}_plot.py", "kind": "other", "label": "Python script that draws the scatter plot", "show_if": {"method": "promol"}},
+    {"key": "vmd", "pattern": "{unit.stem}_{surround.stem}_nci.vmd", "kind": "other", "label": "The same scene for VMD", "show_if": {"method": "promol"}},
+    {"key": "mtl", "pattern": "{unit.stem}_{surround.stem}_nci.mtl", "kind": "other", "label": "Surface colours for other 3D programs", "show_if": {"method": "promol"}}
+  ],
+  "display": [
+    {"output": "surface", "as": "surface", "values": "surface_values:signed_rho", "range": ["-{colour_max}", "{colour_max}"], "cmap": "jet", "primary": true},
+    {"output": "rdg", "as": "isosurface", "iso": 0.5, "colour_by": "signed_rho", "range": [-0.05, 0.05], "cmap": "jet"},
+    {"output": "scatter", "as": "table", "view": "nci_scatter"}
   ],
   "next": [
     {"text": "Put numbers on the contacts: critical points and basins", "workflow": "basins", "carry": {"wfn": "wfn"}},

@@ -34,13 +34,20 @@
   ],
   "fixed": {"-fukui": ""},
   "outputs": [
-    {"pattern": "{wfn.stem}_fukui_plus.{format}", "kind": "cube", "label": "f+: where a nucleophile attacks (electrons come in)"},
-    {"pattern": "{wfn.stem}_fukui_minus.{format}", "kind": "cube", "label": "f−: where an electrophile attacks (electrons leave)"},
-    {"pattern": "{wfn.stem}_fukui_zero.{format}", "kind": "cube", "label": "f0: where a radical attacks"},
-    {"pattern": "{wfn.stem}_dual_descriptor.{format}", "kind": "cube", "label": "Dual descriptor: positive accepts, negative gives electrons"},
-    {"pattern": "{wfn.stem}_fukui.dat", "kind": "table", "label": "Per-atom values, frontier orbitals and how much of each function the grid caught"},
-    {"pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Details of the run, with the per-atom table"},
-    {"pattern": "NoSpherA2_MBIS.log", "kind": "log", "label": "Convergence of the MBIS atoms used for one of the per-atom columns"}
+    {"key": "plus", "pattern": "{wfn.stem}_fukui_plus.{format}", "kind": "cube", "label": "f+: where a nucleophile attacks (electrons come in)"},
+    {"key": "minus", "pattern": "{wfn.stem}_fukui_minus.{format}", "kind": "cube", "label": "f−: where an electrophile attacks (electrons leave)"},
+    {"key": "zero", "pattern": "{wfn.stem}_fukui_zero.{format}", "kind": "cube", "label": "f0: where a radical attacks"},
+    {"key": "dual", "pattern": "{wfn.stem}_dual_descriptor.{format}", "kind": "cube", "label": "Dual descriptor: positive accepts, negative gives electrons"},
+    {"key": "values", "pattern": "{wfn.stem}_fukui.dat", "kind": "table", "label": "Per-atom values, frontier orbitals and how much of each function the grid caught"},
+    {"key": "log", "pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Details of the run, with the per-atom table"},
+    {"key": "mbis", "pattern": "NoSpherA2_MBIS.log", "kind": "log", "label": "Convergence of the MBIS atoms used for one of the per-atom columns"}
+  ],
+  "display": [
+    {"output": "plus", "as": "isosurface", "primary": true},
+    {"output": "minus", "as": "isosurface"},
+    {"output": "zero", "as": "isosurface"},
+    {"output": "dual", "as": "isosurface", "both_signs": true},
+    {"output": "values", "as": "table", "view": "fukui"}
   ],
   "next": [
     {"text": "Compare with the electrostatic potential on the surface", "workflow": "esp_surface", "carry": {"wfn": "wfn"}},

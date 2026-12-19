@@ -34,16 +34,23 @@
   ],
   "fixed": {"-hirshfeld_surface": "{asu} {pack}"},
   "outputs": [
-    {"pattern": "Hirshfeld_surface_norm.obj", "kind": "surface", "label": "Surface coloured by d_norm: red = shorter than van der Waals contact, blue = longer"},
-    {"pattern": "Hirshfeld_surface_i.obj", "kind": "surface", "label": "Surface coloured by d_i, the distance to the nearest atom inside"},
-    {"pattern": "Hirshfeld_surface_e.obj", "kind": "surface", "label": "Surface coloured by d_e, the distance to the nearest atom outside"},
-    {"pattern": "Hirshfeld_surface_esp.obj", "kind": "surface", "label": "Surface coloured by the electrostatic potential", "show_if": {"wfn": true, "esp": true}},
-    {"pattern": "Hirshfeld_surface.dat", "kind": "fingerprint", "label": "Fingerprint plot, and per-triangle d_i, d_e, d_norm, shape index and curvedness"},
-    {"pattern": "Hirshfeld_surface_*.mtl", "kind": "other", "label": "Surface colours for other 3D programs"}
+    {"key": "d_norm", "pattern": "Hirshfeld_surface_norm.obj", "kind": "surface", "label": "Surface coloured by d_norm: red = shorter than van der Waals contact, blue = longer"},
+    {"key": "d_i", "pattern": "Hirshfeld_surface_i.obj", "kind": "surface", "label": "Surface coloured by d_i, the distance to the nearest atom inside"},
+    {"key": "d_e", "pattern": "Hirshfeld_surface_e.obj", "kind": "surface", "label": "Surface coloured by d_e, the distance to the nearest atom outside"},
+    {"key": "esp", "pattern": "Hirshfeld_surface_esp.obj", "kind": "surface", "label": "Surface coloured by the electrostatic potential", "show_if": {"wfn": true, "esp": true}},
+    {"key": "fingerprint", "pattern": "Hirshfeld_surface.dat", "kind": "fingerprint", "label": "Fingerprint plot, and per-triangle d_i, d_e, d_norm, shape index and curvedness"},
+    {"key": "mtl", "pattern": "Hirshfeld_surface_*.mtl", "kind": "other", "label": "Surface colours for other 3D programs"}
+  ],
+  "display": [
+    {"output": "d_norm", "as": "surface", "values": "fingerprint:d_norm", "cmap": "bwr_r", "centre": 0, "primary": true},
+    {"output": "fingerprint", "as": "table", "view": "fingerprint"},
+    {"output": "esp", "as": "surface"},
+    {"output": "d_i", "as": "surface", "values": "fingerprint:d_i", "cmap": "jet_r"},
+    {"output": "d_e", "as": "surface", "values": "fingerprint:d_e", "cmap": "jet_r"}
   ],
   "next": [
     {"text": "Colour the molecule's own density surface by its potential", "workflow": "esp_surface", "carry": {"wfn": "wfn"}},
-    {"text": "Show the weak interactions between the molecules (NCI)", "workflow": "nci", "carry": {"unit": "asu", "surround": "pack"}}
+    {"text": "Show the weak interactions between the molecules (NCI)", "workflow": "nci", "carry": {"unit": "asu", "surround": "pack"}, "options": {"method": "promol"}}
   ],
   "example": {
     "folder": "hirshfeld_surface",

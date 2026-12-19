@@ -39,7 +39,10 @@
      "help": "Symmetry makes equivalent bonds get identical numbers. Turn it off only to check that symmetry is not hiding a difference."}
   ],
   "outputs": [
-    {"pattern": "{wfn.stem}.rgbi_log", "kind": "table", "label": "Bond index table: covalent, ionic and total index of every bond"}
+    {"key": "rgbi", "pattern": "{wfn.stem}.rgbi_log", "kind": "table", "label": "Bond index table: covalent, ionic and total index of every bond"}
+  ],
+  "display": [
+    {"output": "rgbi", "as": "table", "view": "rgbi"}
   ],
   "next": [
     {"text": "Bonds, lone pairs and resonance with natural bond orbitals", "workflow": "nbo", "carry": {"wfn": "wfn"}},

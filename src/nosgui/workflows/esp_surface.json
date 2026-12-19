@@ -26,10 +26,13 @@
   ],
   "fixed": {"-esp_isosurface": "[{iso}]"},
   "outputs": [
-    {"pattern": "{wfn.stem}_rho_esp.obj", "kind": "surface", "label": "Surface coloured by the electrostatic potential"},
-    {"pattern": "{wfn.stem}_rho_esp_shape.obj", "kind": "surface", "label": "The same surface without colours"},
-    {"pattern": "{wfn.stem}_rho_esp*.mtl", "kind": "other", "label": "Surface colours for other 3D programs"},
-    {"pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Details of the run: grid, number of triangles, potential range"}
+    {"key": "surface", "pattern": "{wfn.stem}_rho_esp.obj", "kind": "surface", "label": "Surface coloured by the electrostatic potential"},
+    {"key": "shape", "pattern": "{wfn.stem}_rho_esp_shape.obj", "kind": "surface", "label": "The same surface without colours"},
+    {"key": "mtl", "pattern": "{wfn.stem}_rho_esp*.mtl", "kind": "other", "label": "Surface colours for other 3D programs"},
+    {"key": "log", "pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Details of the run: grid, number of triangles, potential range"}
+  ],
+  "display": [
+    {"output": "surface", "as": "surface", "primary": true}
   ],
   "next": [
     {"text": "See the potential inside the molecule as a map", "workflow": "maps", "carry": {"wfn": "wfn"}},

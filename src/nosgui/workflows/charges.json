@@ -43,9 +43,13 @@
      ]}
   ],
   "outputs": [
-    {"pattern": "NoSpherA2.log", "kind": "log", "label": "Natural charges and populations, in the run log", "show_if": {"scheme": "npa"}},
-    {"pattern": "{wfn.stem}.xyzq", "kind": "table", "label": "Positions, charges, dipoles and quadrupoles of every atom",
+    {"key": "npa", "pattern": "NoSpherA2.log", "kind": "log", "label": "Natural charges and populations, in the run log", "show_if": {"scheme": "npa"}},
+    {"key": "charges", "pattern": "{wfn.stem}.xyzq", "kind": "table", "label": "Positions, charges, dipoles and quadrupoles of every atom",
      "show_if": {"scheme": ["hirshfeld", "becke", "tfvc", "mbis", "embis"]}}
+  ],
+  "display": [
+    {"output": "charges", "as": "table", "view": "charges"},
+    {"output": "npa", "as": "table", "view": "npa"}
   ],
   "next": [
     {"text": "Bonds, lone pairs and resonance with natural bond orbitals", "workflow": "nbo", "carry": {"wfn": "wfn"}},

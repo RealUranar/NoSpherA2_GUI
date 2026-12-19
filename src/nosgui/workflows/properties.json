@@ -26,10 +26,16 @@
      ]}
   ],
   "outputs": [
-    {"pattern": "NoSpherA2.log", "kind": "log", "label": "Dipole moment of every atom, in the run log", "show_if": {"what": "dipoles"}},
-    {"pattern": "{wfn.name}_bondwise_laplacian_*_*.dat", "kind": "table", "label": "Laplacian along each bond (atoms counted from 0 in the file name)", "show_if": {"what": "bonds"}},
-    {"pattern": "{wfn.name}_bond_path_*_*.dat", "kind": "table", "label": "Density and Laplacian along each bond path", "show_if": {"what": "paths"}},
-    {"pattern": "NoSpherA2.log", "kind": "log", "label": "Length of each bond path against the straight distance, in the run log", "show_if": {"what": "paths"}}
+    {"key": "dipoles", "pattern": "NoSpherA2.log", "kind": "log", "label": "Dipole moment of every atom, in the run log", "show_if": {"what": "dipoles"}},
+    {"key": "laplacian", "pattern": "{wfn.name}_bondwise_laplacian_*_*.dat", "kind": "table", "label": "Laplacian along each bond (atoms counted from 0 in the file name)", "show_if": {"what": "bonds"}},
+    {"key": "paths", "pattern": "{wfn.name}_bond_path_*_*.dat", "kind": "table", "label": "Density and Laplacian along each bond path", "show_if": {"what": "paths"}},
+    {"key": "path_log", "pattern": "NoSpherA2.log", "kind": "log", "label": "Length of each bond path against the straight distance, in the run log", "show_if": {"what": "paths"}}
+  ],
+  "display": [
+    {"output": "dipoles", "as": "table", "view": "dipoles"},
+    {"output": "laplacian", "as": "table", "view": "bond_laplacian"},
+    {"output": "paths", "as": "table", "view": "bond_paths"},
+    {"output": "path_log", "as": "table", "view": "bond_path_lengths"}
   ],
   "next": [
     {"text": "Find bond critical points and atomic charges", "workflow": "basins", "carry": {"wfn": "wfn"}},

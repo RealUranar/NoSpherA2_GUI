@@ -76,6 +76,7 @@ def test_tables_labels_and_merge_order(tmp_path):
 
 def test_table_tools_refuse_what_would_do_nothing_or_the_wrong_thing(tmp_path):
     p = panel("tsc_tools", tmp_path, task="labels")
+    p.set_input("cif", "")  # the example gives it, so that the 3D view shows the table's molecule
     assert any("CIF" in s for s in p.problems()), p.argv()  # without it NoSpherA2 prints the help and exits 0
     p = panel("tsc_tools", tmp_path / "b", task="to_binary")  # the example table is already binary
     assert any("needs a .tsc file" in s for s in p.problems()), p.argv()

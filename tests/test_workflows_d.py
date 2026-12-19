@@ -94,7 +94,7 @@ def test_xcw_carries_the_last_lambda_and_asks_for_its_editor(tmp_path):
     assert got == [("settings", "xcw")]
     outs = [{"kind": "wavefunction", "path": str(tmp_path / f"NA2_{n:07d}.{x}")} for n in (0, 10000, 2000) for x in ("wfn", "fchk")]
     p.show_results(outs, True, "")
-    assert p.carry(p.wf["next"][0]) == {"wfn": str(tmp_path / "NA2_0010000.wfn")}
+    assert p.carry(p.wf["next"][0]) == {"target": "maps", "inputs": {"wfn": str(tmp_path / "NA2_0010000.wfn")}, "options": {}}
 
 
 @needs_dll

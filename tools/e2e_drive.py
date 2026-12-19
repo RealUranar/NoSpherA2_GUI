@@ -96,7 +96,7 @@ def main():
         settle(0.3)
 
     def steps_of(p):
-        return [f"{num} {title}: {status.text() or 'todo'}" for head, badge, label, status, num, title in p.steps]
+        return [f"{num} {title}: {status.text() or 'todo'}" for head, badge, label, status, num, title, *_ in p.steps]
 
     def tables(w):
         """Headings and first rows of every table in a results view (DataTable, QTableWidget, text)."""
@@ -232,8 +232,8 @@ def main():
         # What next? the first suggestion, and what it carries
         nb = p.result_box.findChildren(QtWidgets.QPushButton, "nextButton") if p.result_box else []
         if nb:
-            x = wf["next"][0]
-            want = p.carry(x)
+            x, carry = p.offered[0]  # only the suggestions this run can feed are shown
+            want = carry["inputs"]
             QTest.mouseClick(nb[0], L)
             settle(1.0)
             q = m.current_panel()

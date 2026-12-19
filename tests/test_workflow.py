@@ -1,4 +1,4 @@
-import copy, json, os, shutil, tomllib
+import copy, json, os, shutil, time, tomllib
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from pathlib import Path
 import pytest
@@ -74,7 +74,7 @@ TOY = {
             {"key": "wfn", "label": "Wavefunction", "type": "file"}, {"key": "parts", "label": "Parts"},
             {"key": "mult", "label": "Mult", "flag": "-mtc_mult"}]},
     ],
-    "outputs": [{"pattern": "{wfn.stem}_rho.cube", "kind": "cube", "label": "Density", "show_if": {"maps": "rho"}}],
+    "outputs": [{"key": "rho", "pattern": "{wfn.stem}_rho.cube", "kind": "cube", "label": "Density", "show_if": {"maps": "rho"}}],
     "next": [{"text": "Go on", "workflow": "maps", "carry": {"wfn": "wfn", "cif": "output:tsc"}}],
 }
 
@@ -111,6 +111,14 @@ def test_every_definition_loads_and_is_ordered():
     (lambda d: d["options"][3].pop("flag"), "no flag and no template uses it"),
     (lambda d: d["inputs"][0].update(required="yes"), "'required' must be a bool"),
     (lambda d: d["next"][0]["carry"].update(wfn="nothing"), "neither inputs nor"),
+    (lambda d: d.update(display=[{"output": "nope", "as": "isosurface"}]), "['nope'] names no output key"),
+    (lambda d: d.update(display=[{"output": "rho", "as": "volume"}]), "'as' is one of"),
+    (lambda d: d.update(display=[{"output": "rho", "as": "table", "colour_by": "x"}]), "['x'] names no output key"),
+    (lambda d: d.update(display=[{"output": "rho", "as": "isosurface", "primary": True}] * 2), "only one display entry"),
+    (lambda d: d.update(display=[{"output": "rho", "as": "surface", "range": ["{nope}", 1]}]), "['nope'] names no input"),
+    (lambda d: d.update(display=[{"output": "rho", "as": "surface", "pick": "middle"}]), "pick is first, last, all"),
+    (lambda d: d.update(structure_from="xyz"), "structure_from is an input key or 'none'"),
+    (lambda d: d["next"][0].update(show_if={"zz": 1}), "show_if names 'zz'"),
 ])
 def test_broken_definitions_are_refused_with_a_readable_message(change, message):
     d = copy.deepcopy(TOY)
@@ -196,6 +204,11 @@ def test_problems_name_missing_and_wrong_inputs(tmp_path):
     assert "Tick at least one map, or give an orbital number." in m.problems()
     m.set_option("mo", ["3"])
     assert "Tick at least one map, or give an orbital number." not in m.problems()
+    (tmp_path / "e.wfn").write_text("x")  # refused, and the note on the slot that says why comes with it
+    n = W.WorkflowPanel(DEFS["nbo"])
+    n.set_input("wfn", tmp_path / "e.wfn")
+    assert n.problems()[0].endswith("takes .gbw, .fchk, .fch, .molden. Needs the basis set of the calculation: ORCA .gbw, "
+                                    "Gaussian .fchk or .molden. A .wfn or .wfx file cannot be used.")
 
 
 def test_working_folder_defaults_to_the_main_input_and_can_be_changed(toy):
@@ -462,7 +475,7 @@ def test_show_results_lists_outputs_and_next_steps(toy):
     p.set_input("cif", tmp / "x.cif")
     shown, nexts = [], []
     p.showRequested.connect(shown.append)
-    p.nextRequested.connect(lambda w, c: nexts.append((w, c)))
+    p.nextRequested.connect(nexts.append)
     outs = [{"kind": "cube", "path": str(tmp / "a_rho.cube"), "label": "Density"},
             {"kind": "tsc", "path": str(tmp / "experimental.tscb"), "label": "Table"}]
     p.show_results(outs, True, "Took 2 s.")
@@ -471,8 +484,11 @@ def test_show_results_lists_outputs_and_next_steps(toy):
     assert len(buttons) == 2
     buttons[1].click()
     assert shown == [outs[1]]
+    assert [l.text() for l in p.findChildren(QtWidgets.QLabel, "outputLabel")] == \
+        ["Density (a_rho.cube)", "Table (experimental.tscb)"]  # the definition's words where it declares the file
     p.findChild(QtWidgets.QPushButton, "nextButton").click()
-    assert nexts == [("maps", {"wfn": str(tmp / "a.gbw"), "cif": str(tmp / "experimental.tscb")})]
+    # the .tscb cannot go into the maps CIF slot: only what the target takes is carried
+    assert nexts == [{"target": "maps", "inputs": {"wfn": str(tmp / "a.gbw")}, "options": {}}]
     p.show_results([], False, "Wavefunction does not exist")
     assert "The run failed." in p.findChild(QtWidgets.QLabel, "resultStatus").text()
     assert not p.findChildren(QtWidgets.QPushButton, "nextButton")
@@ -585,7 +601,7 @@ def test_carry_picks_first_last_or_by_pattern(modes):
     p, tmp = modes
     outs = [{"kind": "cube", "path": str(tmp / n)} for n in ("x_0003.cube", "x_0001.cube", "x_0002.cube", "y.cube")]
     p.show_results(outs, True, "Took 0 s.")
-    assert p.carry(p.wf["next"][0]) == {"a": str(tmp / "x_0003.cube"), "b": str(tmp / "y.cube"), "c": str(tmp / "x_0003.cube")}
+    assert p.carry(p.wf["next"][0])["inputs"] == {"a": str(tmp / "x_0003.cube"), "b": str(tmp / "y.cube"), "c": str(tmp / "x_0003.cube")}
     assert "Took under a second." in p.findChild(QtWidgets.QLabel, "resultStatus").text()
 
 
@@ -665,22 +681,219 @@ def test_failed_run_marks_run_failed_and_offers_the_log(toy):
 @pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
 @pytest.mark.parametrize("wid", sorted(DEFS))
 def test_example_runs_and_makes_the_declared_outputs(wid, tmp_path):
+    from nosgui.results import classify_outputs
     d = DEFS[wid]
     shutil.copytree(W.EXAMPLES / d["example"]["folder"], tmp_path / d["example"]["folder"])
     p = W.WorkflowPanel(d)
     p.load_example(tmp_path)
+    p.run_btn.click()  # the panel remembers what this run used
+    t0 = time.time()
     r = run_worker(p.cwd(), [*p.argv(), "-out", "NoSpherA2.log", "-no_date"])  # the runner's default log name
     assert r.returncode == 0, r.stdout + r.stderr + (p.cwd() / "NoSpherA2.log").read_text(errors="replace")[-2000:]
     outs = W.expected_outputs(d, p.state())
     assert outs
     for o in outs:
         assert list(p.cwd().glob(W.output_name(o, d, p.state()))), o
+    # what is drawn first and which tables open, from the files this run really made
+    made = classify_outputs([p.cwd()], t0 - 1)
+    p.show_results(made, True, "Took 1 s.")
+    plan = p.display_plan(made)
+    primary, tables = SHOWN[wid]
+    assert [Path(e["path"]).name for e in plan if e["primary"]] == ([primary] if primary else [])
+    assert [Path(e["path"]).name for e in plan if e["as"] == "table"] == tables
+    assert all(Path(e["path"]).is_file() and Path(e.get("colour_by") or e["path"]).is_file() for e in plan)
+    # every suggestion offered leads to a task that only lacks what its button says
+    for x, carry in p.offered:
+        q = W.WorkflowPanel(DEFS[carry["target"]])
+        q.apply_carry(carry)
+        hinted = {i.get("missing") or f"Choose the {i['label'].lower()} file first." for i in q.wf["inputs"]
+                  if i["label"].lower() in W.next_missing(x, carry)}
+        assert set(q.problems()) <= hinted, (x["text"], q.problems())
+        assert all(Path(v).is_file() for v in carry["inputs"].values())
+
+
+# primary 3D result and the tables opened, per example run (M2 of docs/e2e-report.md: the right thing first)
+SHOWN = {
+    "basins": ("NoSpherA2.log", ["epoxide.qtaim_log", "epoxide.eli_log"]),
+    "charges": (None, ["epoxide.xyzq"]),
+    "convert_wfn": (None, []),
+    "cube_tools": (None, ["sucrose_diff.cube_fractal_plot"]),
+    "deformation": ("epoxide_HDEF_1.cube", []),  # the atom the example picked (C2), not atom 1
+    "density_difference": ("HF_diff.cube", []),
+    "eqc": (None, ["ethane.eqc_log"]),
+    "esp_surface": ("epoxide_rho_esp.obj", []),
+    "fba": ("NoSpherA2.log", ["epoxide.qtaim_log", "epoxide.eli_log", "epoxide.native.nbo.json", "epoxide.rgbi_log",
+                               "epoxide.partition_log", "epoxide.gbw_bondwise_laplacian_0_1.dat"]),
+    "fukui": ("epoxide_fukui_plus.cube", ["epoxide_fukui.dat"]),
+    "hirshfeld_surface": ("Hirshfeld_surface_norm.obj", ["Hirshfeld_surface.dat"]),
+    "ibo": ("epoxide_IBO_10.cube", []),
+    "interaction_energy": (None, ["interaction_energies.txt"]),
+    "maps": ("epoxide_rho.cube", []),
+    "nbo": (None, ["epoxide.native.nbo.json"]),
+    "nci": ("unit_surrounding_nci.obj", ["unit_surrounding_values.dat"]),
+    "polarizability": (None, ["polarizabilities.dat"]),
+    "properties": (None, ["NoSpherA2.log"]),
+    "rgbi": (None, ["nh3bh3.rgbi_log"]),
+    "tsc_disorder": (None, ["experimental.tscb"]),
+    "tsc_dmin": (None, ["experimental.tsc"]),
+    "tsc_hkl": (None, ["experimental.tscb"]),
+    "tsc_rifit": (None, ["experimental.tscb"]),
+    "tsc_salted": (None, ["experimental.tscb"]),
+    "tsc_tools": (None, ["fixture.tsc"]),
+    "xcw": (None, ["NoSpherA2.log", "NA2_0050000.tscb"]),  # the lambda table, then the last step's form factors
+}
+
+
+def test_every_definition_says_what_to_show():
+    assert set(SHOWN) == set(DEFS)
+    for d in DEFS.values():
+        assert d.get("display"), d["id"]
+        assert all("key" in o for o in d["outputs"]), d["id"]
+
+
+def test_display_plan_resolves_against_the_files_made(tmp_path):
+    d = DEFS["maps"]
+    st = {"wfn": str(tmp_path / "e.gbw"), "maps": ["rho", "esp", "rdg"], "format": "cube", "mo": []}
+    outs = [{"kind": "cube", "path": tmp_path / n} for n in ("e_esp.cube", "e_rdg.cube", "e_rho.cube", "e_signed_rho.cube")]
+    plan = W.display_plan_for(d, st, outs)
+    assert [(Path(e["path"]).name, e["as"], e["primary"]) for e in plan] == [
+        ("e_rho.cube", "isosurface", True), ("e_esp.cube", "isosurface", False), ("e_rdg.cube", "isosurface", False)]
+    assert Path(plan[0]["colour_by"]).name == "e_esp.cube" and Path(plan[2]["colour_by"]).name == "e_signed_rho.cube"
+    assert plan[2]["iso"] == 0.5 and plan[2]["range"] == [-0.05, 0.05]
+    # without the ESP the density is drawn on its own; an output the run did not make is left out
+    assert "colour_by" not in W.display_plan_for(d, {**st, "maps": ["rho"]}, outs[2:3])[0]
+    assert W.display_plan_for(d, st, []) == []
+    # a range taken from an option, a per-face column
+    n = DEFS["nci"]
+    st = {"unit": "u.xyz", "surround": "s.xyz", "method": "promol", "colour_max": 0.02}
+    plan = W.display_plan_for(n, st, [{"kind": "surface", "path": "u_s_nci.obj"}, {"kind": "table", "path": "u_s_nci.dat"}])
+    assert plan[0]["range"] == [-0.02, 0.02] and plan[0]["values"] == {"path": "u_s_nci.dat", "column": "signed_rho"}
+
+
+def test_next_suggestions_are_checked_against_their_targets():
+    d, maps = copy.deepcopy(DEFS["tsc_dmin"]), DEFS["maps"]
+    assert W.carry_problems(d, {"text": "x", "workflow": "maps", "carry": {"wfn": "output:tsc"}}, maps) == \
+        ["'output:tsc' (.tsc, .tscb) cannot go into 'wfn' (.gbw, .fchk, .fch, .wfx, .wfn, .molden, .ffn, .xtb)"]
+    assert W.carry_problems(d, {"text": "x", "workflow": "maps", "carry": {"nope": "wfn"}}, maps) == ["carries into unknown input 'nope'"]
+    assert W.carry_problems(d, {"text": "x", "workflow": "maps", "carry": {}, "options": {"format": "png"}}, maps) == \
+        ['option \'format\' has no choice "png"']
+    h = DEFS["hirshfeld_surface"]
+    bare = {"text": "x", "workflow": "nci", "carry": {"unit": "asu", "surround": "pack"}}
+    assert "which the target hides" in W.carry_problems(h, bare, DEFS["nci"])[0]  # nci opens in wavefunction mode
+    assert W.carry_problems(h, {**bare, "options": {"method": "promol"}}, DEFS["nci"]) == []
+
+
+def test_next_offers_only_what_this_run_can_give(tmp_path):
+    for n in ("a.gbw", "u.xyz", "s.xyz", "experimental.tsc"):
+        (tmp_path / n).write_text("x")
+    p = W.WorkflowPanel(DEFS["nci"])
+    p.set_input("wfn", tmp_path / "a.gbw")  # stale: hidden once the quick method is chosen
+    p.set_option("method", "promol")
+    p.set_input("unit", tmp_path / "u.xyz")
+    p.set_input("surround", tmp_path / "s.xyz")
+    p.run_btn.click()
+    p.show_results([], True, "Took 1 s.")
+    assert [c["target"] for _, c in p.offered] == ["hirshfeld_surface"]  # basins needs the wavefunction: not offered
+    assert p.offered[0][1]["inputs"] == {"asu": str(tmp_path / "u.xyz"), "pack": str(tmp_path / "s.xyz")}
+    t = W.WorkflowPanel(DEFS["tsc_dmin"])
+    t.set_input("wfn", tmp_path / "a.gbw")
+    t.set_option("table", "tsc")
+    t.show_results([{"kind": "tsc", "path": str(tmp_path / "experimental.tsc")}], True, "")
+    assert [(c["target"], c["options"]) for _, c in t.offered] == [("tsc_tools", {"task": "to_binary"}), ("maps", {})]
+    texts = [b.text() for b in t.findChildren(QtWidgets.QPushButton, "nextButton")]
+    assert texts[0] == "Convert the table to binary: smaller and faster to read"
+
+
+def test_apply_carry_clears_the_panel_first(tmp_path):
+    shutil.copytree(W.EXAMPLES / "epoxide", tmp_path / "epoxide")
+    p = W.WorkflowPanel(DEFS["maps"])
+    p.load_example(tmp_path)
+    p.set_input("cif", tmp_path / "epoxide/epoxide.cif")
+    p.set_option("maps", ["lap"])
+    p.show_results([{"kind": "cube", "path": str(tmp_path / "epoxide/epoxide_lap.cube")}], True, "")
+    p.drop_files([str(tmp_path / "nothing.txt")])
+    (tmp_path / "w.fchk").write_text("x")
+    p.apply_carry({"target": "maps", "inputs": {"wfn": str(tmp_path / "w.fchk")}, "options": {"res": 0.3}})
+    assert p.files == {"wfn": str(tmp_path / "w.fchk"), "cif": ""} and p.values["maps"] == ["rho"] and p.values["res"] == 0.3
+    assert p.result_box is None and p.job == "idle" and not p.drop_note.isVisible()
+
+
+def test_job_states_show_in_steps_3_and_4(toy):
+    p, tmp = toy
+    asked, cancels = [], []
+    p.runRequested.connect(asked.append)
+    p.cancelRequested.connect(lambda: cancels.append(1))
+    p.show_results([{"kind": "cube", "path": str(tmp / "a_rho.cube")}], True, "Took 2 s.")
+    p.run_btn.click()
+    assert len(asked) == 1 and p.run_btn.text() == "&Cancel" and p.run_btn.isEnabled()
+    assert p.steps[2][3].text() == "Queued" and p.steps[3][3].text() == "Waiting for the run"
+    note = p.result_box.findChild(QtWidgets.QLabel, "previousNote")
+    assert "previous run" in note.text() and not p.findChild(QtWidgets.QPushButton, "showButton").isEnabled()
+    p.set_job_state("queued", "1 job ahead")
+    assert p.problem.text() == "Queued: 1 job ahead."
+    p.run_btn.click()
+    assert cancels == [1] and len(asked) == 1  # Cancel, not a second job
+    p.set_job_state("running", "Computing the grid", 0.4, elapsed=75)
+    assert p.problem.text() == "Running: Computing the grid  ·  1:15" and p.steps[2][3].text() == "Running…"
+    assert not p.progress.isHidden() and p.progress.value() == 40
+    p.set_job_state("running", "Writing cubes")  # no fraction: a busy bar
+    assert p.progress.maximum() == 0
+    p.show_results([], False, "Cancelled.")  # how the host reports a stopped job: a cancel, not a failure
+    assert p.job == "cancelled" and p.steps[2][3].text() == "Cancelled" and p.steps[2][0].property("state") != "problem"
+    assert p.problem.text() == "You cancelled this run. Press Run to start it again." and p.run_btn.text() == "&Run"
+    assert p.progress.isHidden() and p.findChild(QtWidgets.QPushButton, "showButton").isEnabled()
+    assert "cancelled" in p.result_box.findChild(QtWidgets.QLabel, "previousNote").text()
+
+
+def test_results_fold_the_first_steps_and_long_lists(tmp_path):
+    shutil.copytree(W.EXAMPLES / "epoxide", tmp_path / "epoxide")
+    p = W.WorkflowPanel(DEFS["maps"])
+    p.resize(420, 640)
+    p.show()
+    p.load_example(tmp_path)
+    p.set_option("mo", ["1", "2", "3", "4", "5", "6", "7"])
+    outs = [{"kind": "cube", "path": str(tmp_path / f"epoxide/epoxide_MO_{n}.cube"), "label": "MO"} for n in range(7)]
+    outs += [{"kind": "cube", "path": str(tmp_path / "epoxide/epoxide_rho.cube")}, {"kind": "log", "path": str(tmp_path / "epoxide/x.log")}]
+    p.run_btn.click()
+    p.show_results(outs, True, "Took 1 s.")
+    QtWidgets.QApplication.processEvents()
+    summaries = [s for *_, s in p.steps[:2]]
+    assert [s.text() for s in summaries] == ["Wavefunction: epoxide.gbw   ▸", "2 settings changed: Orbital numbers (HOMO = N/2 for N electrons), Grid spacing   ▸"]
+    assert all(s.isVisible() for s in summaries) and not p.steps[0][6].isVisible()
+    rows = p.findChildren(QtWidgets.QLabel, "outputLabel")
+    assert sum(r.isVisible() for r in rows) == 6
+    more = p.findChild(QtWidgets.QToolButton, "moreOutputs")
+    assert more.text() == "3 more files"
+    head, first_next = p.steps[3][0], p.findChild(QtWidgets.QPushButton, "nextButton")
+    view = p.scroll.viewport().rect()
+    for w in (head, first_next):  # results header and the first suggestion in view without scrolling
+        assert view.contains(w.mapTo(p.scroll.viewport(), QtCore.QPoint(0, w.height() - 1))), w.objectName()
+    summaries[0].click()
+    assert p.steps[0][6].isVisible() and not summaries[0].isVisible()
+
+
+def test_structure_follows_the_task(tmp_path):
+    got = []
+    p = W.WorkflowPanel(DEFS["interaction_energy"])
+    p.structureRequested.connect(got.append)
+    p.load_example(W.EXAMPLES)
+    assert got == [str(W.EXAMPLES / "epoxide_pairs/epoxide.cif")] == [p.structure()]  # the CIF the crystal .job names
+    t = W.WorkflowPanel(DEFS["tsc_tools"])
+    t.structureRequested.connect(got.append)
+    t.load_example(W.EXAMPLES)  # a table has no atoms of its own: the CIF it belongs to is shown
+    assert got[-1] == str(W.EXAMPLES / "tsc_tables/epoxide.cif")
+    t.set_input("cif", "")
+    assert got[-1] is None and t.structure() is None  # the host empties the view
+    for d in DEFS.values():  # every example names its structure
+        q = W.WorkflowPanel(d)
+        q.load_example(W.EXAMPLES)
+        assert q.structure() and Path(q.structure()).is_file(), d["id"]
 
 
 def test_finished_run_says_so_until_something_changes(toy):
     p, tmp = toy
     p.findChild(QtWidgets.QPushButton, "runButton").click()
-    assert p.problem.text() == "Ready to run." and "again" not in p.run_btn.text()  # running: no result yet
+    assert p.problem.text() == "Queued: waiting to start." and p.run_btn.text() == "&Cancel"  # no result yet
     p.show_results([{"kind": "cube", "path": str(tmp / "a_rho.cube"), "label": "Density"}], True, "Took 2 s.")
     assert p.problem.text().startswith("Finished just now.") and p.run_btn.text() == "&Run again"
     p.finished -= 75

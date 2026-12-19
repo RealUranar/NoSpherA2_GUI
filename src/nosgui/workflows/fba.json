@@ -27,14 +27,24 @@
      "help": "For an open-shell wavefunction the analysis adds alpha-alpha, beta-beta and triplet ELI-D basins. Tick this to leave them out and save time."}
   ],
   "outputs": [
-    {"pattern": "{wfn.stem}.rgbi_log", "kind": "table", "label": "Bond indices: covalent and ionic part of every bond"},
-    {"pattern": "{wfn.stem}.qtaim_log", "kind": "table", "label": "QTAIM table: charges, volumes, delocalisation indices"},
-    {"pattern": "{wfn.stem}.eli_log", "kind": "table", "label": "ELI-D table: bond, lone-pair and core populations, split into atoms and orbitals"},
-    {"pattern": "{wfn.stem}.native.nbo.json", "kind": "nbo", "label": "NBO results for the charge, orbital and resonance tables of the app"},
-    {"pattern": "{wfn.stem}.nbo_log", "kind": "table", "label": "NBO report: orbitals, natural charges, donor-acceptor energies, resonance"},
-    {"pattern": "{wfn.stem}.partition_log", "kind": "table", "label": "Atomic charges from five partitions side by side"},
-    {"pattern": "{wfn.name}_bondwise_laplacian_*.dat", "kind": "table", "label": "Laplacian of the density along each bond"},
-    {"pattern": "{wfn.name}_bond_path_*.dat", "kind": "table", "label": "Bond paths"}
+    {"key": "rgbi", "pattern": "{wfn.stem}.rgbi_log", "kind": "table", "label": "Bond indices: covalent and ionic part of every bond"},
+    {"key": "qtaim", "pattern": "{wfn.stem}.qtaim_log", "kind": "table", "label": "QTAIM table: charges, volumes, delocalisation indices"},
+    {"key": "eli", "pattern": "{wfn.stem}.eli_log", "kind": "table", "label": "ELI-D table: bond, lone-pair and core populations, split into atoms and orbitals"},
+    {"key": "nbo", "pattern": "{wfn.stem}.native.nbo.json", "kind": "nbo", "label": "NBO results for the charge, orbital and resonance tables of the app"},
+    {"key": "nbo_log", "pattern": "{wfn.stem}.nbo_log", "kind": "table", "label": "NBO report: orbitals, natural charges, donor-acceptor energies, resonance"},
+    {"key": "partition", "pattern": "{wfn.stem}.partition_log", "kind": "table", "label": "Atomic charges from five partitions side by side"},
+    {"key": "laplacian", "pattern": "{wfn.name}_bondwise_laplacian_*.dat", "kind": "table", "label": "Laplacian of the density along each bond"},
+    {"key": "paths", "pattern": "{wfn.name}_bond_path_*.dat", "kind": "table", "label": "Bond paths"},
+    {"key": "log", "pattern": "NoSpherA2.log", "kind": "log", "label": "Critical points of the density, in the run log"}
+  ],
+  "display": [
+    {"output": "log", "as": "points", "view": "critical_points", "primary": true},
+    {"output": "qtaim", "as": "table"},
+    {"output": "eli", "as": "table"},
+    {"output": "nbo", "as": "table"},
+    {"output": "rgbi", "as": "table", "view": "rgbi"},
+    {"output": "partition", "as": "table", "view": "charges"},
+    {"output": "laplacian", "as": "table", "view": "bond_laplacian"}
   ],
   "next": [
     {"text": "Draw the density, Laplacian or ELI-D as maps", "workflow": "maps", "carry": {"wfn": "wfn"}},

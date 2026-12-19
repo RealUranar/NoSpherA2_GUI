@@ -108,11 +108,17 @@
     {"any": ["hkl", "dmin", "coefs_only"], "message": "Choose the reflection file (.hkl), or set a resolution limit."}
   ],
   "outputs": [
-    {"pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table", "show_if": {"coefs_only": false}},
-    {"pattern": "RI_COEFS.npy", "kind": "other", "label": "Fitted coefficients", "show_if": {"coefs_only": true}}
+    {"key": "tsc", "pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table", "show_if": {"coefs_only": false}},
+    {"key": "coefficients", "pattern": "RI_COEFS.npy", "kind": "other", "label": "Fitted coefficients", "show_if": {"coefs_only": true}}
+  ],
+  "display": [
+    {"output": "tsc", "as": "table"},
+    {"output": "coefficients", "as": "none"}
   ],
   "next": [
-    {"text": "Convert the table or show its atom labels", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}},
+    {"text": "Write a copy of the table with the atom names of the CIF", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}, "options": {"task": "labels"}},
+    {"text": "Convert the table to text, to read it or for an older Olex2", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_text"}, "show_if": {"table": "tscb"}},
+    {"text": "Convert the table to binary: smaller and faster to read", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_binary"}, "show_if": {"table": "tsc"}},
     {"text": "Make the table from the full density instead, for comparison (this table is kept under a numbered name)", "workflow": "tsc_hkl", "carry": {"wfn": "wfn", "cif": "cif", "hkl": "hkl"}}
   ],
   "example": {

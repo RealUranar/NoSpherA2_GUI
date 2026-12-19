@@ -46,15 +46,22 @@
      "help": "Writes the geometry, basis set and orbitals as CIF loops into a file named like the wavefunction (DFT.gbw gives DFT.cif), to archive with the structure. It replaces a CIF of that name next to the wavefunction, so do not tick it in the folder of your structure's CIF if the names match."}
   ],
   "outputs": [
-    {"pattern": "converted.wfn", "kind": "wavefunction", "label": "All orbitals as .wfn", "show_if": {"make": "wfn"}},
-    {"pattern": "occupied.wfn", "kind": "wavefunction", "label": "Occupied orbitals only, as .wfn", "show_if": {"make": "wfn"}},
-    {"pattern": "converted.wfx", "kind": "wavefunction", "label": "All orbitals as .wfx", "show_if": {"make": "wfn"}},
-    {"pattern": "{fchk_name}", "kind": "wavefunction", "label": "Gaussian checkpoint", "show_if": {"make": "fchk"}},
-    {"pattern": "{wfn.stem}.47", "kind": "other", "label": "NBO input file", "show_if": {"make": "nbo"}},
-    {"pattern": "{wfn.stem}_*+{wfn2.stem}_*.cube", "kind": "cube", "label": "Sum of each pair of orbitals", "show_if": {"make": "combine"}},
-    {"pattern": "{wfn.stem}_*-{wfn2.stem}_*.cube", "kind": "cube", "label": "Difference of each pair of orbitals", "show_if": {"make": "combine"}},
-    {"pattern": "read_files.vmd", "kind": "other", "label": "VMD script that loads all these cubes", "show_if": {"make": "combine"}},
-    {"pattern": "{wfn.stem}.cif", "kind": "other", "label": "CIF with the wavefunction", "show_if": {"make": ["wfn", "fchk"], "cif": true}}
+    {"key": "wfn", "pattern": "converted.wfn", "kind": "wavefunction", "label": "All orbitals as .wfn", "show_if": {"make": "wfn"}},
+    {"key": "occupied", "pattern": "occupied.wfn", "kind": "wavefunction", "label": "Occupied orbitals only, as .wfn", "show_if": {"make": "wfn"}},
+    {"key": "wfx", "pattern": "converted.wfx", "kind": "wavefunction", "label": "All orbitals as .wfx", "show_if": {"make": "wfn"}},
+    {"key": "fchk", "pattern": "{fchk_name}", "kind": "wavefunction", "label": "Gaussian checkpoint", "show_if": {"make": "fchk"}},
+    {"key": "nbo47", "pattern": "{wfn.stem}.47", "kind": "other", "label": "NBO input file", "show_if": {"make": "nbo"}},
+    {"key": "sum", "pattern": "{wfn.stem}_*+{wfn2.stem}_*.cube", "kind": "cube", "label": "Sum of each pair of orbitals", "show_if": {"make": "combine"}},
+    {"key": "diff", "pattern": "{wfn.stem}_*-{wfn2.stem}_*.cube", "kind": "cube", "label": "Difference of each pair of orbitals", "show_if": {"make": "combine"}},
+    {"key": "vmd", "pattern": "read_files.vmd", "kind": "other", "label": "VMD script that loads all these cubes", "show_if": {"make": "combine"}},
+    {"key": "cif", "pattern": "{wfn.stem}.cif", "kind": "other", "label": "CIF with the wavefunction", "show_if": {"make": ["wfn", "fchk"], "cif": true}}
+  ],
+  "display": [
+    {"output": "wfn", "as": "none"},
+    {"output": "fchk", "as": "none"},
+    {"output": "nbo47", "as": "none"},
+    {"output": "diff", "as": "isosurface", "both_signs": true},
+    {"output": "sum", "as": "isosurface", "both_signs": true}
   ],
   "next": [
     {"text": "Draw the density or single orbitals as maps", "workflow": "maps", "carry": {"wfn": "output:wavefunction"}},

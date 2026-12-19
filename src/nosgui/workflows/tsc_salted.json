@@ -83,10 +83,15 @@
     {"any": ["hkl", "dmin"], "message": "Choose the reflection file (.hkl), or set a resolution limit."}
   ],
   "outputs": [
-    {"pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table"}
+    {"key": "tsc", "pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table"}
+  ],
+  "display": [
+    {"output": "tsc", "as": "table"}
   ],
   "next": [
-    {"text": "Convert the table or show its atom labels", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}}
+    {"text": "Write a copy of the table with the atom names of the CIF", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}, "options": {"task": "labels"}},
+    {"text": "Convert the table to text, to read it or for an older Olex2", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_text"}, "show_if": {"table": "tscb"}},
+    {"text": "Convert the table to binary: smaller and faster to read", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_binary"}, "show_if": {"table": "tsc"}}
   ],
   "example": {
     "folder": "cysteine_salted",

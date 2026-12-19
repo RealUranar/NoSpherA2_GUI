@@ -31,9 +31,14 @@
     {"any": ["hdef", "atom"], "message": "Tick the deformation of every atom, or pick an atom."}
   ],
   "outputs": [
-    {"pattern": "{wfn.stem}_HDEF_*.cube", "kind": "cube", "label": "Deformation of each atom (one map per atom)", "show_if": {"hdef": true}},
-    {"pattern": "{wfn.stem}_hirsh.cube", "kind": "cube", "label": "Density of the chosen atom", "show_if": {"atom": true}},
-    {"pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Details of the run"}
+    {"key": "hdef", "pattern": "{wfn.stem}_HDEF_*.cube", "kind": "cube", "label": "Deformation of each atom (one map per atom)", "show_if": {"hdef": true}},
+    {"key": "hirsh", "pattern": "{wfn.stem}_hirsh.cube", "kind": "cube", "label": "Density of the chosen atom", "show_if": {"atom": true}},
+    {"key": "log", "pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Details of the run"}
+  ],
+  "display": [
+    {"output": "hdef", "as": "isosurface", "pick": "{wfn.stem}_HDEF_{atom}.cube", "both_signs": true, "primary": true},
+    {"output": "hirsh", "as": "isosurface"},
+    {"output": "hdef", "as": "isosurface", "both_signs": true}
   ],
   "next": [
     {"text": "Deformation density of the whole molecule, and other maps", "workflow": "maps", "carry": {"wfn": "wfn"}},

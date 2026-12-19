@@ -42,6 +42,8 @@ through the library.
 | `requires` | no | `[{"any": [keys], "message": "..."}]`: at least one of these inputs/options must be non-empty. Only the shown ones count; when none of them is shown the rule is skipped. For "this file is needed in this mode" prefer a conditional `required` on the input. |
 | `outputs` | yes | What the run will produce, shown before it runs (below). |
 | `next` | no | "What next?" buttons after a successful run (below). |
+| `display` | yes in practice | What to draw and open after a run, in order (below). A test requires it in every definition. |
+| `structure_from` | no | For tasks whose inputs have no `"structure": true`: the input whose file is the task's structure (a CIF, an .xyz; a crystal `.job` stands for the CIF it names), or `"none"`. The panel emits `structureRequested(path or None)`; a test checks that every example names a structure. |
 | `example` | no | Bundled example; gives the "Try with example data" button (below). |
 
 ### Input slot (`inputs[]`)
@@ -128,20 +130,51 @@ definition can emit so a test can check them.
 
 ### Outputs (`outputs[]`)
 
-`{"pattern", "kind", "label", "show_if"?}`. `pattern` is a file name relative to the working folder with
+`{"key"?, "pattern", "kind", "label", "show_if"?}` (`key`: a short unique name that `display` refers to; give every
+output one). `pattern` is a file name relative to the working folder with
 `{key}`/`{key.stem}` placeholders and `*` for "a number" (`{wfn.stem}_MO_*.{format}`); an option's value can
 choose the extension (`format` is `"cube"` or `"cubeb"`). `kind` is one of `results.classify_outputs`' kinds:
 cube, surface, tsc, nbo, fingerprint, table, wavefunction, log, other. Step 3 shows
 "This will produce: • label (file name)" for every output whose `show_if` holds; the end-to-end test checks
 that the example run makes each of them. The runner's log is `NoSpherA2.log`.
+Step 4 labels each produced file with the label of the output it matches; logs and `other` files that `display`
+does not name fold under "Other files (n)", and more than six results under "n more files".
+
+### Display (`display[]`)
+
+What the window shows first after a run, in order of preference: `{"output": <output key>, "as": ...}` plus
+
+| Field | Meaning |
+| --- | --- |
+| `as` | `isosurface` (a cube), `surface` (an .obj), `points` (critical points parsed from a log), `table` (opened in Results by the view for that file, or `view`), `none` (only listed). |
+| `primary` | `true`: this is drawn and selected when it was made; otherwise the first drawn (isosurface/surface/points) entry that was made is. At most one. |
+| `colour_by` | Another output key mapped onto the surface (density coloured by the ESP, RDG by the signed density). |
+| `values` | `"<output key>:<column>"`: per-face values from a table (`fingerprint:d_norm`, `surface_values:signed_rho`). |
+| `iso`, `both_signs` | Starting isovalue; draw the negative lobe too (differences, orbitals, Laplacian). |
+| `range`, `cmap`, `centre` | Colour range `[low, high]` (numbers, or `"{option}"` / `"-{option}"`), a matplotlib colour map name, the value drawn in the middle colour (white for `bwr_r`, d_norm 0). |
+| `pick` | Which file of a `*` pattern: `first` (default, file-name order), `last` (the final lambda step), `all`, or a file name with `{key}`s (`{wfn.stem}_HDEF_{atom}.cube`: the atom the user chose). |
+| `view` | A hint for the host which table to make of a log or plain file (`critical_points`, `npa`, `dipoles`, `charges`, `rgbi`, `eqc`, `pair_energies`, `interaction_energy`, `polarizabilities`, `fukui`, `fractal`, `bond_laplacian`, `bond_paths`, `bond_path_lengths`, `nci_scatter`, `fingerprint`, `xcw_lambda`). |
+
+Outputs the run did not make are skipped (a `colour_by` that is missing leaves the surface plain).
+`WorkflowPanel.display_plan(outputs)` returns the resolved list: `{"key", "path", "as", "label", "primary", "output"}`
+plus the optional fields that apply, paths resolved. The host draws the `primary` entry, opens every `table` entry
+and lists the rest. `tests/test_workflow.py` (`SHOWN`) pins what each example run shows.
 
 ### What next (`next[]`)
 
-`{"text": "Draw the density as maps", "workflow": "maps", "carry": {"wfn": "wfn", "tsc": "output:tsc"}}`.
+`{"text": "Draw the density as maps", "workflow": "maps", "carry": {"wfn": "wfn", "tsc": "output:tsc"}}`, optional
+`"options": {target option: value}` (the mode the carried file needs: `{"task": "to_binary"}` for a .tsc table) and
+`"show_if"` (a condition on this workflow: offer "to binary" only when the table made was text).
 `carry` maps an input key **of the target** to an input key of this workflow, or to an output of this run:
 `output:<kind>` (the first produced output of that kind), `output:<kind>:last` (the last in file-name order) or
 `output:<kind>:<glob>` (the last matching file name, e.g. `output:wavefunction:NA2_*.wfn`, the final lambda step
-of `xcw.json`). The button emits `nextRequested(workflow, {target_key: path})`.
+of `xcw.json`). `load_workflows` refuses a target or option that does not exist, a carried input whose extensions
+have nothing in common with the target's, and a carry into an input the target hides with its defaults plus `options`.
+After a run only files the run used (shown inputs) or made are carried, and only when the target slot takes them; a
+suggestion is offered only when every required target input it names in `carry` got a file (otherwise this run has
+nothing to give: hirshfeld without a wavefunction offers no ESP surface). Required target inputs it does not carry are
+named on the button: "… (then add: reflection file (.hkl))". The button emits `nextRequested({"target", "inputs",
+"options"})`; the host opens the target and calls its `apply_carry(carry)`, which clears the panel first.
 
 ### Example (`example`)
 
@@ -205,12 +238,15 @@ to have one (a long `differs` list is the sign): say in `verified` what really w
      "show_if": {"analysis": ["basins", "qtaim"]}, "help": "..."}
   ],
   "outputs": [
-    {"pattern": "{wfn.stem}.qtaim_log", "kind": "table",
+    {"key": "qtaim", "pattern": "{wfn.stem}.qtaim_log", "kind": "table",
      "label": "QTAIM table: charges, volumes, delocalisation indices", "show_if": {"analysis": ["basins", "qtaim"]}},
-    {"pattern": "{wfn.stem}.eli_log", "kind": "table",
+    {"key": "eli", "pattern": "{wfn.stem}.eli_log", "kind": "table",
      "label": "ELI-D table: bond, lone-pair and core populations", "show_if": {"analysis": "basins"}},
-    {"pattern": "NoSpherA2.log", "kind": "log", "label": "Critical points, in the run log",
-     "show_if": {"analysis": "topology"}}
+    {"key": "log", "pattern": "NoSpherA2.log", "kind": "log", "label": "Critical points of the density, in the run log"}
+  ],
+  "display": [                                      // what the window shows first after the run
+    {"output": "log", "as": "points", "view": "critical_points", "primary": true},
+    {"output": "qtaim", "as": "table"}, {"output": "eli", "as": "table"}
   ],
   "next": [
     {"text": "Draw the density, Laplacian or ELI-D as maps", "workflow": "maps", "carry": {"wfn": "wfn"}}
@@ -226,16 +262,24 @@ to have one (a long `differs` list is the sign): say in `verified` what really w
 
 ## The panel (`workflow.WorkflowPanel`)
 
-Signals: `runRequested(dict)` (`{"workflow", "argv", "cwd", "title"}`), `inputChanged(key, path)`,
-`pickRequested(option key)`, `nextRequested(workflow id, carry dict)`, `backRequested()`, `showRequested(output dict)`,
+Signals: `runRequested(dict)` (`{"workflow", "argv", "cwd", "title"}`), `cancelRequested()` (Run reads "Cancel"
+while the job is queued or running), `inputChanged(key, path)`, `structureRequested(path or None)` (the task's
+structure changed: show it, or empty the view when None), `pickRequested(option key)`, `nextRequested(dict)`
+(`{"target", "inputs", "options"}`), `backRequested()`, `showRequested(output dict)`, `adjustRequested(output dict)`,
 `editRequested(input key, editor)`, `exampleRequested()` (before the example loads), `logRequested()` ("Show log"
 after a failed run).
 Methods: `WorkflowPanel(workflow, parent=None, examples_root=None)`, `set_input`, `set_option`, `add_picked_atom`,
 `set_atom_labels(labels)` (the structure's `C1, O3, ...`; call it when a structure loads), `set_blocked(reason)`
 (Run refused for a reason of the host's, shown like a problem; `None` lifts it), `set_examples_root(path)`,
-`chosen`, `argv`, `problems`, `load_example(root)`, `show_results(outputs, ok, message)` (a failed run marks
-step 3 "Failed", keeps Run enabled and offers "Show log"), `drop_files(paths)`, `cwd()`. Pure helpers for tests and
-other modules: `validate`, `chosen_for(defn, state, cwd)`, `problems_for`, `expected_outputs`, `output_name`,
+`chosen`, `argv`, `problems`, `load_example(root)`, `apply_carry(carry)`, `reset()`, `structure()`,
+`set_job_state(state, info="", fraction=None, elapsed=None)` (`queued` with "1 job ahead", `running` with the step,
+a fraction or None for busy and the elapsed seconds, `cancelled`, `idle`: step 3 says Queued / Running… / Cancelled,
+the previous results are greyed and marked "From the previous run" while a new one is on its way; a cancel is not a
+failure), `show_results(outputs, ok, message)` (done or failed; a failure with the message "Cancelled." is a cancel;
+after success steps 1-2 fold to one line each, "Wavefunction: epoxide.gbw" and "2 settings changed: …", that open on
+a click, and the panel scrolls step 4 to the top itself), `display_plan(outputs)`, `drop_files(paths)`, `cwd()`.
+Pure helpers for tests and other modules: `validate`, `chosen_for(defn, state, cwd)`, `problems_for`,
+`expected_outputs`, `output_name`, `declared`, `display_plan_for`, `structure_for`, `carry_problems`, `next_missing`,
 `workflow_flags`, `parse_atoms`, `atoms_text`, `carried`.
 
 The working folder is the folder of the first shown input that is set; "Working folder" under Advanced overrides
@@ -261,6 +305,8 @@ Dynamic property `state` is `"done" | "current" | "todo" | "problem"` (a failed 
 | `pickButton`, `addRowButton`, `removeRowButton` | atoms and rows controls |
 | `advancedToggle`, `advancedBox`, `folderEdit` | Advanced settings |
 | `produceLabel` | "This will produce: …" |
-| `runButton`, `problemLabel` | Run and the first problem / "Ready to run." |
+| `stepSummary` | the one-line summary of a folded step 1 or 2 (click: open it) |
+| `runButton`, `problemLabel`, `runProgress` | Run (Cancel while busy) and the first problem / "Ready to run." / "Running: …"; the progress bar |
+| `previousNote`, `moreOutputs` | "From the previous run" above greyed results; "Other files (n)" / "n more files" |
 | `commandToggle`, `commandBox`, `commandText`, `copyButton` | Show command |
 | `resultsPlaceholder`, `resultBox`, `resultStatus`, `logButton`, `outputLabel`, `showButton`, `nextTitle`, `nextButton` | Results |

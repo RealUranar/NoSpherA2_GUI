@@ -46,9 +46,14 @@
      "help": "How far the grid reaches beyond the atoms. Raise it for anions or heavy atoms, and check that the electron count in the log is right."}
   ],
   "outputs": [
-    {"pattern": "{wfn.stem}.qtaim_log", "kind": "table", "label": "QTAIM table: charges, volumes, delocalisation indices", "show_if": {"analysis": ["basins", "qtaim"]}},
-    {"pattern": "{wfn.stem}.eli_log", "kind": "table", "label": "ELI-D table: bond, lone-pair and core populations", "show_if": {"analysis": "basins"}},
-    {"pattern": "NoSpherA2.log", "kind": "log", "label": "Critical points, in the run log", "show_if": {"analysis": "topology"}}
+    {"key": "qtaim", "pattern": "{wfn.stem}.qtaim_log", "kind": "table", "label": "QTAIM table: charges, volumes, delocalisation indices", "show_if": {"analysis": ["basins", "qtaim"]}},
+    {"key": "eli", "pattern": "{wfn.stem}.eli_log", "kind": "table", "label": "ELI-D table: bond, lone-pair and core populations", "show_if": {"analysis": "basins"}},
+    {"key": "log", "pattern": "NoSpherA2.log", "kind": "log", "label": "Critical points of the density, in the run log"}
+  ],
+  "display": [
+    {"output": "log", "as": "points", "view": "critical_points", "primary": true},
+    {"output": "qtaim", "as": "table"},
+    {"output": "eli", "as": "table"}
   ],
   "next": [
     {"text": "Draw the density, Laplacian or ELI-D as maps", "workflow": "maps", "carry": {"wfn": "wfn"}}

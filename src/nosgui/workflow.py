@@ -1,6 +1,31 @@
 """Guided workflows: definitions in workflows/<id>.json (schema: docs/workflows-schema.md), one generic panel.
-The pure functions (validate, chosen_for, problems_for) do the work; WorkflowPanel only keeps state and shows it."""
-import fnmatch, json, os, re, shlex, shutil, subprocess, tempfile, time
+The pure functions (validate, chosen_for, problems_for) do the work; WorkflowPanel only keeps state and shows it.
+
+Host API (what the main window calls and connects; everything else is the panel's own business):
+  runRequested(dict)          {"workflow", "argv", "cwd", "title"}: queue the job. The panel shows itself as queued at once.
+  cancelRequested()           Run shows "Cancel" while queued or running; cancel the job of this panel.
+  set_job_state(state, info="", fraction=None, elapsed=None)
+                              "queued" (info: "1 job ahead"), "running" (info: step title, fraction 0..1 or None for busy,
+                              elapsed seconds), "cancelled" (the job was cancelled; the previous results stay, marked as such),
+                              "idle". "done"/"failed" come with show_results(outputs, ok, message) as before.
+  show_results(outputs, ok, message)
+                              step 4; collapses steps 1-2 to one line each and scrolls step 4 into view itself (the host
+                              must not scroll the panel). A failure whose message is "Cancelled." counts as a cancel.
+  display_plan(outputs) -> list[dict]
+                              what to draw and open for a finished job, in order, from the definition's "display":
+                              {"key", "path", "as": isosurface|surface|points|table|none, "label", "primary", "output",
+                              optional "colour_by" (path), "values" ({"path", "column"}), "iso", "range" ([lo, hi]),
+                              "cmap", "centre", "both_signs", "view"}. Draw the one entry with primary=True and select it in
+                              Display; open every "table" entry (by its output, its view from the file or "view"); list the rest.
+  structureRequested(path|None)
+                              the structure that belongs to the task changed (a structure input, the input named by
+                              "structure_from", the CIF a crystal .job names); None: clear the view and say the task has
+                              none yet. Call structure() for the current one when the panel is shown. This replaces loading
+                              on inputChanged for inputs with "structure": true.
+  nextRequested(dict)         {"target", "inputs": {key: path}, "options": {key: value}}: open the target panel and call
+                              its apply_carry(carry), which clears it before filling in only what was carried.
+"""
+import fnmatch, functools, json, os, re, shlex, shutil, subprocess, tempfile, time
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -15,24 +40,28 @@ NUM = (int, float)
 # kind -> (required fields, optional fields); a field not listed is a typo and refused
 SPEC = {
     "workflow": ({"id", "title", "summary", "when", "group", "order", "inputs", "outputs"},
-                 {"icon", "options", "fixed", "requires", "next", "example"}),
+                 {"icon", "options", "fixed", "requires", "next", "example", "display", "structure_from"}),
     "input": ({"key", "label"}, {"ext", "kind", "required", "help", "structure", "needs", "flag", "missing", "show_if", "editor"}),
     "option": ({"key", "label", "type"}, {"help", "default", "advanced", "flag", "flags", "emit_default", "show_if",
                                           "min", "max", "step", "unit", "decimals", "choices", "items", "base", "sep",
                                           "columns", "ext", "required", "placeholder", "match", "min_text", "ranges"}),
     "choice": ({"value", "label"}, {"flags", "help", "show_if"}),
     "column": ({"key", "label"}, {"type", "flag", "ext", "help", "default", "base", "sep", "ranges", "choices", "minus"}),
-    "output": ({"pattern", "kind", "label"}, {"show_if"}),
-    "next": ({"text", "workflow"}, {"carry"}),
+    "output": ({"pattern", "kind", "label"}, {"show_if", "key"}),
+    "next": ({"text", "workflow"}, {"carry", "options", "show_if"}),
     "example": ({"folder", "inputs"}, {"options", "test", "differs", "verified"}),
     "requires": ({"any", "message"}, set()),
+    "display": ({"output", "as"}, {"colour_by", "iso", "values", "primary", "pick", "range", "cmap", "centre", "both_signs", "view"}),
 }
 FIELD = {"order": NUM, "min": NUM, "max": NUM, "step": NUM, "decimals": int, "base": int,
          "required": (bool, dict), "structure": bool, "advanced": bool, "emit_default": bool, "ranges": bool,
          "inputs": list, "options": list, "outputs": list, "next": list, "requires": list, "ext": list,
-         "choices": list, "items": list, "columns": list, "any": list,
+         "choices": list, "items": list, "columns": list, "any": list, "display": list, "range": list,
+         "iso": NUM, "centre": NUM, "primary": bool, "both_signs": bool,
          "flags": dict, "fixed": dict, "show_if": dict, "carry": dict, "example": dict, "differs": dict}
-EXAMPLE_FIELD = {"inputs": dict, "options": dict}
+KIND_FIELD = {"example": {"inputs": dict, "options": dict}, "next": {"options": dict}}
+AS = ("isosurface", "surface", "points", "table", "none")
+DRAWN = ("isosurface", "surface", "points")
 TOKEN = re.compile(r"\{(\w+)(?:\.(stem|name))?\}")
 KEY = re.compile(r"[a-z_][a-z0-9_]*$")
 
@@ -56,7 +85,7 @@ def _fields(obj, kind, where):
     if unknown := sorted(obj.keys() - need - may):
         raise WorkflowError(f"{where}: unknown field {', '.join(unknown)} (allowed: {', '.join(sorted(need | may))})")
     for k, v in obj.items():
-        want = (EXAMPLE_FIELD if kind == "example" else {}).get(k) or FIELD.get(k, str if k != "default" else object)
+        want = KIND_FIELD.get(kind, {}).get(k) or FIELD.get(k, str if k != "default" else object)
         if not isinstance(v, want) or (want is NUM and isinstance(v, bool)):
             raise WorkflowError(f"{where}: '{k}' must be a {_type_name(want)}, got {json.dumps(v)}")
 
@@ -188,6 +217,30 @@ def validate(d, name="workflow"):
         _fields(x, "next", f"{w}: next[{n}]")
         if bad := [s for s in x.get("carry", {}).values() if s not in inputs and not s.startswith("output:")]:
             raise WorkflowError(f"{w}: next[{n}]: carry sources {bad} are neither inputs nor 'output:<kind>'")
+        check(x.get("show_if", {}), f"next[{n}]")
+    out_keys = [o["key"] for o in d["outputs"] if "key" in o]
+    if len(set(out_keys)) != len(out_keys):
+        raise WorkflowError(f"{w}: output keys must be unique, got {out_keys}")
+    for n, e in enumerate(d.get("display", [])):
+        at = f"{w}: display[{n}]"
+        _fields(e, "display", at)
+        named = [e["output"], *([e["colour_by"]] if "colour_by" in e else []), *([e["values"].split(":")[0]] if "values" in e else [])]
+        if bad := [k for k in named if k not in out_keys]:
+            raise WorkflowError(f"{at}: {bad} names no output key (have {out_keys})")
+        if e["as"] not in AS:
+            raise WorkflowError(f"{at}: 'as' is one of {', '.join(AS)}, not '{e['as']}'")
+        if "values" in e and ":" not in e["values"]:
+            raise WorkflowError(f"{at}: values is '<output key>:<column>'")
+        if len(e.get("range", [0, 0])) != 2 or any(not isinstance(v, NUM) and not re.fullmatch(r"-?\{\w+\}", str(v)) for v in e.get("range", [])):
+            raise WorkflowError(f"{at}: range is [low, high], numbers or '{{option}}' / '-{{option}}'")
+        if bad := [k for k, _ in TOKEN.findall(e.get("pick", "") + " ".join(map(str, e.get("range", [])))) if k not in keys]:
+            raise WorkflowError(f"{at}: {bad} names no input or option")
+        if "pick" in e and e["pick"] not in ("first", "last", "all") and not TOKEN.search(e["pick"]):
+            raise WorkflowError(f"{at}: pick is first, last, all or a file name with {{key}}s")
+    if sum(bool(e.get("primary")) for e in d.get("display", [])) > 1:
+        raise WorkflowError(f"{w}: only one display entry can be primary")
+    if (sf := d.get("structure_from")) and sf != "none" and sf not in inputs:
+        raise WorkflowError(f"{w}: structure_from is an input key or 'none', not '{sf}'")
     if ex := d.get("example"):
         _fields(ex, "example", f"{w}: example")
         if bad := [k for k in ex["inputs"] if k not in inputs] + [k for k in ex.get("options", {}) if k not in keys or k in inputs]:
@@ -239,9 +292,54 @@ def load_workflows(folder=WORKFLOWS):
             target = by_id.get(x["workflow"])
             if not target:
                 raise WorkflowError(f"{d['id']}.json: next goes to unknown workflow '{x['workflow']}'")
-            if bad := [k for k in x.get("carry", {}) if k not in {i["key"] for i in target["inputs"]}]:
-                raise WorkflowError(f"{d['id']}.json: next to '{x['workflow']}' carries into unknown inputs {bad}")
+            if bad := carry_problems(d, x, target):
+                raise WorkflowError(f"{d['id']}.json: next to '{x['workflow']}': {bad[0]}")
     return sorted(defs, key=lambda d: d["order"])
+
+
+def output_exts(d, o):
+    """The extensions an output's file can have ('.{table}' gives one per choice); None when the pattern does not say."""
+    m = re.search(r"\.(\{(\w+)\}|\w+)$", o["pattern"])
+    if not m:
+        return None
+    opt = next((x for x in d.get("options", []) if x["key"] == m[2]), None)
+    if m[2]:
+        return ["." + c["value"] for c in opt["choices"]] if opt and opt["type"] == "choice" else None
+    return ["." + m[1]]
+
+
+def carry_problems(d, x, target):
+    """What is wrong with a 'next' entry against its target: unknown inputs or options, a carried file the target
+    input cannot take (no extension in common), an option value the target does not have."""
+    tin, out = {i["key"]: i for i in target["inputs"]}, []
+    topt = {o["key"]: o for o in target.get("options", [])}
+    mine = {i["key"]: i for i in d["inputs"]}
+    for k, src in x.get("carry", {}).items():
+        if k not in tin:
+            out.append(f"carries into unknown input '{k}'")
+            continue
+        if src.startswith("output:"):
+            kind = src.split(":")[1]
+            outs = [o for o in d["outputs"] if o["kind"] == kind]
+            exts = {e for o in outs for e in (output_exts(d, o) or [])}
+            if not outs:
+                out.append(f"'{src}': this workflow declares no output of kind {kind}")
+            elif exts and not {e.lower() for e in exts} & {e.lower() for e in tin[k].get("ext", [])}:
+                out.append(f"'{src}' ({', '.join(sorted(exts))}) cannot go into '{k}' ({', '.join(tin[k].get('ext', []))})")
+        elif (mine[src].get("kind") == "folder") != (tin[k].get("kind") == "folder") or \
+                not {e.lower() for e in mine[src].get("ext", [])} & {e.lower() for e in tin[k].get("ext", [])} and tin[k].get("kind") != "folder":
+            out.append(f"input '{src}' ({', '.join(mine[src].get('ext', []))}) cannot go into '{k}' ({', '.join(tin[k].get('ext', []))})")
+    for k, v in x.get("options", {}).items():
+        if k not in topt:
+            out.append(f"sets unknown option '{k}'")
+        elif topt[k]["type"] == "choice" and v not in [c["value"] for c in topt[k]["choices"]]:
+            out.append(f"option '{k}' has no choice {json.dumps(v)}")
+    if not out:  # with its defaults and the options set here, the target must show every input carried into it
+        st = {**{o["key"]: default(o) for o in target.get("options", [])}, **x.get("options", {}),
+              **{k: "carried" + (tin[k].get("ext") or [""])[0] for k in x.get("carry", {})}}
+        out += [f"carries into '{k}', which the target hides; set the option that shows it under 'options'"
+                for k in x.get("carry", {}) if not visible(target, tin[k], st)]
+    return out
 
 
 # ---- from state to command line -------------------------------------------------------------
@@ -417,7 +515,11 @@ def file_problem(label, exts, path, folder=False):
 
 
 def input_problem(i, path):
-    return file_problem(i["label"], i.get("ext", []), path, i.get("kind") == "folder")
+    msg = file_problem(i["label"], i.get("ext", []), path, i.get("kind") == "folder")
+    suffix = Path(path).suffix.lower()
+    # the reason a refused kind of file cannot be used, when the slot's note names it ("A .wfn file cannot be used")
+    return f"{msg} {i['needs']}" if msg and suffix and re.search(re.escape(suffix) + r"\b", i.get("needs", "").lower()) \
+        and Path(path).is_file() else msg
 
 
 def unmet(d, cond, state):
@@ -485,12 +587,74 @@ def problems_for(d, state, errors=None):
 def output_name(o, d, state):
     """The output's file name (a glob where the pattern has '*'); <key> for an input not given yet."""
     files = {i["key"] for i in d["inputs"]} | {x["key"] for x in d.get("options", []) if x["type"] == "file"}
-    return TOKEN.sub(lambda m: (getattr(Path(state[m[1]]), m[2] or "name") if m[1] in files else str(state[m[1]]))
-                     if state.get(m[1]) else f"<{m[1]}>", o["pattern"])
+    opts = {x["key"]: x for x in d.get("options", [])}
+    return TOKEN.sub(lambda m: (getattr(Path(state[m[1]]), m[2] or "name") if m[1] in files else value_text(opts[m[1]], state[m[1]]))
+                     if state.get(m[1]) not in (None, "", []) else f"<{m[1]}>", o["pattern"])
 
 
 def expected_outputs(d, state):
     return [o for o in d["outputs"] if holds(d, o.get("show_if", {}), state)]
+
+
+def declared(d, state, path):
+    """The declared output (shown in this state) a produced file is, or None."""
+    return next((o for o in expected_outputs(d, state) if fnmatch.fnmatch(Path(path).name, output_name(o, d, state))), None)
+
+
+def display_plan_for(d, state, outputs):
+    """The definition's "display" list resolved against the files a run made (see WorkflowPanel.display_plan)."""
+    outs = {o["key"]: o for o in expected_outputs(d, state) if "key" in o}
+
+    def files(key, pick="first"):
+        if key not in outs:
+            return []
+        pat = output_name(outs[key] if pick in ("first", "last", "all") else {"pattern": pick}, d, state)
+        hits = sorted((o for o in outputs if fnmatch.fnmatch(Path(o["path"]).name, pat)), key=lambda o: Path(o["path"]).name)
+        return hits if pick == "all" else hits[-1:] if pick == "last" else hits[:1]
+
+    def number(v):  # "-{colour_max}" -> -0.015
+        return v if isinstance(v, NUM) else -float(state[v[2:-1]]) if v.startswith("-") else float(state[v[1:-1]])
+    plan, seen = [], set()
+    for e in d.get("display", []):
+        for f in files(e["output"], e.get("pick", "first")):
+            if (str(f["path"]), e["as"]) in seen:
+                continue
+            seen.add((str(f["path"]), e["as"]))
+            item = {"key": e["output"], "path": str(f["path"]), "as": e["as"], "label": outs[e["output"]]["label"],
+                    "primary": bool(e.get("primary")), "output": f}
+            item.update({k: e[k] for k in ("iso", "cmap", "centre", "both_signs", "view") if k in e})
+            if "range" in e:
+                item["range"] = [number(v) for v in e["range"]]
+            if "colour_by" in e and (c := files(e["colour_by"])):
+                item["colour_by"] = str(c[0]["path"])
+            if "values" in e and (v := files(e["values"].split(":")[0])):
+                item["values"] = {"path": str(v[0]["path"]), "column": e["values"].split(":", 1)[1]}
+            plan.append(item)
+    drawn = [p for p in plan if p["as"] in DRAWN]
+    first = next((p for p in drawn if p["primary"]), drawn[0] if drawn else None)
+    for p in plan:
+        p["primary"] = p is first
+    return plan
+
+
+def job_cif(path):
+    """The CIF a crystal .job file names ("cif <file>", relative to the job), or None."""
+    try:
+        for line in Path(path).read_text(errors="replace").splitlines():
+            if (w := line.split(maxsplit=1)) and w[0].lower() == "cif" and len(w) > 1:
+                return str(Path(path).parent / w[1].strip())
+    except OSError:
+        return None
+
+
+def structure_for(d, state):
+    """The file the 3D view should show for this task: the first shown structure input that is set, else the input
+    named by "structure_from" (a .job: the CIF it names); None when there is none."""
+    shown = [i for i in d["inputs"] if state.get(i["key"]) and visible(d, i, state)]
+    p = next((state[i["key"]] for i in shown if i.get("structure")), None)
+    if p is None and d.get("structure_from", "none") != "none":
+        p = next((state[i["key"]] for i in shown if i["key"] == d["structure_from"]), None)
+    return job_cif(p) if p and str(p).lower().endswith(".job") else p and str(p)
 
 
 def carried(src, outputs):
@@ -506,6 +670,22 @@ def carried(src, outputs):
 
 def command_line(argv):
     return subprocess.list2cmdline(["NoSpherA2", *argv]) if os.name == "nt" else shlex.join(["NoSpherA2", *argv])
+
+
+@functools.cache
+def _definitions():
+    return {d["id"]: d for d in load_workflows()}
+
+
+def next_missing(x, carry):
+    """Labels of the target's required inputs that a carry (WorkflowPanel.carry) leaves empty, for "then add: ...";
+    None when one of them was meant to be carried: this run has nothing to give, so the suggestion is not offered."""
+    t = _definitions().get(x["workflow"])
+    if not t:
+        return []
+    st = {**{o["key"]: default(o) for o in t.get("options", [])}, **carry["options"], **carry["inputs"]}
+    missing = [i for i in t["inputs"] if required(t, i, st) and not st.get(i["key"])]
+    return None if any(i["key"] in x.get("carry", {}) for i in missing) else [i["label"].lower() for i in missing]
 
 
 # ---- the panel --------------------------------------------------------------------------------
@@ -634,6 +814,11 @@ BADGE = {"done": "background: palette(highlight); color: palette(highlighted-tex
          "problem": "border: 2px solid #c62828; color: #c62828; border-radius: 13px; font-weight: bold;"}
 
 
+BUSY = ("queued", "running")
+JOB_WORDS = {"queued": "Queued", "running": "Running…", "cancelled": "Cancelled"}
+OUTPUT_ROWS = 6  # more produced files than this fold under "n more files"
+
+
 def _ago(seconds):
     s = int(seconds)
     return "just now" if s < 5 else f"{s} s ago" if s < 60 else f"{s // 60} min ago" if s < 3600 else f"{s // 3600} h ago"
@@ -643,7 +828,9 @@ class WorkflowPanel(QtWidgets.QWidget):
     runRequested = QtCore.Signal(dict)
     inputChanged = QtCore.Signal(str, str)
     pickRequested = QtCore.Signal(str)
-    nextRequested = QtCore.Signal(str, dict)
+    nextRequested = QtCore.Signal(dict)       # {"target", "inputs", "options"}: target panel's apply_carry
+    cancelRequested = QtCore.Signal()         # "Cancel" while this panel's job is queued or running
+    structureRequested = QtCore.Signal(object)  # the task's structure file, or None (see structure())
     backRequested = QtCore.Signal()
     showRequested = QtCore.Signal(dict)
     adjustRequested = QtCore.Signal(dict)     # an output drawn in 3D whose isovalue, colours, opacity the user wants
@@ -658,11 +845,14 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.files = {i["key"]: "" for i in workflow["inputs"]}
         self.values = {k: default(o) for k, o in self.opts.items()}
         self.errors, self.setters, self.rows, self.tables = {}, {}, {}, {}
-        self.picking, self.pick_row, self.outputs, self.ran, self.failed = None, None, [], False, False
+        self.picking, self.pick_row, self.outputs = None, None, []
+        self.job, self.job_info, self.fraction, self.started = "idle", "", None, 0.0  # see set_job_state
+        self.run_state, self.offered, self._structure, self._batch = None, [], None, False
         self.finished = None  # time of the last successful run while nothing changed since
         self._clock = QtCore.QTimer(self, interval=10_000, timeout=self._changed)  # keeps "Finished 12 s ago" true
+        self._tick = QtCore.QTimer(self, interval=1000, timeout=self._changed)  # the running time
         self.labels, self.examples_root, self.blocked_reason = [], examples_root, None
-        scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
+        self.scroll = scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         body = QtWidgets.QWidget(objectName="workflowPanel")
         scroll.setWidget(body)
@@ -716,9 +906,15 @@ class WorkflowPanel(QtWidgets.QWidget):
         box = QtWidgets.QWidget(objectName="stepBody")
         v = QtWidgets.QVBoxLayout(box)
         v.setContentsMargins(34, 0, 0, 0)
+        summary = QtWidgets.QPushButton(objectName="stepSummary", flat=True, visible=False)  # a collapsed step, one line
+        summary.setStyleSheet("text-align: left; padding: 2px 4px; margin-left: 30px;")
+        summary.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
+        summary.setToolTip("Click to show this step again")
+        summary.clicked.connect(lambda: (box.show(), summary.hide()))
         self.lay.addWidget(head)
+        self.lay.addWidget(summary)
         self.lay.addWidget(box)
-        self.steps.append((head, badge, label, status, n, title))
+        self.steps.append((head, badge, label, status, n, title, box, summary))
         return v
 
     def _inputs(self, v):
@@ -880,7 +1076,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         head = table.horizontalHeader()
         for n, c in enumerate(cols):
             table.horizontalHeaderItem(n).setToolTip(c.get("help", ""))
-            wide = c.get("type") in ("file", "atoms")
+            wide = c.get("type") in ("file", "atoms", "choice")  # a drop-down sized to its text pushed the last column out
             head.setSectionResizeMode(n, QtWidgets.QHeaderView.Stretch if wide else QtWidgets.QHeaderView.ResizeToContents)
         if not any(c.get("type") in ("file", "atoms") for c in cols):
             head.setStretchLastSection(True)
@@ -1010,6 +1206,10 @@ class WorkflowPanel(QtWidgets.QWidget):
         row.addWidget(self.run_btn, 0, QtCore.Qt.AlignTop)
         row.addWidget(self.problem, 1)
         v.addLayout(row)
+        self.progress = QtWidgets.QProgressBar(objectName="runProgress", textVisible=False, visible=False)
+        self.progress.setMaximumHeight(10)
+        self.progress.setAccessibleName("Progress of the run")
+        v.addWidget(self.progress)
         toggle = _disclosure("Show &command", "commandToggle")
         v.addWidget(toggle, 0, QtCore.Qt.AlignLeft)
         box = QtWidgets.QWidget(objectName="commandBox", visible=False)
@@ -1037,6 +1237,10 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.result_box = None
 
     # -- state
+    @property
+    def ran(self):  # kept for callers that ask whether the last run finished
+        return self.job == "done"
+
     def state(self):
         return {**self.files, **self.values}
 
@@ -1082,13 +1286,13 @@ class WorkflowPanel(QtWidgets.QWidget):
 
     def set_input(self, key, path):
         self.files[key] = str(path)
-        self.ran, self.failed, self.finished = False, False, None
+        self._touched()
         self._changed()
         self.inputChanged.emit(key, str(path))
 
     def set_option(self, key, value):
         self.values[key] = value
-        self.ran, self.failed, self.finished = False, False, None
+        self._touched()
         self.errors.pop(key, None)
         with QtCore.QSignalBlocker(self.findChild(QtWidgets.QWidget, f"option_{key}")):
             self.setters[key](value)
@@ -1129,13 +1333,42 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.drop_note.setVisible(bool(unused))
         return got
 
-    def load_example(self, examples_root):
-        ex = self.wf["example"]
-        folder = Path(examples_root) / ex["folder"]
+    def reset(self, results=True):
+        """A fresh start: no files, default settings, no results (unless told to keep them), every step open.
+        A queued or running job keeps its state."""
+        self._batch = True
         for k in self.files:
             self.files[k] = ""
         for k, o in self.opts.items():
             self.set_option(k, default(o))
+        self.folder.clear()
+        self.drop_note.hide()
+        if self.result_box and results:
+            self.result_box.setParent(None)
+            self.result_box = None
+            self.placeholder.show()
+            self.outputs, self.run_state, self.offered = [], None, []
+        self.finished = None
+        if self.job not in BUSY:
+            self.job = "idle"
+        self._expand()
+        self._batch = False
+        self._changed()
+
+    def _fill(self, inputs, options, results=True):
+        self.reset(results)
+        self._batch = True
+        for k, v in options.items():
+            self.set_option(k, v)
+        for k, path in inputs.items():
+            self.set_input(k, path)
+        self._batch = False
+        self._changed()
+
+    def load_example(self, examples_root):
+        ex = self.wf["example"]
+        folder = Path(examples_root) / ex["folder"]
+        options = {}
         for k, v in ex.get("options", {}).items():
             o = self.opts[k]
             if o["type"] == "file" and v:
@@ -1143,13 +1376,55 @@ class WorkflowPanel(QtWidgets.QWidget):
             elif o["type"] == "rows":
                 v = [{c["key"]: str(folder / row[c["key"]]) if c.get("type") == "file" and row.get(c["key"]) else row.get(c["key"], column_default(c))
                       for c in o["columns"]} for row in v]
-            self.set_option(k, v)
-        for k, name in ex["inputs"].items():
-            self.set_input(k, str(folder / name))
+            options[k] = v
+        self._fill({k: str(folder / name) for k, name in ex["inputs"].items()}, options, results=False)
+
+    def apply_carry(self, carry):
+        """Starts this task from another one's result (the dict of nextRequested): clears the panel, then sets only
+        the carried options and inputs, so nothing of an earlier example or run stays behind."""
+        self._fill({k: v for k, v in carry.get("inputs", {}).items() if k in self.files},
+                   {k: v for k, v in carry.get("options", {}).items() if k in self.opts})
+
+    def structure(self):
+        """The structure file that belongs to the task as it is set now, or None (see structureRequested)."""
+        return structure_for(self.wf, self.state())
+
+    def display_plan(self, outputs):
+        """What to show of a finished job, in the definition's order (see the module docstring for the fields);
+        outputs are the job's files as {"kind", "path", "label"}; outputs the run did not make are left out."""
+        return display_plan_for(self.wf, self.run_state or self.state(), outputs)
+
+    def set_job_state(self, state, info="", fraction=None, elapsed=None):
+        """The job of this panel: "queued" (info: "1 job ahead"), "running" (info: the step, fraction 0..1 or None,
+        elapsed seconds), "cancelled", "idle"; "done" and "failed" arrive with show_results."""
+        if state == "running" and (self.job != "running" or elapsed is not None):
+            self.started = time.time() - (elapsed or 0)
+        self.job, self.job_info, self.fraction = state, info, fraction
+        if self.result_box and state in BUSY + ("cancelled",):
+            self._mark_previous(state)
+        self._tick.start() if state == "running" else self._tick.stop()
+        self._changed()
+
+    def _mark_previous(self, state):
+        note = self.result_box.findChild(QtWidgets.QLabel, "previousNote")
+        if note is None:
+            note = QtWidgets.QLabel(objectName="previousNote", wordWrap=True)
+            note.setForegroundRole(QtGui.QPalette.PlaceholderText)
+            self.result_box.layout().insertWidget(0, note)
+        busy = state in BUSY
+        note.setText("<i>From the previous run. The new run replaces these when it finishes.</i>" if busy else
+                     "<i>From the previous run; the new one was cancelled.</i>")
+        for w in self.result_box.findChildren(QtWidgets.QWidget):
+            if w is not note:
+                w.setEnabled(not busy)
 
     def show_results(self, outputs, ok, message):
-        self.outputs, self.ran, self.failed = list(outputs), True, not ok
+        if not ok and message.strip() == "Cancelled.":  # the host's word for a job the user stopped: not a failure
+            return self.set_job_state("cancelled")
+        self.outputs, self.job = list(outputs), "done" if ok else "failed"
+        self._tick.stop()
         self.finished = time.time() if ok else None
+        st = self.run_state or self.state()
         message = re.sub(r"\bTook 0 s\b", "Took under a second", message)  # main's duration() rounds down
         if self.result_box:
             self.result_box.setParent(None)  # gone at once, not at the next event loop turn
@@ -1176,46 +1451,119 @@ class WorkflowPanel(QtWidgets.QWidget):
             v.addLayout(r)
         if ok and not outputs:
             v.addWidget(QtWidgets.QLabel("It made no new files; the numbers are in the log.", wordWrap=True))
-        for o in outputs:
-            r = QtWidgets.QHBoxLayout()
-            lab = QtWidgets.QLabel(f"{o.get('label') or o['kind']}: {Path(o['path']).name}", objectName="outputLabel", wordWrap=True)
-            lab.setToolTip(str(o["path"]))
-            b = QtWidgets.QPushButton("Show", objectName="showButton")
-            b.setAccessibleName(f"Show {Path(o['path']).name}")
-            b.clicked.connect(lambda _=False, o=o: self.showRequested.emit(o))
-            r.addWidget(lab, 1)
-            r.addWidget(b, 0, QtCore.Qt.AlignTop)
-            if o["kind"] in ("cube", "surface"):
-                a = QtWidgets.QPushButton("Adjust the look", objectName="adjustButton")
-                a.setAccessibleName(f"Adjust the look of {Path(o['path']).name}")
-                a.setToolTip("Isovalue, colours, opacity and slice of this result, in the Display tab")
-                a.clicked.connect(lambda _=False, o=o: self.adjustRequested.emit(o))
-                r.addWidget(a, 0, QtCore.Qt.AlignTop)
-            v.addLayout(r)
-        if ok and self.wf.get("next"):
-            v.addWidget(QtWidgets.QLabel("<b>What next?</b>", objectName="nextTitle"))
-            for x in self.wf["next"]:
-                b = QtWidgets.QPushButton(x["text"], objectName="nextButton")
-                b.setStyleSheet("text-align: left; padding: 4px 8px;")
-                b.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
-                b.setToolTip(x["text"])
-                b.clicked.connect(lambda _=False, x=x: self.nextRequested.emit(x["workflow"], self.carry(x)))
-                v.addWidget(b)
+        shown = [p["path"] for p in display_plan_for(self.wf, st, self.outputs)]
+        main, minor = [], []  # what the task is for first, in the definition's display order; logs and helper files fold away
+        for o in sorted(self.outputs, key=lambda o: shown.index(str(o["path"])) if str(o["path"]) in shown else len(shown)):
+            decl = declared(self.wf, st, o["path"])
+            kind = decl["kind"] if decl else o["kind"]
+            (minor if kind in ("log", "other") and str(o["path"]) not in shown else main).append((o, decl))
+        for n, (o, decl) in enumerate(main[:OUTPUT_ROWS]):
+            v.addLayout(self._output_row(o, decl))
+        if rest := main[OUTPUT_ROWS:] + minor:
+            more = _disclosure(f"Other files ({len(rest)})" if not main[OUTPUT_ROWS:] else f"{len(rest)} more files", "moreOutputs")
+            v.addWidget(more, 0, QtCore.Qt.AlignLeft)
+            hidden = QtWidgets.QWidget(visible=False)
+            hv = QtWidgets.QVBoxLayout(hidden)
+            hv.setContentsMargins(0, 0, 0, 0)
+            for o, decl in rest:
+                hv.addLayout(self._output_row(o, decl))
+            more.toggled.connect(hidden.setVisible)
+            v.addWidget(hidden)
+        self.offered = []
+        if ok:
+            for x in self.wf.get("next", []):
+                if not holds(self.wf, x.get("show_if", {}), st):
+                    continue
+                c = self.carry(x)
+                missing = next_missing(x, c)
+                if missing is not None:
+                    self.offered.append((x, c))
+                    text = x["text"] + (f" (then add: {', '.join(missing)})" if missing else "")
+                    b = QtWidgets.QPushButton(text, objectName="nextButton")
+                    b.setStyleSheet("text-align: left; padding: 4px 8px;" + (" font-weight: bold;" if len(self.offered) == 1 else ""))
+                    b.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
+                    b.setToolTip(text)
+                    b.clicked.connect(lambda _=False, c=c: self.nextRequested.emit(c))
+                    if len(self.offered) == 1:
+                        v.addWidget(QtWidgets.QLabel("<b>What next?</b>", objectName="nextTitle"))
+                    v.addWidget(b)
         self.results.addWidget(box)
+        if ok:
+            self._collapse()
         self._changed()
+        QtCore.QTimer.singleShot(0, self._reveal_results)
+
+    def _output_row(self, o, decl):
+        r = QtWidgets.QHBoxLayout()
+        name = Path(o["path"]).name
+        lab = QtWidgets.QLabel(f"{decl['label'] if decl else o.get('label') or o['kind']} ({name})", objectName="outputLabel", wordWrap=True)
+        lab.setTextFormat(QtCore.Qt.PlainText)
+        lab.setToolTip(str(o["path"]))
+        b = QtWidgets.QPushButton("Show", objectName="showButton")
+        b.setAccessibleName(f"Show {name}")
+        b.clicked.connect(lambda _=False, o=o: self.showRequested.emit(o))
+        r.addWidget(lab, 1)
+        r.addWidget(b, 0, QtCore.Qt.AlignTop)
+        if o["kind"] in ("cube", "surface"):
+            a = QtWidgets.QPushButton("Adjust the look", objectName="adjustButton")
+            a.setAccessibleName(f"Adjust the look of {name}")
+            a.setToolTip("Isovalue, colours, opacity and slice of this result, in the Display tab")
+            a.clicked.connect(lambda _=False, o=o: self.adjustRequested.emit(o))
+            r.addWidget(a, 0, QtCore.Qt.AlignTop)
+        return r
+
+    def _reveal_results(self):
+        """Step 4's header at the top of the view: with steps 1-2 folded, its files and What next? fit below it."""
+        if not self.result_box:
+            return
+        QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.LayoutRequest)
+        head = self.steps[3][0]
+        self.scroll.verticalScrollBar().setValue(head.mapTo(self.scroll.widget(), QtCore.QPoint(0, 0)).y() - 6)
+
+    def _collapse(self):
+        st = self.state()
+        ins = [f"{i['label']}: {Path(self.files[i['key']]).name}" for i in self.wf["inputs"]
+               if self.files[i["key"]] and visible(self.wf, i, st)]
+        changed = [o["label"] for k, o in self.opts.items() if visible(self.wf, o, st) and self.values[k] != default(o)]
+        texts = [" · ".join(ins) or "No input files",
+                 f"{len(changed)} setting{'s' * (len(changed) != 1)} changed: {', '.join(changed[:3])}{', …' if len(changed) > 3 else ''}"
+                 if changed else "Default settings"]
+        for (*_, box, summary), text in zip(self.steps[:2], texts):
+            summary.setText(text + "   ▸")
+            summary.setAccessibleName(f"{text}. Click to show this step.")
+            box.hide()
+            summary.show()
+
+    def _expand(self):
+        for *_, box, summary in self.steps[:2]:
+            box.show()
+            summary.hide()
 
     def carry(self, x):
-        out = {}
-        for target, src in x.get("carry", {}).items():
-            p = carried(src, self.outputs) if src.startswith("output:") else self.files.get(src, "")
-            if p:
-                out[target] = str(p)
-        return out
+        """The nextRequested dict of a "What next?" entry: only the files this run used or made, never anything else."""
+        st = self.run_state or self.state()
+        target = _definitions().get(x["workflow"])
+        tin = {i["key"]: i for i in target["inputs"]} if target else {}
+        mine = {i["key"]: i for i in self.wf["inputs"]}
+        inputs = {}
+        for k, src in x.get("carry", {}).items():
+            if src.startswith("output:"):
+                p = carried(src, self.outputs)
+            else:
+                p = st.get(src, "") if src in mine and visible(self.wf, mine[src], st) else ""
+            if p and (k not in tin or tin[k].get("kind") == "folder" or ext_ok(tin[k]["ext"], p)):
+                inputs[k] = str(p)
+        return {"target": x["workflow"], "inputs": inputs, "options": dict(x.get("options", {}))}
 
     # -- reactions
+    def _touched(self):
+        """Something changed: a finished run no longer describes what Run would do (a running one still runs)."""
+        if self.job not in BUSY:
+            self.job, self.finished = "idle", None
+
     def _set(self, key, value):
         self.values[key] = value
-        self.ran, self.failed, self.finished = False, False, None
+        self._touched()
         self._changed()
 
     def _parse(self, o, text):
@@ -1257,9 +1605,13 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.load_example(self._tmp_examples)
 
     def _emit_run(self):
+        if self.job in BUSY:
+            return self.cancelRequested.emit()
         if not self.problems():
-            self.ran, self.failed, self.finished = True, False, None
-            self.runRequested.emit({"workflow": self.wf["id"], "argv": self.argv(), "cwd": self.cwd(), "title": self.wf["title"]})
+            self.run_state, self.finished = dict(self.state()), None
+            job = {"workflow": self.wf["id"], "argv": self.argv(), "cwd": self.cwd(), "title": self.wf["title"]}
+            self.set_job_state("queued")
+            self.runRequested.emit(job)
         self._changed()  # a file gone since it was chosen: Run turns off and the sentence says which
 
     def _changed(self):
@@ -1280,29 +1632,54 @@ class WorkflowPanel(QtWidgets.QWidget):
         outs = expected_outputs(self.wf, state)
         self.produce.setText("This will produce:\n" + "\n".join(
             f"•  {o['label']} ({output_name(o, self.wf, state).replace('*', '<n>')})" for o in outs) if outs else "")
-        self.run_btn.setEnabled(not probs)
-        again = bool(self.finished and not probs)
-        self.run_btn.setText("&Run again" if again else "&Run")
-        self.problem.setText(probs[0] if probs else f"Finished {_ago(time.time() - self.finished)}. Run again to "
-                             "recompute." if again else "Ready to run.")
+        busy = self.job in BUSY
+        self.run_btn.setEnabled(busy or not probs)
+        again = bool(self.finished and not probs and not busy)
+        self.run_btn.setText("&Cancel" if busy else "&Run again" if again else "&Run")
+        self.run_btn.setToolTip("Stop this run" if busy else "")
+        secs = int(time.time() - self.started)
+        if self.job == "queued":
+            text = f"Queued: {self.job_info}." if self.job_info else "Queued: waiting to start."
+        elif self.job == "running":
+            text = f"Running: {self.job_info or 'working'}  ·  {secs // 60}:{secs % 60:02d}"
+        elif probs:
+            text = probs[0]
+        elif self.job == "cancelled":
+            text = "You cancelled this run. Press Run to start it again."
+        elif self.job == "failed":
+            text = "The run failed: Results below says why. Press Run again once it is fixed."
+        else:
+            text = f"Finished {_ago(time.time() - self.finished)}. Run again to recompute." if again else "Ready to run."
+        self.problem.setText(text)
+        self.progress.setVisible(self.job == "running")
+        self.progress.setRange(0, 0 if self.fraction is None else 100)
+        self.progress.setValue(int(100 * (self.fraction or 0)))
         if again != self._clock.isActive():
             self._clock.start() if again else self._clock.stop()
         from nosgui import theme  # late: theme pulls in the icon machinery
-        theme.set_prop(self.problem, "state", "problem" if probs else "ok")
+        theme.set_prop(self.problem, "state", "problem" if probs and not busy else "ok")
         self.command.setPlainText(command_line(self.argv()))
         n_in = sum(1 for i in self.wf["inputs"] for p in [self.files[i["key"]]] if visible(self.wf, i, state)
                    and ((not p and required(self.wf, i, state)) or (p and input_problem(i, p))))
-        done = [n_in == 0, n_in == 0 and not probs, self.ran and not self.failed, self.result_box is not None and self.ran]
+        done = [n_in == 0, n_in == 0 and not probs, self.job == "done", self.result_box is not None and self.job == "done"]
         current = done.index(False) if False in done else None
         texts = {"done": "Done", "current": "Now", "todo": "", "problem": "Failed"}
-        for n, (head, badge, label, status, num, title) in enumerate(self.steps):
-            s = "problem" if n == 2 and self.failed else "done" if done[n] else "current" if n == current else "todo"
+        for n, (head, badge, label, status, num, title, *_) in enumerate(self.steps):
+            s = "problem" if n == 2 and self.job == "failed" else "done" if done[n] else "current" if n == current else "todo"
+            word = texts[s]
+            if n == 2 and self.job in JOB_WORDS:
+                s, word = "current", JOB_WORDS[self.job]
+            elif n == 3 and busy:
+                s, word = "todo", "Waiting for the run"
             theme.set_prop(head, "state", s)
             badge.setText("✓" if s == "done" else "!" if s == "problem" else str(num))
             badge.setStyleSheet(BADGE[s])
-            badge.setAccessibleName(f"Step {num}, {title}: {'failed' if s == 'problem' else s}")
-            status.setText(texts[s])
+            badge.setAccessibleName(f"Step {num}, {title}: {'failed' if s == 'problem' else word.lower() or s}")
+            status.setText(word)
             label.setEnabled(s != "todo")
+        if not self._batch and (path := self.structure()) != self._structure:
+            self._structure = path
+            self.structureRequested.emit(path)
 
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls():

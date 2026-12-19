@@ -67,13 +67,22 @@
      ]}
   ],
   "outputs": [
-    {"pattern": "{cube.stem}.cubeb", "kind": "cube", "label": "Binary cube", "show_if": {"task": "binary"}},
-    {"pattern": "{cube.stem}.cube", "kind": "cube", "label": "Text cube", "show_if": {"task": "text"}},
-    {"pattern": "{wfn.stem}_rho.cube", "kind": "cube", "label": "Electron density", "show_if": {"task": "density"}},
-    {"pattern": "{points.name}.rho", "kind": "table", "label": "Density at each point", "show_if": {"task": "points"}},
-    {"pattern": "WFN_density_*.dat", "kind": "table", "label": "Density along the line: x y z in bohr, then the density", "show_if": {"task": "line"}},
-    {"pattern": "Density_*.dat", "kind": "table", "label": "Each atom's share along the line, per partition", "show_if": {"task": "line"}},
-    {"pattern": "{cube.name}_fractal_plot", "kind": "table", "label": "Fractal dimension against residual value", "show_if": {"task": "fractal"}}
+    {"key": "binary", "pattern": "{cube.stem}.cubeb", "kind": "cube", "label": "Binary cube", "show_if": {"task": "binary"}},
+    {"key": "text", "pattern": "{cube.stem}.cube", "kind": "cube", "label": "Text cube", "show_if": {"task": "text"}},
+    {"key": "rho", "pattern": "{wfn.stem}_rho.cube", "kind": "cube", "label": "Electron density", "show_if": {"task": "density"}},
+    {"key": "points", "pattern": "{points.name}.rho", "kind": "table", "label": "Density at each point", "show_if": {"task": "points"}},
+    {"key": "line", "pattern": "WFN_density_*.dat", "kind": "table", "label": "Density along the line: x y z in bohr, then the density", "show_if": {"task": "line"}},
+    {"key": "shares", "pattern": "Density_*.dat", "kind": "table", "label": "Each atom's share along the line, per partition", "show_if": {"task": "line"}},
+    {"key": "fractal", "pattern": "{cube.name}_fractal_plot", "kind": "table", "label": "Fractal dimension against residual value", "show_if": {"task": "fractal"}}
+  ],
+  "display": [
+    {"output": "binary", "as": "none"},
+    {"output": "text", "as": "none"},
+    {"output": "rho", "as": "isosurface", "primary": true},
+    {"output": "fractal", "as": "table", "view": "fractal"},
+    {"output": "points", "as": "table"},
+    {"output": "line", "as": "table"},
+    {"output": "shares", "as": "table"}
   ],
   "next": [
     {"text": "Make more maps from the wavefunction", "workflow": "maps", "carry": {"wfn": "wfn"}}

@@ -50,15 +50,25 @@
     {"any": ["maps", "mo"], "message": "Tick at least one map, or give an orbital number."}
   ],
   "outputs": [
-    {"pattern": "{wfn.stem}_rho.{format}", "kind": "cube", "label": "Electron density", "show_if": {"maps": "rho"}},
-    {"pattern": "{wfn.stem}_lap.{format}", "kind": "cube", "label": "Laplacian", "show_if": {"maps": "lap"}},
-    {"pattern": "{wfn.stem}_eli.{format}", "kind": "cube", "label": "ELI-D", "show_if": {"maps": "eli"}},
-    {"pattern": "{wfn.stem}_elf.{format}", "kind": "cube", "label": "ELF", "show_if": {"maps": "elf"}},
-    {"pattern": "{wfn.stem}_esp.{format}", "kind": "cube", "label": "Electrostatic potential", "show_if": {"maps": "esp"}},
-    {"pattern": "{wfn.stem}_def.{format}", "kind": "cube", "label": "Deformation density", "show_if": {"maps": "def"}},
-    {"pattern": "{wfn.stem}_rdg.{format}", "kind": "cube", "label": "Reduced density gradient", "show_if": {"maps": "rdg"}},
-    {"pattern": "{wfn.stem}_signed_rho.{format}", "kind": "cube", "label": "Signed density (colours the RDG)", "show_if": {"maps": "rdg"}},
-    {"pattern": "{wfn.stem}_MO_*.{format}", "kind": "cube", "label": "Orbitals", "show_if": {"mo": true}}
+    {"key": "rho", "pattern": "{wfn.stem}_rho.{format}", "kind": "cube", "label": "Electron density", "show_if": {"maps": "rho"}},
+    {"key": "lap", "pattern": "{wfn.stem}_lap.{format}", "kind": "cube", "label": "Laplacian", "show_if": {"maps": "lap"}},
+    {"key": "eli", "pattern": "{wfn.stem}_eli.{format}", "kind": "cube", "label": "ELI-D", "show_if": {"maps": "eli"}},
+    {"key": "elf", "pattern": "{wfn.stem}_elf.{format}", "kind": "cube", "label": "ELF", "show_if": {"maps": "elf"}},
+    {"key": "esp", "pattern": "{wfn.stem}_esp.{format}", "kind": "cube", "label": "Electrostatic potential", "show_if": {"maps": "esp"}},
+    {"key": "def", "pattern": "{wfn.stem}_def.{format}", "kind": "cube", "label": "Deformation density", "show_if": {"maps": "def"}},
+    {"key": "rdg", "pattern": "{wfn.stem}_rdg.{format}", "kind": "cube", "label": "Reduced density gradient", "show_if": {"maps": "rdg"}},
+    {"key": "signed_rho", "pattern": "{wfn.stem}_signed_rho.{format}", "kind": "cube", "label": "Signed density (colours the RDG)", "show_if": {"maps": "rdg"}},
+    {"key": "mo", "pattern": "{wfn.stem}_MO_*.{format}", "kind": "cube", "label": "Orbitals", "show_if": {"mo": true}}
+  ],
+  "display": [
+    {"output": "rho", "as": "isosurface", "colour_by": "esp", "primary": true},
+    {"output": "def", "as": "isosurface", "both_signs": true},
+    {"output": "lap", "as": "isosurface", "both_signs": true},
+    {"output": "eli", "as": "isosurface"},
+    {"output": "elf", "as": "isosurface"},
+    {"output": "esp", "as": "isosurface", "both_signs": true},
+    {"output": "rdg", "as": "isosurface", "iso": 0.5, "colour_by": "signed_rho", "range": [-0.05, 0.05], "cmap": "jet"},
+    {"output": "mo", "as": "isosurface", "both_signs": true}
   ],
   "next": [
     {"text": "Put numbers on the bonds: critical points and basins", "workflow": "basins", "carry": {"wfn": "wfn"}},

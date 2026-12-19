@@ -45,8 +45,15 @@
   ],
   "fixed": {"-polarizabilities": "{zero} {xp} {xm} {yp} {ym} {zp} {zm}"},
   "outputs": [
-    {"pattern": "polarizabilities.dat", "kind": "table", "label": "Atomic polarisability tensors for plotting, in a.u."},
-    {"pattern": "NoSpherA2.log", "kind": "log", "label": "Polarisability tables per partitioning, in the run log"}
+    {"key": "tensors", "pattern": "polarizabilities.dat", "kind": "table", "label": "Atomic polarisability tensors for plotting, in a.u."},
+    {"key": "log", "pattern": "NoSpherA2.log", "kind": "log", "label": "Polarisability tables per partitioning, in the run log"}
+  ],
+  "display": [
+    {"output": "tensors", "as": "table", "view": "polarizabilities"}
+  ],
+  "next": [
+    {"text": "Atomic charges of the molecule without the field", "workflow": "charges", "carry": {"wfn": "zero"}},
+    {"text": "Draw the density or the electrostatic potential of the molecule", "workflow": "maps", "carry": {"wfn": "zero"}}
   ],
   "example": {
     "folder": "acetylene_field",

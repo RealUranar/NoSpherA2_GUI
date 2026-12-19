@@ -69,7 +69,10 @@
   ],
   "fixed": {"-all_charges": ""},
   "outputs": [
-    {"pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table"}
+    {"key": "tsc", "pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table"}
+  ],
+  "display": [
+    {"output": "tsc", "as": "table"}
   ],
   "next": [
     {"text": "Look at the density and the deformation density as maps", "workflow": "maps", "carry": {"wfn": "wfn"}},

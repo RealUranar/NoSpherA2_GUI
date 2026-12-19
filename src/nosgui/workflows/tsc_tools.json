@@ -50,14 +50,21 @@
      ]}
   ],
   "outputs": [
-    {"pattern": "{table.stem}.tsc", "kind": "tsc", "label": "Text table", "show_if": {"task": "to_text"}},
-    {"pattern": "{table.stem}.tscb", "kind": "tsc", "label": "Binary table", "show_if": {"task": "to_binary"}},
-    {"pattern": "combined.{merged}", "kind": "tsc", "label": "Merged table", "show_if": {"task": ["merge", "merge_nocheck"]}},
-    {"pattern": "{table.stem}.labels.tsc", "kind": "tsc", "label": "Table with atom labels", "show_if": {"task": "labels"}}
+    {"key": "text", "pattern": "{table.stem}.tsc", "kind": "tsc", "label": "Text table", "show_if": {"task": "to_text"}},
+    {"key": "binary", "pattern": "{table.stem}.tscb", "kind": "tsc", "label": "Binary table", "show_if": {"task": "to_binary"}},
+    {"key": "merged", "pattern": "combined.{merged}", "kind": "tsc", "label": "Merged table", "show_if": {"task": ["merge", "merge_nocheck"]}},
+    {"key": "labels", "pattern": "{table.stem}.labels.tsc", "kind": "tsc", "label": "Table with atom labels", "show_if": {"task": "labels"}}
   ],
+  "display": [
+    {"output": "labels", "as": "table"},
+    {"output": "merged", "as": "table"},
+    {"output": "text", "as": "table"},
+    {"output": "binary", "as": "table"}
+  ],
+  "structure_from": "cif",
   "example": {
     "folder": "tsc_tables",
-    "inputs": {"table": "fixture.tscb"},
+    "inputs": {"table": "fixture.tscb", "cif": "epoxide.cif"},
     "test": "tscb_to_tsc"
   }
 }

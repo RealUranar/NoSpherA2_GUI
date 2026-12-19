@@ -29,10 +29,15 @@
   ],
   "fixed": {"-density_difference": "{wfn2}"},
   "outputs": [
-    {"pattern": "{wfn2.stem}_diff.cube", "kind": "cube", "label": "Difference: first minus second density"},
-    {"pattern": "{wfn.stem}_rho.cube", "kind": "cube", "label": "Density of the first wavefunction"},
-    {"pattern": "{wfn2.stem}_rho.cube", "kind": "cube", "label": "Density of the second wavefunction"},
-    {"pattern": "NoSpherA2.log", "kind": "log", "label": "How many electrons moved, in the run log"}
+    {"key": "diff", "pattern": "{wfn2.stem}_diff.cube", "kind": "cube", "label": "Difference: first minus second density"},
+    {"key": "rho", "pattern": "{wfn.stem}_rho.cube", "kind": "cube", "label": "Density of the first wavefunction"},
+    {"key": "rho2", "pattern": "{wfn2.stem}_rho.cube", "kind": "cube", "label": "Density of the second wavefunction"},
+    {"key": "log", "pattern": "NoSpherA2.log", "kind": "log", "label": "How many electrons moved, in the run log"}
+  ],
+  "display": [
+    {"output": "diff", "as": "isosurface", "both_signs": true, "iso": 0.003, "primary": true},
+    {"output": "rho", "as": "isosurface"},
+    {"output": "rho2", "as": "isosurface"}
   ],
   "next": [
     {"text": "Draw other maps of the first wavefunction", "workflow": "maps", "carry": {"wfn": "wfn"}},
@@ -40,9 +45,8 @@
   ],
   "example": {
     "folder": "density_difference",
-    "inputs": {"wfn": "epoxide.gbw", "wfn2": "epoxide_61.gbw"},
-    "options": {"res": 0.5},
-    "test": "density_difference",
-    "differs": {"-radius": "2.0 is NoSpherA2's default, and the panel leaves defaults out of the command"}
+    "inputs": {"wfn": "DFT.gbw", "wfn2": "HF.gbw"},
+    "options": {"res": 0.3},
+    "verified": "Formate (tests/partition) with M06-2X minus Hartree-Fock, both def2-TZVP at one geometry: 0.21 electrons move, the difference spans -0.014..+0.041 e/bohr³. tests.toml's density_difference pair (epoxide, epoxide_61) differs by 1e-7 e and gives an empty map."
   }
 }

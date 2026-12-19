@@ -40,11 +40,15 @@
   ],
   "fixed": {"-do_XCW": ""},
   "outputs": [
-    {"pattern": "NA2_*.tscb", "kind": "tsc", "label": "Form-factor table of each lambda step, for Olex2"},
-    {"pattern": "NA2_*.wfn", "kind": "wavefunction", "label": "Fitted wavefunction of each lambda step"},
-    {"pattern": "NA2_*.fchk", "kind": "wavefunction", "label": "The same wavefunctions as Gaussian checkpoints"},
-    {"pattern": "SCF.log", "kind": "log", "label": "Every SCF iteration of every step"},
-    {"pattern": "NoSpherA2.log", "kind": "log", "label": "Table of R1, goodness of fit and energy against lambda, in the run log"}
+    {"key": "tsc", "pattern": "NA2_*.tscb", "kind": "tsc", "label": "Form-factor table of each lambda step, for Olex2"},
+    {"key": "wfn", "pattern": "NA2_*.wfn", "kind": "wavefunction", "label": "Fitted wavefunction of each lambda step"},
+    {"key": "fchk", "pattern": "NA2_*.fchk", "kind": "wavefunction", "label": "The same wavefunctions as Gaussian checkpoints"},
+    {"key": "scf_log", "pattern": "SCF.log", "kind": "log", "label": "Every SCF iteration of every step"},
+    {"key": "log", "pattern": "NoSpherA2.log", "kind": "log", "label": "Table of R1, goodness of fit and energy against lambda, in the run log"}
+  ],
+  "display": [
+    {"output": "log", "as": "table", "view": "xcw_lambda"},
+    {"output": "tsc", "as": "table", "pick": "last"}
   ],
   "next": [
     {"text": "Draw maps of the last lambda step's wavefunction", "workflow": "maps", "carry": {"wfn": "output:wavefunction:NA2_*.wfn"}},

@@ -30,9 +30,13 @@
      "help": "Distance between grid points of the pictures. 0.1 Å gives smooth surfaces; 0.3 Å is enough for a quick look and much faster."}
   ],
   "outputs": [
-    {"pattern": "NoSpherA2.log", "kind": "log", "label": "Orbital list and atomic charges, in the run log", "show_if": {"what": "list"}},
-    {"pattern": "{wfn.stem}_IBO_*.cube", "kind": "cube", "label": "Orbital pictures", "show_if": {"what": "cubes"}},
-    {"pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Orbital list with the numbers of the drawn orbitals", "show_if": {"what": "cubes"}}
+    {"key": "list", "pattern": "NoSpherA2.log", "kind": "log", "label": "Orbital list and atomic charges, in the run log", "show_if": {"what": "list"}},
+    {"key": "cubes", "pattern": "{wfn.stem}_IBO_*.cube", "kind": "cube", "label": "Orbital pictures", "show_if": {"what": "cubes"}},
+    {"key": "cube_log", "pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Orbital list with the numbers of the drawn orbitals", "show_if": {"what": "cubes"}}
+  ],
+  "display": [
+    {"output": "cubes", "as": "isosurface", "both_signs": true, "primary": true},
+    {"output": "list", "as": "none"}
   ],
   "next": [
     {"text": "Compare with natural bond orbitals and resonance", "workflow": "nbo", "carry": {"wfn": "wfn"}},

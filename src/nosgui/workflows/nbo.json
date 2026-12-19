@@ -59,11 +59,16 @@
      "help": "How many cores the search uses. Lower it to keep the computer usable while the job runs."}
   ],
   "outputs": [
-    {"pattern": "{wfn.stem}.native.nbo.json", "kind": "nbo", "label": "NBO results for the charge, orbital and resonance tables of the app", "show_if": {"what": ["nbo", "nrt"]}},
-    {"pattern": "{wfn.stem}.nbo_log", "kind": "table", "label": "Report: orbitals, natural charges, donor-acceptor energies", "show_if": {"what": ["nbo", "nrt"]}},
-    {"pattern": "{wfn.stem}_NBO_*.cube", "kind": "cube", "label": "Bond orbital pictures", "show_if": {"what": "cubes", "draw_as": "nbo"}},
-    {"pattern": "{wfn.stem}_NLMO_*.cube", "kind": "cube", "label": "Localised orbital pictures", "show_if": {"what": "cubes", "draw_as": "nlmo"}},
-    {"pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Orbital table with the numbers of the drawn orbitals", "show_if": {"what": "cubes"}}
+    {"key": "nbo", "pattern": "{wfn.stem}.native.nbo.json", "kind": "nbo", "label": "NBO results for the charge, orbital and resonance tables of the app", "show_if": {"what": ["nbo", "nrt"]}},
+    {"key": "report", "pattern": "{wfn.stem}.nbo_log", "kind": "table", "label": "Report: orbitals, natural charges, donor-acceptor energies", "show_if": {"what": ["nbo", "nrt"]}},
+    {"key": "nbo_cubes", "pattern": "{wfn.stem}_NBO_*.cube", "kind": "cube", "label": "Bond orbital pictures", "show_if": {"what": "cubes", "draw_as": "nbo"}},
+    {"key": "nlmo_cubes", "pattern": "{wfn.stem}_NLMO_*.cube", "kind": "cube", "label": "Localised orbital pictures", "show_if": {"what": "cubes", "draw_as": "nlmo"}},
+    {"key": "cube_log", "pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Orbital table with the numbers of the drawn orbitals", "show_if": {"what": "cubes"}}
+  ],
+  "display": [
+    {"output": "nbo", "as": "table"},
+    {"output": "nbo_cubes", "as": "isosurface", "both_signs": true},
+    {"output": "nlmo_cubes", "as": "isosurface", "both_signs": true}
   ],
   "next": [
     {"text": "Compare with QTAIM charges and ELI-D bond populations", "workflow": "basins", "carry": {"wfn": "wfn"}},
