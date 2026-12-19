@@ -228,12 +228,23 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.pl.render()
 
     def highlight_atoms(self, indices):
-        self.halo = list(indices)
+        """Halo around displayed atoms; indices this structure does not have are left out."""
+        n = len(self.structure.z) if self.structure is not None else 0
+        self.halo = [int(i) for i in indices if 0 <= int(i) < n]
         self._draw_structure()
         self.pl.render()
 
     def colour_atoms(self, values=None, title=""):
-        self.atom_values, self.atom_title = (None if values is None else np.asarray(values, float)), title
+        """One value per atom of the file (asymmetric unit of a crystal: every copy shown takes its atom's value)."""
+        v = None if values is None else np.asarray(values, float)
+        n = len(self.crystal.labels) if self.origin is not None else len(self.structure.z) if self.structure is not None else 0
+        if v is not None and len(v) != n:
+            v = None
+            self.notice.emit("warning", f"These {len(values)} values belong to another structure ({n} atoms here): the "
+                                        "atoms keep their element colours.")
+        if v is not None and self.origin is not None:
+            v = v[self.origin.atom]
+        self.atom_values, self.atom_title = v, title
         self._draw_structure()
         self.pl.render()
 
@@ -254,6 +265,16 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         return r * (self.atom_scale if ball else 1.0)
 
     def _draw_structure(self):
+        try:
+            self._build_structure()
+        except Exception as e:  # per-atom values or halos that cannot be drawn: never leave half the atoms drawn
+            if self.atom_values is None and not self.halo:
+                raise
+            self.atom_values, self.halo = None, []
+            self.notice.emit("error", f"The atoms could not be drawn that way ({e}); they are shown in element colours.")
+            self._build_structure()
+
+    def _build_structure(self):
         for n in ("atoms", "rings", "bonds", "halo", "cell", "cellaxes", *(f"cellaxis-{a}-labels" for a in "abc")):
             self.pl.remove_actor(n, reset_camera=False, render=False)
         self._bar("atoms", None)
@@ -340,7 +361,11 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         fit = not self.objs if fit is None else fit
         self.remove(key, release=False)  # the new object's grids are still to be taken from the cache
         self.objs[key] = dict(visible=True, opacity=SURFACE_OPACITY, actors=set(), widget=None) | o
-        self._draw(key)
+        try:
+            self._draw(key)
+        except Exception:
+            self.objs.pop(key)
+            raise
         if fit:  # first thing in the scene: frame it, later additions keep the camera
             self.reset_view()
         self.select(key)
@@ -480,6 +505,13 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
 
     def _draw(self, key):
         o = self.objs[key]
+        try:
+            self._draw_object(key, o)
+        except Exception:  # nothing half drawn stays; the caller says what failed
+            self._clear(key, o)
+            raise
+
+    def _draw_object(self, key, o):
         self._clear(key, o)
         if not o["visible"]:
             pass
@@ -714,11 +746,14 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         if "axis" in kw and kw["axis"] != "free":
             o["normal"] = tuple(float(kw["axis"] == a) for a in "xyz")
         o.update(kw)
-        if kw and kw.keys() <= {"contours", "interval"}:
-            if o["slice"]:
-                self._draw_slice(key)
-        else:
-            self._draw(key)
+        try:
+            if kw and kw.keys() <= {"contours", "interval"}:
+                if o["slice"]:
+                    self._draw_slice(key)
+            else:
+                self._draw(key)
+        except Exception as e:  # a control's slot: say so, keep the window
+            self.notice.emit("error", f"{key} could not be drawn: {e}")
         self._sync()
         self.pl.render()
 

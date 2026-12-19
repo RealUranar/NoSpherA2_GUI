@@ -682,3 +682,42 @@ def test_removed_cubes_free_their_grids(w, tmp_path):
     tracemalloc.stop()
     assert not w._grids and one > 300_000  # a refined cube is ~0.7 MB while shown ...
     assert held < one / 4  # ... and not kept once removed (30 kept would be 30x one)
+
+
+CENTRO = REPO / "tests/xcw_chemspace/cases/031_centro_00/model.cif"
+
+
+@pytest.mark.skipif(not CENTRO.is_file(), reason="NoSpherA2 repo not found")
+def test_per_atom_values_of_the_file_colour_every_symmetry_copy(w):
+    from nosgui.structure import load_structure
+    w.set_structure(load_structure(CENTRO))
+    assert len(w.crystal.labels) == 3 and len(w.structure.z) == 6
+    w.colour_atoms(np.arange(3.0), "q")
+    assert "atoms" in w.bars and list(w.atom_values[np.argsort(w.origin.atom, kind="stable")]) == [0, 0, 1, 1, 2, 2]
+    w.highlight_atoms(w.displayed([2]))
+    assert len(w.halo) == 2
+
+
+def test_values_or_highlights_of_another_structure_leave_the_view_working(w):
+    told = []
+    w.notice.connect(lambda kind, text: told.append(text))
+    w.set_structure(water())
+    w.colour_atoms(np.arange(7.0))
+    assert w.atom_values is None and "another structure" in told[-1]
+    w.highlight_atoms([5])
+    assert w.halo == []
+    w.set_style("sticks")  # later redraws work
+    assert "atoms" in names(w)
+
+
+def test_a_failing_atom_colouring_leaves_element_colours_not_half_an_atom_set(w, monkeypatch):
+    import nosgui.viewer
+    told = []
+    w.notice.connect(lambda kind, text: told.append(kind))
+    w.set_structure(water())
+    monkeypatch.setattr(nosgui.viewer, "DIVERGING", "no such colour map")
+    w.colour_atoms(np.array([0.1, -0.2, 0.1]), "q")
+    assert {"atoms", "bonds"} <= names(w) and w.atom_values is None and "atoms" not in w.bars and told == ["error"]
+    monkeypatch.undo()
+    w.colour_atoms(np.array([0.1, -0.2, 0.1]), "q")
+    assert "atoms" in w.bars

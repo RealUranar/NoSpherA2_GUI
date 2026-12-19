@@ -146,7 +146,9 @@ class ResultsHost:
             if not quiet:
                 self.banner.say(f"There is no table or plot for {Path(o['path']).name}.", "info")
             return None
-        for name, slot in (("atomsSelected", self.scene.highlight_atoms), ("colourAtomsRequested", self.scene.colour_atoms),
+        # views send 0-based atoms of the file: a crystal shows each of them (as copies) at several displayed indices
+        for name, slot in (("atomsSelected", lambda idx: self.scene.highlight_atoms(self.scene.displayed(idx))),
+                           ("colourAtomsRequested", self.scene.colour_atoms),
                            ("pointSelected", getattr(self.scene, "centre_on", None))):
             if slot and hasattr(w, name):
                 getattr(w, name).connect(slot)

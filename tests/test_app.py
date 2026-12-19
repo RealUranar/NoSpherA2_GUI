@@ -532,3 +532,23 @@ def test_results_of_a_run_started_before_its_structure_was_read_stay(make, monke
     assert "another structure" not in w.statusBar().currentMessage()
     assert not (w.banner.isVisibleTo(w) and "was made for" in w.banner.text.text())
     assert w.owner[w.keys[str(rho)]] == str(Path(p.files["wfn"]).resolve())
+
+
+
+def test_a_table_highlights_every_copy_of_its_atom_in_a_crystal(make, tmp_path):
+    from PySide6.QtCore import Signal
+    centro = REPO / "tests/xcw_chemspace/cases/031_centro_00/model.cif"
+
+    class View(QtWidgets.QWidget):
+        atomsSelected = Signal(list)
+        colourAtomsRequested = Signal(object, str)
+    w = make()
+    shutil.copy(centro, tmp_path / "c.cif")
+    open_cif(w, tmp_path / "c.cif")
+    v = View()
+    w.view_for = lambda o: v
+    w.open_view({"kind": "nbo", "path": tmp_path / "c.nbo.json", "label": "charges"})
+    v.atomsSelected.emit([2])
+    assert sorted(w.scene.halo) == w.scene.displayed([2]) and len(w.scene.halo) == 2
+    v.colourAtomsRequested.emit(np.arange(3.0), "q")
+    assert w.scene.atom_values is not None and len(w.scene.atom_values) == 6
