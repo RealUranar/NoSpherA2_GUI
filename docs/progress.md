@@ -327,5 +327,16 @@ bond profiles, fractal plot, form-factor table summary with atom labels). Five t
 Window 1 (01:20-06:00): 9 % -> 93 %. Window 2 (06:04-10:50): 8 % -> about 95 % (90 % at 09:52). Weekly meter:
 62 % -> 91 % at 09:52. The 5-hour windows, not the weekly limit, capped what could be used, as planned.
 
+### Amendment 1 (10:30)
+- The final report above was written at 09:54, not 10:05.
+- Stuck job: not reproduced in 300 stress jobs under load, so the one observed hang is unexplained. A real hole that
+  would cause exactly this was closed (20f0d56): if collecting a finished job's results raised, the queue never heard
+  the job had ended. Three new fault tests hang without the fix and pass with it.
+- The zips in `dist/` were REBUILT from 20f0d56 (they supersede the 5de4c13 ones mentioned above): windows
+  258,942,867 bytes, linux 367,317,139, macos-arm64 358,506,695, macos-x86_64 371,786,423; hashes in
+  `dist/SHA256SUMS.txt`. Tested again: Windows smoke + launcher twice (94 s and 95 s, both OK), Rocky 8, Ubuntu 24.04
+  and 20.04 containers (smoke + launcher under Xvfb), macOS zips inspected only.
+- The full GUI suite was not rerun after 20f0d56; `tests/test_runner.py`, `test_worker.py`, `test_app.py` were (83 passed).
+
 ## Skipped or blocked
 (none yet)
