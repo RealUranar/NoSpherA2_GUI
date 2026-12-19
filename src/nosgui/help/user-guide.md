@@ -120,8 +120,8 @@ the toolbar shows *1 running, 2 queued*.
 
 The **Jobs** tab lists every job of the session with its status (queued, running, done, failed, cancelled), start and
 duration: **Cancel**, **Remove**, **Run again…**, **Clear finished**. A cancelled job keeps the previous results in its
-task, marked *From the previous run*; a failed or cancelled job does not stop the queue. Closing the window cancels
-the running job.
+task, marked *From the previous run*; a failed or cancelled job does not stop the queue. Closing the window while a
+job runs or waits asks first, then cancels it.
 
 ## 6 The tasks
 

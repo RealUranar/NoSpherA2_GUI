@@ -29,6 +29,6 @@ A cancelled job says so in its task (*You cancelled this run*); the results of t
 
 - Jobs of OCC's *Afterwards* boxes (maps, form factors, bonding analysis) start only when OCC finished and wrote a
   new wavefunction; otherwise they are not started and the window says why.
-- Closing the window cancels the running job and drops the queued ones.
+- Closing the window while a job runs or waits asks first; then it cancels the running job and drops the queued ones.
 - Each job writes `NoSpherA2.log` (or the name the task gives) into its working folder; the Project tree's
   right-click **Open log** shows it later.

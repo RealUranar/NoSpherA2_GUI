@@ -469,6 +469,7 @@ def main(argv=None):
     for j in m.queue.jobs:
         if j["status"] in ("queued", "running"):
             m.queue.cancel(j["id"])
+    m.confirm_quit = lambda: True  # its jobs were just cancelled: no question on the real desktop
     m.close()
     app.processEvents()
     left = [pid for pid in g.pids if alive(pid)]

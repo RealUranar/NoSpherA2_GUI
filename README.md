@@ -4,6 +4,9 @@ A desktop application for [NoSpherA2](https://github.com/AK-Kleemiss/NoSpherA2) 
 
 ![The start page](docs/screenshots/01-start.png)
 ![A finished task: density surface, project tree, log](docs/screenshots/02-maps-result.png)
+![A crystal packed, with hydrogen bonds](docs/screenshots/20-crystal.png)
+![Results: MBIS charges on the atoms, dipole arrows and the table](docs/screenshots/21-results.png)
+![OCC after a quick look: energies, orbital levels, What next?](docs/screenshots/22-occ.png)
 
 The user-facing description is [docs/user-guide.md](docs/user-guide.md) (also inside the program: Help > User guide). This file is for people who install, build or change the program; the code is mapped in [docs/architecture.md](docs/architecture.md).
 

@@ -603,6 +603,7 @@ def main():
         if j["status"] in ("queued", "running"):
             m.queue.cancel(j["id"])
     wait_for(idle, 30)
+    m.confirm_quit = lambda: True  # its jobs were just cancelled: no question on the real desktop
     m.close()
     app.processEvents()
     if not os.environ.get("E2E_KEEP"):  # E2E_KEEP=1 keeps the example folders with the results

@@ -46,9 +46,25 @@ page, the Display tab, six Results views, the Jobs tab, a failed job, OCC beside
 | 18b | Linux software OpenGL: an export of a scene with critical points came out black / without legend (docs/linux-render-report.md) | fixed: the legend is drawn once in a throw-away window first (verified in the containers by that report; Windows export unchanged, checked non-black on the desktop) |
 | 19 | The Log tab ends with NoSpherA2's citation block for tasks whose numbers are in tables | open |
 | 20 | Wide tables (atomic dipoles and quadrupoles, interaction energies) still scroll sideways in the 670 px Results area | open (needs column choice per view) |
-| 21 | Breadcrumb repeats the task title right above the same title in large type | open |
-| 22 | Basins table mixes 1.165e+06 and 0.4624 in one column (nuclear vs bond Laplacians) | open (scientific notation is right for the nuclear values) |
-| 23 | Density isosurface at the default isovalue hides the atoms (opaque blue) | open (Display has opacity) |
-| 24 | Step 2 summary line is cut without an ellipsis when several settings changed | open |
-| 25 | Toolbar mixes icon-only buttons and "Reset view" as text | open |
+| 21 | Breadcrumb repeats the task title right above the same title in large type | fixed: the bar keeps only ‹ Home on a task page (All options still names itself: that page has no large title) |
+| 22 | Basins table mixes 1.165e+06 and 0.4624 in one column (nuclear vs bond Laplacians) | fixed: one format per column, scientific for every row when any value needs it (critical-point density and Laplacian) |
+| 23 | Density isosurface at the default isovalue hides the atoms (opaque blue) | checked, not changed: no path makes it opaque; the actor is drawn at 0.75 with depth peeling on the desktop (the atoms show faintly through, guide picture maps-result). At 0.75 one front sheet passes 25 % of the atom behind it, which reads as nearly opaque; lowering SURFACE_OPACITY (e.g. 0.5) is a design decision left open |
+| 24 | Step 2 summary line is cut without an ellipsis when several settings changed | fixed: elided to the width with …, the arrow stays, the full line in the tooltip |
+| 25 | Toolbar mixes icon-only buttons and "Reset view" as text | fixed: Home, Open file, Style, Jobs, Help with icon and text; labels, measure, reset view (new icon), export image and dark mode icon-only with tooltips |
 | 26 | Cold start 3.9-4.0 s to first paint (3 runs), 2.7 s of it importing pyvista/VTK/matplotlib; deferring them needs SceneView created after first paint, which touches the actions, shortcuts and every mixin: not a small change | open |
+
+## Walkthrough findings
+
+Getting started, "Your first task", presets and the job queue followed in the real app by tools/make_guide.py (the
+same calls a user's clicks make: example, Run, Adjust the look, a preset, three queued jobs), pictures checked one by
+one. Not done in this pass: the three worked examples of section 7 driven step by step beyond what the screenshots
+cover.
+
+| Guide vs app | Status |
+|---|---|
+| Section 7 promises a Delocalisation tab (matrix and pair list) for the basins task; it appears only when NoSpherA2 writes `<name>.basins.json`, which the bundled library does not | guide text says so; the picture shows the QTAIM atoms table |
+| "Closing the window cancels the running job": since 9fa5ccb it asks first | guide and Help › The job queue updated |
+| The Help pane read the guide's pictures from the repository's docs folder: an installed package showed the guide without pictures | fixed: pictures shipped in src/nosgui/help/user-guide/ |
+| QTAIM atoms table: the delocalisation index column is off to the right in the 670 px Results area | open (row 20, column choice per view) |
+| Step 2 after "Try with example data" shows *Default settings (modified)*: the example sets a coarser grid; correct, but a new user may wonder what they modified | open (could read "Example settings") |
+
