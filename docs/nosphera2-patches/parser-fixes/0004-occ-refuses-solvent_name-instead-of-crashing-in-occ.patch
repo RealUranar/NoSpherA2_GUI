@@ -1,0 +1,63 @@
+From 9e2dc3690fda97e2325d3fc0792a6e11af0f43d9 Mon Sep 17 00:00:00 2001
+From: Lukas Seifert <lukas.manuel.seifert@rwth-aachen.de>
+Date: Sat, 19 Dec 2026 07:41:45 +0100
+Subject: [PATCH 04/11] -occ refuses solvent_name instead of crashing in occ
+
+occ's single_point(config) dereferences its empty gas-phase guess (*guess on an empty
+std::optional) when a solvent is set; occ's own CLI runs the gas-phase SCF first and
+passes it, run_scf_external does not. Upstream fix: run the gas-phase SCF in
+single_point_driver when no guess is given.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Src/core/wfn/ccsd_density.cpp  | 3 +++
+ UNIT_TESTS_STATUS.md           | 2 ++
+ tests/src/CcsdDensityTests.cpp | 9 +++++++++
+ 3 files changed, 14 insertions(+)
+
+diff --git a/Src/core/wfn/ccsd_density.cpp b/Src/core/wfn/ccsd_density.cpp
+index 1af620b..321beb6 100644
+--- a/Src/core/wfn/ccsd_density.cpp
++++ b/Src/core/wfn/ccsd_density.cpp
+@@ -271,6 +271,9 @@ occ::qm::cc::TDResult td_from_occ_input(const std::string &toml_path, occ::io::O
+ 
+ occ::qm::Wavefunction wavefunction_from_occ_input(const std::string &toml_path, const occ::io::OccInput &config, std::ostream &log)
+ {
++	//occ's single_point dereferences its empty gas-phase guess when a solvent is set; only occ's own CLI supplies one
++	err_checkf(config.solvent.solvent_name.empty(), "-occ: solvent_name = \"" + config.solvent.solvent_name +
++		"\" is not supported, occ's solvated SCF needs a gas-phase wavefunction first that -occ does not run; remove the key", log);
+ 	const std::string method = occ::util::to_lower_copy(config.method.name);
+ 	if (method == "casci" || method == "fci")
+ 		return ci_from_occ_input(toml_path, config, log).natural;
+diff --git a/UNIT_TESTS_STATUS.md b/UNIT_TESTS_STATUS.md
+index a34dd0d..54950d6 100644
+--- a/UNIT_TESTS_STATUS.md
++++ b/UNIT_TESTS_STATUS.md
+@@ -1,5 +1,7 @@
+ # Unit Test Status
+ 
++**2026-12-19 `[scf] solvent_name` in an `-occ` input (`CcsdDensity.SolventNameIsRefusedBeforeOccRuns`):** occ's `single_point(config)` passes its empty `std::optional<Wavefunction>` guess to `run_solvated_method` as `*guess` (occ/src/driver/single_point.cpp); only occ's own CLI (`occ_scf.cpp`) runs the gas-phase SCF first and passes it. `-occ` crashed with an access violation; `wavefunction_from_occ_input` refuses the key now. The occ-side fix is to run the gas-phase SCF in `single_point_driver` when no guess is given.
++
+ **2026-12-19 -fukui without virtual orbitals (`CliRefusal.FukuiWithoutVirtualOrbitalsExitsNonZero`, `cytidine_tonto/OH.wfn`):** the run exited 0, wrote no cube and warned only in NoSpherA2_cube.log; it stops with an error now.
+ 
+ **2026-12-19 native .47 options after a .47 writer (`CliRefusal.NativeFile47OptionAfterA47WriterIsFatal`):** `-nbo_47`/`-nbo_keep47` after `-convert_to_47` or `-nbo_external` were dropped silently; they are refused now.
+diff --git a/tests/src/CcsdDensityTests.cpp b/tests/src/CcsdDensityTests.cpp
+index fe18ad3..3d5a2b1 100644
+--- a/tests/src/CcsdDensityTests.cpp
++++ b/tests/src/CcsdDensityTests.cpp
+@@ -341,3 +341,12 @@ TEST(CcsdDensity, OccMp4DensityMatchesOrcaAutoci)
+ 		}
+ 	EXPECT_GT(sdq_dev, 1e-4);
+ }
++
++//occ dereferences the empty gas-phase guess of a solvated single point (access violation); refused before occ runs
++TEST(CcsdDensity, SolventNameIsRefusedBeforeOccRuns)
++{
++	occ::io::OccInput config;
++	config.solvent.solvent_name = "water";
++	std::ostringstream log;
++	EXPECT_EXIT(wavefunction_from_occ_input("no_such_input.toml", config, log), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
++}
+-- 
+2.49.0.windows.1
+

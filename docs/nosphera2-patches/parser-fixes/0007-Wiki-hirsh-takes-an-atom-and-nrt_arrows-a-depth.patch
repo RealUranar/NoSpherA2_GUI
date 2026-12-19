@@ -1,0 +1,91 @@
+From e7378e47ab8653c7fb9d0a08503f2f6271da3300 Mon Sep 17 00:00:00 2001
+From: Lukas Seifert <lukas.manuel.seifert@rwth-aachen.de>
+Date: Sat, 19 Dec 2026 07:48:29 +0100
+Subject: [PATCH 07/11] Wiki: -hirsh takes an atom and -nrt_arrows a depth
+
+The pages listed -hirsh as a bare partition flag and -nrt_arrows as a switch; the parser
+reads a value after both, so the commands as written stopped with "invalid stoi".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ docs/wiki/Command-Reference.md | 6 +++---
+ docs/wiki/Troubleshooting.md   | 2 +-
+ docs/wiki/Use-Cases.md         | 4 ++--
+ 3 files changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/docs/wiki/Command-Reference.md b/docs/wiki/Command-Reference.md
+index 0ed5d82..a9c56ff 100644
+--- a/docs/wiki/Command-Reference.md
++++ b/docs/wiki/Command-Reference.md
+@@ -189,7 +189,6 @@ what the NoSpherA2 paper describes.
+ 
+ | Flag | Arguments | Meaning |
+ | --- | --- | --- |
+-| `-hirsh` | 0 | Hirshfeld partitioning (the default; the flag is for being explicit). |
+ | `-becke` | 0 | Becke fuzzy-cell partitioning. Also `-Becke`, `-BECKE`. |
+ | `-tfvc` | 0 | Topological fuzzy Voronoi cells. Also `-TFVC`. |
+ | `-mbis` | 0 | Minimal-basis iterative stockholder. Also `-MBIS`. |
+@@ -250,6 +249,7 @@ is a separate flag and several can be written in one run.
+ | `-rdg [wfn]` | 0-1 | off | Reduced density gradient (NCI). |
+ | `-def [wfn]` | 0-1 | off | Static deformation density. Also `-DEF`. |
+ | `-HDEF [wfn]` | 0-1 | off | Hirshfeld deformation density. Also `-hdef`. |
++| `-hirsh <atom>` | 1 | off | Hirshfeld density of one atom (`epoxide_hirsh.cube`). Not a partition flag: Hirshfeld is the default partition and has none. |
+ | `-MO <n>\|all` | 1 | | One molecular orbital, or every one. Repeat for several. |
+ | `-ibo_cube <list>` | 1 | | Runs `-ibo` and writes `<wfn>_IBO_<n>.cube` for the IBOs in `<list>`: the numbers `-ibo` prints, `all`, or `C2:C3` (every bond-like IBO between atoms 2 and 3, labels 1-based, element optional), comma-separated, e.g. `6,C2:C3`. Same grid as `-MO`. |
+ | `-s_rho [wfn]` | 0-1 | off | Spin density. |
+@@ -347,7 +347,7 @@ transfer and E2(D), and the DI uses the Mueller pair density; see
+ | `-nbo_ref <scf>` | 1 | `<base>.gbw` beside the input | Natural-orbital (correlated) input: the SCF wavefunction whose Fock prices the donor → acceptor transfers, E2(D) = q (F_jj − F_kk). E2 itself stays refused. |
+ | `-nrt` | 0 | off | Run NRT (native) / request it in the keylist (external). |
+ | `-nrt_e2 <n>` | 1 | | NRT E2 threshold. |
+-| `-nrt_arrows` | 0 | off | Report NRT arrow (charge-transfer) contributions. |
++| `-nrt_arrows <n>` | 1 | `2` | Depth of the arrow-driven NRT candidate generation. |
+ | `-nrt_bond_scale <f>` | 1 | | Scale factor on the NRT bond orders. |
+ | `-nrt_max <n>` | 1 | | Maximum number of resonance structures kept. |
+ | `-nrt_atoms <list>` | 1 | | Restrict the resonance search to these atoms. |
+@@ -461,7 +461,7 @@ The SCF details go to `SCF.log`.
+ | --- | --- | --- | --- |
+ | `-do_XCW` | 0 | off | Run the XCW lambda scan. Needs `-cif`, `-hkl` and `-XCW_settings`. |
+ | `-XCW_settings <file>` | 1 | | Settings file; see [settings-file keywords](#settings-file-keywords). |
+-| `-xcw_partition grid\|ri` | 1 | `grid` | How XCW shares the density among the atoms for F_calc. `grid`: the grid weights (`-hirsh` default). `ri`: an RI fit of the density in the `-ri_fit` basis (AutoAux without one), (mu nu\|P) from occ held in memory over mu <= nu only (half the square; `-tune NOSPHERA2_XCW_RI_FULL` keeps the square, `NOSPHERA2_XCW_RI_PACK_CHECK` compares the two); with `-tshb` each step's `.tshb` is that same fit (`NOSPHERA2_XCW_TSHB_FIT` fits the density anew, `NOSPHERA2_XCW_TSHB_TABLE` writes the `.tscb` beside it); with `-multipole_moments` its atomic moments are restrained to the grid partition of that scheme (`hirshfeld`, `tfvc`, `mbis`, `embis`, exact derivative at fixed shares), to Mulliken charges (linear in D, exact) or to fixed Nuclear / Sanderson charges. `-tfvc`, `-mbis` and `-embis` work on the `grid` route too: their shares are refit to XCW's own density (stand-alone `make_chi` / MBIS / EMBIS fits on the XCW grid, MBIS and EMBIS to 1e-6) inside an SCF solve while the density moves by more than 1e-3 (MBIS/EMBIS loose there, 1e-2 of that move), held once it moves less, and between solves of a step until the refit moves F by less than 1e-5 of max \|F\|. |
++| `-xcw_partition grid\|ri` | 1 | `grid` | How XCW shares the density among the atoms for F_calc. `grid`: the grid weights (Hirshfeld by default). `ri`: an RI fit of the density in the `-ri_fit` basis (AutoAux without one), (mu nu\|P) from occ held in memory over mu <= nu only (half the square; `-tune NOSPHERA2_XCW_RI_FULL` keeps the square, `NOSPHERA2_XCW_RI_PACK_CHECK` compares the two); with `-tshb` each step's `.tshb` is that same fit (`NOSPHERA2_XCW_TSHB_FIT` fits the density anew, `NOSPHERA2_XCW_TSHB_TABLE` writes the `.tscb` beside it); with `-multipole_moments` its atomic moments are restrained to the grid partition of that scheme (`hirshfeld`, `tfvc`, `mbis`, `embis`, exact derivative at fixed shares), to Mulliken charges (linear in D, exact) or to fixed Nuclear / Sanderson charges. `-tfvc`, `-mbis` and `-embis` work on the `grid` route too: their shares are refit to XCW's own density (stand-alone `make_chi` / MBIS / EMBIS fits on the XCW grid, MBIS and EMBIS to 1e-6) inside an SCF solve while the density moves by more than 1e-3 (MBIS/EMBIS loose there, 1e-2 of that move), held once it moves less, and between solves of a step until the refit moves F by less than 1e-5 of max \|F\|. |
+ | `-xcw_casci <orbitals> <electrons>` | 2 | off | Fit the CI weights of that active space instead of the orbitals (closed-shell RHF only). The RHF at lambda 0 is converged once and its orbitals stay fixed; the active space sits above the doubly occupied ones and the internal ones stay doubly occupied. Each lambda of the settings file minimises E + lambda x Criterion over the CI vector (Newton on the unit sphere, from the last step's vector), prints the table row and a line with the four largest determinant weights \|c\|^2 and the active natural occupations, and writes `NA2_<lambda>.*` from the natural orbitals. Not with `-tfvc`, `-mbis`, `-embis` or `gaussian_halt`. Example: `-xcw_casci 2 2`. |
+ | `-xcw_excited <root>` | 1 | off | Fit the population p of one excited state (closed-shell RHF only). The RHF at lambda 0 is converged once, its CIS (TDA) root `<root>` (0 the lowest singlet) gives the unrelaxed excited density D_exc, and p in [0, 1] of D(p) = (1 - p) D_0 + p D_exc is fitted to the data by regula falsi on d Criterion / dp; orbitals, both densities and the atoms' shares stay fixed. Prints the root's excitation energy and oscillator strength, then p, E(p) = E_0 + p omega and the fit, and writes `NA2_0000000.*` from the natural orbitals of D(p). The lambdas of the settings file are not used. Not with `-xcw_casci`, `-tfvc`, `-mbis`, `-embis` or `gaussian_halt`. Example: `-xcw_excited 0`. |
+ | `-xyz <file>` | 1 | | The grown molecule, for a settings file with `grown`. |
+diff --git a/docs/wiki/Troubleshooting.md b/docs/wiki/Troubleshooting.md
+index a64eff0..49f25e1 100644
+--- a/docs/wiki/Troubleshooting.md
++++ b/docs/wiki/Troubleshooting.md
+@@ -169,7 +169,7 @@ box on the second atom where the documentation says the first.
+ 
+ `-def` alone used to write plain rho as the "static deformation density" unless
+ `-hirsh` or `-HDEF` was also given, and `-s_rho` alone crashed. Both are fixed;
+-on an older binary add `-hirsh` and avoid a bare `-s_rho`.
++on an older binary add `-hirsh <atom>` and avoid a bare `-s_rho`.
+ 
+ Off-centre property and Hirshfeld grids in builds before 18 Sep 2026 scaled the
+ box by 1.89 about the origin for any molecule whose shortest bond exceeds
+diff --git a/docs/wiki/Use-Cases.md b/docs/wiki/Use-Cases.md
+index 505ea98..a1c3618 100644
+--- a/docs/wiki/Use-Cases.md
++++ b/docs/wiki/Use-Cases.md
+@@ -52,7 +52,7 @@ generated reflection sphere to 1.5 A instead of reading the `.hkl`, writes text
+ .\NoSpherA2.exe -wfn epoxide.gbw -cif epoxide.cif -dmin 1.5 -acc 1 -mult 1 -charge 0 -tfvc -old_tsc -tsc_block 50
+ ```
+ 
+-Swap `-tfvc` for `-becke`, `-mbis`, `-embis` or `-hirsh`. If you generate the
++Swap `-tfvc` for `-becke`, `-mbis` or `-embis`, or drop it for the Hirshfeld default (`-hirsh` is not a partition flag: it takes an atom and writes its cube). If you generate the
+ reflection list, give **both** `-dmin` and `-hkl_min_max` unless your dataset is
+ a complete sphere — see
+ [Troubleshooting](Troubleshooting.md#dmin-alone-generates-a-full-sphere).
+@@ -267,7 +267,7 @@ Run entirely inside NoSpherA2 — no `gennbo` installation. Every sub-option mus
+ come **after** `-nbo`.
+ 
+ ```powershell
+-.\NoSpherA2.exe -nbo nico4.gbw -nrt -nrt_arrows -nbo_e2min 0.5 -nbo_threads 12 -nbo_json nico4_nbo.json
++.\NoSpherA2.exe -nbo nico4.gbw -nrt -nbo_e2min 0.5 -nbo_threads 12 -nbo_json nico4_nbo.json
+ ```
+ 
+ ```powershell
+-- 
+2.49.0.windows.1
+

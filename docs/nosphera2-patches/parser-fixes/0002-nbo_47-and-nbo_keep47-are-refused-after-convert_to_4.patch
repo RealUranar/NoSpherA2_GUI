@@ -1,0 +1,111 @@
+From 591411cb695c62533b6f2257bb59240caa545840 Mon Sep 17 00:00:00 2001
+From: Lukas Seifert <lukas.manuel.seifert@rwth-aachen.de>
+Date: Sat, 19 Dec 2026 07:37:19 +0100
+Subject: [PATCH 02/11] -nbo_47 and -nbo_keep47 are refused after
+ -convert_to_47 and -nbo_external
+
+Both belong to the native -nbo (the .47 it reads, keeping the one it builds); the .47
+writers dropped them without a word. The wiki row of -nbo_47 called it the name of the
+written .47.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Src/core/options_parse.cpp     | 11 +++++++++++
+ UNIT_TESTS_STATUS.md           |  2 ++
+ docs/wiki/Command-Reference.md |  4 ++--
+ tests/src/CliRefusalTests.cpp  | 14 ++++++++++++++
+ 4 files changed, 29 insertions(+), 2 deletions(-)
+
+diff --git a/Src/core/options_parse.cpp b/Src/core/options_parse.cpp
+index fe93a29..a64f687 100644
+--- a/Src/core/options_parse.cpp
++++ b/Src/core/options_parse.cpp
+@@ -189,6 +189,15 @@ namespace {
+ 						   std::cout);
+ 		}
+ 	}
++	//-nbo_47 and -nbo_keep47 are the native -nbo's; the .47 writers would ignore them
++	void refuse_native_file47_suboption(const std::vector<std::string> &arguments, int from, const std::string &after)
++	{
++		for (int j = from; j < (int)arguments.size(); j++)
++			err_checkf(arguments[j] != "-nbo_47" && arguments[j] != "-nbo_keep47",
++					   arguments[j] + " belongs to the native -nbo (-nbo_47 names the .47 it reads, -nbo_keep47 keeps the one it builds); " +
++						   after + " writes <stem>.47 itself and keeps it",
++					   std::cout);
++	}
+ }
+ 
+ //file, format and conversion options
+@@ -244,6 +253,7 @@ bool options::digest_io_options(const std::string &temp, int &i)
+ 	else if (temp == "-convert_to_47") {
+ 		const int own = i + 1 < argc && arguments[i + 1][0] != '-';
+ 		refuse_unknown_nbo_suboption(arguments, i + 1 + own, "-convert_to_47");
++		refuse_native_file47_suboption(arguments, i + 1 + own, "-convert_to_47");
+ 		std::filesystem::path _wfn = own ? std::filesystem::path(arguments[i + 1]) : line_wfn(temp, i);
+ 		std::string keys;
+ 		for (int j = i + 1 + own; j + 1 < argc; j++)
+@@ -257,6 +267,7 @@ bool options::digest_io_options(const std::string &temp, int &i)
+ 	else if (temp == "-nbo_external") {
+ 		const int own = i + 1 < argc && arguments[i + 1][0] != '-';
+ 		refuse_unknown_nbo_suboption(arguments, i + 1 + own, "-nbo_external");
++		refuse_native_file47_suboption(arguments, i + 1 + own, "-nbo_external");
+ 		NboRunOptions opt;
+ 		opt.wavefunction = own ? std::filesystem::path(arguments[i + 1]) : line_wfn(temp, i);
+ 		opt.debug = debug;
+diff --git a/UNIT_TESTS_STATUS.md b/UNIT_TESTS_STATUS.md
+index bb34e57..4e0ec7d 100644
+--- a/UNIT_TESTS_STATUS.md
++++ b/UNIT_TESTS_STATUS.md
+@@ -1,5 +1,7 @@
+ # Unit Test Status
+ 
++**2026-12-19 native .47 options after a .47 writer (`CliRefusal.NativeFile47OptionAfterA47WriterIsFatal`):** `-nbo_47`/`-nbo_keep47` after `-convert_to_47` or `-nbo_external` were dropped silently; they are refused now.
++
+ **2026-12-19 option values end at the next option (`CliRefusal.OptionValuesStopAtTheNextOption`):** `-calc_dens_1D 0 1 -out job.log` read `job.log` as the padding (stod error) and `-eli_basin_cube -no_date x` took `-no_date` and `x` as its atoms; both now stop at a token starting with `-`.
+ 
+ **2026-12-09 Grown models: no zero weights (`cell::choose_kept_operations`, `CellMathIoTests.GrownI4barChainGivesNoImageZeroWeight`, `CellMathIoTests.NoValidKeptSetThrows`):** the D.L search of 2026-10-17 returned the best-ranked kept set of the first stage that had one and left `set_sym_fact_from_position_counts` to solve its weights, which could give a model atom weight 0 (the I-4 chain C1, 2z, -4 kept {1, -4^3, I, I.-4^3} with weights 1, 1, 0). It now ranks the kept sets as before (stages: every applied operation deleted, the closed ones, none; within a stage fewest k-point classes, most inversion partners, fewest operations) and keeps the first whose weights count every position once to 1e-8 with every |weight| > 1e-6, a C++ copy of `reference_weights` in the symmetry-weights notebook (where the first-ranked set already passes, the result is unchanged). The weight solve is `cell::position_count_weights`, shared with `set_sym_fact_from_position_counts`. Keeping every operation is the last candidate, which always passes (weights 1/(|stabiliser| |family|)); if it fails anyway the search throws `std::runtime_error` "A valid crystallographic model of the unit cell cannot be produced from the given species. Please check that symmetry operations are applied correctly." The I-4 chain now keeps {1, 2z, I, I.2z} with weights 1/2, 1/2, 1; `NoValidKeptSetThrows` gives a P-1 atom a wrong multiplicity so that no kept set reaches its positions. `ctest --test-dir build/cl-cpu-tests -j 8` (CPU-only `release-windows-tests` configured with MSVC 14.52 `cl`, `CMAKE_GENERATOR=Ninja`, and `ws2_32.lib ntdll.lib userenv.lib` added to the link flags because featomic's cargo probe reported no system libraries under `cl`): **1553 passed, 0 failed, 25 skipped** (2 disabled) of 1580, 245 s.
+diff --git a/docs/wiki/Command-Reference.md b/docs/wiki/Command-Reference.md
+index 534e126..c0b5b29 100644
+--- a/docs/wiki/Command-Reference.md
++++ b/docs/wiki/Command-Reference.md
+@@ -340,10 +340,10 @@ transfer and E2(D), and the DI uses the Mueller pair density; see
+ | `-nbo_exe <path>` | 1 | | The `gennbo` executable. On Windows, `wsl:<path>` names a binary inside WSL. |
+ | `-nbo_dir <dir>` | 1 | | Working directory for the external run. |
+ | `-nbo_json <file>` | 1 | | Write the analysis as JSON. |
+-| `-nbo_47 <file>` | 1 | | Name for the written `.47`. |
++| `-nbo_47 <file>` | 1 | | Native `-nbo` only: read this `.47` instead of building one from the wavefunction. Refused after `-convert_to_47` and `-nbo_external`, which write `<stem>.47` themselves. |
+ | `-nbo_e2min <kcal>` | 1 | | Drop E2 interactions below this threshold. |
+ | `-nbo_threads <n>` | 1 | | Threads for the native NBO/NRT search. |
+-| `-nbo_keep47` | 0 | off | Do not delete the `.47` afterwards. |
++| `-nbo_keep47` | 0 | off | Native `-nbo` only: keep the `.47` it builds in the temp folder. Refused after `-convert_to_47` and `-nbo_external`, which keep theirs. |
+ | `-nbo_ref <scf>` | 1 | `<base>.gbw` beside the input | Natural-orbital (correlated) input: the SCF wavefunction whose Fock prices the donor → acceptor transfers, E2(D) = q (F_jj − F_kk). E2 itself stays refused. |
+ | `-nrt` | 0 | off | Run NRT (native) / request it in the keylist (external). |
+ | `-nrt_e2 <n>` | 1 | | NRT E2 threshold. |
+diff --git a/tests/src/CliRefusalTests.cpp b/tests/src/CliRefusalTests.cpp
+index 5639a90..e4535ca 100644
+--- a/tests/src/CliRefusalTests.cpp
++++ b/tests/src/CliRefusalTests.cpp
+@@ -143,6 +143,20 @@ TEST(CliRefusal, GennboOptionAfterNboIsFatal)
+ 					::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*") << opt;
+ }
+ 
++//-nbo_47 and -nbo_keep47 are the native -nbo's; after the .47 writers they were dropped without a word
++TEST(CliRefusal, NativeFile47OptionAfterA47WriterIsFatal)
++{
++	const auto wfn = fixture("RGBI_groups/nh3li.gbw");
++	ASSERT_TRUE(std::filesystem::exists(wfn));
++	for (const char* flag : {"-convert_to_47", "-nbo_external"})
++	{
++		EXPECT_EXIT(parse({flag, wfn.string(), "-nbo_47", "x.47"}),
++					::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*") << flag;
++		EXPECT_EXIT(parse({flag, wfn.string(), "-nbo_keep47"}),
++					::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*") << flag;
++	}
++}
++
+ //-nrt_parent: a missing file dies at parse time, a structure that does not fit the wavefunction before
+ //the search, and -fba, which runs no NRT, refuses the option
+ TEST(CliRefusal, NrtParentThatDoesNotFitIsFatal)
+-- 
+2.49.0.windows.1
+

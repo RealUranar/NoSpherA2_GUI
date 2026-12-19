@@ -1,0 +1,107 @@
+From dd6f1007183aaac32f4d4be63acd09001cf586d0 Mon Sep 17 00:00:00 2001
+From: Lukas Seifert <lukas.manuel.seifert@rwth-aachen.de>
+Date: Sat, 19 Dec 2026 07:48:09 +0100
+Subject: [PATCH 06/11] -ri_fit stops on an fchk with cartesian shells instead
+ of crashing
+
+NoSpherA2's -fchk writes cartesian d/f shells, for which the fchk reader leaves the
+density matrix empty; density_fit used it anyway and crashed in the three-centre
+contraction (0xC0000005). The reader's warning no longer says the fit is unaffected.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Src/core/integration/integrator.cpp |  2 ++
+ Src/core/wfn/wfn_io.cpp             |  4 ++--
+ UNIT_TESTS_STATUS.md                |  2 ++
+ docs/wiki/Command-Reference.md      |  4 ++--
+ tests/src/CliRefusalTests.cpp       | 12 ++++++++++++
+ 5 files changed, 20 insertions(+), 4 deletions(-)
+
+diff --git a/Src/core/integration/integrator.cpp b/Src/core/integration/integrator.cpp
+index 0c5ff4e..6433779 100644
+--- a/Src/core/integration/integrator.cpp
++++ b/Src/core/integration/integrator.cpp
+@@ -880,6 +880,8 @@ vec DensityFitting::density_fit(
+ 		+ " carries none (.wfx and .wfn hold primitives only): give a .gbw, .fchk or .molden", std::cout);
+ 	Int_Params aux_basis(wavy_aux);
+ 	dMatrix2 dm = wavy.get_dm();
++	err_checkf(dm.extent(0) == normal_basis.get_nao(), "-ri_fit needs the density matrix over the " + std::to_string(normal_basis.get_nao()) +
++		" spherical functions, " + wavy.get_path().string() + " has none (cartesian d/f shells, as NoSpherA2's -fchk writes them); give the .gbw or .molden of the same calculation", std::cout);
+ 	//An ORCA-convention density (gbw, molden) has the opposite sign on |m| = 3, 4, 7, 8 to libcint's (ab|P), as in ao_overlap
+ 	if (origin_has_orca_pure_phases(wavy.get_origin())) {
+ 		const ivec bas = normal_basis.get_bas();
+diff --git a/Src/core/wfn/wfn_io.cpp b/Src/core/wfn/wfn_io.cpp
+index 4300ad1..08e8fff 100644
+--- a/Src/core/wfn/wfn_io.cpp
++++ b/Src/core/wfn/wfn_io.cpp
+@@ -1990,8 +1990,8 @@ bool WFN::read_fchk(const std::filesystem::path &filename, std::ostream &log, co
+ 		log << "WARNING: this fchk declares " << nbas << " basis functions and " << cartesian_shells
+ 			<< " of its shells are cartesian, so the basis kept for integrals - " << spherical_nbf
+ 			<< " spherical functions - is not the space the file's MO coefficients are written in."
+-			<< " Cubes, the density fit and .tsc read the primitives and are unaffected; NPA/NBO, RGBI"
+-			<< " and Mulliken would not be, so use the .gbw or .molden of the same calculation for those."
++			<< " Cubes and grid-partitioned .tsc read the primitives and are unaffected; the density fit (-ri_fit), NPA/NBO,"
++			<< " RGBI and Mulliken would not be, so use the .gbw or .molden of the same calculation for those."
+ 			<< std::endl;
+ 	nex = 0;
+ 	for (int i = 0; i < 2; i++) {
+diff --git a/UNIT_TESTS_STATUS.md b/UNIT_TESTS_STATUS.md
+index 7ff8dd4..da93a36 100644
+--- a/UNIT_TESTS_STATUS.md
++++ b/UNIT_TESTS_STATUS.md
+@@ -1,5 +1,7 @@
+ # Unit Test Status
+ 
++**2026-12-19 RI fit of an fchk NoSpherA2 wrote (`CliRefusal.RiFitOfACartesianFchkExitsNonZero`):** `-fchk` writes cartesian d/f shells; the fchk reader keeps `DM` empty for those (there is no place for them in `Int_Params`' spherical basis) and `density_fit` used the empty matrix, an access violation in the three-centre contraction. `density_fit` now stops when the density matrix does not match the basis. The real fix is a spherical (`-2`/`-3` shell types) `-fchk` writer for spherical input, or cartesian shells in `Int_Params`.
++
+ **2026-12-19 `output = "fchk"` as a string (`TomlIntegrationTests.AlanineIntegratedOcc` now also checks `alanine.owf.fchk` is written):** occ's `read_occ_input_file` tests for the string form only inside the array branch, so `alanine.toml`'s `output = "fchk"` gave the default JSON (the tracked `alanine.owf.json` was written that way); `wavefunction_from_occ_input` reads the string form itself. Upstream fix: move the `as_string()` branch in occ/src/io/occ_input.cpp out of the array loop.
+ 
+ **2026-12-19 `[scf] solvent_name` in an `-occ` input (`CcsdDensity.SolventNameIsRefusedBeforeOccRuns`):** occ's `single_point(config)` passes its empty `std::optional<Wavefunction>` guess to `run_solvated_method` as `*guess` (occ/src/driver/single_point.cpp); only occ's own CLI (`occ_scf.cpp`) runs the gas-phase SCF first and passes it. `-occ` crashed with an access violation; `wavefunction_from_occ_input` refuses the key now. The occ-side fix is to run the gas-phase SCF in `single_point_driver` when no guess is given.
+diff --git a/docs/wiki/Command-Reference.md b/docs/wiki/Command-Reference.md
+index 069f460..0ed5d82 100644
+--- a/docs/wiki/Command-Reference.md
++++ b/docs/wiki/Command-Reference.md
+@@ -65,7 +65,7 @@ need the virtuals).
+ | `-b <basis>` | 1 | Basis set name, needed when the input file does not carry one (`.ffn`, some `.fchk` paths). |
+ | `-d <dir>` | 1 | Directory the basis-set files are looked up in. |
+ | `-coef <file> [aux basis...]` | 1+ | Pre-computed density-fitting coefficient file (`.npy`) and the auxiliary basis set(s) it was fitted in, read as `-ri_fit` reads them (`auto_aux` when none is given). With `-ECP N`, or a wavefunction whose reader found ECPs, the coefficients are taken as the fit of the valence density: the table, the charge table and the `.tshb` add the mode-N core alike. |
+-| `-fchk <file>` | 1 | Write a Gaussian-format checkpoint file. |
++| `-fchk <file>` | 1 | Write a Gaussian-format checkpoint file, with cartesian d/f shells: `-ri_fit`, NPA/NBO, RGBI and Mulliken cannot read it back, cubes and grid-partitioned `.tsc` can. |
+ | `-wfn_cif` | 0 | Write the basis set and the wavefunction as CIF loops. With `-gbw2wfn` or `-fchk` into `<wfn stem>.cif` beside the input; in a table run into `test.wfn_cif`, which also carries the form-factor table. `-tshb` then writes the table instead (log: `-tshb: the table is written instead, -cif needs the table`). |
+ | `-gbw2wfn` | 0 | Convert the `-wfn` wavefunction into `converted.wfn`, `occupied.wfn` and `converted.wfx`. |
+ | `-convert_to_47 <wfn>` | 1 + sub-options | Write an NBO `.47` archive from a contracted-basis wavefunction. |
+@@ -417,7 +417,7 @@ available from it.
+ 
+ | Flag | Arguments | Default | Meaning |
+ | --- | --- | --- | --- |
+-| `-ri_fit <basis> [basis ...]` | 1+ | | RI-fit the density in these auxiliary basis sets, and use RI partitioning. Also `-RI_FIT`. Needs a wavefunction with its basis set (`.gbw`, `.fchk`, `.molden`; a `.wfx` or `.wfn` stops), and stops when the fit holds the wavefunction's electrons to worse than 0.1 % (1 % with `-multipole_moments`). |
++| `-ri_fit <basis> [basis ...]` | 1+ | | RI-fit the density in these auxiliary basis sets, and use RI partitioning. Also `-RI_FIT`. Needs a wavefunction with its basis set (`.gbw`, `.fchk`, `.molden`; a `.wfx` or `.wfn` stops, and so does an `.fchk` with cartesian d/f shells such as NoSpherA2's own `-fchk` output), and stops when the fit holds the wavefunction's electrons to worse than 0.1 % (1 % with `-multipole_moments`). |
+ | `-ri_fit auto_aux [elements...] [basis...]` | 1+ | | Generate the auxiliary set automatically; element symbols right after `auto_aux` restrict which elements it is generated for, the basis names that follow fill the rest (first match wins). |
+ | `-multipole_moments <scheme> [lmax]` | 1-2 | off; omitted `lmax` is `0` | Restrain atomic moments up to `lmax` (0-8). The fit restrains atom-centred auxiliary coefficients for charges and dipoles; orders 2 and above use grid-partitioned rows for stability. It does not constrain the total electron count exactly. `Hirshfeld`, `TFVC`, `MBIS` and `EMBIS` supply the targets. `Nuclear`, `Mulliken` and `Sanderson` use atom-centred charge-only order 0; any supplied order is ignored. |
+ | `-multipole_strength <w>` | 1 | `1.0` | Weight of the multipole restraints. Must be positive. |
+diff --git a/tests/src/CliRefusalTests.cpp b/tests/src/CliRefusalTests.cpp
+index 4213eeb..64e56c6 100644
+--- a/tests/src/CliRefusalTests.cpp
++++ b/tests/src/CliRefusalTests.cpp
+@@ -153,6 +153,18 @@ TEST(CliRefusal, FukuiWithoutVirtualOrbitalsExitsNonZero)
+ 				::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
+ }
+ 
++//NoSpherA2's -fchk writes cartesian d shells; the fit built the spherical basis from l and read the
++//density matrix out of bounds (0xC0000005)
++TEST(CliRefusal, RiFitOfACartesianFchkExitsNonZero)
++{
++	const auto gbw = fixture("RGBI_groups/nh3li.gbw");
++	ASSERT_TRUE(std::filesystem::exists(gbw));
++	Cli cli("ri_fchk");
++	ASSERT_EQ(cli.run({"-wfn", gbw.string(), "-fchk", "nh3li.fchk"}), 0);
++	EXPECT_EXIT(cli.run({"-wfn", "nh3li.fchk", "-ri_fit", "def2-universal-jkfit", "-rho", "-resolution", "0.5"}),
++				::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
++}
++
+ //-nbo_47 and -nbo_keep47 are the native -nbo's; after the .47 writers they were dropped without a word
+ TEST(CliRefusal, NativeFile47OptionAfterA47WriterIsFatal)
+ {
+-- 
+2.49.0.windows.1
+

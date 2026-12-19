@@ -1,0 +1,28 @@
+From 23c3d5e17b9d488677d6913301e1172e987e171f Mon Sep 17 00:00:00 2001
+From: Lukas Seifert <lukas.manuel.seifert@rwth-aachen.de>
+Date: Sat, 19 Dec 2026 07:49:07 +0100
+Subject: [PATCH 10/11] Wiki: -partition row
+
+The flag had no row; its table goes to the console by design (console analysis in
+analyses.cpp), not to the -out log.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ docs/wiki/Command-Reference.md | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/docs/wiki/Command-Reference.md b/docs/wiki/Command-Reference.md
+index f891349..f102a02 100644
+--- a/docs/wiki/Command-Reference.md
++++ b/docs/wiki/Command-Reference.md
+@@ -194,6 +194,7 @@ what the NoSpherA2 paper describes.
+ | `-mbis` | 0 | Minimal-basis iterative stockholder. Also `-MBIS`. |
+ | `-embis` | 0 | Extended MBIS. Also `-EMBIS`. MBIS and EMBIS take their exponentials four at a time (`exp_kernel`, within 1 ulp of the CRT; sucrose charges and tsc identical to print precision); `-tune NOS_EXP_CRT` uses the CRT `exp` instead. |
+ | `-ri_fit <basis...>` | 1+ | RI partitioning: fit the density in an auxiliary basis and partition the fit. See [section 8](#8-ri-density-fitting-salted-and-interaction-energies). Also `-RI_FIT`. |
++| `-partition [wfn]` | 0-1 | Partition `<wfn>` or `-wfn` with the selected scheme (`-becke`, `-tfvc`, `-mbis`, `-embis`, else Hirshfeld; not `-ri_fit`) and quit: atomic charges, dipoles, quadrupoles and the molecular dipole to the console (not the `-out` log, like `-topology`), atoms to `<stem>.xyzq`. `-acc` sets the grid. |
+ | `-sfac_diffuse <a> <b> <c> <cif> <wfn> <dmin>` | 6 | Diffuse-scattering form factors. One-shot. |
+ | `-atom_sfac <wfn1> <wfn2>` | 2 | Compare the form factors of one atom between two wavefunctions. |
+ | `-spherical_atoms` | 0 | Write the tabulated spherical atomic densities. One-shot. |
+-- 
+2.49.0.windows.1
+

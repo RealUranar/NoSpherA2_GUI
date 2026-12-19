@@ -1,0 +1,50 @@
+From 585c74aaaa26a586cc3f42ee800ccbfe5531ee3d Mon Sep 17 00:00:00 2001
+From: Lukas Seifert <lukas.manuel.seifert@rwth-aachen.de>
+Date: Sat, 19 Dec 2026 07:48:43 +0100
+Subject: [PATCH 08/11] Wiki: -repulsion_overlap replaces the Gordon-Kim
+ repulsion -repulsion_exchange sets
+
+The example combined both, so its exchange functional was never used.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ docs/wiki/Command-Reference.md | 4 ++--
+ docs/wiki/Use-Cases.md         | 5 ++++-
+ 2 files changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/docs/wiki/Command-Reference.md b/docs/wiki/Command-Reference.md
+index a9c56ff..77dc65c 100644
+--- a/docs/wiki/Command-Reference.md
++++ b/docs/wiki/Command-Reference.md
+@@ -431,8 +431,8 @@ available from it.
+ | `-interaction_energy <A> [<qA>] <B> [<qB>]` | 2-4 | charge 0 | Electrostatic interaction between two fitted densities. With `-SALTED` both are predicted, otherwise both are RI-fitted. An integer after a structure is its net charge; a SALTED prediction is corrected to it (see `-no_salted_charge_correction`). An .xyz without one is neutral, a wavefunction keeps its own charge. One-shot. |
+ | `-interaction_energy <A> <A.npy> <B> <B.npy>` | 4 | | The same from pre-computed coefficient files. One-shot. |
+ | `-interaction_energies <job>` | 1 | | Every contacting molecule pair in the crystal, from a job file with one `molecule <structure> [<charge>] [<coef.npy>]` line per unique molecule; the charge works as for `-interaction_energy`. |
+-| `-repulsion_overlap <f>` | 1 | `0.0` | Overlap-repulsion weight in the interaction energy. Must be >= 0. |
+-| `-repulsion_exchange dirac\|pbe\|b88\|r2scan` | 1 | `dirac` | Exchange functional for the repulsion term. |
++| `-repulsion_overlap <f>` | 1 | `0.0` | Above 0 the exchange repulsion is K * S (S = Int rhoA rhoB) instead of the Gordon-Kim default, and `-repulsion_exchange` has nothing to act on. Must be >= 0. |
++| `-repulsion_exchange dirac\|pbe\|b88\|r2scan` | 1 | `dirac` | Exchange functional of the Gordon-Kim repulsion; unused when `-repulsion_overlap` is above 0. |
+ | `-classify_atoms <...>` | | | Geometry-based atom-type classification. |
+ | `-classify_atoms_list <...>` | | | The same over a list of structures. |
+ | `-calc_featomic_descriptor <...>` | | | featomic descriptor for one structure. |
+diff --git a/docs/wiki/Use-Cases.md b/docs/wiki/Use-Cases.md
+index a1c3618..e83649d 100644
+--- a/docs/wiki/Use-Cases.md
++++ b/docs/wiki/Use-Cases.md
+@@ -338,9 +338,12 @@ their electrostatic interaction is evaluated. `-interaction_energy` runs inside
+ the parser and stops it, so it goes **last**.
+ 
+ ```powershell
+-.\NoSpherA2.exe -ri_fit def2-universal-jkfit -repulsion_exchange pbe -repulsion_overlap 0.1 -interaction_energy A.gbw B.gbw
++.\NoSpherA2.exe -ri_fit def2-universal-jkfit -repulsion_exchange pbe -interaction_energy A.gbw B.gbw
+ ```
+ 
++The repulsion is Gordon-Kim with the `-repulsion_exchange` functional; `-repulsion_overlap <K>` above 0
++replaces it by K times the density overlap, and the functional is then unused.
++
+ Every contacting pair in a crystal, from a job file:
+ 
+ ```powershell
+-- 
+2.49.0.windows.1
+

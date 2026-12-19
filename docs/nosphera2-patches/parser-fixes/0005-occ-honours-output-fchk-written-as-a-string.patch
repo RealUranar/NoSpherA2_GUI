@@ -1,0 +1,80 @@
+From ce489abd899b6d8bc25108e46a64b5c0350c6ba0 Mon Sep 17 00:00:00 2001
+From: Lukas Seifert <lukas.manuel.seifert@rwth-aachen.de>
+Date: Sat, 19 Dec 2026 07:44:05 +0100
+Subject: [PATCH 05/11] -occ honours output = "fchk" written as a string
+
+occ's read_occ_input_file tests for the string form only inside the array branch, so the
+repo's own alanine.toml wrote JSON instead of the fchk it asks for.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Src/core/wfn/ccsd_density.cpp  | 5 ++++-
+ Src/core/wfn/ccsd_density.h    | 2 +-
+ UNIT_TESTS_STATUS.md           | 2 ++
+ tests/src/IntegrationTests.cpp | 4 ++++
+ 4 files changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/Src/core/wfn/ccsd_density.cpp b/Src/core/wfn/ccsd_density.cpp
+index 321beb6..a77c3b6 100644
+--- a/Src/core/wfn/ccsd_density.cpp
++++ b/Src/core/wfn/ccsd_density.cpp
+@@ -269,11 +269,14 @@ occ::qm::cc::TDResult td_from_occ_input(const std::string &toml_path, occ::io::O
+ 	return r;
+ }
+ 
+-occ::qm::Wavefunction wavefunction_from_occ_input(const std::string &toml_path, const occ::io::OccInput &config, std::ostream &log)
++occ::qm::Wavefunction wavefunction_from_occ_input(const std::string &toml_path, occ::io::OccInput config, std::ostream &log)
+ {
+ 	//occ's single_point dereferences its empty gas-phase guess when a solvent is set; only occ's own CLI supplies one
+ 	err_checkf(config.solvent.solvent_name.empty(), "-occ: solvent_name = \"" + config.solvent.solvent_name +
+ 		"\" is not supported, occ's solvated SCF needs a gas-phase wavefunction first that -occ does not run; remove the key", log);
++	//occ's reader takes output = ["fchk"] and drops the string form output = "fchk"
++	if (const auto out = toml::parse_file(toml_path)["scf"]["output"].value<std::string>())
++		config.output.formats = { *out };
+ 	const std::string method = occ::util::to_lower_copy(config.method.name);
+ 	if (method == "casci" || method == "fci")
+ 		return ci_from_occ_input(toml_path, config, log).natural;
+diff --git a/Src/core/wfn/ccsd_density.h b/Src/core/wfn/ccsd_density.h
+index b69b294..831ebb7 100644
+--- a/Src/core/wfn/ccsd_density.h
++++ b/Src/core/wfn/ccsd_density.h
+@@ -34,4 +34,4 @@ occ::qm::cc::TDResult td_from_occ_input(const std::string &toml_path, occ::io::O
+ 
+ //every -occ toml goes through here: MP2, MP3, MP4, CCSD, CCSD(T), CASCI, FCI and the excited states give their natural
+ //orbitals, anything else is occ's SCF
+-occ::qm::Wavefunction wavefunction_from_occ_input(const std::string &toml_path, const occ::io::OccInput &config, std::ostream &log);
++occ::qm::Wavefunction wavefunction_from_occ_input(const std::string &toml_path, occ::io::OccInput config, std::ostream &log);
+diff --git a/UNIT_TESTS_STATUS.md b/UNIT_TESTS_STATUS.md
+index 54950d6..7ff8dd4 100644
+--- a/UNIT_TESTS_STATUS.md
++++ b/UNIT_TESTS_STATUS.md
+@@ -1,5 +1,7 @@
+ # Unit Test Status
+ 
++**2026-12-19 `output = "fchk"` as a string (`TomlIntegrationTests.AlanineIntegratedOcc` now also checks `alanine.owf.fchk` is written):** occ's `read_occ_input_file` tests for the string form only inside the array branch, so `alanine.toml`'s `output = "fchk"` gave the default JSON (the tracked `alanine.owf.json` was written that way); `wavefunction_from_occ_input` reads the string form itself. Upstream fix: move the `as_string()` branch in occ/src/io/occ_input.cpp out of the array loop.
++
+ **2026-12-19 `[scf] solvent_name` in an `-occ` input (`CcsdDensity.SolventNameIsRefusedBeforeOccRuns`):** occ's `single_point(config)` passes its empty `std::optional<Wavefunction>` guess to `run_solvated_method` as `*guess` (occ/src/driver/single_point.cpp); only occ's own CLI (`occ_scf.cpp`) runs the gas-phase SCF first and passes it. `-occ` crashed with an access violation; `wavefunction_from_occ_input` refuses the key now. The occ-side fix is to run the gas-phase SCF in `single_point_driver` when no guess is given.
+ 
+ **2026-12-19 -fukui without virtual orbitals (`CliRefusal.FukuiWithoutVirtualOrbitalsExitsNonZero`, `cytidine_tonto/OH.wfn`):** the run exited 0, wrote no cube and warned only in NoSpherA2_cube.log; it stops with an error now.
+diff --git a/tests/src/IntegrationTests.cpp b/tests/src/IntegrationTests.cpp
+index ee0e282..a8322a0 100644
+--- a/tests/src/IntegrationTests.cpp
++++ b/tests/src/IntegrationTests.cpp
+@@ -487,10 +487,14 @@ TEST(TomlIntegrationTests, AlanineOcc)
+ 	EXPECT_TRUE(result.success) << result.message;
+ }
+ 
++//alanine.toml asks for output = "fchk" as a string, which occ's own reader dropped
+ TEST(TomlIntegrationTests, AlanineIntegratedOcc)
+ {
++	const auto fchk = get_repo_root() / "tests" / "alanine_integrated_occ" / "alanine.owf.fchk";
++	std::filesystem::remove(fchk);
+ 	const UT_Result result = run_inprocess_test(get_repo_root(), "alanine_integrated_occ");
+ 	EXPECT_TRUE(result.success) << result.message;
++	EXPECT_TRUE(std::filesystem::exists(fchk)) << fchk;
+ }
+ 
+ TEST(TomlIntegrationTests, CcsdOccWater)
+-- 
+2.49.0.windows.1
+

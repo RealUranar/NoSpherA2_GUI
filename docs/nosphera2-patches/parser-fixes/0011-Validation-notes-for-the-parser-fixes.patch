@@ -1,0 +1,48 @@
+From 3b8ae18520b227b25eacd10eef4383b4689a56e1 Mon Sep 17 00:00:00 2001
+From: Lukas Seifert <lukas.manuel.seifert@rwth-aachen.de>
+Date: Sat, 19 Dec 2026 07:51:16 +0100
+Subject: [PATCH 11/11] Validation notes for the parser fixes
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ AGENTS.md | 6 ++++++
+ CLAUDE.md | 6 ++++++
+ 2 files changed, 12 insertions(+)
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1f4f66c..651ab6c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -311,6 +311,12 @@ alternative is one flag away in each case.
+ 
+ ## Current Validation Notes
+ 
++As of 2026-12-19 (parser fixes, branch `parser-fixes`), `-calc_dens_1D`/`-eli_basin_cube` values stop at the next option, `-nbo_47`/`-nbo_keep47`
++are refused after the .47 writers, `-fukui` without virtual orbitals, `[scf] solvent_name` in `-occ` and `-ri_fit` of a cartesian fchk stop with
++an error instead of exiting 0 or crashing, and `-occ` honours `output = "fchk"` as a string; four `CliRefusal` tests and
++`CcsdDensity.SolventNameIsRefusedBeforeOccRuns` are new, `AlanineIntegratedOcc` checks the fchk. The CLI/NBO/Fukui/properties/fitting/OCC/TOML selection of `ctest` on a CPU-only
++`release-windows-tests` build reports **599 passed, 0 failed, 13 skipped** of 612; the full suite was not rerun. See `UNIT_TESTS_STATUS.md`.
++
+ As of 2026-12-09 (grown models without zero weights, branch `Subgroup_projection`), `cell::choose_kept_operations` tests the
+ D.L kept sets in the order of its ranking and keeps the first whose sym_facts count every position once with none zero, as
+ `reference_weights` of the symmetry-weights notebook does; all operations are the fallback, and if they fail too it throws.
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ded228e..e831c97 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -253,6 +253,12 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
+ 
+ ## Current Validation Notes
+ 
++As of 2026-12-19 (parser fixes, branch `parser-fixes`), `-calc_dens_1D`/`-eli_basin_cube` values stop at the next option, `-nbo_47`/`-nbo_keep47`
++are refused after the .47 writers, `-fukui` without virtual orbitals, `[scf] solvent_name` in `-occ` and `-ri_fit` of a cartesian fchk stop with
++an error instead of exiting 0 or crashing, and `-occ` honours `output = "fchk"` as a string; four `CliRefusal` tests and
++`CcsdDensity.SolventNameIsRefusedBeforeOccRuns` are new, `AlanineIntegratedOcc` checks the fchk. The CLI/NBO/Fukui/properties/fitting/OCC/TOML selection of `ctest` on a CPU-only
++`release-windows-tests` build reports **599 passed, 0 failed, 13 skipped** of 612; the full suite was not rerun. See `UNIT_TESTS_STATUS.md`.
++
+ As of 2026-12-09 (grown models without zero weights, branch `Subgroup_projection`), `cell::choose_kept_operations` tests the
+ D.L kept sets in the order of its ranking and keeps the first whose sym_facts count every position once with none zero, as
+ `reference_weights` of the symmetry-weights notebook does; all operations are the fallback, and if they fail too it throws.
+-- 
+2.49.0.windows.1
+

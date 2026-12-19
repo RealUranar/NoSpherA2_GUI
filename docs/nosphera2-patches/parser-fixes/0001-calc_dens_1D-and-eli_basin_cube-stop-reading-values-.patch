@@ -1,0 +1,90 @@
+From fc7e6b3ca203c29f98cf84612e80f58ac9f0ea73 Mon Sep 17 00:00:00 2001
+From: Lukas Seifert <lukas.manuel.seifert@rwth-aachen.de>
+Date: Sat, 19 Dec 2026 07:35:10 +0100
+Subject: [PATCH 01/11] -calc_dens_1D and -eli_basin_cube stop reading values
+ at the next option
+
+-calc_dens_1D 0 1 -out job.log read job.log as the padding, and -eli_basin_cube took the
+two tokens after it as atoms even when they were options.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Src/core/options_parse.cpp    | 21 ++++++++-------------
+ UNIT_TESTS_STATUS.md          |  2 ++
+ tests/src/CliRefusalTests.cpp | 12 ++++++++++++
+ 3 files changed, 22 insertions(+), 13 deletions(-)
+
+diff --git a/Src/core/options_parse.cpp b/Src/core/options_parse.cpp
+index 9aeada2..fe93a29 100644
+--- a/Src/core/options_parse.cpp
++++ b/Src/core/options_parse.cpp
+@@ -450,7 +450,7 @@ bool options::digest_run_options(const std::string &temp, int &i)
+ 	else if (temp == "-basin_cube")
+ 		basin_cube = true;
+ 	else if (temp == "-eli_basin_cube") {
+-		err_checkf(i + 2 < argc, "-eli_basin_cube needs two atoms, e.g. -eli_basin_cube Pt Zn", std::cout);
++		err_checkf(i + 2 < argc && arguments[i + 1][0] != '-' && arguments[i + 2][0] != '-', "-eli_basin_cube needs two atoms, e.g. -eli_basin_cube Pt Zn", std::cout);
+ 		eli_basin_atoms = { arguments[i + 1], arguments[i + 2] };
+ 		i += 2;
+ 	}
+@@ -1592,18 +1592,13 @@ bool options::digest_property_options(const std::string &temp, int &i)
+ 		int atom_idx_2 = 1;
+ 		int gridpoints = 1000;
+ 		double padding = 2.0;
+-		if (string(arguments[i + 1]).find("-") != 0) {
+-			atom_idx_1 = stoi(arguments[i + 1]);
+-		}
+-		if (string(arguments[i + 2]).find("-") != 0) {
+-			atom_idx_2 = stoi(arguments[i + 2]);
+-		}
+-		if (string(arguments[i + 3]).find("-") != 0) {
+-			gridpoints = stoi(arguments[i + 3]);
+-		}
+-		if (string(arguments[i + 4]).find("-") != 0) {
+-			padding = stod(arguments[i + 4]);
+-		}
++		int n = 0;
++		while (n < 4 && i + 1 + n < argc && arguments[i + 1 + n][0] != '-')
++			n++;
++		if (n > 0) atom_idx_1 = stoi(arguments[i + 1]);
++		if (n > 1) atom_idx_2 = stoi(arguments[i + 2]);
++		if (n > 2) gridpoints = stoi(arguments[i + 3]);
++		if (n > 3) padding = stod(arguments[i + 4]);
+ 
+ 		WFN wavy(wfn);
+ 		string out = "Calculating 1D density between atoms " + wavy.get_atom_label(atom_idx_1) + " (" + std::to_string(atom_idx_1) + ") and " + wavy.get_atom_label(atom_idx_2) + " (" + std::to_string(atom_idx_2) + ") with " + std::to_string(gridpoints) + " gridpoints and " + std::to_string(padding) + " Angstrom padding.";
+diff --git a/UNIT_TESTS_STATUS.md b/UNIT_TESTS_STATUS.md
+index 6c31f9b..bb34e57 100644
+--- a/UNIT_TESTS_STATUS.md
++++ b/UNIT_TESTS_STATUS.md
+@@ -1,5 +1,7 @@
+ # Unit Test Status
+ 
++**2026-12-19 option values end at the next option (`CliRefusal.OptionValuesStopAtTheNextOption`):** `-calc_dens_1D 0 1 -out job.log` read `job.log` as the padding (stod error) and `-eli_basin_cube -no_date x` took `-no_date` and `x` as its atoms; both now stop at a token starting with `-`.
++
+ **2026-12-09 Grown models: no zero weights (`cell::choose_kept_operations`, `CellMathIoTests.GrownI4barChainGivesNoImageZeroWeight`, `CellMathIoTests.NoValidKeptSetThrows`):** the D.L search of 2026-10-17 returned the best-ranked kept set of the first stage that had one and left `set_sym_fact_from_position_counts` to solve its weights, which could give a model atom weight 0 (the I-4 chain C1, 2z, -4 kept {1, -4^3, I, I.-4^3} with weights 1, 1, 0). It now ranks the kept sets as before (stages: every applied operation deleted, the closed ones, none; within a stage fewest k-point classes, most inversion partners, fewest operations) and keeps the first whose weights count every position once to 1e-8 with every |weight| > 1e-6, a C++ copy of `reference_weights` in the symmetry-weights notebook (where the first-ranked set already passes, the result is unchanged). The weight solve is `cell::position_count_weights`, shared with `set_sym_fact_from_position_counts`. Keeping every operation is the last candidate, which always passes (weights 1/(|stabiliser| |family|)); if it fails anyway the search throws `std::runtime_error` "A valid crystallographic model of the unit cell cannot be produced from the given species. Please check that symmetry operations are applied correctly." The I-4 chain now keeps {1, 2z, I, I.2z} with weights 1/2, 1/2, 1; `NoValidKeptSetThrows` gives a P-1 atom a wrong multiplicity so that no kept set reaches its positions. `ctest --test-dir build/cl-cpu-tests -j 8` (CPU-only `release-windows-tests` configured with MSVC 14.52 `cl`, `CMAKE_GENERATOR=Ninja`, and `ws2_32.lib ntdll.lib userenv.lib` added to the link flags because featomic's cargo probe reported no system libraries under `cl`): **1553 passed, 0 failed, 25 skipped** (2 disabled) of 1580, 245 s.
+ 
+ **2026-12-08 chunked SALTED prediction (`NOS_SALTED_CHUNK`, default 8192):** featomic and the per-lambda features hold every centre of a prediction at once, of order 1 MB per centre - a 237k-atom structure asked featomic for one 256 GiB allocation and died. `gen_SALTED_densities` now predicts the centres in slices of up to `NOS_SALTED_CHUNK` atoms (0 = one slice), each against the whole structure as environment, scattering every slice into one coefficient vector; `collect_centres()` (split out of `setup_atomic_environment`) fills the species bookkeeping over ALL wanted centres before `read_model_data`, since the model loads only the species `atom_idx` holds and a species first appearing in a later chunk was otherwise unindexed (segfault). On a 7695-atom 7K00 crop (Mosaic + Mg model, merged), chunk 3000 vs one slice: 1 of 4.7M printed cube values differs, by 1e-16 e/bohr^3 (print precision); on ubiquitin the chunked cube is byte-identical. `ctest -R "SALTED|Salted|salted|DensitySource" -j 8`: **108 passed, 0 failed** of 108; the full suite was not rerun (last full run below).
+diff --git a/tests/src/CliRefusalTests.cpp b/tests/src/CliRefusalTests.cpp
+index 4133bdc..5639a90 100644
+--- a/tests/src/CliRefusalTests.cpp
++++ b/tests/src/CliRefusalTests.cpp
+@@ -262,3 +262,15 @@ TEST(CliRefusal, RealOptionsStillParse)
+ 	parse({"-rgbi", "-rgbi_theta", "-rgbi_legacy_cutoff"});
+ 	SUCCEED();
+ }
++
++//The values of -eli_basin_cube and -calc_dens_1D end at the next option: -calc_dens_1D 0 1 -out job.log read job.log
++//as the padding, and -eli_basin_cube took -no_date and the token after it as its two atoms
++TEST(CliRefusal, OptionValuesStopAtTheNextOption)
++{
++	EXPECT_EXIT(parse({"-eli_basin_cube", "-no_date", "x"}), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
++	const auto wfn = fixture("RGBI_groups/nh3li.gbw");
++	ASSERT_TRUE(std::filesystem::exists(wfn));
++	Cli cli("dens_1d");
++	EXPECT_EXIT({ parse({"-wfn", wfn.string(), "-ri_fit", "def2-universal-jkfit", "-calc_dens_1D", "0", "1", "-out", "job.log"}); exit(0); },
++				::testing::ExitedWithCode(0), ".*");
++}
+-- 
+2.49.0.windows.1
+
