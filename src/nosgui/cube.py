@@ -1,4 +1,4 @@
-import struct, warnings
+import io, struct, warnings
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,8 +20,8 @@ class Cube:
 
 def _read_text(path: Path) -> Cube:
     """The header line by line, the values straight into their array (numpy's own text parser: no Python object per
-    value, so memory stays near the array's own size)."""
-    with open(path, "rb") as f:
+    value: memory is the file's bytes plus the array)."""
+    with io.BytesIO(Path(path).read_bytes()) as f:  # at once: Windows refuses a rerun to replace a file open here
         head = [f.readline().decode(errors="replace") for _ in range(6)]
         na, *org = head[2].split()[:4]
         na, org = int(na), np.array(org, dtype=float)

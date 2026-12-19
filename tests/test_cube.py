@@ -105,7 +105,9 @@ def test_text_cube_is_read_in_bounded_memory(tmp_path, monkeypatch):
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
     np.testing.assert_allclose(c.values.ravel(), vals, rtol=1e-5)
-    assert peak < 1.5 * c.values.nbytes  # the array and a few chunks; the old reader held ~100 bytes per value
+    # the file read at once (a rerun must be able to replace it, Windows refuses while it is open) and the array; the
+    # old reader held ~100 bytes per value
+    assert peak < 3 * c.values.nbytes
 
 
 def test_cube_without_atoms_and_malformed_cubes_say_what_is_wrong(tmp_path):
