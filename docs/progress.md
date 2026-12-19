@@ -161,5 +161,23 @@ After 06:00 (second window, at most 2 agents at a time):
 4. Final zips (3 targets) + all test_bundle runs; README; final report here.
 5. NoSpherA2 JSON output for topology/basins (clone branch) if time remains.
 
+## 03:36 - first window used up; idle until the 06:00 reset
+Committed: usability round (85ea688), bundle smoke tests (7ce9c5a). Full suite: 550 passed in 5 min.
+Meter 03:35: 5-hour 93 %, weekly 76 %, Fable 71 %. No agent is running. Interim zips of a dirty tree at 798e60a
+passed on Windows 11, Ubuntu 20.04/24.04, Rocky 8 (macOS inspected only); rebuild at the end.
+Left over from the usability round, to include in the next fix pass:
+- an open density surface hides the critical points;
+- critical points restored in a new session show in 3D but are not ticked in the Project tree;
+- docs/user-guide.md still describes the old Display order and Results tabs (rerun tools/make_guide.py + edit text);
+- screenshot 13: only the "b" axis label is inside the frame.
+Second window queue (from 06:04; at most 2 agents at a time; target full at about 10:50):
+1. Review round 2 over the whole branch (main, app_*, viewer, scene_*, tour, help, occ, workflow after the fixes).
+2. Script-driven end-to-end run of all 26 workflows + OCC through the real window, with a design review of the
+   screenshots as a new user would see them.
+3. Fix pass for 1 and 2 and the leftovers above; update the user guide and its screenshots.
+4. Presets per workflow and "rerun with other settings"; rubber-band selection and clip box in the viewer.
+5. Final zips (3 targets) from a clean tree + all tools/test_bundle runs; README; final report here; delete the cron.
+6. NoSpherA2 JSON output for topology/basins (clone branch), only if time remains.
+
 ## Skipped or blocked
 (none yet)
