@@ -1065,6 +1065,7 @@ class WorkflowPanel(QtWidgets.QWidget):
                     last = p["builtin"]
                 c.addItem(p["name"], p["name"])
                 c.setItemData(c.count() - 1, ("Built in. " if p["builtin"] else "") + p.get("note", ""), QtCore.Qt.ToolTipRole)
+        self._note(self.preset_note.text())  # names preset files that could not be read
 
     def _option_row(self, form, o):
         key, t, label = o["key"], o["type"], o["label"]
@@ -1491,6 +1492,8 @@ class WorkflowPanel(QtWidgets.QWidget):
 
     def _note(self, text):
         if self.preset_combo:
+            warn = P.unreadable_note(self.wf["id"])  # a damaged file in the preset folder is skipped and named here
+            text = " ".join(filter(None, [text, "" if warn in text else warn]))
             self.preset_note.setText(text)
             self.preset_note.setVisible(bool(text))
 
@@ -1891,6 +1894,8 @@ class WorkflowPanel(QtWidgets.QWidget):
             value = text.strip()
             if t == "text" and o.get("match") and value and not re.fullmatch(o["match"], value):
                 err = f"“{o['label']}”: {value} does not look right."
+            elif t == "text" and (problem := P.text_problem(o, value)):  # "-cif x" would add an option of its own
+                err = f"“{o['label']}”: {problem}."
         self.errors[key] = err
         self._set(key, value)
 

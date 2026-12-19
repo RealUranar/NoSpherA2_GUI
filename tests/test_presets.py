@@ -276,3 +276,73 @@ def test_a_task_without_settings_has_no_preset_row(scope):
     d = d or W.validate({**copy.deepcopy(TOY), "options": [], "outputs": [], "next": []})
     p = W.WorkflowPanel(d)
     assert p.findChild(QtWidgets.QWidget, "presetRow") is None and p.values() == {} and p.current_preset() is None
+
+
+@pytest.mark.parametrize("content", [b"\xff\xfe{", b"[" * 100000, b"{}", b"[]", b'{"name": "x", "values": {}, "note": 1}' + b" " * (P.MAX_BYTES + 1)],
+                         ids=["not utf-8", "nested", "no name", "not an object", "too large"])
+def test_a_broken_file_in_the_preset_folder_is_skipped_and_named_once(scope, content):
+    d = DEFS["eqc"]
+    P.save(P.make(d, "Good", {"method": "pbe0"}))
+    (scope / "presets" / "eqc" / "zz.json").write_bytes(content)
+    (scope / "presets" / "_last").mkdir(parents=True)
+    (scope / "presets" / "_last" / "eqc.json").write_bytes(content)
+    assert [p["name"] for p in P.list_presets("eqc") if not p["builtin"]] == ["Good"] and P.load_last(d) is None
+    panel = W.WorkflowPanel(d)  # the task still opens
+    assert "1 preset file could not be read: zz.json" in panel.preset_note.text()
+    (scope / "presets" / "eqc" / "zz.json").unlink()
+    P.list_presets("eqc")
+    assert P.unreadable_note("eqc") == ""  # gone once the file is
+
+
+def test_a_hostile_preset_is_checked_down_to_each_cell_and_applies_cleanly(scope, tmp_path):
+    d = DEFS["eqc"]
+    hostile = {"workflow": "eqc", "name": "Hostile", "schema": 1, "note": {"x": 1}, "values": {
+        "frags": [{"atoms": "abc", "charge": "1; rm", "mult": 1}, {"atoms": [0, 1], "charge": 1e400, "mult": 1},
+                  {"atoms": [0, 1, 2], "charge": 0, "mult": 1}, "row"], "method": "-cif"}}
+    q, notes = P.import_file(d, _write(tmp_path, {**hostile, "values": {**hostile["values"], "frags": hostile["values"]["frags"][:3]}}))
+    assert q["values"]["frags"] == [{"atoms": [0, 1, 2], "charge": 0, "mult": 1}] and "note" not in q
+    assert "2 rows left out" in " ".join(notes)
+    _, notes = P.check_values(d, hostile["values"])  # a row that is not a table row: the whole option is skipped
+    assert "“Fragments”" in " ".join(notes)
+    panel = W.WorkflowPanel(d)
+    panel.apply_preset("Hostile")
+    panel.argv()  # never left in a throwing state
+    assert panel.values["frags"] == [{"atoms": [0, 1, 2], "charge": 0, "mult": 1}]
+    for bad in ({"res": float("inf")}, {"res": 10 ** 400}, {"cpus": float("nan")}):
+        vals, notes = P.check_values(DEFS["maps"], bad)
+        assert vals == {} and "skipped" in notes[0], (bad, notes)
+    with pytest.raises(P.PresetError, match="not a preset"):
+        P.import_file(d, _write(tmp_path, {**hostile, "schema": "2"}))
+
+
+def test_import_never_replaces_a_preset_of_the_same_name(scope, tmp_path):
+    d = DEFS["maps"]
+    P.save(P.make(d, "Mine", {"res": 0.2}))
+    q, notes = P.import_file(d, _write(tmp_path, {"workflow": "maps", "name": "mine", "values": {}}))
+    assert q["name"] == "mine (2)" and "already a preset “Mine”" in notes[0]
+    assert P.find("maps", "Mine")["values"] == {"res": 0.2}
+    q, _ = P.import_file(d, _write(tmp_path, {"workflow": "maps", "name": "Mine", "values": {}}))
+    assert q["name"] == "Mine (3)"
+    P.import_file(d, _write(tmp_path, {"workflow": "maps", "name": "Mine", "values": {"res": 0.3}}), replace=True)
+    assert P.find("maps", "Mine")["values"] == {"res": 0.3}
+    builtin = next(p["name"] for p in P.list_presets("maps") if p["builtin"])
+    assert P.import_file(d, _write(tmp_path, {"workflow": "maps", "name": builtin, "values": {}}), replace=True)[0]["name"] == f"{builtin} (2)"
+
+
+@pytest.mark.parametrize("name, stem", [("CON", "CON_"), ("lpt1", "lpt1_"), ("a/b\c", "a_b_c"), ("dots. . ", "dots"),
+                                        ("x" * 99, "x" * 60), ("...", "preset")])
+def test_preset_file_names_are_safe_on_any_file_system(name, stem):
+    assert P.file_name(name) == f"{stem}.json"
+    assert P.file_name(name, {f"{stem}.json".upper()}) == f"{stem}_2.json"  # case-insensitive clash
+
+
+def test_free_text_cannot_smuggle_options(scope, tmp_path):
+    d = DEFS["tsc_rifit"]
+    vals, notes = P.check_values(d, {"aux_names": "cc-pvqz-jkfit;def2 -cif C:/x.cif"})
+    assert vals == {} and "\"-cif\" would be read as an option" in notes[0]
+    assert P.check_values(d, {"aux_names": "auto_aux H def2-universal-jkfit"})[0]  # names with '-' inside are fine
+    assert P.check_values(DEFS["tsc_dmin"], {"box": "-5 5 -5 5 0 9"})[0]  # an option with a match allows its own '-'
+    panel = W.WorkflowPanel(d)
+    o = panel.opts["aux_names"]
+    panel._parse(o, "def2 -cif x.cif")  # typed: the reason shows next to the field
+    assert "would be read as an option" in panel.errors["aux_names"]
