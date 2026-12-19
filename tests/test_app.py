@@ -552,3 +552,22 @@ def test_a_table_highlights_every_copy_of_its_atom_in_a_crystal(make, tmp_path):
     assert sorted(w.scene.halo) == w.scene.displayed([2]) and len(w.scene.halo) == 2
     v.colourAtomsRequested.emit(np.arange(3.0), "q")
     assert w.scene.atom_values is not None and len(w.scene.atom_values) == 6
+
+
+
+def test_occ_gets_the_molecule_not_the_packing_and_writes_nothing_before_run(make, tmp_path):
+    w = make()
+    path = cif(tmp_path)
+    open_cif(w, path)
+    w.scene.set_crystal_view("packing", n=(2, 2, 2), wait=True)
+    assert len(w.scene.structure.z) > 45
+    o = w.show_workflow("occ")
+    assert len(o.structure().z) == 45 and o.structure().cell is None
+    assert "45 atoms from sucrose.cif, one molecule" in o.slot_label.text()
+    xyz = path.with_name("sucrose_occ.xyz")
+    assert not xyz.exists()  # written when Run is pressed, not on opening the panel
+    o.jobs()
+    assert xyz.is_file() and xyz.read_text().splitlines()[0] == "45"
+    w.scene.select_atoms(list(range(5)))  # a selection is what the user means
+    w.occ_use.click()
+    assert len(o.structure().z) == 5 and "5 selected atoms from sucrose.cif" in o.slot_label.text()

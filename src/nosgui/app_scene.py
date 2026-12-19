@@ -5,6 +5,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from nosgui.app_results import face_values
+from nosgui.crystal import complete_molecules
 from nosgui.project import Call
 from nosgui.scene_crystal import read_cif_crystal
 from nosgui.scene_io import read_obj
@@ -274,29 +275,37 @@ class SceneGlue:
             occ.structureChanged.connect(self._occ_structure)
         if hasattr(occ, "slot"):
             self.occ_use = QtWidgets.QPushButton("Use the molecule shown in the 3D view", visible=False)
-            self.occ_use.setToolTip("Writes the atoms the 3D view shows as an .xyz file next to their source and uses it.")
+            self.occ_use.setToolTip("Uses the selected atoms, or the whole molecule of the structure shown; written as an "
+                                    ".xyz file next to its source when you press Run.")
             self.occ_use.clicked.connect(self._occ_use_view)
             lay = occ.slot.parentWidget().layout()
             lay.insertWidget(lay.indexOf(occ.slot) + 1, self.occ_use, 0, QtCore.Qt.AlignLeft)
 
     def _view_molecule(self):
-        """The atoms on screen for OCC; a crystal's grown molecules are whole, so they no longer carry the cell
-        (which makes OCC warn about an incomplete asymmetric unit)."""
+        """OCC's molecule from the view and how it was chosen: the selected atoms; else for a crystal the complete
+        molecule(s) of its asymmetric unit (never a cell, packing or cluster); else the structure shown. Whole
+        molecules no longer carry the cell (which makes OCC warn about an incomplete asymmetric unit)."""
         s, sc = self.scene.structure, self.scene
-        if getattr(sc, "crystal", None) is not None and sc.show_mode != "asu":
-            s = Structure(s.z, s.xyz, None, s.source)
-        return s
+        name, sel = Path(s.source).name, sc.selected_atoms()
+        if sel:
+            return Structure(s.z[sel], s.xyz[sel], None, s.source), f"{len(sel)} selected atoms from {name}"
+        if sc.crystal is not None:
+            m, o = complete_molecules(sc.crystal, sc.part)
+            k = len(set(o.mol.tolist()))
+            return (Structure(m.z, m.xyz, None, s.source),
+                    f"{len(m.z)} atoms from {name}, {'one molecule' if k == 1 else f'{k} molecules'}")
+        return s, f"{len(s.z)} atoms from {name}"
 
     def _occ_offer(self):
         if self.occ is not None and hasattr(self, "occ_use"):
-            s, mine = self.scene.structure, occ_structure(self.occ)
+            s, mine, sel = self.scene.structure, self.occ.structure(), self.scene.selected_atoms()
             self.occ_use.setVisible(s is not None and (mine is None or Path(mine.source) != Path(s.source)
-                                                       or len(mine.z) != len(s.z)))
+                                                       or bool(sel) and len(sel) != len(mine.z)))
 
     def _occ_use_view(self):
         try:
             self._handing = True
-            self.occ.set_structure(self._view_molecule())
+            self.occ.set_structure(*self._view_molecule(), whole=not self.scene.selected_atoms())
         except OSError as e:
             self.banner.say(f"Could not hand the structure to OCC: {e}", "warning")
         finally:
@@ -313,9 +322,3 @@ class SceneGlue:
             self.tree.set_structure(s.source, len(s.z))
             self.file_labels = s.labels
         self._occ_offer()
-
-
-def occ_structure(occ):
-    """OCC panel's molecule (structure() of newer panels, the attribute of older ones)."""
-    s = getattr(occ, "structure", None)
-    return s() if callable(s) else s

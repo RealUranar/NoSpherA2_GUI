@@ -261,7 +261,8 @@ def test_set_structure_writes_an_xyz(app, tmp_path):
     s.source = tmp_path / "alanine.fchk"
     p = occ.OccPanel(SHARE)
     p.set_structure(s)
-    assert p.xyz == tmp_path / "alanine_occ.xyz"
+    assert p.xyz == tmp_path / "alanine_occ.xyz" and not p.xyz.exists()  # written with the jobs, on Run
+    p.jobs()
     back = load_structure(p.xyz)
     assert np.allclose(back.xyz, s.xyz, atol=1e-6) and list(back.z) == list(s.z)
     assert p.electrons.text() == "48 electrons, closed shell"
