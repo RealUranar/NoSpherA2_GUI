@@ -1,0 +1,220 @@
+From 55d143dc04b4bec036e1a71d887cd451159365ec Mon Sep 17 00:00:00 2001
+From: Lukas Seifert <lukas.manuel.seifert@rwth-aachen.de>
+Date: Sat, 19 Dec 2026 06:44:15 +0100
+Subject: [PATCH 3/3] ResultsJson tests on epoxide, wiki rows and test status
+ for the JSON files
+
+The topology JSON closes Poincare-Hopf with 7 nuclear attractors, the basins JSON matches the log's
+QTAIM table to its printed digits and its ELI-D basin count. Nuclear attractors sit 1.5e-5 bohr off
+C and O and up to 0.066 bohr off H in this Gaussian basis, so the test bounds that distance instead of
+asking 1e-6.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ AGENTS.md                      |   5 ++
+ CLAUDE.md                      |   5 ++
+ UNIT_TESTS_STATUS.md           |   2 +
+ docs/wiki/Command-Reference.md |   7 +-
+ tests/src/ResultsJsonTests.cpp | 126 +++++++++++++++++++++++++++++++++
+ 5 files changed, 142 insertions(+), 3 deletions(-)
+ create mode 100644 tests/src/ResultsJsonTests.cpp
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1f4f66c..5465619 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -311,6 +311,11 @@ alternative is one flag away in each case.
+ 
+ ## Current Validation Notes
+ 
++As of 2026-12-19 (topology and basin JSON, branch `results-json`), `-topology` writes `<stem>.topology.json` and the basin
++analysis (`-eli_analysis`, `-qtaim`, `-fba`) `<stem>.basins.json`, each with one log line `wrote <file>` that the seven basin goldens
++now end with; `ResultsJson` (2) is new. The topology/ELI/QTAIM/NBO selection of `ctest` on a CPU-only `release-windows-tests`
++build reports **159 passed, 0 failed, 6 skipped** of 165; the full suite was not rerun. See `UNIT_TESTS_STATUS.md`.
++
+ As of 2026-12-09 (grown models without zero weights, branch `Subgroup_projection`), `cell::choose_kept_operations` tests the
+ D.L kept sets in the order of its ranking and keeps the first whose sym_facts count every position once with none zero, as
+ `reference_weights` of the symmetry-weights notebook does; all operations are the fallback, and if they fail too it throws.
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ded228e..0936c84 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -253,6 +253,11 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
+ 
+ ## Current Validation Notes
+ 
++As of 2026-12-19 (topology and basin JSON, branch `results-json`), `-topology` writes `<stem>.topology.json` and the basin
++analysis (`-eli_analysis`, `-qtaim`, `-fba`) `<stem>.basins.json`, each with one log line `wrote <file>` that the seven basin goldens
++now end with; `ResultsJson` (2) is new. The topology/ELI/QTAIM/NBO selection of `ctest` on a CPU-only `release-windows-tests`
++build reports **159 passed, 0 failed, 6 skipped** of 165; the full suite was not rerun. See `UNIT_TESTS_STATUS.md`.
++
+ As of 2026-12-09 (grown models without zero weights, branch `Subgroup_projection`), `cell::choose_kept_operations` tests the
+ D.L kept sets in the order of its ranking and keeps the first whose sym_facts count every position once with none zero, as
+ `reference_weights` of the symmetry-weights notebook does; all operations are the fallback, and if they fail too it throws.
+diff --git a/UNIT_TESTS_STATUS.md b/UNIT_TESTS_STATUS.md
+index 6c31f9b..b38208e 100644
+--- a/UNIT_TESTS_STATUS.md
++++ b/UNIT_TESTS_STATUS.md
+@@ -1,5 +1,7 @@
+ # Unit Test Status
+ 
++**2026-12-19 machine-readable topology and basin results (`ResultsJson.TopologyJsonHasTheNucleiAndClosesPoincareHopf`, `ResultsJson.BasinsJsonCarriesTheNumbersOfTheLogTables`, branch `results-json`):** `-topology` writes `<stem>.topology.json` and `-eli_analysis` / `-qtaim` / `-fba` write `<stem>.basins.json` (nlohmann `ordered_json` as `-SALTED_distance` does, shortest round-trip doubles), each announced by one log line `wrote <file>`; that line is the only change to the seven basin goldens (`nh3li_eli`, `nh3li_eli_ri`, `nh3li_qtaim`, `hgh2_ecp_eli`, `uh6_eli`, `eli_contributions`, `eli_contributions_orca7`), appended at their end. The tests run epoxide.gbw in-process in a scratch folder: the topology JSON has 7 nuclear attractors and a closed Poincare-Hopf sum, every nuclear point within 5e-5 bohr of its C/O nucleus and 0.1 bohr of its H (the Gaussian density's maxima sit off the nuclei: 1.5e-5 bohr at C and O, up to 0.066 at H, so the 1e-6 first asked for does not hold); the basins JSON matches every QTAIM row of the log to its printed digits, its electrons plus the outside sum to 24 within 5e-3, and it has as many ELI-D basins as the table. `ctest --preset release-windows-tests -j 8 -R "ELI|QTAIM|Qtaim|Topology|Delocalization|Nbo|ResultsJson|StreamingBasin|BetaSphere|Bondwise"` on a CPU-only build (clang-cl): **159 passed, 0 failed, 6 skipped** of 165; the full suite was not rerun.
++
+ **2026-12-09 Grown models: no zero weights (`cell::choose_kept_operations`, `CellMathIoTests.GrownI4barChainGivesNoImageZeroWeight`, `CellMathIoTests.NoValidKeptSetThrows`):** the D.L search of 2026-10-17 returned the best-ranked kept set of the first stage that had one and left `set_sym_fact_from_position_counts` to solve its weights, which could give a model atom weight 0 (the I-4 chain C1, 2z, -4 kept {1, -4^3, I, I.-4^3} with weights 1, 1, 0). It now ranks the kept sets as before (stages: every applied operation deleted, the closed ones, none; within a stage fewest k-point classes, most inversion partners, fewest operations) and keeps the first whose weights count every position once to 1e-8 with every |weight| > 1e-6, a C++ copy of `reference_weights` in the symmetry-weights notebook (where the first-ranked set already passes, the result is unchanged). The weight solve is `cell::position_count_weights`, shared with `set_sym_fact_from_position_counts`. Keeping every operation is the last candidate, which always passes (weights 1/(|stabiliser| |family|)); if it fails anyway the search throws `std::runtime_error` "A valid crystallographic model of the unit cell cannot be produced from the given species. Please check that symmetry operations are applied correctly." The I-4 chain now keeps {1, 2z, I, I.2z} with weights 1/2, 1/2, 1; `NoValidKeptSetThrows` gives a P-1 atom a wrong multiplicity so that no kept set reaches its positions. `ctest --test-dir build/cl-cpu-tests -j 8` (CPU-only `release-windows-tests` configured with MSVC 14.52 `cl`, `CMAKE_GENERATOR=Ninja`, and `ws2_32.lib ntdll.lib userenv.lib` added to the link flags because featomic's cargo probe reported no system libraries under `cl`): **1553 passed, 0 failed, 25 skipped** (2 disabled) of 1580, 245 s.
+ 
+ **2026-12-08 chunked SALTED prediction (`NOS_SALTED_CHUNK`, default 8192):** featomic and the per-lambda features hold every centre of a prediction at once, of order 1 MB per centre - a 237k-atom structure asked featomic for one 256 GiB allocation and died. `gen_SALTED_densities` now predicts the centres in slices of up to `NOS_SALTED_CHUNK` atoms (0 = one slice), each against the whole structure as environment, scattering every slice into one coefficient vector; `collect_centres()` (split out of `setup_atomic_environment`) fills the species bookkeeping over ALL wanted centres before `read_model_data`, since the model loads only the species `atom_idx` holds and a species first appearing in a later chunk was otherwise unindexed (segfault). On a 7695-atom 7K00 crop (Mosaic + Mg model, merged), chunk 3000 vs one slice: 1 of 4.7M printed cube values differs, by 1e-16 e/bohr^3 (print precision); on ubiquitin the chunked cube is byte-identical. `ctest -R "SALTED|Salted|salted|DensitySource" -j 8`: **108 passed, 0 failed** of 108; the full suite was not rerun (last full run below).
+diff --git a/docs/wiki/Command-Reference.md b/docs/wiki/Command-Reference.md
+index 534e126..77b5f98 100644
+--- a/docs/wiki/Command-Reference.md
++++ b/docs/wiki/Command-Reference.md
+@@ -291,11 +291,12 @@ delocalisation indices (LI/DI).
+ 
+ | Flag | Arguments | Default | Meaning |
+ | --- | --- | --- | --- |
+-| `-topology [wfn]` | 0-1 | | `<wfn>` or `-wfn`. Every critical point of rho — nuclear, bond, ring, cage — with the Poincare-Hopf check. Console output. One-shot. |
+-| `-eli_analysis [wfn] [<resolution> <radius>]` | 0-3 | `0.05` / `3.0` | QTAIM + ELI-D basins of `<wfn>` or `-wfn`, populations, LI/DI. Without `<wfn>` a number that names no file is the resolution. Sets `-resolution` and `-radius`, overwriting ones written before it. |
++| `-topology [wfn]` | 0-1 | | `<wfn>` or `-wfn`. Every critical point of rho — nuclear, bond, ring, cage — with the Poincare-Hopf check. Console output, and `<stem>.topology.json` beside the wavefunction (atoms, every point with signature, position in bohr, rho, Laplacian, Hessian eigenvalues, ellipticity, nearest atom; for a bond point its two nearest nuclei as `nearest_atoms`, since `-topology` traces no bond paths; the Poincare-Hopf counts). One-shot. |
++| `-eli_analysis [wfn] [<resolution> <radius>]` | 0-3 | `0.05` / `3.0` | QTAIM + ELI-D basins of `<wfn>` or `-wfn`, populations, LI/DI. Without `<wfn>` a number that names no file is the resolution. Sets `-resolution` and `-radius`, overwriting ones written before it. Also writes `<stem>.basins.json` beside the wavefunction: the settings, atoms, critical points (with the traced bond path's atoms), the QTAIM basins with LI and the DI pairs above 0.01, the ELI-D basins with type and atoms, the `-eli_contributions` columns and the spin-resolved basins when they are computed, at full precision. |
++| `-qtaim [wfn] [<resolution> <radius>]` | 0-3 | `0.05` / `3.0` | `-eli_analysis` without the ELI-D basins: critical points, QTAIM basins, LI/DI; `<stem>.qtaim_log` and `<stem>.basins.json` without the `eli` block. |
+ | `-eli_contributions` | 0 | off (on in `-fba`) | With `-eli_analysis`, always in `-fba`: split every ELI-D basin population into its contributors, as a table with one column each for QTAIM atoms (Raub-Jansen: each ELI-D integration point goes to the QTAIM basin it lies in), Pipek-Mezey IBOs, Boys IBOs and NLMOs. For a single determinant an orbital's share is n_i ∫_Ω \|φ_i\|², so each column sums to the basin population. The orbital columns need a closed-shell wavefunction with occupations 0/2 (an open shell prints QTAIM only); the IBO columns need ORCA phases and MINAO for every element, the NLMO column a spherical basis on every atom. A skipped column says why. All columns number atoms from 0, as the QTAIM and ELI-D tables do; repeated LP/BD labels carry (1), (2), ... |
+ | `-eli_family [wfn] [points]` | 0-2 | | ELI-D alpha/beta/triplet and ELI-q of `<wfn>` or `-wfn` as point values; with `-wfn` the points file must not carry a wavefunction extension. Console output. One-shot. ELIA and ELI-q_s,2 need the 2-RDM: an ORCA CAS/CI `.gbw` with its `PrintWF det` output as `<stem>.out` beside it; see [Correlated wavefunctions](Correlated-Wavefunctions.md#6-what-is-exact-what-is-approximate-what-is-refused). |
+-| `-fba [wfn]` | 0-1 | | Full bonding analysis of `<wfn>` or `-wfn` in one run: RGBI, Laplacian along every bond, the QTAIM and ELI-D basins of `-eli_analysis`, and native NBO with NPA, E2 and NRT, plus the `-eli_contributions` table. On natural-orbital input the DI is the Mueller one and E2 becomes E2(D) against the sibling `<base>.gbw`; the exact DI/λ needs an ORCA CAS/CI `PrintWF det` output as `<stem>.out` beside the `.gbw`. See [Correlated wavefunctions](Correlated-Wavefunctions.md). |
++| `-fba [wfn]` | 0-1 | | Full bonding analysis of `<wfn>` or `-wfn` in one run: RGBI, Laplacian along every bond, the QTAIM and ELI-D basins of `-eli_analysis`, and native NBO with NPA, E2 and NRT, plus the `-eli_contributions` table; `<stem>.basins.json` as `-eli_analysis` writes it. On natural-orbital input the DI is the Mueller one and E2 becomes E2(D) against the sibling `<base>.gbw`; the exact DI/λ needs an ORCA CAS/CI `PrintWF det` output as `<stem>.out` beside the `.gbw`. See [Correlated wavefunctions](Correlated-Wavefunctions.md). |
+ | `-qtaim_eli <rho.cube> <eli.cube> <atoms> [bg]` | 3-4 | `bg 0` | Mask an ELI-D cube to the QTAIM basins of the listed atoms. `<atoms>` is comma-separated, **0-based**. One-shot. |
+ | `-qtaim_eli <wfn> <atoms> [res] [radius] [bg]` | 2-5 | | The same, computing both fields from a wavefunction. One-shot. |
+ | `-basin_grid <n>` | 1 | `1` | Basin-integration grid level. |
+diff --git a/tests/src/ResultsJsonTests.cpp b/tests/src/ResultsJsonTests.cpp
+new file mode 100644
+index 0000000..b405a15
+--- /dev/null
++++ b/tests/src/ResultsJsonTests.cpp
+@@ -0,0 +1,126 @@
++#include "pch.h"
++
++#include "core/NoSpherA2.h"
++#include "core/wfn/wfn_class.h"
++
++#include <nlohmann/json.hpp>
++
++//-topology and the basin analysis write <stem>.topology.json and <stem>.basins.json beside the log; a reader must find
++//in them the numbers the log prints, at full precision
++namespace {
++	namespace fs = std::filesystem;
++	using nlohmann::json;
++
++	//epoxide.gbw copied into a scratch folder, run_app there, the folder removed afterwards
++	struct epoxide_run
++	{
++		fs::path dir, previous;
++		std::string log;
++		int rc = -1;
++		explicit epoxide_run(const std::vector<std::string>& flags)
++			: dir(fs::temp_directory_path() / ("nos_results_json_" + std::to_string(std::chrono::high_resolution_clock::now().time_since_epoch().count()))),
++			  previous(fs::current_path())
++		{
++			fs::create_directories(dir);
++			fs::copy_file(nos_test_repo_root() / "tests" / "epoxide_gbw" / "epoxide.gbw", dir / "epoxide.gbw");
++			std::vector<std::string> args{ "NoSpherA2", "-no_date" };
++			args.insert(args.end(), flags.begin(), flags.end());
++			std::vector<char*> argv;
++			for (std::string& a : args) argv.push_back(a.data());
++			fs::current_path(dir);
++			rc = run_app((int)argv.size(), argv.data());
++			fs::current_path(previous);
++			std::stringstream s;
++			s << std::ifstream(dir / "NoSpherA2.log").rdbuf();
++			log = s.str();
++		}
++		~epoxide_run()
++		{
++			std::error_code ec;
++			fs::remove_all(dir, ec);
++		}
++		json read(const char* name) const { return json::parse(std::ifstream(dir / name)); }
++	};
++
++	//rows of the log table under the heading, up to its "total in basins" line, split at whitespace
++	std::vector<std::vector<std::string>> table_rows(const std::string& log, const std::string& heading)
++	{
++		std::vector<std::vector<std::string>> rows;
++		std::istringstream in(log.substr(log.find(heading)));
++		std::string line;
++		while (std::getline(in, line) && line.find("total in basins") == std::string::npos) {
++			std::istringstream l(line);
++			std::vector<std::string> cells;
++			for (std::string c; l >> c;) cells.push_back(c);
++			if (!cells.empty() && std::all_of(cells[0].begin(), cells[0].end(), ::isdigit)) rows.push_back(cells);
++		}
++		return rows;
++	}
++}
++
++TEST(ResultsJson, TopologyJsonHasTheNucleiAndClosesPoincareHopf)
++{
++	const epoxide_run run({ "-topology", "epoxide.gbw" });
++	ASSERT_EQ(run.rc, 0) << run.log;
++	EXPECT_NE(run.log.find("wrote epoxide.topology.json"), std::string::npos);
++	const json j = run.read("epoxide.topology.json");
++	EXPECT_EQ(j["format"], "nosphera2.topology");
++	ASSERT_EQ(j["atoms"].size(), 7u);
++	int nuclear = 0;
++	for (const json& c : j["critical_points"]) {
++		if (c["signature"] == "(3,-1)") {
++			EXPECT_EQ(c["kind"], "bond");
++			EXPECT_EQ(c["nearest_atoms"].size(), 2u);
++			EXPECT_EQ(c["nearest_atoms"][0], c["nearest_atom"]);
++		}
++		if (c["signature"] != "(3,-3)" || c["non_nuclear"].get<bool>()) continue;
++		nuclear++;
++		//a Gaussian basis puts the maximum off the nucleus: 1.5e-5 bohr at C and O, up to 0.066 at H (epoxide.gbw)
++		const json& atom = j["atoms"][c["nearest_atom"].get<int>()];
++		double d2 = 0.0;
++		for (int k = 0; k < 3; k++) d2 += std::pow(c["xyz"][k].get<double>() - atom["xyz"][k].get<double>(), 2);
++		EXPECT_NEAR(std::sqrt(d2), c["nearest_atom_distance"].get<double>(), 1e-12);
++		EXPECT_LT(std::sqrt(d2), atom["element"] == "H" ? 0.1 : 5e-5) << atom["label"];
++	}
++	EXPECT_EQ(nuclear, 7);
++	EXPECT_EQ(j["poincare_hopf"]["n_attractor"], 7);
++	EXPECT_TRUE(j["poincare_hopf"]["satisfied"].get<bool>());
++	EXPECT_EQ(j["poincare_hopf"]["sum"], j["poincare_hopf"]["expected"]);
++}
++
++TEST(ResultsJson, BasinsJsonCarriesTheNumbersOfTheLogTables)
++{
++	const epoxide_run run({ "-eli_analysis", "epoxide.gbw" });
++	ASSERT_EQ(run.rc, 0) << run.log;
++	EXPECT_NE(run.log.find("wrote epoxide.basins.json"), std::string::npos);
++	const json j = run.read("epoxide.basins.json");
++	EXPECT_EQ(j["format"], "nosphera2.basins");
++	const json& q = j["qtaim"]["basins"];
++	const auto rows = table_rows(run.log, "QTAIM Analysis (atomic quadrature grids):");
++	ASSERT_EQ(q.size(), rows.size());
++	ASSERT_EQ(q.size(), 7u);
++	double sum = 0.0;
++	for (size_t b = 0; b < q.size(); b++) {
++		//label electrons charge volume maximum x y z, printed to 4, 4, 4, 4 and 3 decimals
++		const std::vector<std::string>& r = rows[b];
++		ASSERT_EQ(r.size(), 9u);
++		EXPECT_EQ(q[b]["label"], r[1]);
++		EXPECT_NEAR(q[b]["electrons"].get<double>(), std::stod(r[2]), 5.01e-5);
++		EXPECT_NEAR(q[b]["charge"].get<double>(), std::stod(r[3]), 5.01e-5);
++		EXPECT_NEAR(q[b]["volume"].get<double>(), std::stod(r[4]), 5.01e-5);
++		EXPECT_NEAR(q[b]["rho"].get<double>(), std::stod(r[5]), 5.01e-5);
++		for (int k = 0; k < 3; k++) EXPECT_NEAR(q[b]["attractor"][k].get<double>(), std::stod(r[6 + k]), 5.01e-4);
++		EXPECT_FALSE(q[b]["non_nuclear"].get<bool>());
++		EXPECT_TRUE(q[b].contains("localisation_index"));
++		sum += q[b]["electrons"].get<double>();
++	}
++	//the log's own account: what the basins hold plus what lies outside every basin, to the 0.005 e of the grid sum
++	const WFN w(nos_test_repo_root() / "tests" / "epoxide_gbw" / "epoxide.gbw");
++	EXPECT_NEAR(sum, j["qtaim"]["total"].get<double>(), 1e-9);
++	EXPECT_NEAR(sum + j["qtaim"]["outside"].get<double>(), (double)w.get_nr_electrons(), 5e-3);
++	EXPECT_FALSE(j["qtaim"]["delocalisation"]["pairs"].empty());
++	EXPECT_EQ(j["eli"]["basins"].size(), table_rows(run.log, "ELI-D Analysis (atomic quadrature grids):").size());
++	EXPECT_EQ(j["poincare_hopf"]["n_attractor"], 7);
++	for (const json& e : j["eli"]["basins"])
++		for (const json& a : e["atoms"]) EXPECT_GE(a.get<int>(), 0) << e["label"];
++}
+-- 
+2.49.0.windows.1
+

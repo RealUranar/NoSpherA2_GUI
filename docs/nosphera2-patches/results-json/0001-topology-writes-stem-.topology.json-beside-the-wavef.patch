@@ -1,0 +1,91 @@
+From c5da7ee8b7bef6644838a54b0cd5e8a3b7de6f73 Mon Sep 17 00:00:00 2001
+From: Lukas Seifert <lukas.manuel.seifert@rwth-aachen.de>
+Date: Sat, 19 Dec 2026 06:44:15 +0100
+Subject: [PATCH 1/3] -topology writes <stem>.topology.json beside the
+ wavefunction
+
+Atoms, every critical point (signature, position in bohr, rho, Laplacian, Hessian eigenvalues,
+ellipticity, nearest atom) and the Poincare-Hopf counts, so a GUI need not parse the log. -topology
+traces no bond paths, so a bond point carries its two nearest nuclei as "nearest_atoms".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Src/core/analysis/topology.cpp | 41 ++++++++++++++++++++++++++++++++++
+ Src/core/analysis/topology.h   |  2 ++
+ 2 files changed, 43 insertions(+)
+
+diff --git a/Src/core/analysis/topology.cpp b/Src/core/analysis/topology.cpp
+index a1ee96f..55bf42c 100644
+--- a/Src/core/analysis/topology.cpp
++++ b/Src/core/analysis/topology.cpp
+@@ -2,6 +2,8 @@
+ #include "topology.h"
+ #include "constants.h"
+ #include "citations.h"
++#include <nlohmann/json.hpp>
++#include <fstream>
+ #include <iomanip>
+ #include <iostream>
+ #include <functional>
+@@ -429,6 +431,45 @@ namespace topology
+ 		const options opt{};
+ 		const result r = analyze_topology(wavy, n, opt);
+ 		report_topology(r, n, log, opt);
++		const std::filesystem::path json = wfn_path.parent_path() / (wfn_path.stem().string() + ".topology.json");
++		write_topology_json(r, n, wfn_path, json);
++		log << "wrote " << json.generic_string() << std::endl;
+ 		return r.complete;
+ 	}
++
++	void write_topology_json(const result& r, const std::vector<nucleus>& nuclei, const std::filesystem::path& source, const std::filesystem::path& json)
++	{
++		using nlohmann::ordered_json;
++		ordered_json j{ { "format", "nosphera2.topology" }, { "version", 1 }, { "source", source.generic_string() }, { "units", "bohr, atomic units" },
++			{ "atoms", ordered_json::array() }, { "critical_points", ordered_json::array() } };
++		for (int a = 0; a < (int)nuclei.size(); a++)
++			j["atoms"].push_back({ { "index", a }, { "element", constants::atnr2letter(nuclei[a].Z) }, { "label", std::string(constants::atnr2letter(nuclei[a].Z)) + std::to_string(a + 1) },
++				{ "xyz", nuclei[a].pos } });
++		for (int i = 0; i < (int)r.points.size(); i++) {
++			const cp& p = r.points[i];
++			const std::string name = kind_name(p.kind);
++			const size_t sp = name.find(' ');
++			ordered_json c{ { "index", i }, { "signature", sp == std::string::npos ? ordered_json() : ordered_json(name.substr(0, sp)) },
++				{ "kind", sp == std::string::npos ? name : name.substr(sp + 1) }, { "seed", seed_class_name(p.from) }, { "xyz", p.position },
++				{ "rho", p.density }, { "laplacian", p.laplacian }, { "gradient_norm", p.gradient_norm }, { "hessian_eigenvalues", p.eigenvalues } };
++			if (p.kind == cp_kind::bond) c["ellipticity"] = p.ellipticity;
++			if (p.kind == cp_kind::attractor) c["non_nuclear"] = p.is_nna;
++			c["nearest_atom"] = p.nearest_nucleus;
++			c["nearest_atom_distance"] = p.nearest_nucleus_distance;
++			//-topology traces no bond paths; the bond graph counts a bond point between its two nearest nuclei
++			if (p.kind == cp_kind::bond) {
++				int second = -1;
++				for (int a = 0; a < (int)nuclei.size(); a++)
++					if (a != p.nearest_nucleus && (second < 0 || array_length(p.position, nuclei[a].pos) < array_length(p.position, nuclei[second].pos))) second = a;
++				c["nearest_atoms"] = { p.nearest_nucleus, second };
++			}
++			j["critical_points"].push_back(c);
++		}
++		j["poincare_hopf"] = { { "n_attractor", r.n_attractor }, { "n_nna", r.n_nna }, { "n_bond", r.n_bond }, { "n_ring", r.n_ring }, { "n_cage", r.n_cage },
++			{ "n_degenerate", r.n_degenerate }, { "sum", r.sum }, { "expected", r.target }, { "satisfied", r.balanced }, { "graph_consistent", r.graph_consistent },
++			{ "complete", r.complete }, { "diagnosis", r.diagnosis } };
++		std::ofstream f(json);
++		err_checkf(f.good(), "Could not write " + json.string(), std::cout);
++		f << j.dump(1, '\t') << "\n";
++	}
+ }
+diff --git a/Src/core/analysis/topology.h b/Src/core/analysis/topology.h
+index 71edcf0..c0830c6 100644
+--- a/Src/core/analysis/topology.h
++++ b/Src/core/analysis/topology.h
+@@ -450,6 +450,8 @@ namespace topology
+ 	}
+ 
+ 	void report_topology(const result& r, const std::vector<nucleus>& nuclei, std::ostream& log, const options& opt = {});
++	//<stem>.topology.json: atoms, points and the Poincare-Hopf counts, all in bohr and a.u.
++	void write_topology_json(const result& r, const std::vector<nucleus>& nuclei, const std::filesystem::path& source, const std::filesystem::path& json);
+ 	//-topology <wfn>: true when the critical point set is complete, so the caller can exit non-zero
+ 	bool report(const std::filesystem::path& wfn_path, std::ostream& log);
+ }
+-- 
+2.49.0.windows.1
+
