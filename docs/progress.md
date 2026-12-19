@@ -123,5 +123,15 @@ Queue after these (one or two at a time, in this order):
 6. NoSpherA2 JSON output for topology/basins (clone branch) - only if everything above is done.
 Still open from "To route next": results.classify public (main uses the private name).
 
+## 02:40
+Committed: workflow schema fixes (a7d0d35), theme ok-label, integration pass 2 with crystal view (c669c19).
+Full suite: 389 passed in 4 min. Meter 02:38: 5-hour 75 %, weekly 73 %, Fable 70 %.
+Running: code review of stable modules -> docs/review-1.md (read-only); new-user guidance (tour.py, help.py,
+help/, docs/user-guide.md, tools/make_guide.py).
+Then, in this window (about 12 points left after these two): fix agent for review-1; end-to-end run of all workflows
+through the real window + design review; fixes. Stop launching at about 93 % and wait for the 06:00 reset.
+After 06:00: second review round, final zips (3 targets) + test_bundle, presets, more viewer polish (Display tab is
+long; axis labels small; labels overlap ellipsoids), results.classify public, NoSpherA2 JSON patch if time.
+
 ## Skipped or blocked
 (none yet)
