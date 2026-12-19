@@ -571,3 +571,15 @@ def test_occ_gets_the_molecule_not_the_packing_and_writes_nothing_before_run(mak
     w.scene.select_atoms(list(range(5)))  # a selection is what the user means
     w.occ_use.click()
     assert len(o.structure().z) == 5 and "5 selected atoms from sucrose.cif" in o.slot_label.text()
+
+
+def test_a_big_cube_unticked_while_it_is_read_stays_hidden(make, tmp_path, monkeypatch):
+    import nosgui.app_scene
+    from test_viewer import gauss, write_grid_cube
+    monkeypatch.setattr(nosgui.app_scene, "ASYNC_BYTES", 0)
+    w = make()
+    cube = write_grid_cube(tmp_path / "t_rho.cube", 0.3 * gauss(n=16, h=0.6))
+    w.open_path(cube)
+    w.tree.items_for(cube)[0].setCheckState(0, QtCore.Qt.Unchecked)
+    assert wait(lambda: not w.banner.isVisibleTo(w))
+    assert "t_rho.cube" not in w.scene.keys() and w.tree.items_for(cube)[0].checkState(0) == QtCore.Qt.Unchecked

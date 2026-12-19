@@ -90,3 +90,31 @@ def test_cubeb_roundtrip(tmp_path):
     assert c.comment == "hello" and list(c.atoms_z) == [8, 1]
     np.testing.assert_array_equal(c.atoms_xyz, [[1, 2, 3], [4, 5, 6]])
 
+
+
+def test_text_cube_is_read_in_bounded_memory(tmp_path, monkeypatch):
+    import tracemalloc
+    import nosgui.cube
+    monkeypatch.setattr(nosgui.cube, "CHUNK", 1 << 16)  # many chunks: numbers cut at a boundary would show
+    n = (50, 60, 70)
+    vals = np.random.default_rng(2).normal(size=np.prod(n)) * 1e-3
+    write_text(tmp_path / "big.cube", 1, n, vals)
+    tracemalloc.start()
+    c = read_cube(tmp_path / "big.cube")
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    np.testing.assert_allclose(c.values.ravel(), vals, rtol=1e-5)
+    assert peak < 1.5 * c.values.nbytes  # the array and a few chunks; the old reader held ~100 bytes per value
+
+
+def test_cube_without_atoms_and_malformed_cubes_say_what_is_wrong(tmp_path):
+    write_text(tmp_path / "z.cube", 0, [2, 2, 2], np.arange(8.0))
+    c = read_cube(tmp_path / "z.cube")
+    assert c.atoms_z.shape == (0,) and c.atoms_xyz.shape == (0, 3) and c.values.shape == (2, 2, 2)
+    for text in ("", "only\ntwo lines\n", "a\nb\n1 0 0 0\n2 0.4 0 0\n2 0 x 0\n"):
+        (tmp_path / "bad.cube").write_text(text)
+        with pytest.raises(ValueError, match="bad.cube is not a complete cube file"):
+            read_cube(tmp_path / "bad.cube")
+    (tmp_path / "bad.cubeb").write_bytes(b"NSA2CUBE\x01\x00")
+    with pytest.raises(ValueError, match="bad.cubeb is not a complete cube file"):
+        read_cube(tmp_path / "bad.cubeb")

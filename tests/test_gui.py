@@ -4,7 +4,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 import pyvista as pv
 from PySide6 import QtCore, QtWidgets
-from test_app import finished
+from test_app import finished, wait
 from test_worker import DLL, REPO
 
 pv.OFF_SCREEN = True
@@ -40,7 +40,7 @@ def test_run_mo_cube_and_view(win):
     win.run_expert()
     assert finished(win) and win.queue.jobs[0]["status"] == "done", win.log.toPlainText()[-2000:]
     assert "Properties calculation done" in win.log.toPlainText()
-    assert any(k.endswith("epoxide_MO_5.cube") for k in win.scene.keys())
+    assert wait(lambda: any(k.endswith("epoxide_MO_5.cube") for k in win.scene.keys()), 30000)  # a big cube: read in a thread
     assert win.scene.grid is not None
 
 

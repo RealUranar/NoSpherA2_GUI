@@ -11,7 +11,7 @@ from nosgui.scene_crystal import read_cif_crystal
 from nosgui.scene_io import read_obj
 from nosgui.structure import Structure, load_structure
 
-ASYNC_BYTES = 16_000_000  # bigger cubes and surfaces are read in a thread (3 MB: 0.2 s; a 150^3 text cube, 45 MB: seconds)
+ASYNC_BYTES = 3_000_000  # bigger cubes and surfaces are read in a thread (a 60 MB 162^3 text cube: 0.7 s)
 SCENES = 12  # structures whose scene (camera, objects, display) is remembered
 
 
@@ -174,6 +174,9 @@ class SceneGlue:
         if e is not None:
             self.tree.set_checked(o["path"], False)
             return self.banner.say(f"Could not show {Path(o['path']).name}: {e}", "error")
+        items = self.tree.items_for(o["path"])
+        if items and all(it.checkState(0) != QtCore.Qt.Checked for it in items):
+            return  # unticked while it was read
         if o["kind"] == "surface":
             self._meshes[str(o["path"])] = r
         self.display(o)
