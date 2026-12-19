@@ -1,0 +1,13 @@
+# Tables read from a log
+
+Some tasks print their numbers into the log instead of a file of their own. The window reads them from
+`NoSpherA2.log` and shows the parts it finds, each behind a button above the table:
+
+- **Natural charges**: see [charges](help:view-charges).
+- **Atomic dipoles**: the Hirshfeld atoms' dipoles, with arrows on demand; see [charges](help:view-charges).
+- **Interaction energy** of two molecules: see [interaction energies](help:view-interaction).
+- **Critical points**: see [critical points](help:view-critical-points).
+- **Basins**: see [QTAIM and ELI-D basins](help:view-basins).
+
+When a task also wrote a JSON file of its results, that is read first. A log with none of these opens as plain text
+(right-click a file in the Project tree › *Open table or text*).

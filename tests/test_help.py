@@ -1,4 +1,4 @@
-import os, time
+import os, re, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 import pyvista as pv
@@ -88,6 +88,153 @@ def test_failure_messages_map_to_entries(log, entry):
     msg = error_summary((DATA / log).read_text(errors="replace"))
     assert H.for_error(msg) == f"problems#{entry}"
     assert any(H.slug(h) == entry for h in H.sections(H._read("problems")))
+
+
+def test_every_sample_error_log_is_explained():
+    for log in DATA.glob("error_*.log"):
+        assert H.for_error(error_summary(log.read_text(errors="replace"))), log.name
+
+
+@pytest.mark.parametrize("message, entry", [  # wiki Troubleshooting, OCC and the window's own messages
+    ("Did not understand the task to perform!", "nothing-was-computed"),
+    ("ELF needs orbitals", "the-density-has-no-orbitals"),
+    ("Can only write a .47 file when a contracted basis set is present. A primitive-only source", "this-analysis-needs-the-basis-set"),
+    ("No wavefunction specified", "options-in-the-wrong-order"),
+    ("Could not convert SCATTERER_IDS to labels: x", "a-table-cannot-be-relabelled"),
+    ("***SCF did not converge***", "the-calculation-did-not-converge"),
+    ("NoSpherA2 stopped with an unhandled error: JsonBasisReader file stream: bad", "an-input-file-cannot-be-read"),
+    ("remove: The process cannot access the file because it is being used by another process", "a-file-is-in-use"),
+    ("OCC's data folder (basis sets and methods) was not found, so OCC cannot run.", "occ-cannot-find-its-data"),
+    ("18 electrons cannot have multiplicity 2: an even count needs an odd multiplicity", "occ-refuses-the-input"),
+    ("Solvent models crash this NoSpherA2 build; remove 'solvent_name'", "occ-refuses-the-input"),
+    ("The NoSpherA2 library was not found, so tasks cannot run yet.", "the-library-was-not-found"),
+    ("The working folder does not exist: D:/x", "the-working-folder-is-missing"),
+    ("NoSpherA2 stopped with code 3; the last lines of the log may say why.", "the-run-stopped-without-a-message"),
+    ("NoSpherA2 cannot take this argument (characters outside the ANSI code page)", "special-characters-in-a-file-name")])
+def test_common_messages_map_to_entries(message, entry):
+    assert H.for_error(message) == f"problems#{entry}"
+
+
+def test_every_result_view_has_a_page():
+    import inspect, re
+    from nosgui import views
+    kinds = set(re.findall(r'kind == "(\w+)"', inspect.getsource(views.view_for)))
+    assert kinds == set(H.VIEWS), kinds ^ set(H.VIEWS)
+    assert set(H.VIEW_CLASSES) <= {n for n, c in vars(views).items() if isinstance(c, type)}
+    all_pages = H.pages(load_workflows())
+    for page in set(H.VIEWS.values()) | set(H.VIEW_CLASSES.values()):
+        assert H.title(all_pages[page]), page
+
+
+def test_every_task_page_answers_a_new_users_questions():
+    """When to use it, what you get and what to do with it, and its common problems, for every task."""
+    for wf in load_workflows():
+        md = H.page_for(wf)
+        heads = set(H.sections(md))
+        assert {"Using the results", "Common problems"} <= heads, wf["id"]
+        assert H.sections(H._read(f"tasks/{wf['id']}")).get("Common problems", "").count("\n- ") >= 1, wf["id"]
+
+
+def test_the_decision_page_reaches_every_task():
+    md = H._read("which-task")
+    linked = set(re.findall(r"\(task:([\w]+)", md))
+    assert {w["id"] for w in load_workflows()} | {"occ"} == linked
+    assert "## I have no wavefunction yet" in md and "I have disorder" in md
+
+
+@pytest.mark.parametrize("words, page", [("ellipsoid", "crystal"), ("preset", "presets"),
+                                         ("lattice energy", "view-interaction"), ("delocalisation index", "view-basins")])
+def test_search_finds_new_topics(words, page):
+    assert page in {h[0] for h in H.search(H.pages(load_workflows()), words)}
+
+
+def test_contents_lists_every_page():
+    all_pages = H.pages(load_workflows())
+    linked = set(re.findall(r"\(help:([\w-]+)\)", all_pages["index"]))
+    assert set(all_pages) - {"index"} == linked
+
+
+def test_f1_on_a_result_table_opens_how_to_read_it(main):
+    main.show()
+    main.open_path(DATA / "json" / "epoxide.basins.json")
+    page = main.results.stack.currentWidget()
+    table = next(t for t in page.findChildren(QtWidgets.QTableView) if t.isVisibleTo(page))
+    assert H.context(table)[0] in ("view-basins", "view-critical-points")
+
+
+def test_missing_screenshots_are_left_out():
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    pane = H.HelpPane([])
+    pane.add_text("overview", "![not made yet](user-guide/no-such-shot.png)")
+    pane.show_page("overview")
+    assert "no-such-shot" not in pane.text.toHtml()
+
+
+# ---- tools/make_guide.py: what can be checked without a desktop
+def _make_guide():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("make_guide", Path(__file__).parents[1] / "tools" / "make_guide.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_make_guide_arguments(tmp_path):
+    G = _make_guide()
+    a = G.parse_args([])
+    assert a.only == [n for n, _ in G.SHOTS] and a.out == G.IMAGES and not a.text
+    a = G.parse_args(["--only", "occ, crystal", "--out", str(tmp_path)])
+    assert a.only == ["occ", "crystal"] and a.out == tmp_path
+    with pytest.raises(SystemExit):
+        G.parse_args(["--only", "nope"])
+    import subprocess, sys
+    r = subprocess.run([sys.executable, "tools/make_guide.py", "--help"], cwd=Path(__file__).parents[1],
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and "--only" in r.stdout
+
+
+def test_make_guide_lists_exactly_the_guides_pictures():
+    G = _make_guide()
+    names = [n for n, _ in G.SHOTS]
+    used = re.findall(r"!\[[^\]]*\]\(user-guide/([\w-]+)\.png\)", G.GUIDE.read_text(encoding="utf-8"))
+    assert len(names) == len(set(names)) and sorted(used) == sorted(names)
+    assert set(G.PREPARE) == set(names)
+    assert G.GUIDE.read_text(encoding="utf-8") == G.PACKAGED.read_text(encoding="utf-8")
+
+
+def test_make_guide_state_machine_offscreen(tmp_path):
+    """Every screenshot's preparation runs on a constructed window, with the 3D picture and the examples' jobs
+    mocked (offscreen has no OpenGL; the real jobs need the desktop run). Checks order, files and the tasks run."""
+    import numpy as np
+    from nosgui.main import Main
+    from nosgui.occ import share_dir
+    G = _make_guide()
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    if not DLL.exists():
+        pytest.skip("the 3D view reads the example .gbw through the library")
+    m = Main(QtCore.QSettings(str(tmp_path / "s.ini"), QtCore.QSettings.IniFormat), tmp_path / "data", DLL)
+
+    def refuse(*a):
+        raise ValueError("no jobs in this test")
+    m.queue.add = refuse  # the queue and OCC screenshots press Run: nothing may start here
+    m.resize(*G.SIZE)
+    m.show()
+    g = G.Guide(app, m, tmp_path / "shots")
+    g.settle = lambda secs=0: app.processEvents()
+    g.scene_image = lambda: np.zeros((m.scene.height(), m.scene.width(), 3), np.uint8)
+    ran = []
+    g.run_example = lambda wid, options=None: ran.append(wid) or m.show_workflow(wid, example=True)
+    names = [n for n, _ in G.SHOTS if n != "occ-result" or share_dir() is not None]
+    try:
+        g.capture(names)
+    finally:
+        if m.tours.tour:
+            m.tours.tour.close()
+        m.close()
+    assert g.taken == names and all((tmp_path / "shots" / f"{n}.png").stat().st_size > 1000 for n in names)
+    assert {"maps", "tsc_hkl", "basins", "nbo", "charges", "rgbi", "eqc", "interaction_energy", "polarizability",
+            "properties", "cube_tools", "hirshfeld_surface"} == set(ran)
+    assert not m.queue.jobs  # nothing was queued, nothing left running
 
 
 def test_every_error_entry_exists():

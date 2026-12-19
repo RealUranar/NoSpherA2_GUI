@@ -20,19 +20,22 @@ Nothing else is needed: Python, the NoSpherA2 library and the data of the bundle
 ### First start
 
 The window opens on the **start page**: one card per task, grouped into Refinement, Maps and surfaces, Analysis and
-Tools. Above the cards a blue line offers the tour.
+Tools, with a search box and your recent jobs and files. A blue line offers the tour.
 
 ![The start page on the first start](user-guide/start.png)
 
 If a yellow line says *The NoSpherA2 library was not found*, use **File › Locate NoSpherA2 library…** and choose
 `NoSpherA2.dll` (Windows) or `libNoSpherA2.so` (Linux). Without it you can open and look at files, but not run tasks.
 
-### The tour
+### The tours
 
 **Take the tour** runs one complete task with example data in about three minutes: you pick a task, fill in the
 example, look at the molecule, read two settings, press Run, and change how the result looks. The tour dims the
-window except the control it talks about; it moves on by itself when you have done what it asks. **Esc** (or
-**Skip tour**) ends it; it is always under **Help › Tours**, with two shorter tours of the 3D viewer and of OCC.
+window except the control it talks about and moves on by itself when you have done what it asks. A step that waits
+for you has **Skip this step**; **Esc** (or **Skip tour**) ends the tour.
+
+**Help › Tours** has five: your first task, the 3D viewer, looking at a crystal, reading results, and running a
+calculation with OCC.
 
 ![The tour points at one control at a time](user-guide/tour.png)
 
@@ -40,14 +43,15 @@ window except the control it talks about; it moves on by itself when you have do
 
 ![The main window after a task has run](user-guide/window.png)
 
-1. **Toolbar**: Home (all tasks), Open file, the look of the molecule, labels, measuring, reset view, save image;
+1. **Toolbar**: Home (all tasks), Open file, the style of the molecule, labels, measuring, reset view, save image;
    on the right the running jobs, dark mode and Help.
 2. **Project**: the structure on screen, the files of the current task, and every job with the files it made.
    Tick a result to draw it in 3D.
 3. **3D view**: the molecule or crystal and every result you ticked.
-4. **Task / Display**: the task you are doing (or the start page), and under **Display** how the molecule and the
-   selected result look.
-5. **Log, Jobs, Results**: what NoSpherA2 writes while it runs, the list of jobs, and tables and plots of results.
+4. **Task / Display**: the task you are doing (or the start page); under **Display** the selected result's look on
+   top and the molecule and crystal below.
+5. **Log, Jobs, Results**: what NoSpherA2 writes while it runs, the queue of jobs, and one list of result tables
+   and plots.
 
 The Project and the bottom panel appear with your first job. Drag the panels' title bars to move them;
 **View › Reset layout** puts them back.
@@ -64,32 +68,67 @@ into a tick when it is complete; Run stays disabled, with the reason next to it,
    ![Step 1: the input](user-guide/maps-inputs.png)
 
 3. Look at step 2. **Which maps** has *Electron density* ticked; **Grid spacing** is 0.5 Å so the example takes
-   seconds. Each **?** explains its setting and when to change it.
+   seconds. Each **?** explains its setting and when to change it. **Settings:** at the top offers presets.
 
    ![Step 2 and 3: settings and Run](user-guide/maps-settings.png)
 
-4. Press **Run**. The bottom panel opens on the Log with a progress bar. When the job ends, the density appears in
-   3D as a surface, and step 4 lists the file it made (`epoxide_rho.cube`).
+4. Press **Run**. While the job runs, Run turns into **Cancel** and step 3 shows the progress; the bottom panel opens
+   on the Log. When the job ends, the density appears in 3D, steps 1 and 2 fold into one line each (click one to
+   open it again), and step 4 lists the file it made (`epoxide_rho.cube`) with **Show** and **Adjust the look**.
 
    ![The result](user-guide/maps-result.png)
 
-5. Open the **Display** tab. Under *Selected result*, drag the **Isovalue** slider or type a value: the surface
-   encloses everything denser than that. Smaller values give larger, rounder surfaces.
+5. Click **Adjust the look** (or open the **Display** tab). Under the result's name, drag the **Isovalue** slider or
+   type a value: the surface encloses everything denser than that; smaller values give larger, rounder surfaces.
+   **Opacity**, **Colour by** another map and a **Slice plane** are there too; **Molecule and crystal** below sets
+   the style of the atoms.
 
-   ![Display: isovalue, colours, slice plane](user-guide/display.png)
+   ![Display: the selected result on top, the molecule below](user-guide/display.png)
 
-6. Under **What next?** the task suggests follow-ups that take this wavefunction over, such as critical points and
-   basins.
+6. Under **What next?** the task suggests follow-ups that take this run's files over, such as critical points and
+   basins from the same wavefunction.
 
-For your own molecule, give your own wavefunction with **Browse…** (or drop the file on the task). Where wavefunction
-files come from is in **Help › Where your files come from**: ORCA writes a `.gbw`; Gaussian's `formchk` makes a
-`.fchk`; if Olex2 ran ORCA for a HAR, look in the `olex2/Wfn_job` folder next to your structure.
+For your own molecule, give your own wavefunction with **Browse…** (or drop the file on the task). ORCA writes a
+`.gbw`; Gaussian's `formchk` makes a `.fchk`; if Olex2 ran ORCA for a HAR, look in the `olex2/Wfn_job` folder next to
+your structure. **Help › Where your files come from** lists every kind.
 
-## 4 The tasks
+## 4 Presets and repeating a job
 
-**Help › Which task do I need?** starts from what you have and what you want. Each task's help page (F1 while it is
-open) says what each input is and where it comes from, explains every setting, lists what you get and how to use it,
-and names the common problems.
+**Settings:** at the top of step 2 lists *Default settings*, the built-in presets of the task (for maps *Fast preview*
+and *Every field at once*) and your own. Choose one and the line below says what it changed; change something
+afterwards and the box shows *(modified)*.
+
+![A preset chosen in step 2](user-guide/presets.png)
+
+- **Save as…** keeps the current settings under a name. **⋯** renames or deletes your presets, **exports** one as a
+  `.json` file for your group and **imports** one; **Reset to defaults** goes back.
+- A task opened again starts with the settings of its last run (*Using your settings from last time · Reset*).
+- To repeat a job, right-click it in the Project tree › **Run again with these settings…**, or select it in the Jobs
+  tab › **Run again…**, or click it under *Recent* on the start page. The task opens with the job's files and
+  settings, **not yet run**: check, then press Run. Files that have gone are named above the task.
+
+A new form-factor table never overwrites an earlier one: `experimental.tscb` already in the folder is kept as
+`experimental_1.tscb` (then `_2`, …).
+
+## 5 The job queue
+
+Press Run in one task, go on and press Run in the next: the jobs wait and run one after another (NoSpherA2 writes
+fixed file names, so two jobs in one folder would collide). Step 3 says *Queued: 1 job ahead*, then *Running*;
+the toolbar shows *1 running, 2 queued*.
+
+![Three jobs: one running, two queued](user-guide/queue.png)
+
+The **Jobs** tab lists every job of the session with its status (queued, running, done, failed, cancelled), start and
+duration: **Cancel**, **Remove**, **Run again…**, **Clear finished**. A cancelled job keeps the previous results in its
+task, marked *From the previous run*; a failed or cancelled job does not stop the queue. Closing the window cancels
+the running job.
+
+## 6 The tasks
+
+**Help › Which task do I need?** starts from your goal: refine with aspherical form factors, a picture of the
+density or ESP, atomic charges, bonding, disorder, no wavefunction yet. Each task's help page (F1 while it is open)
+says what each input is and where it comes from, explains every setting, says what you get and what to do with it,
+and lists the common problems with their fix.
 
 ### Refinement
 
@@ -104,7 +143,8 @@ without an `.hkl`, disorder, fitted and machine-learned densities, X-ray constra
 2. In step 2 the example sets **Accuracy** to *Low (quick test)*; for a real refinement keep *Normal*. Leave
    **Partitioning** at *Hirshfeld (standard)* unless you want to compare schemes. **Charge** and **Spin multiplicity**
    must be those of the calculation.
-3. Press **Run**. The table, `experimental.tscb`, is written next to the CIF; its summary opens under **Results**.
+3. Press **Run**. The table, `experimental.tscb`, is written next to the CIF; its summary opens under **Results**:
+   the number of atoms must be that of your asymmetric unit.
 4. In Olex2, select this table in the NoSpherA2 tab (or point `olex2.refine` at it) and refine as usual.
 
 ![A finished form-factor table](user-guide/tsc-result.png)
@@ -124,35 +164,139 @@ view, the task offers **Make asu.xyz and pack.xyz**, which writes both from the 
 ### Analysis
 
 Numbers on bonding: critical points and QTAIM / ELI-D basins, natural bond orbitals and resonance, charges, bond
-indices, localised orbitals, energy decompositions, interaction energies and polarisabilities.
+indices, localised orbitals, energy decompositions, interaction energies and polarisabilities. Section 7 shows how to
+read each result.
 
 **Worked example: critical points and basins.**
 
 1. Start page › **Critical points and basins (QTAIM, ELI-D)** › **Try with example data** (the epoxide again).
 2. **What to compute**: *QTAIM and ELI-D basins*. The example also ticks *Split each ELI-D basin into atoms and
-   orbitals*. *Critical points only* takes seconds and needs no settings.
-3. Press **Run**. The critical points are drawn in 3D (here with the molecule as a wireframe, **Display › Molecule ›
-   Style**, so they are not hidden inside the atoms); the QTAIM table (charges, volumes, delocalisation indices) and
-   the ELI-D table (electrons in each core, bond and lone pair) open under **Results**.
-
-![Basins of the epoxide](user-guide/basins-result.png)
+   orbitals*. The preset *Critical points only* takes seconds and needs no grid.
+3. Press **Run**. The critical points are drawn in 3D; while they are shown the molecule turns into thin sticks so
+   none hides inside an atom. The tables open under **Results**.
 
 Keep the grid spacing at 0.05 Å or finer for basins: a coarser grid can invent attractors in the middle of bonds.
 
 ### Tools
 
-Convert a wavefunction (to `.wfn`/`.wfx`, a Gaussian checkpoint, an NBO input), convert and evaluate cubes, and
-convert, merge or relabel form-factor tables.
+Convert a wavefunction (to `.wfn`/`.wfx`, a Gaussian checkpoint, an NBO input), convert and evaluate cubes (with the
+fractal dimension of a residual map), and convert, merge or relabel form-factor tables. No wavefunction yet? OCC
+(section 12).
 
-## 5 The 3D viewer
+## 7 Reading the results
+
+Tables and plots open under **Results** in the bottom panel: the list on the left has one entry per result, the
+chosen one fills the rest. A result with several parts has **buttons** above it to switch between them; **×** closes
+it. In every table, click a column title to sort, type in the filter box to find rows, select rows to light up their
+atoms in 3D, and right-click for **Copy selection**, **Copy whole table** and **Export CSV…**. F1 on a table opens the
+page that explains it.
+
+Results belong to the structure they were computed for: open another structure and they leave the 3D view; they come
+back with their structure.
+
+### Critical points
+
+Points where the gradient of the density is zero (Bader's QTAIM): nuclear, bond, ring and cage points, with the
+density and its Laplacian (negative: shared, covalent; positive: ionic or closed-shell contacts), the ellipticity and
+the bond path. The line above the table checks that the set is complete (Poincaré-Hopf: 1 for a molecule). Selecting
+a row centres the view on the point.
+
+![Critical points and their table](user-guide/basins-result.png)
+
+### QTAIM atoms, delocalisation and ELI-D basins
+
+**QTAIM atoms**: electrons, charge and volume of each atom; the **localisation index** (electrons that stay on the
+atom) and the **delocalisation index** (half the electrons it shares). **Colour atoms by QTAIM charge** colours the
+molecule. **Delocalisation**: δ(A,B), the electron pairs two atoms share (about 1 for a single bond, 2 for a double
+bond), as a matrix and a list. **ELI-D basins** (Kohout's electron localisability): electrons in each core, bond and
+lone pair, about 2 for a single bond or lone pair; select a basin to see which atoms and orbitals its electrons come
+from.
+
+![The delocalisation indices](user-guide/delocalisation.png)
+
+### Natural bond orbitals
+
+Weinhold's NBO analysis: **Charges** (natural charges), **Orbitals** (bonds BD, antibonds BD\*, lone pairs LP, cores
+CR; occupancy near 2 for a filled one, the hybrid composition), **Donor-acceptor** (E(2) in kcal/mol: how strongly a
+filled orbital gives electrons into an empty one) and **Resonance** (weights of the resonance structures, bond
+orders). Compare resonance structures by rank and quote the threshold with any weight.
+
+![Natural bond orbitals](user-guide/nbo-result.png)
+
+### Charges and atomic multipoles
+
+One row per atom: the charge (negative: the atom gained electrons), for a density partition also the atomic dipole and
+quadrupole. **Colour atoms by charge** colours the molecule red (negative) to blue (positive); **Show dipole arrows**
+draws the atomic dipoles. Different schemes give different numbers: compare trends within one scheme.
+
+![MBIS charges with dipole arrows](user-guide/charges-result.png)
+
+### Bond indices (Roby-Gould)
+
+Gould and Roby's indices per bond: **covalent** (electron pairs shared, about 1 for a single bond), **ionic** (charge
+passed across the bond), **total** (about 1 for a single, 2 for a double bond) and the **covalency** in %
+(covalent² / total²: 100 % purely covalent, 0 % ionic). With groups, one index between whole fragments.
+
+![Bond indices of NH3BH3](user-guide/rgbi-result.png)
+
+### Bond energy (EQC)
+
+Rahm and Hoffmann's decomposition of a bond energy at fixed nuclei: the upper bar is the bond energy, the lower bar
+its two parts, the **covalent** change in the electrons' binding energy and the **ionic** change in the classical
+repulsions. The line above gives covalency and ionicity in %; the tables give every term per molecule and fragment.
+
+![EQC of the C-C bond of ethane](user-guide/eqc-result.png)
+
+### Interaction energies and the lattice energy
+
+One row per neighbour of the reference molecule, strongest first: the symmetry that makes the partner, the distance,
+and the electrostatic, polarisation, dispersion, repulsion and exchange terms with their total (negative holds the pair
+together). Selecting a pair centres the view between the molecules. The **lattice energy** above the table is the sum
+over all pairs within the radius of the job file's `lattice` line, halved, per molecule. The numbers are a model:
+good for ranking contacts.
+
+![Pair energies in the epoxide crystal](user-guide/interaction-result.png)
+
+### Polarisabilities
+
+How easily each atom's electrons are pushed by a field, as a volume (bohr³ or Å³): isotropic value and anisotropy per
+atom, the molecule last; select an atom for its tensor and principal axes. **Atoms by** chooses the partitioning,
+**Part** the atom's own response (α_p) or the charge flowing between atoms (α_c).
+
+![Atomic polarisabilities](user-guide/polarizability-result.png)
+
+### Laplacian along a bond
+
+The Laplacian ∇²ρ along the chosen bond: negative where electrons are concentrated (covalent), positive where they are
+depleted. Near the nuclei the curve dives: that is the atoms' cores.
+
+![The Laplacian along a bond](user-guide/profile-result.png)
+
+### Fractal plot
+
+From a residual-density map (Meindl and Henn's fractal dimension): pure noise gives one symmetric parabola with its
+top near 3; shoulders, a tilt or a low top point to errors in the model or the data. e_gross counts all residual
+electrons.
+
+![Fractal plot of a residual map](user-guide/fractal-result.png)
+
+### Hirshfeld surface and fingerprint plot
+
+Spackman and Jayatilaka's Hirshfeld surface, coloured by d_norm (red: contacts shorter than the van der Waals radii),
+and its fingerprint plot: every surface point by its distance to the nearest atom inside (d_i) and outside (d_e).
+Two sharp spikes are hydrogen bonds; the broad middle is H···H contacts.
+
+![Hirshfeld surface and fingerprint plot](user-guide/fingerprint-result.png)
+
+## 8 The 3D viewer
 
 Open any structure, cube or surface with **File › Open** (Ctrl+O), by dropping it on the window, or from **File ›
 Open recent**. A CIF opens as a crystal. Click into the view first so its keys work.
 
 - **Rotate**: left-drag, or the arrow keys. **Zoom**: wheel or right-drag. **Move**: middle-drag or Shift+drag.
 - **Reset** the view: R. **Look along** x, y, z: X, Y, Z (a, b, c of a crystal: A, B, C).
-- **Select**: click an atom; Ctrl+click adds, Shift+click takes the molecule.
-- **Measure**: M (distance), Shift+M (angle), Ctrl+Shift+M (dihedral); Esc ends the tool.
+- **Clip surfaces** (K) cuts the near half of every surface away so you see inside; **Probe** (P) reads the values of
+  the maps at a click.
 
 All keys and mouse actions:
 
@@ -209,79 +353,108 @@ All keys and mouse actions:
 | Shift+C | View along c* |
 <!-- /shortcuts -->
 
-### Crystals
+## 9 Crystal tools
 
-Under **Display › Molecule › Crystal**: show the asymmetric unit, complete molecules, the unit cell contents, a
-packing of cells or a cluster around the molecule; hydrogen bonds and short contacts; the disorder part; the
-probability of the displacement ellipsoids (style *Displacement ellipsoids*). **3D view › Crystal › Table of
-contacts** lists the contacts.
+A CIF opens as complete molecules in the frame of the unit cell. **Display › Molecule and crystal › Crystal** (and the
+**3D view › Crystal** menu) sets what to show: the asymmetric unit, complete molecules, the unit-cell contents, a
+**packing** of cells (with whole molecules) or a **cluster** around the molecule; **hydrogen bonds** (dashed blue) and
+**short contacts** (dashed red), listed by **3D view › Crystal › Table of contacts**; the **disorder** part; symmetry
+codes in labels. **Help › Tours › Looking at a crystal** walks through it.
 
-![The epoxide crystal: one unit cell packed with whole molecules](user-guide/crystal.png)
+![The epoxide crystal packed, with hydrogen bonds](user-guide/crystal.png)
 
-### Figures
+**Displacement ellipsoids**: style *Displacement ellipsoids* (key 5) and the probability under **Ellipsoids**
+(30, 50, 70 or 90 %); hydrogens as small spheres. Atoms with non-positive-definite displacement parameters are named
+and drawn as cubes.
 
-**Save image** (Ctrl+Shift+S) writes a PNG at twice the size of the view; **Copy image** (Ctrl+Shift+C) puts it on the
-clipboard. **3D view › Look** adds axes, a scale bar, depth cueing and ambient occlusion. **3D view › Export 3D
-scene…** writes glTF, OBJ, VRML or POV-Ray for other programs.
+![Displacement ellipsoids at 50 %](user-guide/ellipsoids.png)
 
-## 6 Results, log and jobs
+For a Hirshfeld surface, **Make asu.xyz and pack.xyz** above the task writes the molecule and its neighbours within
+4 Å from the crystal shown. OCC takes the complete molecules of the asymmetric unit.
 
-- **Project tree**: tick to draw, click to adjust under Display, double-click a table to open it, right-click for
-  *Show in folder*, *Open log*, *Rerun with these settings* and *Copy command*.
-- **Log**: NoSpherA2's output with progress and elapsed time; **Cancel** stops the job. The same text is in
-  `NoSpherA2.log` in the working folder.
-- **Jobs**: every job of the session. Jobs run one after another; cancel, remove or rerun them here.
-- **Results**: tables and plots (charges, basins, NBO, form-factor tables, fingerprint plots).
+## 10 Measuring and selecting
 
-Every task writes into its working folder: the folder of its first input, unless you choose another under
-**Advanced settings**.
+- **Select**: click an atom (the status bar names it and, for a crystal, the symmetry that made it); Ctrl+click adds,
+  Shift+click takes the molecule. Ctrl+H hides the selection, Shift+H shows only it, Ctrl+Shift+H shows all.
+- **Measure**: M (distance), Shift+M (angle), Ctrl+Shift+M (dihedral), then click the atoms; Esc ends the tool. The
+  values are listed under **Display › Molecule and crystal › Measurements** with **Delete** and **Clear**.
 
-## 7 Computing a wavefunction with OCC
+![Two distances measured](user-guide/measure.png)
+
+## 11 Making figures
+
+1. Set the style, labels (*non-hydrogen* is often clearest) and the surface under **Display**.
+2. **3D view › Look**: axes triad, scale bar, depth cue, ambient occlusion; **O** for an orthographic view.
+3. **Save image…** (Ctrl+Shift+S) writes a PNG at twice the size of the 3D view; **Copy image** (Ctrl+Shift+C) puts it
+   on the clipboard. Make the view larger first for more pixels; switch off **View › Dark 3D background** for white.
+
+**3D view › Export 3D scene…** writes glTF, OBJ, VRML or POV-Ray for Blender and other programs. Plots have **Save
+image…** under them; tables **Export CSV…** in their right-click menu.
+
+## 12 Computing a wavefunction with OCC
 
 No ORCA or Gaussian at hand? Start page › **Run a quantum-chemical calculation (OCC)**.
 
-1. **Molecule**: choose an `.xyz` file, or open a structure in the 3D view and let OCC use it. Set charge and
-   multiplicity and check the electron count.
+1. **Molecule**: choose an `.xyz` file, or open a structure in 3D and click **Use the molecule shown in the 3D view**
+   (the selected atoms, or a crystal's complete molecules). Set charge and multiplicity and check the electron count.
 2. **Method**: *Quick look* (Hartree-Fock / def2-SVP) checks the setup in seconds; *Standard DFT for HAR*
-   (r²SCAN / def2-TZVP) is the usual choice for a refinement.
-3. **Afterwards**: tick maps, form factors or the bonding analysis to run them right after on the new wavefunction.
-4. **Run**. The panel shows the SCF converging. Hartree-Fock and DFT write `<name>.owf.fchk` next to the `.xyz`.
+   (r²SCAN / def2-TZVP) is the usual choice for a refinement; *Hybrid DFT* (PBE0) is a little slower; *Correlated*
+   (CCSD / cc-pVTZ) is for about ten atoms. The line below says how many basis functions that is and roughly how long
+   it takes: DFT time grows with about the cube of that number, CCSD with its sixth power. Closed shells run
+   restricted, any multiplicity above 1 unrestricted. Spherical basis functions are always used, and there is no
+   solvent: the shipped library crashes with OCC's solvent models.
+3. **Afterwards**: tick maps, form factors or the bonding analysis; maps and the analysis start only if OCC succeeded.
+4. **Run**. The panel lists problems first (an impossible multiplicity, a basis set without an element) and keeps Run
+   off until they are fixed.
 
 ![The OCC panel](user-guide/occ.png)
 
+After the run the panel shows the SCF convergence, the energies (switch the unit), the orbital levels with the
+HOMO-LUMO gap, and the files: Hartree-Fock and DFT write `<name>.owf.fchk` next to the `.xyz`. **What next?** opens
+form factors, maps or the bonding analysis with it.
+
+![OCC after a quick look](user-guide/occ-result.png)
+
 For a refinement the molecule must sit exactly where the CIF puts it.
 
-## 8 All options (expert)
+## 13 All options (expert)
 
-**View › All options** (Ctrl+E) lists every NoSpherA2 option, for what no task covers. Tick an option, give its values;
-the command shown is exactly what runs. A task's **Show command** (step 3) is a good starting point.
+**View › All options** (Ctrl+E) lists every NoSpherA2 option, with a search box, for what no task covers. Tick an
+option, give its values; the command shown is exactly what runs. A task's **Show command** (step 3) is a good start.
 
 ![All options](user-guide/expert.png)
 
-## 9 Help
+## 14 Help
 
-- **F1** opens help for what you are doing: the task, the setting under the cursor, the 3D view, the results.
+- **F1** opens help for what you are doing: the task, the setting under the cursor, the 3D view, a result table.
 - The Help panel follows you: on the start page it explains what NoSpherA2 does, in a task it shows that task's page.
 - Dotted-underlined words explain themselves when you point at them.
-- The search box searches every help page.
+- The search box searches every help page; **Contents** lists them.
 
 ![Help for a setting, opened with F1](user-guide/help.png)
 
-## 10 Troubleshooting
+## 15 If something goes wrong
 
 When a job fails, the red message above the 3D view gives NoSpherA2's reason. **What does this mean?** opens the
-matching help entry, **Show details** the end of the log. The most frequent ones:
+matching help entry, **Show details** the end of the log; step 4 of the task says the same with **Show log**.
+
+![A failed job explains itself](user-guide/failure.png)
+
+The most frequent ones:
 
 - *wavefunction does not exist*: a file moved or was renamed; choose it again.
 - *0 asym atoms is imposible!*: the CIF and the wavefunction are not the same structure at the same geometry.
+- *needs more values than were given*: a setting is empty; step 2 marks it.
 - *Unknown option* or *Did not understand the task*: the NoSpherA2 library is older than this window.
 - *needs orbitals*: a fitted (RI or SALTED) density has no orbitals; use the original wavefunction.
 - NBO or bond indices refuse a `.wfn` / `.wfx`: use the `.gbw`, `.fchk` or `.molden`.
+- *SCF did not converge* (OCC): check charge and multiplicity, then try SOSCF under Advanced.
 - Maps miss electrons: raise *Margin around the molecule* for anions and heavy atoms.
+- Results vanished from the 3D view: they belong to another structure; open it again.
 
 **Help › When something goes wrong** has every entry.
 
-## 11 Glossary
+## 16 Glossary
 
 <!-- glossary -->
 **HAR**: Hirshfeld atom refinement. A crystal-structure refinement in which every atom scatters with its own non-spherical form factor, cut out of a quantum-chemical electron density, instead of the spherical free-atom form factors of the standard model (IAM). Hydrogen positions and bond densities come out much better. NoSpherA2 computes those form factors; Olex2 (olex2.refine) does the refinement.
@@ -359,5 +532,49 @@ matching help entry, **Show details** the end of the log. The most frequent ones
 **OCC**: The quantum-chemistry program bundled with NoSpherA2. It computes a wavefunction for a molecule from its coordinates, so you do not need ORCA or Gaussian for a first calculation.
 
 **Fukui function**: How the density changes when an electron is added (f+) or removed (f-): large values show where a molecule is attacked by nucleophiles or electrophiles.
+
+**localisation index**: The number of electrons that stay inside one QTAIM atom, not shared with any other. The localisation index plus the delocalisation indices of an atom add up to its electron count.
+
+**delocalisation index**: δ(A,B): the number of electron pairs two QTAIM atoms share. About 1 for a single covalent bond, 2 for a double bond, less for a polar or ionic bond, and far less for contacts between molecules such as hydrogen bonds.
+
+**bond index**: A number for the strength of a bond in electron pairs. The Roby-Gould indices split it into a covalent part (electrons shared) and an ionic part (charge passed from one atom to the other).
+
+**covalency**: The covalent share of a bond in percent. With Roby-Gould bond indices it is covalent² / total²; in the EQC energy decomposition it is the share of the bond energy that comes from the electrons' binding energy. 100 % is purely covalent, 0 % purely ionic. The two scales are different: compare numbers of one kind only.
+
+**RGBI**: Roby-Gould bond indices: covalent and ionic bond indices of every pair of atoms, computed from projections of the density matrix onto the atoms' orbitals.
+
+**EQC**: Rahm and Hoffmann's energy decomposition based on the average electron energy: a bond energy is split into the change in the electrons' binding energy (covalent) and the change in the classical repulsions (electrostatic).
+
+**lattice energy**: The energy that holds a crystal together, per molecule: the sum of the interaction energies of one molecule with all its neighbours, halved because each pair is shared by two molecules. Negative means bound.
+
+**polarisability**: How easily the electrons are shifted by an electric field. It is a volume (bohr³ in atomic units, or Å³): larger means softer. As a tensor it says how much this depends on the direction of the field.
+
+**atomic dipole**: How far an atom's own electrons sit off-centre, towards its neighbours or lone pairs, in e bohr. With the atomic charges it describes the atom's electrostatic field better than charges alone.
+
+**ellipticity**: How far the density across a bond at its critical point is from round: near 0 for single and triple bonds, larger for double bonds and strained rings.
+
+**bond path**: The ridge of highest density that links two bonded atoms through their bond critical point. It is longer than the straight distance when the bond is bent.
+
+**displacement ellipsoid**: The surface within which an atom is found with a given probability (often 50 %), drawn from the anisotropic displacement parameters (ADPs) of a refinement. Long or flat ellipsoids can point to disorder or a model problem.
+
+**hydrogen bond**: A contact D–H···A in which a hydrogen bonded to a donor D points at an acceptor A with a lone pair. This program draws one where H···A is up to 2.7 Å and the D–H···A angle at least 110°.
+
+**symmetry code**: The name of the symmetry operation and cell shift that made a copy of an atom, such as 2_655: operation 2 of the space group, moved by one cell along a.
+
+**fractal dimension**: How rugged a residual-density map is at each value. Plotted against the residual density, pure noise gives one symmetric parabola with its top near 3; shoulders, a tilt or a low top point to errors in the model or the data.
+
+**residual density**: What is left of the measured density after the model is subtracted (the difference Fourier map of a refinement). Featureless noise means the model explains the data.
+
+**preset**: Named settings of one task, saved to use again or to share. Built-in presets come with the program; your own are made with **Save as…** in step 2.
+
+**restricted**: A calculation with one spatial orbital for both spins, for closed shells (multiplicity 1). Unrestricted calculations give each spin its own orbitals, needed whenever there are unpaired electrons.
+
+**basis functions**: The individual functions of a basis set placed on the atoms. Their number sets the cost of a calculation: Hartree-Fock and DFT grow with about its third power, coupled cluster with the sixth.
+
+**MBIS**: Minimal basis iterative stockholder: a partitioning in which each atom's share adapts to the molecule (atoms become charged and smaller or larger). EMBIS extends it with more shells per atom.
+
+**TFVC**: Topological fuzzy Voronoi cells: a partitioning with smooth cell borders placed close to where QTAIM puts them.
+
+**working folder**: The folder in which a task runs and writes its files and log: the folder of its first input file, unless you choose another under Advanced settings.
 
 <!-- /glossary -->

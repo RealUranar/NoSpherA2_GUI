@@ -1,0 +1,11 @@
+## Using the results
+
+Run the list first: the log names each orbital and the atoms it sits on (with atomic charges). Then draw the ones
+you want: by number, `all`, or two atom labels such as `C2:C5` for the bond orbitals between them. The pictures are
+cubes drawn with both signs; tick more in the Project tree.
+
+## Common problems
+
+- **"IBO: localisation did not converge"**: happens with some metal complexes; compare with *Natural bond orbitals*.
+- **Only `.gbw` or `.molden`**: the localisation needs the basis set of an ORCA calculation (or its molden).
+- **Faceted pictures**: use a finer grid spacing (0.1 Å) for figures.

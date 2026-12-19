@@ -1,0 +1,47 @@
+# Presets and repeating a job
+
+Settings that worked once should not have to be typed again. Three things help: presets, the settings of last time,
+and "Run again with these settings".
+
+## Choosing a preset
+
+At the top of step 2, **Settings:** lists:
+
+- **Default settings**: NoSpherA2's own defaults.
+- **Built-in presets**: ready-made settings for common cases, e.g. *Fast preview (0.5 Å grid)* for maps or
+  *Quick check (accuracy 1)* for form factors. Point at one to read what it is for.
+- **Your presets**, below a line.
+
+Choosing one sets the options below it; the line under the box says what changed. Change a setting afterwards and
+the box shows *(modified)*. A preset holds settings only, never input files.
+
+## Saving and sharing your own
+
+1. Set the options the way you want them.
+2. Click **Save as…** and give a name. The same name again asks before it replaces your preset.
+3. **⋯** next to it: **Rename…** and **Delete** (your own presets only), **Export…** writes the preset as a `.json`
+   file to share with your group, **Import…** reads one, **Reset to defaults** goes back to NoSpherA2's defaults.
+
+An imported preset made for an older version may hold settings the task no longer takes; the line under the box names
+what was skipped.
+
+## Your settings from last time
+
+When you open a task again, it starts with the settings of its last run and says *Using your settings from last
+time*. **Reset** next to it goes back to the defaults. Input files are not remembered this way.
+
+## Repeating a job
+
+- **Project tree**: right-click a job › **Run again with these settings…**.
+- **Jobs** tab: select the job › **Run again…**.
+- **Start page › Recent**: click a recent job.
+
+Each opens the task with the job's files and settings filled in, **without running it**: check, change what you
+want, then press **Run**. Files that have gone since are left out and named above the task; choose them again.
+A job of the *All options* page or of OCC has no task to fill in: it is queued again at once.
+
+## Comparing two runs
+
+A task's earlier results stay listed in the Project tree. Form-factor tables have fixed names, so before a new table is
+written an earlier `experimental.tscb` (or `.tsc`) in that folder is kept as `experimental_1.tscb`,
+`experimental_2.tscb`, …; nothing you made is overwritten.

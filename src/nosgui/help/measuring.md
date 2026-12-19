@@ -1,0 +1,36 @@
+# Measuring and selecting
+
+Click into the 3D view first, so its keys work. **Esc** ends any tool.
+
+## Selecting atoms
+
+- **Click** an atom: it is selected and the status bar names it (for a crystal also the symmetry that made the copy,
+  e.g. *a copy of O1 by symmetry 2_655*).
+- **Ctrl + click** adds or removes one; **Shift + click** takes its whole molecule.
+- **Ctrl + A** all, **Ctrl + Shift + A** none, **Ctrl + I** inverts.
+- **Ctrl + H** hides the selection, **Shift + H** shows only the selection, **Ctrl + Shift + H** shows everything again.
+
+A task that asks for atoms (*Pick in 3D* next to the field) takes clicked atoms, or the selection with **Use
+selection**; Esc or **Done** ends picking. OCC takes the selected atoms as its molecule.
+
+## Distances, angles, dihedrals
+
+1. Press **M** (or *Measure distance* on the toolbar) for a distance, **Shift + M** for an angle, **Ctrl + Shift + M** for a
+   dihedral.
+2. Click two, three or four atoms. The value appears in the view, in Å or degrees.
+3. Keep clicking for more; Esc ends the tool.
+
+Every measurement is listed under **Display › Molecule and crystal › Measurements**; **Delete** removes the
+selected one, **Clear** all (also Ctrl + Shift + Del). In a crystal, measure between symmetry copies just the same:
+the distance is the one shown.
+
+## Reading a map's value
+
+**Probe field values** (P): click on a surface; the values of every map shown (and of the map it is coloured by) at
+that point appear in the lower left corner, with the position in Å.
+
+## Atoms in a table
+
+Selecting rows in a result table (charges, basins, bond indices, critical points) lights up their atoms in 3D;
+**Colour atoms by charge** in a charges table colours them red (negative) to blue (positive), with a colour bar.
+See [results](help:results).

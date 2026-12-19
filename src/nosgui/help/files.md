@@ -39,7 +39,8 @@ belong to the same molecule, at the same geometry, as the wavefunction.
 ## .xyz
 
 **.xyz**: plain coordinates in Å: a line with the number of atoms, a comment line, then one atom per line.
-Every molecule editor writes it; Olex2 exports the molecule and its surroundings as `asu.xyz` and `pack.xyz`.
+Every molecule editor writes it; Olex2 exports the molecule and its surroundings as `asu.xyz` and `pack.xyz`, and
+this window makes both from an open CIF (**Make asu.xyz and pack.xyz** above the Hirshfeld-surface task).
 
 ## .cube .cubeb
 
@@ -52,3 +53,19 @@ Every molecule editor writes it; Olex2 exports the molecule and its surroundings
 ## .npy
 
 **.npy**: density-fitting coefficients (from *Form factors from a fitted density* or a SALTED prediction).
+
+## .salted
+
+**.salted**: a trained SALTED model: the elements it knows, its fitting basis and its weights. It comes from whoever
+trained the model; it is not made by this program.
+
+## .job
+
+**.job**: a short text file for *Interaction energies* in a crystal that names the CIF and, per molecule of the
+asymmetric unit, its wavefunction; paths in it are relative to the file. The bundled example `crystal.job` is a
+template.
+
+## .toml
+
+**.toml**: the input file of an OCC calculation. The OCC panel writes it when you press Run (**Save input…** keeps a
+copy) and reads one with **Load input…**.

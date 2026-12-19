@@ -3,15 +3,25 @@
 NoSpherA2 turns the result of a quantum-chemical calculation into things a crystallographer and a chemist can use:
 form factors for a refinement, maps and surfaces to look at, and numbers that describe the bonding.
 
-New here? **Help › Tours › Your first task** walks you through one complete task with example data in three minutes.
+New here? **Help › Tours › Your first task** runs one complete task with example data in three minutes. Not sure
+which task you need? [Which task do I need?](help:which-task) starts from your goal.
+
+## How every task works
+
+1. **Inputs**: drop your files on the task or use **Browse…**. **Try with example data** fills in a small example.
+2. **Settings**: the defaults are sensible; each **?** says when to change a setting. **Settings:** at the top
+   offers ready-made [presets](help:presets).
+3. **Run**: stays disabled, with the reason beside it, until the task is complete. While the job waits or runs,
+   Run turns into **Cancel**.
+4. **Results**: the files it made, each with **Show**; maps also with **Adjust the look**; **What next?** opens a
+   follow-up task with these files filled in. Steps 1 and 2 fold into one line each; click a line to open it again.
 
 ## Refinement with non-spherical atoms (HAR)
 
-A standard refinement treats every atom as a sphere. In a [HAR](term:har) every atom gets its real, non-spherical
-shape, cut out of the electron density of a quantum-chemical calculation of your molecule. NoSpherA2 does the
-cutting and the Fourier transform and writes a [form-factor table](term:tsc); Olex2 then refines your structure
-against it. You get better hydrogen positions and displacement parameters, and a density model that chemistry
-can be read from.
+A standard refinement treats every atom as a sphere ([IAM](term:iam)). In a [HAR](term:har) every atom gets its real,
+non-spherical shape, cut out of the electron density of a quantum-chemical calculation of your molecule. NoSpherA2
+does the cutting and the Fourier transform and writes a [form-factor table](term:tsc); Olex2 then refines your
+structure against it. You get better hydrogen positions and displacement parameters.
 
 ## The wavefunction: where everything starts
 
@@ -19,17 +29,12 @@ Almost every task starts from a [wavefunction](term:wavefunction) file: the resu
 of your molecule.
 
 - **ORCA** writes a `.gbw` file. If Olex2 ran ORCA for a HAR, look in the `olex2/Wfn_job` folder next to your structure.
-- **Gaussian** writes a `.chk`; its `formchk` utility makes the `.fchk` that NoSpherA2 reads. Gaussian can also write `.wfx` / `.wfn`.
+- **Gaussian** writes a `.chk`; its `formchk` utility makes the `.fchk` that NoSpherA2 reads.
 - **Other programs** write `.wfx`, `.wfn` or `.molden` files.
-- **No program at hand?** The bundled OCC computes one: start page › *Run a quantum-chemical calculation (OCC)*.
+- **No program at hand?** The bundled [OCC](help:occ) computes one.
 
-For a refinement the calculation must be of the same molecule at the geometry of your current model. The page
+For a refinement the calculation must be of the same molecule at the geometry of your current model.
 [Where your files come from](help:files) lists every kind of file.
-
-## What the form-factor table is for
-
-A `.tsc` or `.tscb` file holds the [form factor](term:form-factor) of every atom for every reflection. It is written
-next to the CIF. Point `olex2.refine` at it, or select it in the NoSpherA2 tab of Olex2, and refine as usual.
 
 ## What the maps mean
 
@@ -44,7 +49,7 @@ The map tasks write [cubes](term:cube): one quantity on a grid around the molecu
 ## Where to go next
 
 - [Which task do I need?](help:which-task)
-- [The 3D viewer](help:viewer)
-- [Results, log and jobs](help:results)
+- [The 3D viewer](help:viewer), [crystals](help:crystal), [measuring](help:measuring), [figures](help:figures)
+- [Results, log and jobs](help:results), [the job queue](help:queue), [presets and repeating a job](help:presets)
 - [When something goes wrong](help:problems)
 - [User guide](help:user-guide)

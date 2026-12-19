@@ -1,57 +1,49 @@
 # The 3D viewer
 
-The middle of the window shows the structure you opened or the input of the task, and every result you tick in the
-Project tree. Open any structure, cube or surface with **File › Open** or by dropping it on the window.
-**Help › Tours › The 3D viewer** shows the main tools on an example crystal.
+The middle of the window shows the structure you opened or the input of the task, and every result you ticked in
+the Project tree. Open any structure, cube or surface with **File › Open** (Ctrl + O) or by dropping it on the
+window. **Help › Tours › The 3D viewer** shows the main tools on an example crystal.
 
 ## Moving the view
 
 - **Rotate**: drag with the left mouse button, or the arrow keys.
 - **Zoom**: the mouse wheel, right-drag, or + and -.
 - **Move**: drag with the middle button, or Shift + drag.
-- **Reset**: R. **Fit to the selection**: F. **Look along an axis**: X, Y, Z (and A, B, C for a crystal).
+- **Reset**: R. **Fit to the selection**: F. **Look along an axis**: X, Y, Z; for a crystal A, B, C (Shift: a*, b*, c*).
+- **Spin** (Space) and **rock** (Shift + Space) the molecule; O switches to an orthographic projection.
 
 The keys work while the 3D view has the focus: click into it first.
 
-## Selecting and measuring
+## The Display tab
 
-Click an atom to select it; Ctrl + click adds or removes one, Shift + click takes the whole molecule. The status
-bar names the atom, and for a crystal the symmetry that made it. Ctrl + H hides the selection, Shift + H shows
-only the selection, Ctrl + Shift + H shows everything again.
+**Display** (next to Task) has two parts:
 
-**Measure distance** (M, also on the toolbar): click two atoms. Shift + M measures an angle (three atoms),
-Ctrl + Shift + M a dihedral (four). Esc ends the tool. The measurements are listed under **Display › Molecule**,
-where you can delete them.
+1. **Selected result**, on top: the map or surface you clicked in the Project tree (or opened with *Adjust the
+   look* in step 4). [Isovalue](term:isovalue) (slider or a number and Enter), **±** to show the negative lobe too
+   (orbitals, difference maps), **Opacity**, **Colour by** another map of the same run (the ESP on the density),
+   a **Slice plane** with contour lines, and for critical points whether nuclear points are shown.
+2. **Molecule and crystal**, below (click its title to fold it): style, atom and bond size, labels, colouring by
+   element or by molecule, hydrogens, the list of measurements, and for a CIF the [crystal tools](help:crystal).
 
-**Probe field values** (P): click on a map to read its value there.
+The styles are ball and stick, sticks, space filling, wireframe and displacement ellipsoids (keys 1 to 5, also on the
+toolbar). While critical points are shown, the molecule turns into thin sticks with see-through atoms and surfaces
+become see-through, so no point hides inside an atom; it goes back when you hide the points.
 
-## How the molecule looks
+## Selecting, measuring, probing
 
-Under **Display › Molecule**: the style (ball and stick, sticks, space filling, wireframe, displacement ellipsoids
-for a CIF; keys 1 to 5), atom and bond size, labels (all atoms, non-hydrogen, selected), colouring by element or by
-molecule, and hydrogens on or off. The toolbar has the style and the labels too.
+Click an atom to select it, Ctrl + click for more, Shift + click for its whole molecule. See
+[measuring and selecting](help:measuring) for distances, angles, hiding atoms and the probe.
 
-## Crystals
+## Clipping
 
-A CIF opens as a crystal. Under **Display › Molecule › Crystal** choose what to show: the asymmetric unit, complete
-molecules, the unit cell contents, a packing of several cells, or a cluster of molecules around the central one
-(with a radius). There you also switch on hydrogen bonds (dashed blue) and short contacts (dashed red), choose a
-disorder part, and set the ellipsoid probability. **3D view › Crystal › Table of contacts** lists the contacts.
+**Clip surfaces** (K, 3D view › Look) cuts the near half of every surface away along a plane through the centre of
+the view, so you see inside a density; the molecule stays whole. Drag the plane's handle to move it.
 
-## Maps and surfaces
+## Pictures and scenes
 
-Tick a result in the Project tree to draw it; click it to select it. **Display › Selected result** then sets its
-[isovalue](term:isovalue) (slider or number), shows the negative lobe too (for orbitals and difference maps), its
-opacity, colours it by another map of the same run (the ESP on the density, for example), and lays a slice plane
-with contour lines through it.
-
-## Saving pictures
-
-**Save image** (Ctrl + Shift + S, toolbar) writes a PNG at twice the size of the view. **Copy image**
-(Ctrl + Shift + C) puts it on the clipboard. **3D view › Export 3D scene…** writes the scene as glTF, OBJ, VRML or
-POV-Ray for other programs. Under **3D view › Look** you find axes, a scale bar, depth cueing and ambient occlusion
-for figures.
+**Save image** (Ctrl + Shift + S) and **Copy image** (Ctrl + Shift + C); see [making figures](help:figures).
 
 ## All keys
 
-These come from the viewer itself (the same list as **Help › Keyboard shortcuts**):
+These come from the viewer itself (the same list as **Help › Keyboard shortcuts**). The window also has Ctrl + O
+(open), Alt + Home (all tasks), Ctrl + E (all options), Ctrl + L (log), Alt + R (Run in a task) and F1 (help).

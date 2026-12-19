@@ -196,3 +196,113 @@ coordinates, so you do not need ORCA or Gaussian for a first calculation.
 
 How the density changes when an electron is added (f+) or removed (f-): large values show where a molecule is
 attacked by nucleophiles or electrophiles.
+
+## localisation index
+
+The number of electrons that stay inside one QTAIM atom, not shared with any other. The localisation index plus
+the delocalisation indices of an atom add up to its electron count.
+
+## delocalisation index
+
+δ(A,B): the number of electron pairs two QTAIM atoms share. About 1 for a single covalent bond, 2 for a double bond,
+less for a polar or ionic bond, and far less for contacts between molecules such as hydrogen bonds.
+
+## bond index
+
+A number for the strength of a bond in electron pairs. The Roby-Gould indices split it into a covalent part
+(electrons shared) and an ionic part (charge passed from one atom to the other).
+
+## covalency
+
+The covalent share of a bond in percent. With Roby-Gould bond indices it is covalent² / total²; in the EQC energy
+decomposition it is the share of the bond energy that comes from the electrons' binding energy. 100 % is purely
+covalent, 0 % purely ionic. The two scales are different: compare numbers of one kind only.
+
+## RGBI
+
+Roby-Gould bond indices: covalent and ionic bond indices of every pair of atoms, computed from projections of the
+density matrix onto the atoms' orbitals.
+
+## EQC
+
+Rahm and Hoffmann's energy decomposition based on the average electron energy: a bond energy is split into the
+change in the electrons' binding energy (covalent) and the change in the classical repulsions (electrostatic).
+
+## lattice energy
+
+The energy that holds a crystal together, per molecule: the sum of the interaction energies of one molecule with all
+its neighbours, halved because each pair is shared by two molecules. Negative means bound.
+
+## polarisability
+
+How easily the electrons are shifted by an electric field. It is a volume (bohr³ in atomic units, or Å³): larger means
+softer. As a tensor it says how much this depends on the direction of the field.
+
+## atomic dipole
+
+How far an atom's own electrons sit off-centre, towards its neighbours or lone pairs, in e bohr. With the atomic
+charges it describes the atom's electrostatic field better than charges alone.
+
+## ellipticity
+
+How far the density across a bond at its critical point is from round: near 0 for single and triple bonds, larger for
+double bonds and strained rings.
+
+## bond path
+
+The ridge of highest density that links two bonded atoms through their bond critical point. It is longer than the
+straight distance when the bond is bent.
+
+## displacement ellipsoid
+
+The surface within which an atom is found with a given probability (often 50 %), drawn from the anisotropic
+displacement parameters (ADPs) of a refinement. Long or flat ellipsoids can point to disorder or a model problem.
+
+## hydrogen bond
+
+A contact D–H···A in which a hydrogen bonded to a donor D points at an acceptor A with a lone pair. This program
+draws one where H···A is up to 2.7 Å and the D–H···A angle at least 110°.
+
+## symmetry code
+
+The name of the symmetry operation and cell shift that made a copy of an atom, such as 2_655: operation 2 of the
+space group, moved by one cell along a.
+
+## fractal dimension
+
+How rugged a residual-density map is at each value. Plotted against the residual density, pure noise gives one
+symmetric parabola with its top near 3; shoulders, a tilt or a low top point to errors in the model or the data.
+
+## residual density
+
+What is left of the measured density after the model is subtracted (the difference Fourier map of a refinement).
+Featureless noise means the model explains the data.
+
+## preset
+
+Named settings of one task, saved to use again or to share. Built-in presets come with the program; your own are made
+with **Save as…** in step 2.
+
+## restricted
+
+A calculation with one spatial orbital for both spins, for closed shells (multiplicity 1). Unrestricted calculations
+give each spin its own orbitals, needed whenever there are unpaired electrons.
+
+## basis functions
+
+The individual functions of a basis set placed on the atoms. Their number sets the cost of a calculation: Hartree-Fock
+and DFT grow with about its third power, coupled cluster with the sixth.
+
+## MBIS
+
+Minimal basis iterative stockholder: a partitioning in which each atom's share adapts to the molecule (atoms become
+charged and smaller or larger). EMBIS extends it with more shells per atom.
+
+## TFVC
+
+Topological fuzzy Voronoi cells: a partitioning with smooth cell borders placed close to where QTAIM puts them.
+
+## working folder
+
+The folder in which a task runs and writes its files and log: the folder of its first input file, unless you choose
+another under Advanced settings.

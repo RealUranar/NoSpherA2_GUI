@@ -1,0 +1,12 @@
+## Using the results
+
+f+ is drawn first; tick f−, f0 and the dual descriptor (both signs) in the Project tree. The largest lobes mark the
+reactive atoms. The per-atom values, summed for five ways of dividing the molecule into atoms, are in
+`<name>_fukui.dat` and the log; open them under **Results**.
+
+## Common problems
+
+- **A function is cut off**: the per-atom table says how much of each function the grid caught; if clearly less than
+  all of it, raise **Margin around the molecule**.
+- **With a CIF it takes much longer**: maps in the crystal cost far more than for the molecule alone.
+- **Per-atom values differ between columns**: they come from different partitions; compare atoms within one column.

@@ -1,47 +1,63 @@
 # Which task do I need?
 
-Start from what you have and what you want.
+Find your goal, then click the task. Each link opens the task; its help page (F1) says what it needs.
 
 ## I have no wavefunction yet
 
-- [Run a quantum-chemical calculation (OCC)](help:occ): give an `.xyz` file (or the molecule in the 3D view), pick a method, run. Every other task can take the result.
+- I have the molecule as `.xyz` (or a structure open in 3D): [compute one with OCC](task:occ). Every other task takes its `.owf.fchk`.
+- I have a CIF only: open it, then start [OCC](task:occ): it takes the complete molecules of the asymmetric unit (or the atoms you selected).
+- I have a trained SALTED model instead: [form factors from a machine-learned density](task:tsc_salted).
 
-## I want to refine my structure with non-spherical atoms
+## I want to refine with aspherical form factors (HAR)
 
-- I have a wavefunction, the CIF and the `.hkl`: [Form factors for a refinement](task:tsc_hkl).
-- I have no `.hkl` at hand, or want a table for every reflection to a resolution: [Form factors without a reflection file](task:tsc_dmin).
-- My structure is disordered, or has several molecules each with its own wavefunction: [Form factors for disorder and several molecules](task:tsc_disorder).
-- I want a compact fitted density: [Form factors from a fitted density (RI)](task:tsc_rifit).
-- I have no wavefunction, but a SALTED model: [Form factors from a machine-learned density (SALTED)](task:tsc_salted).
-- I want the wavefunction to follow my X-ray data: [Fit a wavefunction to your X-ray data (XCW)](task:xcw).
-- I want to convert, merge or relabel tables: [Form-factor table tools](task:tsc_tools).
+- Wavefunction, CIF and `.hkl`: [form factors for a refinement](task:tsc_hkl). Start here.
+- No `.hkl` at hand, or a table to a resolution: [form factors without a reflection file](task:tsc_dmin).
+- **I have disorder**, or several molecules each with its own wavefunction: [form factors for disorder and several molecules](task:tsc_disorder).
+- A compact, fitted density (fast for large structures): [form factors from a fitted density (RI)](task:tsc_rifit).
+- A structure too large for quantum chemistry: [form factors from a machine-learned density (SALTED)](task:tsc_salted).
+- The wavefunction should follow my X-ray data: [X-ray constrained wavefunction (XCW)](task:xcw).
+- Convert a table to text or binary, merge two, or put atom names in: [form-factor table tools](task:tsc_tools).
 
-## I want to see the electrons
+## I want a picture of the density or the ESP
 
-- Density, Laplacian, ELI-D, ELF, ESP, deformation density or an orbital as a surface: [Maps of the density](task:maps).
-- The ESP on the molecular surface: [Electrostatic potential on the molecular surface](task:esp_surface).
-- How molecules touch in the crystal: [Hirshfeld surface and fingerprint plot](task:hirshfeld_surface).
-- Hydrogen bonds and other weak contacts: [Non-covalent interactions (NCI)](task:nci).
+- Density, Laplacian, ELI-D, ELF, ESP, deformation density or an orbital as a surface: [maps of the density](task:maps).
+- The ESP coloured on the molecular surface: [ESP on the molecular surface](task:esp_surface).
+- Two calculations compared: [difference between two densities](task:density_difference).
+- The atoms a HAR works with: [Hirshfeld atom densities](task:deformation).
+
+## I want to see how molecules touch in the crystal
+
+- All contacts of one molecule, with a fingerprint plot: [Hirshfeld surface](task:hirshfeld_surface).
+- Hydrogen bonds and van der Waals contacts as patches: [non-covalent interactions (NCI)](task:nci).
+- Which pairs hold the crystal together, and the lattice energy: [interaction energies](task:interaction_energy).
+- Just look at packing, contacts and ellipsoids: no task needed, open the CIF ([crystal tools](help:crystal)).
+
+## I want atomic charges
+
+- One number per atom, NPA or a density partition (with atomic dipoles): [atomic charges](task:charges).
+- QTAIM charges and volumes: [critical points and basins](task:basins).
+- Atomic dipoles of the Hirshfeld atoms: [more analyses](task:properties).
+
+## I want to understand bonding
+
+- Not sure which analysis: [full bonding analysis](task:fba) (everything at once, small molecules).
+- Bond critical points, delocalisation indices, ELI-D bond and lone-pair populations: [critical points and basins](task:basins).
+- A Lewis structure, donations (E2), resonance weights: [natural bond orbitals](task:nbo).
+- How covalent or ionic each bond is: [bond indices (Roby-Gould)](task:rgbi).
+- Covalent and electrostatic parts of a bond energy: [bond energy (EQC)](task:eqc).
+- Localised orbitals without a Lewis structure: [intrinsic bond orbitals](task:ibo).
+- The Laplacian along each bond: [more analyses](task:properties).
 - Where a molecule reacts: [Fukui functions](task:fukui).
-- Two densities compared: [Difference between two densities](task:density_difference).
-- Atoms cut out of the density: [Hirshfeld atom densities and their deformation](task:deformation).
+- How polarisable each atom is: [atomic polarisabilities](task:polarizability).
 
-## I want numbers on bonding
+## I want to check a refinement
 
-- Bond critical points, atomic charges and volumes, electrons per bond and lone pair: [Critical points and basins](task:basins).
-- Lewis structure, bond polarity, donations, resonance weights: [Natural bond orbitals and resonance](task:nbo).
-- Just the charges: [Atomic charges and populations](task:charges).
-- How covalent and how ionic each bond is: [Bond indices (Roby-Gould)](task:rgbi).
-- Localised orbitals: [Intrinsic bond orbitals (IBO)](task:ibo).
-- Everything at once for a small molecule: [Full bonding analysis](task:fba).
-- Covalent and electrostatic parts of a bond energy: [Bond energy (EQC)](task:eqc).
-- Energies between molecules in a crystal: [Interaction energies](task:interaction_energy).
-- Atomic dipoles, the Laplacian along bonds, atomic polarisabilities: [More analyses](task:properties), [Atomic polarisabilities](task:polarizability).
+- Is my residual density noise or a model error: [cube file tools › fractal dimension](task:cube_tools).
 
-## I want to change files
+## I want to change a file
 
-- Wavefunction formats: [Convert a wavefunction](task:convert_wfn).
-- Cubes (text and binary, density at points or along a bond, fractal dimension of a residual density): [Cube file tools](task:cube_tools).
+- Wavefunction formats (`.wfn`, `.wfx`, `.fchk`, NBO `.47`): [convert a wavefunction](task:convert_wfn).
+- Text and binary cubes, density at points or along a line: [cube file tools](task:cube_tools).
 
 ## None of these
 

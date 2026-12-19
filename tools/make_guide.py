@@ -1,13 +1,54 @@
-"""Regenerates the user guide's screenshots by driving the real application, fills the guide's shortcut table from the
-3D view, and copies the guide into the package (Help › User guide reads it from there).
+"""Regenerates the user guide's screenshots by driving the real application, fills the guide's shortcut table and
+glossary, and copies the guide into the package (Help › User guide reads it from there).
 
-    uv run python tools/make_guide.py            # all screenshots, on the real desktop (Qt's offscreen platform has no OpenGL)
-    uv run python tools/make_guide.py --text     # only the shortcut table and the packaged copy
+    uv run python tools/make_guide.py                      # every screenshot, on the real desktop
+    uv run python tools/make_guide.py --only occ,crystal   # some of them
+    uv run python tools/make_guide.py --out some/folder    # elsewhere than docs/user-guide
+    uv run python tools/make_guide.py --text               # only the shortcut table, glossary and packaged copy
+    uv run python tools/make_guide.py --list               # the screenshots and what each shows
 
-The window runs at 1400 x 900 with a throw-away settings file (NOSGUI_SETTINGS), so the owner's settings and recent
-files are untouched; it is shown only while the script runs, every job it starts has ended when it quits. The 3D view
-is composited from SceneView.image(): a plain grab of a window leaves an OpenGL view blank."""
-import os, re, shutil, sys, tempfile, time
+It needs a desktop with OpenGL (Qt's offscreen platform cannot show the 3D view) and the NoSpherA2 library (most
+pictures show results of the bundled examples). The window runs at 1400 x 900 with a throw-away settings scope
+(NOSGUI_SETTINGS in a temporary folder, deleted afterwards), so the owner's settings, presets and recent files are
+untouched; examples are copied into that folder too. Every job is waited for through the queue's jobFinished signal
+with a timeout; at the end every job is cancelled, the window closed, and the script checks that no worker process
+is left. The 3D view is composited from SceneView.image(): a plain grab of the window leaves an OpenGL view blank.
+
+The screenshots, as the guide uses them (docs/user-guide/<name>.png):
+
+| Name | State captured |
+| --- | --- |
+| start | Start page on a first start: task cards, the tour offer above them |
+| tour | The first tour's first step: the spotlight on a card and its bubble |
+| maps-inputs | Maps task with the example filled in: step 1 and the molecule in 3D |
+| maps-settings | Maps task scrolled to step 2 (presets row, settings) and step 3 (Run) |
+| presets | Maps step 2 after choosing the preset "Every field at once": the note of what changed |
+| maps-result | Maps after its run: density in 3D, steps 1-2 folded, step 4 with Show / Adjust the look / What next? |
+| display | Display tab: the selected result's controls on top, Molecule and crystal below |
+| window | The whole window after a run, with numbered marks on toolbar, Project, 3D view, Task, bottom panel |
+| queue | Jobs tab with one job running and two queued; the task's step 3 shows Cancel |
+| help | Help pane opened with F1 on the grid-spacing setting |
+| failure | A failed job: the red banner with Show details and What does this mean? |
+| tsc-result | Form factors for a refinement: the table summary under Results |
+| basins-result | Critical points (molecule drawn thin) and the critical-point table |
+| delocalisation | The basins result switched to its Delocalisation part (matrix and pair table) |
+| nbo-result | NBO result: natural charges and the orbital tables |
+| charges-result | MBIS charges with atomic dipole arrows and atoms coloured by charge |
+| rgbi-result | Roby-Gould bond indices of NH3BH3, atoms and groups |
+| eqc-result | EQC of ethane's C-C bond: the bar and the terms |
+| interaction-result | Interaction energies in the epoxide crystal, with the lattice energy |
+| polarizability-result | Atomic polarisabilities of acetylene, with the molecule's tensor card |
+| profile-result | Laplacian along a bond of the epoxide |
+| fractal-result | Fractal plot of the sucrose residual map |
+| fingerprint-result | Hirshfeld surface (d_norm) and the fingerprint plot |
+| crystal | The epoxide crystal packed, with hydrogen bonds, Display on the crystal controls |
+| ellipsoids | The same crystal as 50 % displacement ellipsoids |
+| measure | Complete molecules with labels and two measured distances |
+| occ | The OCC panel before a run |
+| occ-result | OCC after a quick-look run: convergence plot, energies, orbital levels, What next? |
+| expert | The All options page |
+"""
+import argparse, os, re, shutil, sys, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,6 +56,22 @@ GUIDE = ROOT / "docs" / "user-guide.md"
 IMAGES = ROOT / "docs" / "user-guide"
 PACKAGED = ROOT / "src" / "nosgui" / "help" / "user-guide.md"
 SIZE = (1400, 900)
+JOB_TIMEOUT = 300  # seconds one example job may take
+SHOTS = [r for r in re.findall(r"^\| ([a-z-]+) \| (.+) \|$", __doc__, re.M) if r[0] != "---"]  # the table above
+
+
+def parse_args(argv=None):
+    names = [n for n, _ in SHOTS]
+    a = argparse.ArgumentParser(description="Regenerate the user guide's screenshots (see the table in this file).")
+    a.add_argument("--only", default="", help="comma-separated screenshot names, e.g. occ,crystal (default: all)")
+    a.add_argument("--out", type=Path, default=IMAGES, help=f"folder for the PNGs (default: {IMAGES})")
+    a.add_argument("--text", action="store_true", help="only update the shortcut table, glossary and packaged guide")
+    a.add_argument("--list", action="store_true", help="print the screenshots and what each shows, then stop")
+    args = a.parse_args(argv)
+    args.only = [n.strip() for n in args.only.split(",") if n.strip()] or names
+    if bad := [n for n in args.only if n not in names]:
+        a.error(f"unknown screenshot(s): {', '.join(bad)}; --list names them")
+    return args
 
 
 def write_text(shortcuts):
@@ -27,39 +84,145 @@ def write_text(shortcuts):
     PACKAGED.write_text(md, encoding="utf-8", newline="\n")
 
 
-def main():
-    scratch = Path(tempfile.mkdtemp(prefix="nosgui-guide-"))
-    os.environ["NOSGUI_SETTINGS"] = str(scratch / "settings.ini")
-    os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "0"  # screenshots at exactly SIZE pixels
-    from PySide6 import QtCore, QtGui, QtWidgets
-    app = QtWidgets.QApplication(sys.argv[:1])
-    from nosgui import theme
-    from nosgui.main import Main
-    from nosgui.project import example_root, settings_for
-    theme.apply(app, "light")
-    settings, data = settings_for()
-    m = Main(settings, data)
-    text_only = "--text" in sys.argv
-    write_text(m.scene.shortcuts())
-    if text_only:
-        return 0
-    IMAGES.mkdir(parents=True, exist_ok=True)
-    m.resize(*SIZE)
-    m.show()
+def alive(pid):
+    """True while the process exists (a worker the window started and should have ended)."""
+    if not pid:
+        return False
+    if sys.platform == "win32":
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        k.GetExitCodeProcess(h, ctypes.byref(code))
+        k.CloseHandle(h)
+        return code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
 
-    def shot(name, tour=None, marks=()):
-        app.processEvents()
+
+class Guide:
+    """Brings the window into the state of each screenshot (PREPARE) and takes it (shot). Jobs of the examples run
+    once and are reused by later screenshots."""
+
+    def __init__(self, app, m, out):
+        self.app, self.m, self.out, self.ran, self.pids, self.taken = app, m, Path(out), {}, set(), []
+        m.queue.jobStarted.connect(lambda j: self.pids.add(int(m.queue.runner.proc.processId())))
+
+    # -- waiting
+    def settle(self, secs=0.8):
+        from PySide6 import QtCore
+        end = time.time() + secs
+        while time.time() < end:
+            self.app.processEvents(QtCore.QEventLoop.AllEvents, 50)
+            time.sleep(0.02)
+
+    def wait_for(self, cond, what, secs=60):
+        from PySide6 import QtCore
+        end = time.time() + secs
+        while not cond():
+            if time.time() > end:
+                raise TimeoutError(f"waited {secs} s for {what}")
+            self.app.processEvents(QtCore.QEventLoop.AllEvents, 50)
+            time.sleep(0.02)
+
+    def wait_jobs(self, what, secs=JOB_TIMEOUT):
+        """Until the queue is empty: an event loop that ends on jobFinished of the last job, or on the timeout."""
+        from PySide6 import QtCore
+        q, start = self.m.queue, time.time()
+        if not any(j["status"] in ("queued", "running") for j in q.jobs):
+            return
+        loop, timer = QtCore.QEventLoop(), QtCore.QTimer(singleShot=True)
+        done = lambda *_: not any(j["status"] in ("queued", "running") for j in q.jobs) and loop.quit()
+        q.jobFinished.connect(done)
+        timer.timeout.connect(loop.quit)
+        timer.start(secs * 1000)
+        loop.exec()
+        q.jobFinished.disconnect(done)
+        if timer.isActive():
+            timer.stop()
+        else:
+            raise TimeoutError(f"{what} did not finish within {secs} s")
+        if failed := [j for j in q.jobs if j["status"] == "failed" and (j.get("ended") or 0) >= start]:
+            raise RuntimeError(f"{what} failed: {failed[-1].get('error') or failed[-1]['title']}")
+        self.settle(2)  # cubes and crystals are read in threads
+
+    # -- driving
+    def hide_results(self):
+        m = self.m
+        for j in m.queue.jobs:
+            for o in j["outputs"]:
+                if m.key(o) in m.scene.keys():
+                    m.display(o, False)
+
+    def run_example(self, wid, options=None):
+        """The task with its example (and options) run once; later calls show the panel again."""
+        m = self.m
+        if wid in self.ran:
+            return m.show_workflow(wid)
+        self.hide_results()
+        p = m.show_workflow(wid, example=True)
+        for k, v in (options or {}).items():
+            p.set_option(k, v)
+        self.settle()
+        p.run_btn.click()
+        self.wait_jobs(f"the {wid} example")
+        self.ran[wid] = p
+        return p
+
+    def page(self):
+        from nosgui.tour import _page
+        return _page(self.m)
+
+    def segment(self, text):
+        from nosgui.tour import _segment
+        _segment(self.m, text)
+        self.settle(0.3)
+
+    def tick(self, prefix):
+        """Ticks the box of the Results page whose text starts with prefix (Colour atoms…, Show dipole arrows)."""
+        from PySide6 import QtWidgets
+        if (page := self.page()) is not None:
+            for c in page.findChildren(QtWidgets.QCheckBox):
+                if c.text().startswith(prefix) and c.isEnabled():
+                    c.setChecked(True)
+        self.settle(0.5)
+
+    def reset(self):
+        """Between screenshots: no tour, no help pane, no banner, Task tab, the scene's tools off."""
+        m = self.m
+        self.wait_jobs("jobs of the screenshot before")
+        if m.tours.tour is not None:
+            m.tours.tour.close()
+        m.help_dock.hide()
+        m.banner.hide()
+        m.side.setCurrentIndex(0)
+        m.scene.set_mode("select")
+
+    # -- the picture
+    def scene_image(self):
+        """The 3D view as an array; tests replace it (no OpenGL offscreen)."""
+        return self.m.scene.image(scale=1)
+
+    def shot(self, name, tour=None, marks=()):
+        from PySide6 import QtCore, QtGui
+        from nosgui import theme
+        m = self.m
+        self.app.processEvents()
         img = m.grab().toImage().convertToFormat(QtGui.QImage.Format_RGB32)
         p = QtGui.QPainter(img)
         if m.centre.currentWidget() is m.scene and m.scene.isVisible():
-            a = m.scene.image(scale=1)
+            a = self.scene_image()
             h, w, c = a.shape
             q = QtGui.QImage(a.tobytes(), w, h, c * w, QtGui.QImage.Format_RGB888 if c == 3 else QtGui.QImage.Format_RGBA8888)
             p.drawImage(QtCore.QRect(m.scene.mapTo(m, QtCore.QPoint()), m.scene.size()), q)
         if tour is not None:
-            g = m.geometry()
             p.drawPixmap(0, 0, tour.dim.grab())
-            p.drawPixmap(tour.bubble.pos() - g.topLeft(), tour.bubble.grab())
+            p.drawPixmap(tour.bubble.pos() - m.geometry().topLeft(), tour.bubble.grab())
         accent = QtGui.QColor(theme.tokens()["accent"])
         f = p.font()
         f.setBold(True)
@@ -74,103 +237,220 @@ def main():
             p.drawEllipse(c)
             p.drawText(c, QtCore.Qt.AlignCenter, str(n))
         p.end()
-        img.save(str(IMAGES / f"{name}.png"), "PNG", 0)
+        self.out.mkdir(parents=True, exist_ok=True)
+        img.save(str(self.out / f"{name}.png"), "PNG", 0)
+        self.taken.append(name)
         print("wrote", name, flush=True)
 
-    def wait_for(cond, secs=240):
-        end = time.time() + secs
-        while not cond():
-            if time.time() > end:
-                raise TimeoutError(cond.__doc__ or "waiting")
-            app.processEvents(QtCore.QEventLoop.AllEvents, 50)
-            time.sleep(0.02)
+    def capture(self, names):
+        for name in names:
+            self.reset()
+            tour = PREPARE[name](self)
+            self.settle()
+            self.shot(name, **(tour or {}))
 
-    def settle(secs=0.8):
-        end = time.time() + secs
-        while time.time() < end:
-            app.processEvents(QtCore.QEventLoop.AllEvents, 50)
-            time.sleep(0.02)
 
-    def hide_results():
-        for j in m.queue.jobs:
-            for o in j["outputs"]:
-                if m.key(o) in m.scene.keys():
-                    m.display(o, False)
+# -- one function per screenshot: the window into that state; may return shot() keywords
+def _start(g):
+    g.m.go_home()
+    g.m.settings.setValue("tour/seen", False)
+    g.m.tours.declined = False
+    g.m.tours.offer()
+    g.settle(1.5)
 
-    def run_example(wid):
-        hide_results()
-        n = len(m.queue.jobs)
+
+def _tour(g):
+    t = g.m.tours.start("first")
+    g.settle()
+    return {"tour": t}
+
+
+def _maps_inputs(g):
+    g.m.show_workflow("maps", example=True)
+    g.wait_for(lambda: g.m.scene.structure is not None, "the epoxide in 3D")
+
+
+def _maps_settings(g):
+    from PySide6 import QtWidgets
+    p = g.m.show_workflow("maps", example=True)
+    p.findChild(QtWidgets.QScrollArea).ensureWidgetVisible(p.run_btn, 0, 200)
+
+
+def _presets(g):
+    from PySide6 import QtWidgets
+    p = g.m.show_workflow("maps", example=True)
+    p.apply_preset("Every field at once (0.5 Å grid)")
+    p.findChild(QtWidgets.QScrollArea).ensureWidgetVisible(p.preset_combo, 0, 200)
+
+
+def _maps_result(g):
+    p = g.run_example("maps")
+    if p.outputs:
+        g.m.display(p.outputs[0])
+
+
+def _display(g):
+    _maps_result(g)
+    g.m.side.setCurrentIndex(1)
+
+
+def _window(g):
+    _maps_result(g)
+    m = g.m
+    return {"marks": [m.toolbar, m.project_dock, m.centre, m.task_dock, m.bottom_dock]}
+
+
+def _queue(g):
+    m = g.m
+    g.hide_results()
+    for wid, opts in (("maps", {"res": 0.1}), ("esp_surface", {}), ("fukui", {})):
         p = m.show_workflow(wid, example=True)
-        settle()
+        for k, v in opts.items():
+            p.set_option(k, v)
         p.run_btn.click()
-        wait_for(lambda: len(m.queue.jobs) > n and all(j.get("ended") for j in m.queue.jobs))
-        settle(2)
-        return p
+    m.show_bottom(1)
+    g.settle(1.5)  # the next reset() waits for the three
 
-    def steps():
-        settle(1.5)
-        shot("start")
-        t = m.tours.start("first")
-        settle()
-        shot("tour", tour=t)
-        t.close()
-        p = m.show_workflow("maps", example=True)
-        wait_for(lambda: m.scene.structure is not None)
-        settle(1.5)
-        shot("maps-inputs")
-        p.findChild(QtWidgets.QScrollArea).ensureWidgetVisible(p.run_btn, 0, 200)
-        shot("maps-settings")
-        run_example("maps")
-        shot("maps-result")
-        m.side.setCurrentIndex(1)
-        settle()
-        shot("display")
-        m.side.setCurrentIndex(0)
-        settle()
-        shot("window", marks=[m.toolbar, m.project_dock, m.centre, m.task_dock, m.bottom_dock])
-        m.show_help("maps", "grid-spacing")
-        settle()
-        shot("help")
-        m.help_dock.hide()
-        run_example("tsc_hkl")
-        shot("tsc-result")
-        m.scene.set_style("wireframe")  # the critical points sit inside the balls and sticks otherwise
-        run_example("basins")
-        shot("basins-result")
-        m.scene.set_style("ball-stick")
-        m.go_home()
-        hide_results()
+
+def _help(g):
+    g.m.show_workflow("maps", example=True)
+    g.m.show_help("maps", "grid-spacing")
+
+
+def _failure(g):
+    m = g.m
+    j = {"id": 10 ** 6, "title": "Form factors for a refinement", "status": "failed", "started": time.time() - 3,
+         "ended": time.time(), "outputs": [], "code": 1, "cwd": Path(tempfile.gettempdir()), "argv": [],
+         "error": "0 asym atoms is imposible! something is wrong with reading the CIF!"}
+    m.show_workflow("tsc_hkl", example=True)
+    m._job_finished(j)
+
+
+def _view(wid, segment=None, options=None, boxes=()):
+    def prepare(g):
+        g.run_example(wid, options)
+        g.m.show_bottom(2)
+        if segment:
+            g.segment(segment)
+        for b in boxes:
+            g.tick(b)
+    return prepare
+
+
+def _crystal(g, mode="packing", style="ball-stick"):
+    from nosgui.project import example_root
+    m = g.m
+    g.hide_results()
+    m.go_home()
+    if m.scene.crystal is None:
         m.open_path(example_root("epoxide", m.data_dir) / "epoxide" / "epoxide.cif", remember=False)
-        wait_for(lambda: getattr(m.scene, "crystal", None) is not None)
-        m.scene.set_crystal_view("packing", wait=True)
-        m.scene.set_hbonds(True)
-        m.scene.reset_view()
-        m.side.setCurrentIndex(1)
-        settle(3)
-        shot("crystal")
-        m.side.setCurrentIndex(0)
-        m.show_workflow("occ")
-        settle()
-        shot("occ")
-        m.show_expert()
-        settle()
-        shot("expert")
+        g.wait_for(lambda: m.scene.crystal is not None, "the epoxide crystal")
+    m.scene.set_crystal_view(mode, wait=True)
+    m.scene.set_style(style)
+    m.scene.set_hbonds(mode == "packing")
+    m.scene.reset_view()
+    m.side.setCurrentIndex(1)
+    g.settle(2)
 
+
+def _measure(g):
+    _crystal(g, "molecules")
+    s = g.m.scene
+    s.clear_measurements()
+    s.set_labels(True)
+    for pair in ([0, 1], [0, 2]):
+        s.add_measurement(pair)
+
+
+def _occ(g):
+    g.m.show_workflow("occ")
+
+
+def _occ_result(g):
+    m = g.m
+    occ = m.show_workflow("occ")
+    if occ is None:
+        raise RuntimeError("OCC's data folder was not found (set OCC_DATA_PATH)")
+    if "occ" not in g.ran:
+        folder = m.data_dir / "occ_example"
+        folder.mkdir(parents=True, exist_ok=True)
+        xyz = shutil.copy(ROOT / "src" / "nosgui" / "examples" / "epoxide_pairs" / "epoxide_b.xyz", folder / "epoxide.xyz")
+        occ.set_xyz(xyz)
+        occ.preset_group.button(0).click()  # Quick look
+        g.settle()
+        occ.run_btn.click()
+        g.wait_jobs("the OCC quick look")
+        g.ran["occ"] = occ
+
+
+def _expert(g):
+    g.m.show_expert()
+
+
+PREPARE = {
+    "start": _start, "tour": _tour, "maps-inputs": _maps_inputs, "maps-settings": _maps_settings, "presets": _presets,
+    "maps-result": _maps_result, "display": _display, "window": _window, "queue": _queue, "help": _help,
+    "failure": _failure,
+    "tsc-result": _view("tsc_hkl"),
+    "basins-result": _view("basins", "Critical points"),
+    "delocalisation": _view("basins", "Delocalisation"),
+    "nbo-result": _view("nbo"),
+    "charges-result": _view("charges", boxes=("Colour atoms", "Show dipole arrows")),
+    "rgbi-result": _view("rgbi"),
+    "eqc-result": _view("eqc"),
+    "interaction-result": _view("interaction_energy"),
+    "polarizability-result": _view("polarizability"),
+    "profile-result": _view("properties", options={"what": "bonds"}),
+    "fractal-result": _view("cube_tools"),
+    "fingerprint-result": _view("hirshfeld_surface"),
+    "crystal": _crystal, "ellipsoids": lambda g: _crystal(g, "molecules", "ellipsoids"), "measure": _measure,
+    "occ": _occ, "occ-result": _occ_result, "expert": _expert}
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    if args.list:
+        for n, what in SHOTS:
+            print(f"{n:22} {what}")
+        return 0
+    scratch = Path(tempfile.mkdtemp(prefix="nosgui-guide-"))
+    os.environ["NOSGUI_SETTINGS"] = str(scratch / "settings.ini")  # read by settings_for and the presets
+    os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "0"  # screenshots at exactly SIZE pixels
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
+    from nosgui import theme
+    from nosgui.main import Main
+    from nosgui.project import settings_for
+    theme.apply(app, "light")
+    settings, data = settings_for()
+    m = Main(settings, data)
+    write_text(m.scene.shortcuts())
     code = 0
-    try:
-        steps()
-    except Exception as e:  # report it, close the window and its jobs anyway
-        print("failed:", e, file=sys.stderr)
+    g = Guide(app, m, args.out)
+    if not args.text:
+        if m.dll is None:
+            print("The NoSpherA2 library was not found: result screenshots will fail (set NOSGUI_LIB).", file=sys.stderr)
+        m.resize(*SIZE)
+        m.show()
+        try:
+            g.capture(args.only)
+        except Exception as e:  # report it, close the window and its jobs anyway
+            print(f"failed after {len(g.taken)} of {len(args.only)}:", type(e).__name__, e, file=sys.stderr)
+            code = 1
+    for j in m.queue.jobs:
+        if j["status"] in ("queued", "running"):
+            m.queue.cancel(j["id"])
+    m.close()
+    app.processEvents()
+    left = [pid for pid in g.pids if alive(pid)]
+    if left:
+        print("worker processes still running:", left, file=sys.stderr)
         code = 1
-    finally:
-        for j in m.queue.jobs:
-            if j["status"] in ("queued", "running"):
-                m.queue.cancel(j["id"])
-        m.close()
-        app.processEvents()
-        shutil.rmtree(scratch, ignore_errors=True)
-    total = sum(f.stat().st_size for f in IMAGES.glob("*.png"))
-    print(f"{len(list(IMAGES.glob('*.png')))} images, {total / 1e6:.1f} MB")
+    shutil.rmtree(scratch, ignore_errors=True)
+    if not args.text:
+        pngs = list(Path(args.out).glob("*.png"))
+        print(f"{len(g.taken)} of {len(args.only)} screenshots; {len(pngs)} images in {args.out}, "
+              f"{sum(f.stat().st_size for f in pngs) / 1e6:.1f} MB")
     return code
 
 

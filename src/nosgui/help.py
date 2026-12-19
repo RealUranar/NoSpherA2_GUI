@@ -1,17 +1,44 @@
 """Help for what the user is doing: Markdown pages under help/ (general pages; tasks/<id>.md adds what a workflow
-definition does not say), the page of a task generated from its definition, a glossary shown as a popover on
+definition does not say; views/<name>.md says how to read a result view, page "view-<name>"), the page of a task
+generated from its definition (with its built-in presets), a glossary shown as a popover on
 dotted-underlined terms, failure messages mapped to troubleshooting entries, and the Help pane.
 
 Links inside pages: `help:<page>[#anchor]` opens a page, `task:<workflow id>[?example]` starts a task,
 `term:<slug>` shows a glossary entry. Anchors are the slugs of headings (`slug("Grid spacing")` = "grid-spacing")."""
-import functools, re
+import functools, json, re
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 HELP = Path(__file__).with_name("help")
 DOCS = Path(__file__).resolve().parents[2] / "docs"  # the guide's screenshots, in a development copy
-GENERAL = ["overview", "which-task", "files", "viewer", "results", "occ", "expert", "problems", "glossary", "user-guide"]
-ERRORS = [  # (pattern of NoSpherA2's or the window's failure message, anchor in problems.md)
+CHAPTERS = [  # (heading on the contents page, general pages under it)
+    ("Start here", ["overview", "which-task", "user-guide"]),
+    ("Working with the program", ["files", "presets", "queue", "results", "viewer", "measuring", "crystal", "figures",
+                                  "occ", "expert"]),
+    ("When something goes wrong", ["problems", "glossary"])]
+GENERAL = [p for _, ps in CHAPTERS for p in ps]
+VIEWS = {  # result kind (results.classify, views.view_for) -> page on how to read its table or plot (help/views/)
+    "charges": "view-charges", "nbo": "view-nbo", "basins": "view-basins", "critical_points": "view-critical-points",
+    "fingerprint": "view-fingerprint", "tsc": "view-tsc", "bond_indices": "view-bond-indices", "eqc": "view-eqc",
+    "interaction": "view-interaction", "polarizability": "view-polarizability", "bond_profile": "view-bond-profile",
+    "fractal": "view-fractal", "log": "view-log"}
+VIEW_CLASSES = {  # widget class of a result view -> its page, for F1 in the Results tab
+    "AtomValuesView": "view-charges", "ChargesView": "view-charges", "NboView": "view-nbo", "BasinsView": "view-basins",
+    "CriticalPointsView": "view-critical-points", "FingerprintView": "view-fingerprint", "TscView": "view-tsc",
+    "BondIndicesView": "view-bond-indices", "EqcView": "view-eqc", "InteractionView": "view-interaction",
+    "PairEnergyView": "view-interaction", "PolarizabilityView": "view-polarizability",
+    "BondProfileView": "view-bond-profile", "FractalView": "view-fractal"}
+ERRORS = [  # (pattern of NoSpherA2's or the window's failure message, anchor in problems.md); first match wins
+    (r"being used by another process", "a-file-is-in-use"),
+    (r"No wavefunction specified", "options-in-the-wrong-order"),
+    (r"SCATTERER_IDS", "a-table-cannot-be-relabelled"),
+    (r"did not converge", "the-calculation-did-not-converge"),
+    (r"unhandled error|malformed", "an-input-file-cannot-be-read"),
+    (r"OCC's data folder|holds no .basis. and .methods.", "occ-cannot-find-its-data"),
+    (r"Cartesian basis functions|needs an unrestricted|cannot have multiplicity|needs a closed shell|"
+     r"OCC has no|has no functions for|Solvent models crash", "occ-refuses-the-input"),
+    (r"is not a NoSpherA2 library|library was not found|Run needs the NoSpherA2 library", "the-library-was-not-found"),
+    (r"working folder does not exist|-out needs a file name", "the-working-folder-is-missing"),
     (r"does not exist|Could not open|is not there", "a-file-is-missing"),
     (r"needs more values than were given", "a-setting-has-no-value"),
     (r"Unknown option|did you mean", "the-library-does-not-know-an-option"),
@@ -114,13 +141,17 @@ def page_for(wf):
     opts = wf.get("options", [])
     if opts:
         md += ["", "## Settings", "", "The defaults are sensible; change a setting when the text below says why."]
+        built = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((HELP.parent / "presets" / wf["id"]).glob("*.json"))]
+        if built:
+            md += ["", "Ready-made settings under **Settings:** at the top of step 2 ([presets](help:presets)):", ""]
+            md += [f"- **{p['name']}**: {p.get('note', '').split(' Wiki:')[0]}" for p in built]
         for o in opts:
             md += ["", f"### {o['label']}", ""]
             text = L(o.get("help", ""), seen)
             d = default(o)
             if o["type"] in ("int", "float") and d not in (None, ""):
                 shown = o["min_text"] if o.get("min_text") and d == o.get("min") else f"{d:g} {o.get('unit', '')}".strip()
-                text += f" Default: {shown}."
+                text += f" Default: {shown.rstrip('.')}."
             if o.get("advanced"):
                 text += " *Under Advanced settings.*"
             md.append(text)
@@ -144,15 +175,24 @@ def page_for(wf):
     return "\n".join(md) + "\n"
 
 
+def _view_md(page):
+    return _read(f"views/{page.removeprefix('view-')}")
+
+
 def contents(workflows):
     from nosgui.start import GROUPS
     md = ["# Help", "", "Press **F1** anywhere for help on what you are doing. Underlined terms "
-          "explain themselves when you point at them.", "", "## Start here", ""]
-    md += [f"- [{title(_read(p)) or p}](help:{p})" for p in GENERAL]
+          "explain themselves when you point at them."]
+    link = lambda p, md_: f"- [{title(md_) or p}](help:{p})"
+    for head, ps in CHAPTERS[:2]:
+        md += ["", f"## {head}", ""] + [link(p, _read(p)) for p in ps]
+    md += ["", "## Reading the results", ""] + [link(p, _view_md(p)) for p in dict.fromkeys(VIEWS.values())]
     for g in GROUPS:
         wfs = sorted((w for w in workflows if w["group"] == g), key=lambda w: w["order"])
         if wfs:
-            md += ["", f"## {g}", ""] + [f"- [{w['title']}](help:{w['id']})" for w in wfs]
+            md += ["", f"## Tasks: {g}", ""] + [f"- [{w['title']}](help:{w['id']})" for w in wfs]
+    for head, ps in CHAPTERS[2:]:
+        md += ["", f"## {head}", ""] + [link(p, _read(p)) for p in ps]
     return "\n".join(md) + "\n"
 
 
@@ -160,6 +200,7 @@ def pages(workflows):
     """{page name: Markdown} for every page."""
     out = {"index": contents(workflows)}
     out.update({p: _read(p) for p in GENERAL})
+    out.update({p: _view_md(p) for p in VIEWS.values()})
     out.update({w["id"]: page_for(w) for w in workflows})
     return out
 
@@ -207,6 +248,8 @@ def context(w):
             o = w.opts.get(key)
             return w.wf["id"], option_anchor(o) if o else anchor
         cls = type(w).__name__
+        if cls in VIEW_CLASSES:
+            return VIEW_CLASSES[cls], None
         if cls == "OccPanel":
             return "occ", None
         if cls in ("SceneView", "CubeViewer") or name == "emptyScene":
@@ -350,8 +393,8 @@ class HelpPane(QtWidgets.QWidget):
     def _set(self, md):
         """Markdown into the browser; pictures no wider than the pane (set on the document: an HTML round trip loses
         the code font)."""
-        if not self.text.searchPaths():  # an installed copy without the guide's screenshots
-            md = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", md)
+        # pictures that are not there (an installed copy, or not made yet by tools/make_guide.py) are left out
+        md = re.sub(r"!\[[^\]]*\]\(([^)]*)\)", lambda m: m.group(0) if Path(self._image_path(m.group(1))).is_file() else "", md)
         self.text.setMarkdown(md)
         if "![" in md:
             width = max(160, self.text.viewport().width() - 90)  # room for a list's indent

@@ -1,34 +1,55 @@
 # Results, log and jobs
 
+## Step 4 of a task
+
+When a job ends, step 4 says *Finished* (or why it failed) and lists what it made, the most useful file first:
+
+- **Show** draws a map or surface in 3D, or opens a table or plot under **Results**.
+- **Adjust the look** (maps and surfaces) shows it and opens its isovalue, colours and slice in the **Display** tab.
+- **Other files (n)** unfolds logs and helper files.
+- *Expected but not made* names files the task should have written; the log says why.
+- **What next?** opens a follow-up task with this run's files (and only those) filled in.
+
+Steps 1 and 2 fold into one line each (the files, and *Default settings* or what you changed). Click a line to see
+the step again.
+
 ## The Project tree (left)
 
-The Project tree lists the structure on screen, the files the current task uses, and one entry per job with the
-files it made. It appears with the first job.
+The structure on screen, the files the current task uses, and one entry per job with the files it made.
 
-- **Tick** a map or surface to draw it in the 3D view, untick to hide it.
-- **Click** a drawn result to adjust it under **Display** (isovalue, colours, slice).
-- **Double-click** a table, an NBO result, a fingerprint or a form-factor table to open it in the **Results** tab.
-- **Right-click** for *Show in folder*, *Open log*, *Rerun with these settings* and *Copy command*.
+- **Tick** a map or surface to draw it, untick to hide it. **Click** a drawn one to adjust it under **Display**.
+- **Double-click** a table, charges, basins, NBO, fingerprint or form-factor result to open it under **Results**.
+- **Right-click a job**: *Show in folder*, *Open log*, *Run again with these settings…*, *Copy command*.
+- **Right-click a file**: *Show in folder*, *Remove from view*, *Open table or text*.
 
-After a run the most useful result is shown at once: the density (coloured by the ESP when both were made), or the
-first map, surface or table.
+## Results belong to their structure
+
+A result is drawn over the structure it was computed for. Open another structure and the results of the first
+leave the 3D view (the status bar says which); they come back when you open their structure again, or tick them.
+A map made for a different molecule than the one shown gets a warning instead of being drawn over it.
 
 ## The bottom panel
 
-- **Log**: what NoSpherA2 writes while it runs, with a progress bar and the elapsed time. **Cancel** stops the job.
-  NoSpherA2 also writes this into `NoSpherA2.log` in the working folder.
-- **Jobs**: every job of this session, queued ones too. Jobs run one after another. Select one to cancel, remove or
-  rerun it. The toolbar button at the top right shows how many are running.
-- **Results**: tables and plots: charges, basins, NBO, form-factor tables, fingerprint plots. Clicking a row often
-  highlights its atoms in 3D.
+- **Log**: what NoSpherA2 writes while it runs, with a progress bar, the elapsed time and **Cancel**. The same text
+  is in `NoSpherA2.log` in the working folder.
+- **Jobs**: every job of this session; see [the job queue](help:queue).
+- **Results**: one list of opened tables and plots on the left, the chosen one on the right. A result with several
+  parts (QTAIM atoms, delocalisation, ELI-D basins; or NBO orbitals, donor-acceptor, resonance) has **buttons**
+  above it to switch between them. **×** closes it. Opening the same file again replaces its old entry.
+
+In every table: click a column title to sort, type in the filter box to find rows, select rows to light up their
+atoms in 3D, right-click for *Copy selection*, *Copy whole table* and *Export CSV…*. F1 on a table explains how to
+read it:
+
+- [Charges and atomic multipoles](help:view-charges), [QTAIM and ELI-D basins](help:view-basins),
+  [critical points](help:view-critical-points), [natural bond orbitals](help:view-nbo)
+- [Bond indices](help:view-bond-indices), [EQC bond energy](help:view-eqc),
+  [interaction energies](help:view-interaction), [polarisabilities](help:view-polarizability)
+- [Laplacian along bonds](help:view-bond-profile), [fingerprint plot](help:view-fingerprint),
+  [form-factor table](help:view-tsc), [fractal plot](help:view-fractal), [tables read from a log](help:view-log)
 
 ## Where the files are
 
 Every task writes into its working folder: the folder of its first input file, unless you chose another one under
-**Advanced settings › Working folder**. The example data are copied into your user folder before they run, so the
-originals stay untouched; right-click the job and use *Show in folder* to find them.
-
-## Step 4 of a task
-
-When a job ends, step 4 of the task lists what it made with a **Show** button each, and **What next?** suggests
-follow-up tasks that take these files over.
+**Advanced settings › Working folder**. Example data are copied into your user folder before they run, so the
+originals stay untouched; right-click the job › *Show in folder* finds them.

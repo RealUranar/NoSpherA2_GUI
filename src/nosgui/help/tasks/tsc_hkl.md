@@ -1,14 +1,22 @@
+## In short
+
+The standard first step of a Hirshfeld atom refinement: wavefunction + CIF + `.hkl` in, a form-factor table for
+Olex2 out. Try the example first: it takes seconds.
+
 ## Where the files come from
 
 The three files must describe the same structure: the wavefunction computed for the molecule at the positions of
 the CIF, and the `.hkl` your refinement reads. In a HAR they change together: after each refinement cycle that
-moved the atoms, a new wavefunction is computed at the new positions.
+moved the atoms, a new wavefunction is computed at the new positions. No wavefunction yet? [OCC](help:occ) computes
+one from the CIF's molecule.
 
 ## Using the results
 
-The table (`experimental.tscb`, or `.tsc` as text) is written next to the CIF. Point `olex2.refine` at it, or
-select it in the NoSpherA2 tab of Olex2, and refine as usual. *Form-factor table tools* converts between `.tscb`
-and `.tsc` and writes a copy keyed by atom labels.
+The table (`experimental.tscb`, or `.tsc` as text) is written next to the CIF and summarised under **Results**
+([how to read it](help:view-tsc)): check that its atom count is that of your asymmetric unit. Point
+`olex2.refine` at it, or select it in the NoSpherA2 tab of Olex2, and refine as usual. A second run keeps the
+earlier table as `experimental_1.tscb`. *Form-factor table tools* converts between `.tscb` and `.tsc` and writes
+a copy keyed by atom names.
 
 ## Common problems
 
@@ -17,3 +25,5 @@ and `.tsc` and writes a copy keyed by atom labels.
 - **Heavy atoms computed with ECPs** (def2 basis sets beyond Kr in ORCA): choose the matching **Core potentials**
   setting, or the cores are missing from the form factors.
 - **Charge and multiplicity** must be those of the calculation; for a closed-shell neutral molecule leave them.
+- **It is slow**: *Quick check (accuracy 1)* shows in a minute that the files fit together; use Normal for the
+  refinement itself.

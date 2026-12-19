@@ -4,12 +4,16 @@
 A tour is data, `TOURS[id] = {"title", "steps": [step, ...]}`. A step:
     anchor   what to spotlight: a name for `anchor(main, name)` (Main.tour_anchor); none: the bubble sits in the middle
     title, text   the bubble; **bold** is allowed
-    before   action run when the step starts (ACTIONS, or "open:<task id>")
-    wait     event that moves on to the next step (Tours.fire): "task:<id>", "input:<key>", "structure",
-             "job_started", "job_done", "iso", "tab:display", "mode:distance", "selected", "style"
-    do       action for Next when the event has not happened (it usually makes the event happen)
+    before   action run when the step starts (ACTIONS, "open:<task id>", "show:<crystal view>", "style:<style>",
+             "segment:<button text>")
+    wait     what moves on to the next step: an event (Tours.fire: "task:<id>", "input:<key>", "structure",
+             "job_started", "job_done", "iso", "tab:display", "mode:distance", "selected", "style") or a condition
+             of CONDITIONS, polled, which moves on once its value is true and differs from the step's start
+    do       action for Next when the wait has not happened (it usually makes it happen)
     must     True: Next stays disabled while waiting (for Run: the user presses it)
     running, failed, nolib   texts that replace `text` while the job runs, after it failed, without a library
+A waiting step never traps the user: "Skip this step" moves on without its action, and after WAIT_HINT seconds the
+bubble says so; a failed job ends the wait for it with an explanation.
 The overlay and the bubble are frameless tool windows above the main window: the dimming lets every click through,
 so the spotlighted control (and everything else) stays usable. Esc in the bubble ends the tour; F6 moves the keyboard
 between the bubble and the window."""
@@ -18,6 +22,19 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui import theme
 from nosgui.project import example_root
+
+WAIT_HINT = 45  # seconds a step may wait before the bubble points at "Skip this step"
+JOB_STEPS = [  # Run and wait for the job; shared by the tours that run a task
+    {"anchor": "panel:runButton", "wait": "job_started", "must": True, "title": "Press Run",
+     "text": "Click **Run**. The tour waits while NoSpherA2 computes; with the example this takes seconds.",
+     "nolib": "Run needs the NoSpherA2 library, which was not found (File › Locate NoSpherA2 library…). "
+              "Press Next to see the rest of the tour without a result."},
+    {"anchor": "dock:bottom_dock", "wait": "job_done", "must": True, "title": "Running",
+     "text": "The job has finished.",
+     "running": "The **Log** shows NoSpherA2's output and a progress bar; in the task, Run has turned into **Cancel**. "
+                "The tour goes on when the job ends.",
+     "failed": "The job failed: the red message above the 3D view says why, and **What does this mean?** opens "
+               "its help. Press Next to go on without the result."}]
 
 TOURS = {
     "first": {"title": "Your first task: maps of the density", "steps": [
@@ -38,33 +55,26 @@ TOURS = {
         {"anchor": "option:res", "title": "Setting 2: grid spacing",
          "text": "The distance between grid points. The example uses **0.5 Å** for a result in seconds; 0.1 Å gives "
                  "smooth pictures for a paper, with files 125 times larger."},
-        {"anchor": "panel:runButton", "wait": "job_started", "must": True, "title": "Press Run",
-         "text": "Click **Run**. The tour waits while NoSpherA2 computes; with the example this takes seconds.",
-         "nolib": "Run needs the NoSpherA2 library, which was not found (File › Locate NoSpherA2 library…). "
-                  "Press Next to see the rest of the tour without a result."},
-        {"anchor": "dock:bottom_dock", "wait": "job_done", "must": True, "title": "Running",
-         "text": "The job has finished.",
-         "running": "The **Log** shows NoSpherA2's output and a progress bar. The tour goes on when the job ends.",
-         "failed": "The job failed: the red message above the 3D view says why, and **What does this mean?** opens "
-                   "its help. Press Next to go on."},
+        *JOB_STEPS,
         {"anchor": "scene", "title": "The result",
          "text": "The density is drawn as a surface around the atoms. Everything denser than the **isovalue** lies "
                  "inside it."},
         {"anchor": "isovalue", "before": "tab:display", "wait": "iso", "title": "Change the isovalue",
-         "text": "Under **Display**, drag the isovalue slider or type **0.1** and press Enter: the surface shrinks "
-                 "towards the atoms. Smaller values give larger surfaces."},
+         "text": "**Display** shows the selected result on top. Drag the isovalue slider or type **0.1** and press "
+                 "Enter: the surface shrinks towards the atoms. Smaller values give larger surfaces."},
         {"anchor": "dock:project_dock", "before": "project", "title": "Your results",
          "text": "Every job gets an entry with the files it made. **Tick** a map to draw it, **click** it to adjust "
-                 "it under Display, **double-click** a table to open it, **right-click** for its folder."},
+                 "it under Display, **double-click** a table to open it, **right-click** to run it again."},
         {"anchor": "dock:bottom_dock", "before": "bottom", "title": "Log, jobs and tables",
-         "text": "**Log**: what NoSpherA2 writes. **Jobs**: every run, to cancel or rerun. **Results**: tables and "
-                 "plots such as charges or fingerprint plots."},
+         "text": "**Log**: what NoSpherA2 writes. **Jobs**: every run, to cancel or run again. **Results**: one list "
+                 "of tables and plots such as charges or fingerprint plots."},
         {"anchor": "panel:resultBox", "before": "tab:task", "title": "What next?",
-         "text": "Step 4 lists the files and suggests follow-up tasks that take them over, e.g. critical points and "
-                 "basins from this wavefunction. **‹ Home** goes back to all tasks."},
+         "text": "Step 4 lists the files: **Show** draws one, **Adjust the look** opens its colours. Steps 1 and 2 "
+                 "are folded into one line each (click to open). **What next?** starts a follow-up task with these "
+                 "files, e.g. critical points and basins. **‹ Home** goes back to all tasks."},
         {"anchor": "dock:help_dock", "before": "help", "title": "Help is always here",
-         "text": "Press **F1** for help on whatever you are doing. The Help menu has the user guide and two more tours: "
-                 "the 3D viewer, and computing a wavefunction with OCC."},
+         "text": "Press **F1** for help on whatever you are doing. **Help › Tours** has four more: the 3D viewer, a "
+                 "crystal, reading results, and computing a wavefunction with OCC."},
     ]},
     "viewer": {"title": "The 3D viewer", "steps": [
         {"anchor": "scene", "before": "crystal", "title": "Move the view",
@@ -77,14 +87,63 @@ TOURS = {
          "text": "Press **M** or this button, then click two atoms. Shift+M measures angles, Ctrl+Shift+M dihedrals; "
                  "Esc ends the tool."},
         {"anchor": "molecule", "before": "tab:display", "wait": "style", "title": "Styles",
-         "text": "Ball and stick, sticks, space filling, wireframe or displacement ellipsoids (keys **1** to **5**), "
-                 "atom and bond size, labels and colours. Your measurements are listed here too."},
+         "text": "Under **Display**, below the selected result, **Molecule and crystal**: ball and stick, sticks, "
+                 "space filling, wireframe or displacement ellipsoids (keys **1** to **5**), sizes, labels, colours "
+                 "and your measurements."},
         {"anchor": "crystal", "before": "tab:display", "title": "Crystal packing",
          "text": "For a CIF: the asymmetric unit, whole molecules, the unit cell, a packing of cells or a cluster, "
                  "with hydrogen bonds and short contacts. The **3D view** menu has the same under Crystal."},
         {"anchor": "tool:save_image", "title": "Save a picture",
          "text": "**Ctrl+Shift+S** saves the view as a PNG at twice its size; Ctrl+Shift+C copies it. "
                  "3D view › Export 3D scene writes glTF, OBJ, VRML or POV-Ray."},
+    ]},
+    "crystal": {"title": "Looking at a crystal", "steps": [
+        {"anchor": "scene", "before": "crystal", "title": "A crystal from its CIF",
+         "text": "This is the bundled example CIF, an epoxide, opened with **File › Open**. A CIF opens as "
+                 "**complete molecules** in the frame of the unit cell: no task and no library needed."},
+        {"anchor": "crystal", "before": "tab:display", "title": "The crystal controls",
+         "text": "**Display › Molecule and crystal › Crystal**: the space group, what to show, disorder parts, "
+                 "ellipsoids and contacts. The **3D view › Crystal** menu has the same."},
+        {"anchor": "crystal", "before": "tab:display", "wait": "show:packing", "do": "show:packing",
+         "title": "Pack the cells", "text": "Set **Show** to **Packing**. **Cells** sets how many along a, b and c; "
+                                           "press **A**, **B** or **C** in the view to look along an axis."},
+        {"anchor": "molecule", "before": "tab:display", "wait": "style:ellipsoids", "do": "style:ellipsoids",
+         "title": "Displacement ellipsoids",
+         "text": "Set **Style** to **Displacement ellipsoids** (key **5**). **Ellipsoids** under Crystal sets the "
+                 "probability: 50 % is the usual choice for a paper."},
+        {"anchor": "crystal", "before": "tab:display", "wait": "hbonds", "do": "hbonds", "title": "Hydrogen bonds",
+         "text": "Tick **hydrogen bonds** (dashed blue) and, if you like, **short contacts** (dashed red). "
+                 "3D view › Crystal › **Table of contacts** lists them with distances and angles."},
+        {"anchor": "tool:distance", "wait": "measured", "do": "measure", "title": "Measure a distance",
+         "text": "Press **M** (or this button) and click two atoms, also symmetry copies. The distance appears in "
+                 "the view and in Display's list of measurements; **Esc** ends the tool."},
+        {"anchor": "tool:save_image", "title": "Save an image",
+         "text": "**Ctrl+Shift+S** saves the view as a PNG at twice its size. **3D view › Look** adds axes and a "
+                 "scale bar. F1 › *Making figures* has more."},
+    ]},
+    "results": {"title": "Reading results", "steps": [
+        {"anchor": "card:basins", "before": "home", "wait": "task:basins", "do": "open:basins",
+         "title": "A bonding analysis",
+         "text": "Click **Critical points and basins (QTAIM, ELI-D)**. Its tables are typical of every analysis task."},
+        {"anchor": "panel:exampleButton", "wait": "input:wfn", "do": "example", "title": "Fill in the example",
+         "text": "Click **Try with example data**: the epoxide again."},
+        *JOB_STEPS,
+        {"anchor": "scene", "title": "Critical points",
+         "text": "The critical points of the density are drawn as small spheres; while they are shown the molecule "
+                 "turns into thin sticks so none hides inside an atom."},
+        {"anchor": "results", "before": "bottom:results", "title": "One list of results",
+         "text": "**Results** lists every table and plot you opened. The buttons above a table switch between its "
+                 "parts, here critical points, QTAIM atoms, delocalisation and ELI-D basins."},
+        {"anchor": "results:view", "before": "segment:QTAIM atoms", "wait": "halo", "do": "select-row",
+         "title": "Rows and atoms", "text": "Click a row of **QTAIM atoms**: its atom lights up in 3D. Ctrl+click "
+                                            "selects more; a click on a column title sorts."},
+        {"anchor": "results:colour", "before": "segment:QTAIM atoms", "wait": "coloured", "do": "colour",
+         "title": "Colour atoms by charge",
+         "text": "Tick **Colour atoms by QTAIM charge**: negative atoms turn red, positive ones blue, with a colour "
+                 "bar in the view."},
+        {"anchor": "results:view", "title": "Take the numbers along",
+         "text": "Right-click the table: **Copy selection**, **Copy whole table**, **Export CSV…** for a "
+                 "spreadsheet. **F1** on a table explains how to read it."},
     ]},
     "occ": {"title": "Running a calculation with OCC", "steps": [
         {"anchor": "card:occ", "before": "home", "wait": "task:occ", "do": "open:occ", "title": "Compute a wavefunction",
@@ -95,12 +154,13 @@ TOURS = {
                  "charge and multiplicity below it and check the electron count."},
         {"anchor": "occ:card", "title": "2 The method",
          "text": "**Quick look** checks the setup in seconds. **Standard DFT for HAR** (r²SCAN/def2-TZVP) is the "
-                 "usual choice for a refinement."},
+                 "usual choice for a refinement. The line under the methods says how many basis functions that is "
+                 "and roughly how long it takes."},
         {"anchor": "occ:followMaps", "title": "Afterwards",
-         "text": "Tick what should run on the new wavefunction right away: maps, form factors for a refinement, "
-                 "or the bonding analysis."},
+         "text": "Tick what should run on the new wavefunction: maps, form factors for a refinement, or the bonding "
+                 "analysis. They start only if OCC succeeded."},
         {"anchor": "occ:runButton", "title": "3 Run",
-         "text": "**Run** starts OCC; the panel shows the SCF converging. HF and DFT write **<name>.owf.fchk** next "
+         "text": "**Run** starts OCC; the panel plots the SCF converging. HF and DFT write **<name>.owf.fchk** next "
                  "to the .xyz, ready for every other task."},
     ]},
 }
@@ -120,15 +180,64 @@ def _crystal(m):
         m.open_path(example_root("epoxide", m.data_dir) / "epoxide" / "epoxide.cif", remember=False)
 
 
+def _page(m):
+    """The page of the Results tab shown, or None."""
+    return m.results.stack.currentWidget() if m.results_stack.currentIndex() == 1 else None
+
+
+def _segment(m, text):
+    if (page := _page(m)) is not None:
+        b = next((b for b in page.findChildren(QtWidgets.QToolButton, "segment") if b.text().endswith(text)), None)
+        if b is not None and not b.isChecked():
+            b.click()
+
+
+def _table(m):
+    page = _page(m)
+    return next((t for t in page.findChildren(QtWidgets.QTableView, "dataTable") if t.isVisibleTo(page)), None) if page else None
+
+
+def _colour_box(m):
+    page = _page(m)
+    return next((c for c in page.findChildren(QtWidgets.QCheckBox) if c.text().startswith("Colour atoms")
+                 and c.isVisibleTo(page)), None) if page else None
+
+
+def _select_row(m):
+    if (t := _table(m)) is not None and t.model().rowCount():
+        t.selectRow(0)
+
+
+def _measure(m):
+    if m.scene.structure is not None and len(m.scene.structure.z) > 1:
+        m.scene.add_measurement([0, 1])
+
+
 ACTIONS = {"home": lambda m: m.go_home(), "example": _example, "crystal": _crystal,
            "tab:task": lambda m: m.side.setCurrentIndex(0), "tab:display": lambda m: m.side.setCurrentIndex(1),
-           "bottom": lambda m: m.show_bottom(0), "project": lambda m: m.project_dock.show(),
-           "help": lambda m: m.show_help("overview")}
+           "bottom": lambda m: m.show_bottom(0), "bottom:results": lambda m: m.show_bottom(2),
+           "project": lambda m: m.project_dock.show(), "help": lambda m: m.show_help("overview"),
+           "hbonds": lambda m: m.scene.set_hbonds(True), "measure": _measure, "select-row": _select_row,
+           "colour": lambda m: (c := _colour_box(m)) is not None and c.setChecked(True)}
+CONDITIONS = {  # polled waits: the value at the start of the step is remembered, a new true value moves on
+    "show:packing": lambda m: m.scene.crystal is not None and m.scene.show_mode == "packing",
+    "style:ellipsoids": lambda m: m.scene.style == "ellipsoids",
+    "hbonds": lambda m: m.scene.hbonds_on,
+    "measured": lambda m: len(m.scene.meas),
+    "halo": lambda m: tuple(m.scene.halo),
+    "coloured": lambda m: m.scene.atom_values is not None}
 
 
 def run_action(m, name):
-    if name and name.startswith("open:"):
-        _open(m, name[5:])
+    kind, _, arg = (name or "").partition(":")
+    if kind == "open":
+        _open(m, arg)
+    elif kind == "show":
+        m.scene.crystal is not None and m.scene.set_crystal_view(arg)
+    elif kind == "style":
+        m.scene.set_style(arg)
+    elif kind == "segment":
+        _segment(m, arg)
     elif name:
         ACTIONS[name](m)
 
@@ -160,6 +269,12 @@ def anchor(m, name):
         for w in ws:
             r |= QtCore.QRect(w.mapTo(m, QtCore.QPoint()), w.size())
         return r
+    if name == "results":
+        return m.results.list if _page(m) is not None else None
+    if name == "results:view":
+        return _page(m)
+    if name == "results:colour":
+        return _colour_box(m)
     if name == "molecule":
         return m.scene.mol_controls
     if name == "crystal":
@@ -237,15 +352,20 @@ class Bubble(QtWidgets.QWidget):
         self.text = QtWidgets.QLabel(objectName="tourText", wordWrap=True, textFormat=QtCore.Qt.RichText)
         self.hint = QtWidgets.QLabel("Esc ends the tour. F6 moves the keyboard between this box and the window.",
                                      objectName="tourCount", wordWrap=True)
+        self.waiting = QtWidgets.QLabel(objectName="tourCount", wordWrap=True, visible=False)
         self.skip = QtWidgets.QPushButton("&Skip tour", objectName="tourSkip", flat=True)
+        self.skip_step = QtWidgets.QPushButton("Skip this ste&p", objectName="tourSkip", flat=True)
+        self.skip_step.setToolTip("Go on without doing this step")
         self.back = QtWidgets.QPushButton("&Back")
         self.next = QtWidgets.QPushButton("&Next", default=True)
         self.next.setProperty("primary", True)
         self.skip.clicked.connect(lambda: tour.close(False))
+        self.skip_step.clicked.connect(tour.skip_step)
         self.back.clicked.connect(tour.back)
         self.next.clicked.connect(tour.next)
         row = QtWidgets.QHBoxLayout()
         row.addWidget(self.skip)
+        row.addWidget(self.skip_step)
         row.addStretch()
         row.addWidget(self.back)
         row.addWidget(self.next)
@@ -256,7 +376,7 @@ class Bubble(QtWidgets.QWidget):
         lay = QtWidgets.QVBoxLayout(box)
         lay.setContentsMargins(16, 12, 16, 12)
         lay.setSpacing(6)
-        for w in (self.count, self.title, self.text, self.hint):
+        for w in (self.count, self.title, self.text, self.waiting, self.hint):
             lay.addWidget(w)
         lay.addSpacing(4)
         lay.addLayout(row)
@@ -290,8 +410,9 @@ class Tour(QtCore.QObject):
         self.m, self.id, self.steps = m, tid, TOURS[tid]["steps"]
         self.i, self.state, self.active = -1, "", False
         self.dim, self.bubble = Dim(m), Bubble(self)
-        self.timer = QtCore.QTimer(self, interval=150, timeout=self.place)
-        self._last = None
+        self.timer = QtCore.QTimer(self, interval=150, timeout=self._tick)
+        self.clock = QtCore.QElapsedTimer()  # how long the step has waited
+        self._last, self._start_value = None, None
 
     def start(self):
         self.active = True
@@ -310,8 +431,43 @@ class Tour(QtCore.QObject):
         run_action(self.m, s.get("before"))
         if s.get("anchor"):
             reveal(anchor(self.m, s["anchor"]))
+        self.clock.start()
+        self._start_value = self._condition()
         self.update_bubble()
         self.place()
+
+    def _condition(self):
+        """The value of the step's polled wait (CONDITIONS), or None for an event or no wait."""
+        cond = CONDITIONS.get(self.step().get("wait"))
+        try:
+            return cond(self.m) if cond else None
+        except (AttributeError, TypeError):  # the thing it looks at is not there yet
+            return None
+
+    def _tick(self):
+        """Polled waits, the hint on a long wait, and the spotlight following the window."""
+        if not self.active:
+            return
+        v = self._condition()
+        if v and v != self._start_value:
+            return self.go(self.i + 1)
+        b, long = self.bubble, self.waiting_long()
+        text = ("The job is still running. “Skip this step” goes on; its result appears when it ends."
+                if self.m.queue.current else "Still waiting? “Skip this step” goes on without it.") if long else ""
+        if text != b.waiting.text():
+            b.waiting.setText(text)
+            b.waiting.setVisible(long)
+            b.adjustSize()
+        self.place()
+
+    def waiting_long(self):
+        s = self.step()
+        return bool(s.get("wait")) and self.state != "failed" and self.clock.isValid() and self.clock.elapsed() > WAIT_HINT * 1000
+
+    def skip_step(self):
+        """Moves on without the step's action: nothing a tour waits for can trap the user."""
+        if self.active:
+            self.go(self.i + 1)
 
     def update_bubble(self):
         s, b = self.step(), self.bubble
@@ -323,6 +479,9 @@ class Tour(QtCore.QObject):
         b.title.setText(s["title"])
         b.text.setText(_rich(text))
         b.hint.setVisible(self.i == 0)
+        b.skip_step.setVisible(bool(s.get("wait")) and self.i < len(self.steps) - 1)
+        b.waiting.setText("")
+        b.waiting.setVisible(False)  # _tick shows it once the step has waited long
         b.back.setEnabled(self.i > 0)
         b.next.setText("&Finish" if self.i == len(self.steps) - 1 else "&Next")
         b.next.setEnabled(self.can_next())
