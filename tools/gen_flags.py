@@ -5,7 +5,7 @@ usage: uv run python tools/gen_flags.py   (repo from NOS_REPO, default below)
 import json, os, re
 from pathlib import Path
 
-REPO = Path(os.environ.get("NOS_REPO", r"C:\Users\Lukas\source\repos\NoSpherA2_TEST"))
+REPO = Path(os.environ.get("NOS_REPO", Path(__file__).resolve().parents[1] / ".nosphera2"))
 OUT = Path(__file__).resolve().parents[1] / "src" / "nosgui" / "flags.json"
 
 NBO_PARENTS = {"-nbo", "-nbo_native", "-nbo_parse", "-convert_to_47"}

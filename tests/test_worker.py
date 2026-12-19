@@ -2,7 +2,7 @@ import json, os, shutil, subprocess, sys
 from pathlib import Path
 import pytest
 
-REPO = Path(os.environ.get("NOS_REPO", r"C:\Users\Lukas\source\repos\NoSpherA2_TEST"))
+REPO = Path(os.environ.get("NOS_REPO", Path(__file__).resolve().parents[1] / ".nosphera2"))
 DLL = Path(os.environ.get("NOS_DLL", REPO.parent / ".nos-bin" / ("win/NoSpherA2.dll" if os.name == "nt" else "linux/libNoSpherA2.so")))
 
 

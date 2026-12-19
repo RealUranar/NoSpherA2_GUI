@@ -7,7 +7,7 @@ import pytest
 
 from nosgui.cube import ANGSTROM, read_cube, to_grid
 
-REPO = Path(os.environ.get("NOS_REPO", r"C:\Users\Lukas\source\repos\NoSpherA2_TEST"))
+REPO = Path(os.environ.get("NOS_REPO", Path(__file__).resolve().parents[1] / ".nosphera2"))
 T = REPO / "tests"
 RHO = T / "epoxide_gbw/epoxide_rho.cube"
 MO = T / "epoxide_gbw/epoxide_MO_5.cube"
