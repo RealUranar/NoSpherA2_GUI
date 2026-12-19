@@ -47,6 +47,7 @@ CP_LEGEND = "#20242c"  # the legend's chip in both themes: the colours (text too
 CP_NAMES = {"nuclear": "nuclear (3,−3)", "bond": "bond (3,−1)", "ring": "ring (3,+1)", "cage": "cage (3,+3)"}
 CP_THIN = 0.06 * ANGSTROM  # bond radius while critical points are shown; atoms twice that, translucent
 CP_SIZE = 2.6  # critical-point sphere radius in bond radii: clearly bigger than a bond, smaller than an atom
+ARROW, ARROW_COLOUR = 1.2 * ANGSTROM, "#ff8c00"  # longest vector arrow: about a bond, so it is seen beside the atoms
 CP_SURFACE = 0.3  # surface opacity while critical points are shown: the points inside a density stay visible
 SURF = dict(smooth_shading=True, ambient=0.3, diffuse=0.75, specular=0.25, specular_power=30)
 DIVERGING = "RdBu"  # red negative, blue positive: the ESP convention
@@ -465,13 +466,31 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         lo, hi = p.min(0) - 0.5, p.max(0) + 0.5
         return tuple(np.ravel([lo, hi], order="F"))
 
-    def add_surface(self, key, obj_path, values=None, title="", mesh=None):
-        """An .obj mesh (`mesh`: the file already read with scene_io.read_obj, e.g. in a worker thread)."""
+    def add_surface(self, key, obj_path, values=None, title="", mesh=None, cmap=None, clim=None):
+        """An .obj mesh (`mesh`: the file already read with scene_io.read_obj, e.g. in a worker thread). Per-face values
+        are coloured with `cmap` over `clim` (default: the diverging map, symmetric about 0)."""
         m = read_obj(obj_path) if mesh is None else mesh.copy()  # NoSpherA2 writes .obj in bohr: no scaling
         if values is not None:
             m.cell_data["values"] = np.asarray(values, float)[: m.n_cells]
         self._new(key, kind="surface", path=str(obj_path), mesh=m, title=title or _prop(obj_path),
-                  has_values=values is not None)
+                  has_values=values is not None, cmap=cmap, clim=clim and tuple(clim))
+
+    def add_vectors(self, key, xyz_bohr, vectors, title=""):
+        """Arrows (e.g. atomic dipoles) from xyz (bohr; None: the shown structure's atoms in file order, every copy of
+        a crystal's atom takes its vector), scaled so the longest is ARROW bohr; the legend gives the scale."""
+        v = np.asarray(vectors, float).reshape(-1, 3)
+        if xyz_bohr is None:
+            s, n = self.structure, len(v)
+            if s is not None and self.origin is not None and len(self.crystal.labels) == n:
+                xyz, v = np.asarray(s.xyz, float), v[self.origin.atom]
+            elif s is not None and len(s.z) == n:
+                xyz = np.asarray(s.xyz, float)
+            else:
+                return self.notice.emit("warning", f"These {n} arrows belong to another structure: they are not drawn.")
+        else:
+            xyz = np.asarray(xyz_bohr, float).reshape(-1, 3)
+        big = float(np.linalg.norm(v, axis=1).max()) if len(v) else 0.0
+        self._new(key, fit=False, kind="vectors", xyz=xyz, vec=v, title=title, scale=ARROW / big if big else 1.0, opacity=1.0)
 
     def add_points(self, key, xyz_bohr, kinds, labels=None, nuclear=False, path=None):
         """Critical points (from the log at `path`); nuclear ones (on the atoms) only when asked for."""
@@ -493,12 +512,16 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                 if x["kind"] == "points" and x["visible"]:
                     self._draw(k)
         if self.sel == key:
-            self.select(next(iter(self.objs), ""))
+            self.select(next((k for k, x in reversed(self.objs.items()) if x["visible"]), ""))
         self.pl.render()
 
     def set_visible(self, key, on):
         self.objs[key]["visible"] = bool(on)
         self._draw(key)
+        if not on and self.sel == key:  # the Display tab never adjusts something hidden
+            self.select(next((k for k, o in reversed(self.objs.items()) if o["visible"]), ""))
+        elif on:
+            self.select(key)
         self.pl.render()
 
     def select(self, key):
@@ -542,11 +565,14 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             pass
         elif o["kind"] == "cube":
             self._draw_cube(key, o)
+        elif o["kind"] == "vectors":
+            self._draw_vectors(key, o)
         elif o["kind"] == "surface":
             m = o["mesh"]
             if o["has_values"]:
-                a = self._mesh(key, "surf", m, scalars="values", cmap=DIVERGING, clim=_symmetric(m["values"]),
-                               show_scalar_bar=False, opacity=self._opacity(o), **SURF)
+                a = self._mesh(key, "surf", m, scalars="values", cmap=o.get("cmap") or DIVERGING,
+                               clim=o.get("clim") or _symmetric(m["values"]), show_scalar_bar=False,
+                               opacity=self._opacity(o), **SURF)
                 self._bar(f"{key}:surf", a, o["title"])
             elif "rgb" in m.point_data:
                 self._mesh(key, "surf", m, scalars="rgb", rgb=True, opacity=self._opacity(o), **SURF)
@@ -556,6 +582,18 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             self._draw_points(key, o)
         if o["kind"] == "points":
             self._cp_follow()
+
+    def _draw_vectors(self, key, o):
+        p = pv.PolyData(o["xyz"])
+        p["vec"] = o["vec"] * o["scale"]
+        arrow = pv.Arrow(tip_length=0.3, tip_radius=0.12, shaft_radius=0.045)
+        self._mesh(key, "arrows", p.glyph(orient="vec", scale="vec", factor=1.0, geom=arrow), color=ARROW_COLOUR,
+                   opacity=o["opacity"], pickable=False, **SURF)
+        name, _, unit = o["title"].partition(" / ")
+        big = float(np.linalg.norm(o["vec"], axis=1).max()) if len(o["vec"]) else 0.0
+        o["actors"].add(f"{key}:legend")
+        self.pl.add_text(f"{name or 'Arrows'} (orange): longest {big:.3g} {unit}".strip(), position="lower_left",
+                         font_size=10 * self._px, color=BACKGROUNDS[self.bg][2], name=f"{key}:legend")
 
     def _draw_points(self, key, o):
         keep = np.array([k != "nuclear" or o["nuclear"] for k in o["kinds"]], bool)
@@ -694,7 +732,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.pl.set_background(bottom, top=top)
         self._draw_structure()
         for k, o in self.objs.items():
-            if o["kind"] == "points":
+            if o["kind"] in ("points", "vectors"):  # their labels take the background's text colour
                 self._draw(k)
         self._style_bars()
         self.pl.render()

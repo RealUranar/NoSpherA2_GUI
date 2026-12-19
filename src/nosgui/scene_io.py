@@ -154,12 +154,14 @@ class Export:
         """JSON-ready description of the scene: structure file, objects, display settings, camera and saved views."""
         objs = []
         for k, o in self.objs.items():
+            if o["kind"] == "vectors":  # arrows belong to the open table that drew them
+                continue
             d = dict(key=k, kind=o["kind"], visible=o["visible"], opacity=o["opacity"])
             if o["kind"] == "cube":
                 d |= {n: o[n] for n in ("path", "colour_by", "iso", "pm", "slice", "axis", "contours", "interval")}
                 d |= dict(normal=list(o["normal"]), origin=list(o["origin"]))
             elif o["kind"] == "surface":
-                d |= dict(path=o["path"], title=o["title"],
+                d |= dict(path=o["path"], title=o["title"], cmap=o.get("cmap"), clim=o.get("clim"),
                           values=o["mesh"]["values"].tolist() if o["has_values"] else None)
             else:
                 d |= dict(xyz=o["mesh"].points.tolist(), kinds=o["kinds"], labels=o["labels"], nuclear=o["nuclear"],
@@ -208,7 +210,7 @@ class Export:
                     self._edit(k, **{n: o[n] for n in ("pm", "opacity", "slice", "axis", "contours", "interval")},
                                normal=tuple(o["normal"]), origin=tuple(o["origin"]))
                 elif o["kind"] == "surface":
-                    self.add_surface(k, o["path"], values=o["values"], title=o["title"])
+                    self.add_surface(k, o["path"], values=o["values"], title=o["title"], cmap=o.get("cmap"), clim=o.get("clim"))
                     self._edit(k, opacity=o["opacity"])
                 else:
                     self.add_points(k, o["xyz"], o["kinds"], o["labels"], o.get("nuclear", False), o.get("path"))

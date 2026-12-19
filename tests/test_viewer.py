@@ -124,6 +124,38 @@ def test_points_and_legend(w):
     assert not w.keys() and w.pl.legend is None and w.sel == ""
 
 
+def test_vector_arrows_on_the_shown_atoms_scaled_with_a_legend(w):
+    from nosgui.viewer import ARROW
+    w.set_structure(water())
+    w.add_points("cp", [[0, 0, 0]], ["bond"])
+    w.add_vectors("dip", None, [[0.2, 0, 0], [0, 0.1, 0], [0, 0, 0.05]], "MBIS atomic dipoles / e bohr")
+    m = ds(w, "dip:arrows")
+    o = w.objs["dip"]
+    assert m.n_points and np.allclose(o["xyz"], water().xyz) and 0.2 * o["scale"] == pytest.approx(ARROW)
+    assert m.bounds[1] == pytest.approx(ARROW, rel=0.02)  # the O arrow (at 0) is the longest: it ends at ARROW bohr
+    leg = w.pl.actors["dip:legend"]
+    assert "0.2 e bohr" in (leg.GetText(0) if hasattr(leg, "GetText") else leg.GetInput())
+    assert "dip" not in w.state()["objects"] and [o["key"] for o in w.state()["objects"]] == ["cp"]
+    notes = []
+    w.notice.connect(lambda k, t: notes.append(t))
+    w.add_vectors("bad", None, np.zeros((5, 3)), "x")  # 5 arrows for 3 atoms: not drawn, said
+    assert "bad" not in w.keys() and notes
+    w.remove("dip")
+    assert not {"dip:arrows", "dip:legend"} & names(w)
+
+
+def test_hiding_the_selected_object_selects_a_shown_one(w):
+    w.add_points("a", [[0, 0, 0]], ["bond"])
+    w.add_points("b", [[1, 0, 0]], ["ring"])
+    assert w.sel == "b"
+    w.set_visible("b", False)
+    assert w.sel == "a"
+    w.set_visible("a", False)
+    assert w.sel == ""
+    w.set_visible("b", True)
+    assert w.sel == "b"
+
+
 def test_critical_points_stand_out(w):
     from nosgui.viewer import CP_LEGEND, CP_SIZE, CP_THIN
     w.set_structure(water())
