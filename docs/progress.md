@@ -185,5 +185,14 @@ Running: opus review round 2 -> docs/review-2.md; opus end-to-end run of all 27 
 docs/e2e-report.md, docs/e2e/, tools/e2e_drive.py; sonnet Linux run of the test suite in WSL -> docs/linux-test-report.md.
 All three are read-only for the source. Next: one fix pass over their findings and the leftovers listed under 03:36.
 
+## 06:25
+Meter 06:22: 5-hour 16 %, weekly 79 %, Fable 74 %. Pace needed: about 18 points per hour (2-3 opus agents at once).
+Committed: Linux test report (547/550 pass on Linux; one test assertion fixed), docs/review-2.md (ab9df64).
+Running: opus end-to-end desktop run (docs/e2e-report.md); opus review-2 fix pass in an isolated agent worktree
+(branch to merge into guided-app when it reports; includes the 03:36 leftovers); opus NoSpherA2 JSON output for
+topology and basins in `.nosphera2-json` (branch results-json; patches + samples go to docs/nosphera2-patches/).
+Next: merge the fix branch; fix pass for the e2e findings; GUI readers for the new JSON files (prefer JSON, fall back to
+log parsing); presets + "rerun with other settings"; user guide refresh (tools/make_guide.py); final zips; final report.
+
 ## Skipped or blocked
 (none yet)
