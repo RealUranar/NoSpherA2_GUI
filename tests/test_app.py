@@ -48,8 +48,11 @@ def test_start_page_first_then_task_and_back(make):
     assert w.pages.currentWidget() is w.start and not w.crumbs.isVisibleTo(w)
     w.start.workflowChosen.emit("maps")
     p = w.current_panel()
-    assert p is not None and p.wf["id"] == "maps" and "Maps" in w.crumb.text()
+    assert p is not None and p.wf["id"] == "maps" and w.crumbs.isVisibleTo(w) and not w.crumb.text()
     assert not p.findChild(QtWidgets.QToolButton, "backButton").isVisibleTo(p)  # the breadcrumb replaces it
+    styles = {a.text(): w.toolbar.widgetForAction(a).toolButtonStyle() for a in w.toolbar.actions()
+              if a.text() and isinstance(w.toolbar.widgetForAction(a), QtWidgets.QToolButton)}  # + the Jobs button
+    assert {k for k, v in styles.items() if v != QtCore.Qt.ToolButtonIconOnly} == {"Home", "Open file…", "Style", "Help"}
     w.home_link.click()
     assert w.pages.currentWidget() is w.start
 
@@ -201,7 +204,7 @@ def test_occ_and_xcw_are_wired_when_present(make, tmp_path):
     if w.OccPanel:
         assert any(c.wf["id"] == "occ" for c in w.start.cards)
         w.start.workflowChosen.emit("occ")
-        assert w.pages.currentWidget() is w.occ and "OCC" in w.crumb.text()
+        assert w.pages.currentWidget() is w.occ and not w.crumb.text()
     if "xcw" in w.workflows:
         p = w.show_workflow("xcw")
         edit = p.findChild(QtWidgets.QPushButton, "editButton")  # the panel's own button once the window listens

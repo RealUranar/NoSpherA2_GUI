@@ -149,6 +149,8 @@ def test_critical_points_view():
     w = views.CriticalPointsView(parse_critical_points(eli), views.log_labels(eli, parse_basins(eli)))
     assert w.table.visible_rows()[7]["atoms_t"] == "H6–C5"  # "H5-C4" counted from 0 in the log
     assert w.table.column("rho") and "ellipticity" not in [c[0] for c in w.table.model.cols]  # only from the JSON
+    assert views._one_format([{"x": 1.165e6}, {"x": 0.4624}], "x") == ".3e"  # one format per column
+    assert views._one_format([{"x": 12.5}, {"x": 0.4624}, {"x": None}], "x") == ".4g"
     assert views.poincare_hopf([{"kind": "nuclear"}] * 2) == (2, 0, 0, 0, 2)
     assert "= 0, not 1" in views.CriticalPointsView([]).summary.text()
 

@@ -192,10 +192,13 @@ def test_summary_names_the_preset(toy):
     p.save_preset("Four")
     p.show_results([], True, "Took 1 s.")
     summary = p.steps[1][-1]
-    assert summary.text().startswith("“Four” · 1 setting changed: N")
+    assert summary.full.startswith("“Four” · 1 setting changed: N")
     p.set_option("n", 3)
     p.show_results([], True, "Took 1 s.")
-    assert summary.text().startswith("“Four” (modified) · 1 setting changed: N")
+    assert summary.full.startswith("“Four” (modified) · 1 setting changed: N")
+    summary.resize(W.StepSummary.INDENT + 120, 30)
+    summary._fit()  # a hidden widget gets its resize event when shown; too narrow: cut with an ellipsis, the arrow stays
+    assert summary.text().endswith("…   ▸") and summary.text() != summary.full + "   ▸"
 
 
 def test_export_import_through_the_panel(toy):

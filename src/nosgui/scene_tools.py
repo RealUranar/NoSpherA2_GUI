@@ -725,7 +725,7 @@ class Tools:
     def _action_table(self):
         """name: (text, icon or None, shortcut, checkable, slot taking the checked state)."""
         t = {
-            "reset_view": ("Reset view", None, "R", False, lambda _: self.reset_view()),
+            "reset_view": ("Reset view", "reset-view", "R", False, lambda _: self.reset_view()),
             "fit_selection": ("Fit to selection", None, "F", False, lambda _: self.fit_selection()),
             "parallel": ("Orthographic projection", None, "O", True, self.set_parallel),
             "spin": ("Spin", None, "Space", True, lambda on: self.set_spin("spin" if on else None)),

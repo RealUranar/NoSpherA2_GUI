@@ -725,6 +725,29 @@ class Elided(QtWidgets.QLabel):
         self.setText(self.fontMetrics().elidedText(self.full, QtCore.Qt.ElideLeft, max(self.width(), 40)))
 
 
+class StepSummary(QtWidgets.QPushButton):
+    """A folded step's one line, cut with an ellipsis to the width it gets; the arrow always shows."""
+    INDENT = 46  # the style sheet's margin and padding, which the text does not get
+
+    def __init__(self):
+        super().__init__(objectName="stepSummary", flat=True, visible=False)
+        self.full = ""
+
+    def set_full(self, text):
+        self.full = text
+        self.setToolTip(f"{text}\nClick to show this step again")
+        self._fit()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+    def _fit(self):
+        fm = self.fontMetrics()
+        room = max(self.width() - self.INDENT - fm.horizontalAdvance("   ▸"), 40)
+        self.setText(fm.elidedText(self.full, QtCore.Qt.ElideRight, room) + "   ▸")
+
+
 class Slot(QtWidgets.QFrame):
     """One input file (or folder): label, name, Browse…, a state line and the requirement note. Takes drops."""
     def __init__(self, spec, panel):
@@ -929,10 +952,9 @@ class WorkflowPanel(QtWidgets.QWidget):
         box = QtWidgets.QWidget(objectName="stepBody")
         v = QtWidgets.QVBoxLayout(box)
         v.setContentsMargins(34, 0, 0, 0)
-        summary = QtWidgets.QPushButton(objectName="stepSummary", flat=True, visible=False)  # a collapsed step, one line
+        summary = StepSummary()  # a collapsed step, one line
         summary.setStyleSheet("text-align: left; padding: 2px 4px; margin-left: 30px;")
         summary.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
-        summary.setToolTip("Click to show this step again")
         summary.clicked.connect(lambda: (box.show(), summary.hide()))
         self.lay.addWidget(head)
         self.lay.addWidget(summary)
@@ -1818,7 +1840,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         if self._preset:  # the preset by name, so a reader knows where the settings came from
             texts[1] = f"“{self._preset}”{' (modified)' if self.values != self._preset_values else ''} · {texts[1]}"
         for (*_, box, summary), text in zip(self.steps[:2], texts):
-            summary.setText(text + "   ▸")
+            summary.set_full(text)
             summary.setAccessibleName(f"{text}. Click to show this step.")
             box.hide()
             summary.show()

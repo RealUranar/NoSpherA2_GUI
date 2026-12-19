@@ -66,6 +66,13 @@ def _fmt(v, fmt):
     return "" if v is None else format(v, fmt) if fmt else str(v)
 
 
+def _one_format(rows, key, fmt=".4g"):
+    """One number format for a whole column: scientific for all rows when any value would print that way
+    (nuclear Laplacians next to bond ones), so the column reads as one."""
+    vals = [abs(v) for r in rows if (v := _value(r.get(key))) is not None and v]
+    return ".3e" if any("e" in format(v, fmt) for v in vals) else fmt
+
+
 def _raw(v):
     v = _value(v)
     return "" if v is None else str(v)
@@ -741,8 +748,9 @@ class CriticalPointsView(QWidget):
                                            "Ring: inside a ring. Cage: inside a cage of rings."),
                 ("atoms_t", "Atoms", "", "", "The two atoms a traced bond path links (C2–O1), the atom a nuclear point "
                                              "sits on, or else the nearest atom."),
-                ("rho", "Density ρ", ".4g", "e/bohr³", "Electron density at the point; larger at stronger bonds."),
-                ("laplacian", "Laplacian ∇²ρ", ".4g", "e/bohr⁵",
+                ("rho", "Density ρ", _one_format(rows, "rho"), "e/bohr³",
+                 "Electron density at the point; larger at stronger bonds."),
+                ("laplacian", "Laplacian ∇²ρ", _one_format(rows, "laplacian"), "e/bohr⁵",
                  "Negative: density concentrated (shared, covalent); positive: depleted (closed-shell, ionic).")]
         cols += _present(rows, [
             ("ellipticity", "Ellipticity", ".3f", "", "How far the density across the bond is from round: near 0 for a "

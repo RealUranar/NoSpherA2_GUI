@@ -340,9 +340,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         tb.addAction(self.a_style)
         tb.widgetForAction(self.a_style).setPopupMode(QtWidgets.QToolButton.InstantPopup)
         for a in [self.a_labels, *[sa[k] for k in ("distance", "reset_view") if k in sa], self.a_save]:
-            tb.addAction(a)
-            if not a.icon().isNull():
-                tb.widgetForAction(a).setToolButtonStyle(QtCore.Qt.ToolButtonIconOnly)
+            tb.addAction(a)  # the view's tools: icon only with a tooltip; icon + text is for the primary actions
+            tb.widgetForAction(a).setToolButtonStyle(QtCore.Qt.ToolButtonIconOnly)
         spacer = QtWidgets.QWidget()
         spacer.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
         tb.addWidget(spacer)
@@ -594,9 +593,10 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
     def _cards(self):
         return list(self.workflows.values()) + ([OCC_CARD] if self.OccPanel else [])
 
-    def _crumb(self, text):
-        self.crumbs.setVisible(bool(text))
-        self.crumb.setText(f"›  {text}")
+    def _crumb(self, text=None):
+        """None hides the bar (start page); a task's title is not repeated: the page shows it in large type."""
+        self.crumbs.setVisible(text is not None)
+        self.crumb.setText(f"›  {text}" if text else "")
         self.side.setCurrentIndex(0)
         self.task_dock.show()
         if self.centre.currentWidget() is not self.scene:
@@ -604,7 +604,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
 
     def go_home(self):
         self.pages.setCurrentWidget(self.start)
-        self._crumb("")
+        self._crumb()
         self.stop_pick()
 
     def _side(self, tab):
@@ -639,7 +639,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             return self.banner.say(f"There is no task called “{wid}”.", "error")
         p = self.panels.get(wid) or self._make_panel(self.workflows[wid])
         self.pages.setCurrentWidget(p)
-        self._crumb(self.workflows[wid]["title"])
+        self._crumb("")
         self.task_banner.clear("rerun")
         if carry is not None:
             p.apply_carry(carry)
@@ -752,7 +752,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self._occ_use_view()  # the molecule on screen is the one to compute
         self._occ_offer()
         self.pages.setCurrentWidget(self.occ)
-        self._crumb(OCC_CARD["title"])
+        self._crumb("")
         return self.occ
 
     def _pick_occ_data(self):
