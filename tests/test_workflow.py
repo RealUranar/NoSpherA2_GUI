@@ -858,7 +858,7 @@ def test_results_fold_the_first_steps_and_long_lists(tmp_path):
     p.show_results(outs, True, "Took 1 s.")
     QtWidgets.QApplication.processEvents()
     summaries = [s for *_, s in p.steps[:2]]
-    assert [s.text() for s in summaries] == ["Wavefunction: epoxide.gbw   ▸", "2 settings changed: Orbital numbers (HOMO = N/2 for N electrons), Grid spacing   ▸"]
+    assert [s.full for s in summaries] == ["Wavefunction: epoxide.gbw", "2 settings changed: Orbital numbers (HOMO = N/2 for N electrons), Grid spacing"]
     assert all(s.isVisible() for s in summaries) and not p.steps[0][6].isVisible()
     rows = p.findChildren(QtWidgets.QLabel, "outputLabel")
     assert sum(r.isVisible() for r in rows) == 6
