@@ -61,7 +61,7 @@ def read_obj(path):
 
 class Export:
     # ---- pictures --------------------------------------------------------------------------------------------
-    def _offscreen(self, publication=False, scale=1):
+    def _offscreen(self, publication=False, scale=1, _warm=True):
         """An off-screen plotter showing the same props and camera: exports never disturb the live view, and work
         before the widget has ever been painted (and under Qt's offscreen platform, which has no OpenGL)."""
         from nosgui.viewer import BACKGROUNDS
@@ -79,6 +79,12 @@ class Export:
             p.enable_ssao(radius=0.5 * ANGSTROM, kernel_size=128)
         if self.depth_cue:
             p.enable_eye_dome_lighting()
+        # Mesa llvmpipe (Linux): the first off-screen window that draws a new vtkLegendBoxActor (the critical-point
+        # legend) comes out black or without the legend; a throw-away window of the same scene takes that frame
+        if _warm and any(isinstance(props.GetItemAsObject(i), vtk.vtkLegendBoxActor) for i in range(props.GetNumberOfItems())):
+            w = self._offscreen(publication, 1, _warm=False)
+            w.render()
+            w.close()
         return p
 
     def image(self, scale=2, transparent=False, publication=False, path=None):
@@ -139,9 +145,10 @@ class Export:
         p.close()
 
     def _ask_save_image(self):
-        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save image", "view.png", "PNG image (*.png)")
-        if path:
-            self.save_image(path)
+        """The "Export image…" dialog (toolbar and 3D view menu): size, transparent, publication, clipboard, 3D scene."""
+        dlg = ExportDialog(self)
+        dlg.open()
+        return dlg
 
     def _ask_export(self):
         filters = ";;".join(f"{n} (*{e})" for e, n in SCENE_FORMATS.items())
@@ -245,3 +252,43 @@ class Export:
         self._check_actions()
         return missing
 
+
+
+class ExportDialog(QtWidgets.QDialog):
+    """Picture of the 3D view at 1-4 times its size, on a transparent or a plain white (publication) background, as
+    a PNG file or on the clipboard; or the 3D scene itself for other programs (glTF, OBJ, ...)."""
+    def __init__(self, view):
+        super().__init__(view, windowTitle="Export image")
+        self.view = view
+        self.scale = QtWidgets.QComboBox(accessibleName="Image size")
+        for n in range(1, 5):
+            self.scale.addItem(f"{n}x  ({view.width() * n} x {view.height() * n} px)", n)
+        self.scale.setCurrentIndex(1)
+        self.transparent = QtWidgets.QCheckBox("Transparent background (PNG file only)")
+        self.publication = QtWidgets.QCheckBox("Publication: plain white background, dark text")
+        form = QtWidgets.QFormLayout(self)
+        form.addRow("Size", self.scale)
+        form.addRow("", self.transparent)
+        form.addRow("", self.publication)
+        row = QtWidgets.QHBoxLayout()
+        for text, fn in (("Save PNG…", self.save), ("Copy to clipboard", self.copy), ("Export 3D scene…", view._ask_export)):
+            b = QtWidgets.QPushButton(text)
+            b.clicked.connect(fn)
+            row.addWidget(b)
+        form.addRow(row)
+        self.note = QtWidgets.QLabel(objectName="hintLabel", wordWrap=True)
+        form.addRow(self.note)
+        close = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Close, rejected=self.reject)
+        form.addRow(close)
+
+    def save(self, path=None):
+        path = path or QtWidgets.QFileDialog.getSaveFileName(self, "Save image", "view.png", "PNG image (*.png)")[0]
+        if path:
+            self.view.save_image(path, self.scale.currentData(), self.transparent.isChecked(), self.publication.isChecked())
+            self.note.setText(f"Saved {Path(path).name}.")
+        return path
+
+    def copy(self):
+        q = self.view.copy_image(self.scale.currentData(), self.publication.isChecked())
+        self.note.setText(f"Copied a {q.width()} x {q.height()} px picture.")
+        return q

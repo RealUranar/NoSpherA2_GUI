@@ -67,6 +67,8 @@ Ubuntu/Debian
 RHEL/Rocky (xcb-util-cursor is in EPEL on 8: sudo dnf install epel-release)
   sudo dnf install mesa-libGL mesa-libEGL mesa-dri-drivers libxkbcommon-x11 xcb-util-cursor \\
                    xcb-util-wm xcb-util-keysyms fontconfig dbus-libs
+Optional: libxcursor1 (apt) / libXcursor (dnf) may silence the "Failed to load Xcursor library"
+line every window prints; it does not change what is drawn.
 """,
     "macos": """
 macOS: this zip is UNTESTED (the build host has no Mac). It is {arch}; the NoSpherA2 library

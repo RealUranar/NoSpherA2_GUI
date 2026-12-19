@@ -70,6 +70,13 @@ def _prop(path):
     return Path(path).stem.split("_", 1)[-1]  # epoxide_esp -> esp
 
 
+def _legend_size(window, rows):
+    """The critical-point legend about 130 x 20 px a row (scaled with the export like the window): a fraction of the
+    view would make it grow with a tall view."""
+    w, h = max(window[0], 1), max(window[1], 1)
+    return min(0.45, 130 / w), min(0.5, 20 * rows / h)
+
+
 def _symmetric(v):
     v = np.abs(v[np.isfinite(v)])
     lim = float(np.percentile(v, 98)) if v.size else 0.0
@@ -612,7 +619,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                                      always_visible=True, reset_camera=False, render=False)
         kinds = [k for k in CP_COLOURS if k in np.asarray(o["kinds"])[keep]]
         leg = self.pl.add_legend([[CP_NAMES[k], CP_COLOURS[k]] for k in kinds], bcolor=CP_LEGEND, border=False,
-                                 face="circle", size=(0.2, 0.055 * len(kinds)), loc="upper left")
+                                 face="circle", size=_legend_size(self.pl.window_size, len(kinds)), loc="upper left")
         leg.SetBackgroundOpacity(0.9)
         leg.GetEntryTextProperty().BoldOn()
 
@@ -758,17 +765,17 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         iso = QtWidgets.QHBoxLayout()
         iso.addWidget(self.c_iso, 1)
         iso.addWidget(self.c_iso_box)
-        self.c_pm = QtWidgets.QCheckBox("show the negative lobe too")
+        self.c_pm = QtWidgets.QCheckBox("Show the negative lobe too")
         self.c_opacity = QtWidgets.QSlider(QtCore.Qt.Horizontal, minimum=5, maximum=100)
         self.c_cb = QtWidgets.QComboBox()
         self.c_cb.setToolTip(f"Colour the surface by another cube. A density coloured this way is drawn at\n"
                              f"ρ = {MAPPED_ISO} au, the vdW-like surface on which the ESP is usually shown.")
         self.c_nuclear = QtWidgets.QCheckBox("nuclear critical points too")
         self.c_nuclear.setToolTip("(3,−3) points sit on the nuclei, inside the atoms; off, the others stand out")
-        self.c_slice = QtWidgets.QCheckBox("show")
+        self.c_slice = QtWidgets.QCheckBox("Show")
         self.c_axis = QtWidgets.QComboBox()
         self.c_axis.addItems(["x", "y", "z", "free"])
-        self.c_contours = QtWidgets.QCheckBox("contour lines")
+        self.c_contours = QtWidgets.QCheckBox("Contour lines")
         self.c_interval = QtWidgets.QLineEdit(maximumWidth=70, placeholderText="auto")
         self.c_interval.setValidator(v)
         self.c_interval.setToolTip("Fixed contour interval; empty: automatic. Negative contours are dashed.")
@@ -856,7 +863,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.c_nuclear.setChecked(points and o["nuclear"])
         self.c_title.setText(self.sel or "Nothing selected")
         self.c_cb.clear()
-        self.c_cb.addItem("none", None)
+        self.c_cb.addItem("None", None)
         if o is not None:
             self.c_opacity.setValue(round(o["opacity"] * 100))
         if cube:

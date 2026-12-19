@@ -756,7 +756,7 @@ class Tools:
             "depth_cue": ("Depth cue", None, "", True, self.set_depth_cue),
             "ssao": ("Ambient occlusion", None, "", True, self.set_ssao),
             "clip": ("Clip surfaces", "slice", "K", True, self.set_clip),
-            "save_image": ("Save image…", "save-image", "Ctrl+Shift+S", False, lambda _: self._ask_save_image()),
+            "save_image": ("Export image…", "save-image", "Ctrl+Shift+S", False, lambda _: self._ask_save_image()),
             "copy_image": ("Copy image", None, "Ctrl+Shift+C", False, lambda _: self.copy_image()),
             "export_scene": ("Export 3D scene…", None, "", False, lambda _: self._ask_export()),
             "crystal_hbonds": ("Hydrogen bonds", None, "", True, self.set_hbonds),
@@ -847,10 +847,10 @@ class Tools:
         self.m_atom = QtWidgets.QSlider(QtCore.Qt.Horizontal, minimum=40, maximum=200)
         self.m_bond = QtWidgets.QSlider(QtCore.Qt.Horizontal, minimum=40, maximum=250)
         self.m_labels = QtWidgets.QComboBox()
-        self.m_labels.addItems(["off", "all atoms", "non-hydrogen", "selected"])
+        self.m_labels.addItems(["Off", "All atoms", "Non-hydrogen", "Selected"])
         self.m_colour = QtWidgets.QComboBox()
-        self.m_colour.addItems(["element", "molecule"])
-        self.m_h = QtWidgets.QCheckBox("show hydrogens")
+        self.m_colour.addItems(["Element", "Molecule"])
+        self.m_h = QtWidgets.QCheckBox("Show hydrogens")
         for label, w in (("Style", self.m_style), ("Atom size", self.m_atom), ("Bond size", self.m_bond),
                          ("Labels", self.m_labels), ("Colour", self.m_colour), ("", self.m_h)):
             f.addRow(label, w)
@@ -861,18 +861,29 @@ class Tools:
         self.m_labels.currentIndexChanged.connect(self._labels_combo)
         self.m_colour.currentIndexChanged.connect(lambda i: self.set_colouring(("element", "fragment")[i]))
         self.m_h.toggled.connect(self.set_hydrogens)
-        self.m_meas = QtWidgets.QListWidget(maximumHeight=110)
+        self.m_meas = QtWidgets.QListWidget(maximumHeight=110, visible=False)
         self.m_meas.setAccessibleName("Measurements")
+        hint = QtWidgets.QLabel("None yet: press M, then click two atoms in the 3D view (Shift+M: an angle).",
+                                wordWrap=True, objectName="hintLabel")
         delete, clear = QtWidgets.QPushButton("Delete"), QtWidgets.QPushButton("Clear")
-        row = QtWidgets.QHBoxLayout()
+        buttons = QtWidgets.QWidget(visible=False)
+        row = QtWidgets.QHBoxLayout(buttons)
+        row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(delete)
         row.addWidget(clear)
-        f.addRow("Measurements", self.m_meas)
-        f.addRow("", row)
+        box = QtWidgets.QVBoxLayout()
+        for w in (hint, self.m_meas, buttons):
+            box.addWidget(w)
+        f.addRow("Measurements", box)
         delete.clicked.connect(lambda: self.m_meas.currentRow() >= 0 and self.remove_measurement(self.m_meas.currentRow()))
         clear.clicked.connect(self.clear_measurements)
-        self.measurementsChanged.connect(
-            lambda: (self.m_meas.clear(), self.m_meas.addItems([f"{m['label']}  {m['text']}" for m in self.meas])))
+
+        def listed():  # the list and its buttons only once there is something in it
+            self.m_meas.clear()
+            self.m_meas.addItems([f"{m['label']}  {m['text']}" for m in self.meas])
+            for w, on in ((self.m_meas, bool(self.meas)), (buttons, bool(self.meas)), (hint, not self.meas)):
+                w.setVisible(on)
+        self.measurementsChanged.connect(listed)
         self._sync_mol()
 
     def _labels_combo(self, i):

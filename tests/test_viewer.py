@@ -810,3 +810,20 @@ def test_the_crystal_frame_holds_the_cell_and_its_axis_labels_after_a_resize(w, 
     cam = w.camera_state()
     w.resize(size[0] + 50, size[1])
     assert w.camera_state() == cam
+
+
+def test_export_image_dialog_saves_and_copies_at_the_chosen_size(w, tmp_path):
+    w.set_structure(water())
+    w.resize(320, 240)
+    dlg = w._ask_save_image()
+    dlg.scale.setCurrentIndex(0)
+    q = dlg.copy()
+    assert (q.width(), q.height()) == (max(w.width(), 200), max(w.height(), 150))
+    dlg.scale.setCurrentIndex(2)
+    dlg.transparent.setChecked(True)
+    dlg.publication.setChecked(True)
+    dlg.save(str(tmp_path / "v.png"))
+    from PySide6 import QtGui
+    img = QtGui.QImage(str(tmp_path / "v.png"))
+    assert img.width() == 3 * max(w.width(), 200) and img.hasAlphaChannel() and "v.png" in dlg.note.text()
+    dlg.close()
