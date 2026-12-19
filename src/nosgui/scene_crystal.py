@@ -111,7 +111,7 @@ class CrystalTools:
         self.pack_n, self.whole, self.cluster_radius = [1, 1, 1], True, 4.0
         self.probability, self.h_spheres, self.sym_codes = 0.5, True, False
         self.hbonds_on, self.contacts_on, self.contacts, self._contact_cells, self._hover = False, False, [], None, -1
-        self.npd = []
+        self.npd, self._npd_told = [], set()  # files whose non-positive-definite ADPs were mentioned this session
         self._build_id, self.threaded_builds = 0, self.pl.iren is not None
         self._built.connect(self._apply_build, QtCore.Qt.QueuedConnection)
 
@@ -162,8 +162,9 @@ class CrystalTools:
         s, o = res
         self.origin, self._U = o, X.adp_cartesian(self.crystal, o)
         npd = sorted({self.crystal.labels[a] for a in o.atom[X.non_positive_definite(self._U)]})
-        if npd and npd != self.npd:
-            self.notice.emit("warning", "Non-positive-definite displacement parameters (drawn as cubes): " + ", ".join(npd))
+        if npd and str(self.crystal.source) not in self._npd_told:
+            self._npd_told.add(str(self.crystal.source))
+            self.notice.emit("info", "Non-positive-definite displacement parameters, drawn as cubes: " + ", ".join(npd))
         self.npd = npd
         self._show(s)
         self.crystalChanged.emit()
@@ -410,7 +411,8 @@ class CrystalTools:
         self.x_sc.setChecked(self.contacts_on)
         if c is not None:
             self.x_info.setText(" · ".join(x for x in (c.spacegroup, f"Z = {c.formula_z}" if c.formula_z else "",
-                                                       f"{len(c.z)} atoms in the asymmetric unit") if x))
+                                                       f"{len(c.z)} atoms in the asymmetric unit") if x) +
+                                 (f"\nNon-positive-definite ADPs (cubes): {', '.join(self.npd)}" if self.npd else ""))
             self.x_show.setCurrentIndex(list(SHOW).index(self.show_mode))
             for w, k in zip(self.x_n, self.pack_n):
                 w.setValue(k)

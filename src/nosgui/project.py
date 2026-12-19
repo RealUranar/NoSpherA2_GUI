@@ -89,6 +89,7 @@ class ProjectTree(QtWidgets.QTreeWidget):
         self.header().setStretchLastSection(False)
         self.header().setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
         self.header().setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeToContents)
+        self.setTextElideMode(QtCore.Qt.ElideMiddle)  # "Density … rho.cube": both ends say what it is; full text in the tooltip
         self.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.setAccessibleName("Project")
         self.structure = self._top("Structure", "molecule")
@@ -123,6 +124,7 @@ class ProjectTree(QtWidgets.QTreeWidget):
     def _hint(parent, text):
         parent.takeChildren()
         it = QtWidgets.QTreeWidgetItem(parent, [text])
+        it.setToolTip(0, text)
         it.setForeground(0, QtWidgets.QApplication.palette().placeholderText())
         it.setFlags(QtCore.Qt.ItemIsEnabled)
 

@@ -35,9 +35,20 @@ class ResultsHost:
             self.keys[path] = k
         return self.keys[path]
 
+    def shown_structure(self):
+        """The structure file in the 3D view (resolved), or None."""
+        s = self.scene.structure
+        return str(Path(s.source).resolve()) if s is not None and s.source else None
+
     def display(self, o, on=True):
-        """Shows (or hides) one output in the 3D view; returns its scene key."""
-        key, path = self.key(o), Path(o["path"])
+        """Shows (or hides) one output in the 3D view; returns its scene key. An output belongs to the structure its
+        job ran on (o["structure"]; else the one shown when it is first drawn): drawn over another one, it says so."""
+        key, path, cur = self.key(o), Path(o["path"]), self.shown_structure()
+        o["structure"] = o.get("structure") or cur
+        if on and cur and o["structure"] != cur:
+            other = Path(o["structure"])
+            self.banner.say(f"{path.name} was made for {other.name}, not for {Path(cur).name} shown now: it may not line "
+                            "up with these atoms.", "info", f"Show {other.name}", lambda: self.open_path(other), "foreign")
         if key in self.scene.keys():
             self.scene.set_visible(key, on)
         elif on:
@@ -60,8 +71,17 @@ class ResultsHost:
                 self.tree.set_checked(o["path"], False)
                 return self.banner.say(f"Could not show {path.name}: {e}", "error")
             self._show_scene()
+        self.owner[key] = o["structure"] or self.shown_structure()  # a cube opened alone brings its own atoms
         self.tree.set_checked(o["path"], on)
         return key
+
+    def adjust_look(self, o):
+        """Step 4's "Adjust the look": the output shown and selected, its controls on top of the Display tab."""
+        key = self.display(o)
+        if key in self.scene.keys():
+            self.scene.select(key)
+        self.side.setCurrentIndex(1)
+        self.display_scroll.verticalScrollBar().setValue(0)
 
     def auto_show(self, outs):
         """The first thing worth seeing: the density (coloured by the ESP when both were made), else the first map,

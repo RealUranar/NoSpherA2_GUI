@@ -182,3 +182,20 @@ if __name__ == "__main__":  # grab PNGs: python tests/test_start.py OUTDIR
         p.show()
         app.processEvents()
         p.grab().save(os.path.join(sys.argv[1], f"start_{w}x{h}.png"))
+
+
+@pytest.mark.parametrize("width", [360, 420, 520, 760])
+def test_cards_wrap_and_grow_when_narrow(width):
+    from nosgui.workflow import load_workflows
+    app = QApplication.instance() or QApplication([])
+    p = StartPage(load_workflows(), RECENT)
+    p.resize(width, 900)
+    p.show()
+    for _ in range(5):
+        app.processEvents()
+    for c in p.cards:
+        assert c.width() <= p.scroll.viewport().width()
+        for lab in c.findChildren(QLabel):
+            if lab.wordWrap() and lab.isVisible():
+                assert lab.height() >= lab.heightForWidth(lab.width()), (c.wf["id"], lab.text())
+    p.close()

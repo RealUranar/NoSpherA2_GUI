@@ -76,7 +76,8 @@ class Tools:
             self.pl.iren.add_observer("LeftButtonPressEvent", self._on_press)
             self.pl.iren.add_observer("LeftButtonReleaseEvent", self._on_release)
             self.pl.iren.add_observer("MouseMoveEvent", self._on_move)
-        self.pl.renderer.AddObserver("StartEvent", lambda *_: self._update_scale_bar())
+        self.pl.renderer.AddObserver("StartEvent", lambda *_: (self._update_scale_bar(), self._place_labels()))
+        self._labels = None  # (points the label actor reads, atom indices) while labels are shown
         self._build_mol_controls()
 
     def _reset_atoms_state(self):
@@ -287,6 +288,7 @@ class Tools:
 
     def _draw_labels(self):
         self.pl.remove_actor("labels-labels", reset_camera=False, render=False)
+        self._labels = None
         s = self.structure
         if not self.labels_on or s is None or not len(s.z):
             return
@@ -303,8 +305,28 @@ class Tools:
         a = self.pl.add_point_labels(np.asarray(s.xyz, float)[idx], [lab[i] for i in idx], name="labels",
                                  font_size=int(np.clip(self.height() / 42, 11, 20)) * self._px, bold=True,
                                  text_color=self._fg(), shape=None, show_points=False, always_visible=True,
-                                 reset_camera=False, render=False, pickable=False)
+                                 reset_camera=False, render=False, pickable=False, justification_horizontal="left",
+                                 justification_vertical="center")
         a.GetMapper().SetMaximumLabelFraction(1.0)  # the default (5 % of the view) drops most labels
+        hier = a.GetMapper().GetInputAlgorithm()
+        while hier.GetInputDataObject(0, 0) is None:  # through the always-visible filter to the label points
+            hier = hier.GetInputAlgorithm()
+        self._labels = (pv.wrap(hier.GetInputDataObject(0, 0)), idx)
+        self._place_labels()
+
+    def _place_labels(self):
+        """Each label starts beside its atom, outside its sphere or ellipsoid, towards the right of the screen;
+        moved again before every render, so it stays there whatever the camera does."""
+        if self._labels is None:
+            return
+        pts, idx = self._labels
+        cam = self.pl.camera
+        right = np.cross(np.subtract(cam.focal_point, cam.position), cam.up)
+        right /= np.linalg.norm(right) or 1.0
+        new = np.asarray(self.structure.xyz, float)[idx] + np.outer(self.atom_r[idx] + 0.1 * ANGSTROM, right)
+        if pts.n_points == len(idx) and not np.allclose(pts.points, new):
+            pts.points = new
+            pts.Modified()
 
     def _fg(self):
         from nosgui.viewer import BACKGROUNDS

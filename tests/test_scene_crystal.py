@@ -45,7 +45,7 @@ def wait(cond, ms=10000):
 def test_atom_counts_per_display_mode(w, path, counts):
     w.set_structure(load_structure(path))
     assert w.crystal is not None and w.show_mode == "molecules" and len(w.structure.z) == counts["molecules"]
-    assert w.crystal_box.isVisibleTo(w.mol_controls) and "cell" in w.pl.actors and "cellaxes-labels" in w.pl.actors
+    assert w.crystal_box.isVisibleTo(w.mol_controls) and "cell" in w.pl.actors and "cellaxis-a-labels" in w.pl.actors
     for mode, n in counts.items():
         w.set_crystal_view(mode, n=(2, 1, 1))
         assert len(w.structure.z) == n == len(w.origin.atom), mode
@@ -86,7 +86,9 @@ def test_ellipsoids_count_size_orientation_and_npd():
     notes = []
     w.notice.connect(lambda kind, text: notes.append((kind, text)))
     w.set_structure(load_structure(SUCROSE))
-    assert notes and notes[0][0] == "warning" and "H11" in notes[0][1] and "H12b" in notes[0][1]  # HAR hydrogens
+    assert notes and notes[0][0] == "info" and "H11" in notes[0][1] and "H12b" in notes[0][1]  # HAR hydrogens
+    w.set_structure(load_structure(SUCROSE))  # the same file again: said once per session
+    assert len(notes) == 1 and "H11" in w.x_info.text()
     w.set_style("ellipsoids")
     surf = w.pl.actors["atoms"].mapper
     surf.Update()

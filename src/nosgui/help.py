@@ -256,6 +256,8 @@ class HelpPane(QtWidgets.QWidget):
         self.hits.itemClicked.connect(self._hit)
         self.text.anchorClicked.connect(self.open_link)
         self.text.highlighted.connect(lambda url: self._term(url, QtGui.QCursor.pos()))
+        from nosgui import theme
+        theme.changed.connect(lambda *_: self.show_page(*self.current, remember=False))  # code background follows
         self.show_page("overview")
 
     def add_text(self, page, md):
@@ -317,6 +319,7 @@ class HelpPane(QtWidgets.QWidget):
         mono = QtGui.QTextCharFormat()
         mono.setFontFamilies([f.strip(' "') for f in tokens()["font_mono"].split(",")])
         mono.setFontPointSize(self.text.font().pointSizeF() * 0.95)
+        mono.setBackground(QtGui.QColor(tokens()["surface_alt"]))
         b = doc.begin()
         while b.isValid():
             if level := b.blockFormat().headingLevel():
@@ -345,20 +348,29 @@ class HelpPane(QtWidgets.QWidget):
         return next((str(Path(p) / name) for p in self.text.searchPaths() if (Path(p) / name).is_file()), name)
 
     def _set(self, md):
-        """Markdown into the browser; pictures (via HTML, where an image can be given a width) no wider than the pane."""
+        """Markdown into the browser; pictures no wider than the pane (set on the document: an HTML round trip loses
+        the code font)."""
         if not self.text.searchPaths():  # an installed copy without the guide's screenshots
             md = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", md)
-        if "![" not in md:
-            self.text.setMarkdown(md)
-            return self._decorate()
-        width = max(160, self.text.viewport().width() - 90)  # room for a list's indent
-        doc = QtGui.QTextDocument()
-        doc.setMarkdown(md)
-
-        def img(m):
-            w = QtGui.QImageReader(self._image_path(m.group(1))).size().width()
-            return f'<img src="{m.group(1)}" width="{min(width, w) if w > 0 else width}" />'
-        self.text.setHtml(re.sub(r'<img src="([^"]+)"[^>]*/?>', img, doc.toHtml()))
+        self.text.setMarkdown(md)
+        if "![" in md:
+            width = max(160, self.text.viewport().width() - 90)  # room for a list's indent
+            doc, b = self.text.document(), self.text.document().begin()
+            while b.isValid():
+                it = b.begin()
+                while not it.atEnd():
+                    f = it.fragment()
+                    if f.charFormat().isImageFormat():
+                        im = f.charFormat().toImageFormat()
+                        w = QtGui.QImageReader(self._image_path(im.name())).size().width()
+                        im.setWidth(min(width, w) if w > 0 else width)
+                        im.clearProperty(QtGui.QTextFormat.ImageHeight)  # keeps the aspect
+                        c = QtGui.QTextCursor(doc)
+                        c.setPosition(f.position())
+                        c.setPosition(f.position() + f.length(), QtGui.QTextCursor.KeepAnchor)
+                        c.setCharFormat(im)
+                    it += 1
+                b = b.next()
         self._decorate()
 
     def resizeEvent(self, e):

@@ -675,3 +675,29 @@ def test_example_runs_and_makes_the_declared_outputs(wid, tmp_path):
     assert outs
     for o in outs:
         assert list(p.cwd().glob(W.output_name(o, d, p.state()))), o
+
+
+def test_finished_run_says_so_until_something_changes(toy):
+    p, tmp = toy
+    p.findChild(QtWidgets.QPushButton, "runButton").click()
+    assert p.problem.text() == "Ready to run." and "again" not in p.run_btn.text()  # running: no result yet
+    p.show_results([{"kind": "cube", "path": str(tmp / "a_rho.cube"), "label": "Density"}], True, "Took 2 s.")
+    assert p.problem.text().startswith("Finished just now.") and p.run_btn.text() == "&Run again"
+    p.finished -= 75
+    p._changed()
+    assert p.problem.text() == "Finished 1 min ago. Run again to recompute."
+    p.set_input("cif", tmp / "x.cif")
+    assert p.problem.text() == "Ready to run." and p.run_btn.text() == "&Run"
+
+
+def test_adjust_the_look_per_drawn_output(toy):
+    p, tmp = toy
+    asked = []
+    p.adjustRequested.connect(asked.append)
+    outs = [{"kind": "cube", "path": str(tmp / "a_rho.cube"), "label": "Density"},
+            {"kind": "tsc", "path": str(tmp / "experimental.tscb"), "label": "Table"}]
+    p.show_results(outs, True, "Took 2 s.")
+    buttons = p.findChildren(QtWidgets.QPushButton, "adjustButton")
+    assert len(buttons) == 1
+    buttons[0].click()
+    assert asked == [outs[0]]

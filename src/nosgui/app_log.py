@@ -1,5 +1,6 @@
 """The main window's bottom dock: the log of the running job with its progress, the job list, the Results tab host."""
 import re, time
+from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui import theme
@@ -50,9 +51,8 @@ class LogPane:
         v.addWidget(self.jobs, 1)
         v.addLayout(row)
 
-        self.results = QtWidgets.QTabWidget(tabsClosable=True, documentMode=True)
-        self.results.tabCloseRequested.connect(lambda i: self.results.widget(i).deleteLater() or self.results.removeTab(i)
-                                               or self._results_empty())
+        self.results = ResultList()
+        self.results.closed.connect(self._results_empty)
         self.results_stack = QtWidgets.QStackedWidget()
         self.results_stack.addWidget(QtWidgets.QLabel("Tables and plots of a result open here: double-click a charge, "
                                                       "NBO, basin, fingerprint or form-factor result in the Project tree.",
@@ -156,3 +156,105 @@ class LogPane:
         self.bottom.setCurrentIndex(tab)
         if end:
             self.log.moveCursor(QtGui.QTextCursor.End)
+
+
+def leaves(w, path=()):
+    """(titles, [(tab widget, index), ...]) of every innermost page of a view's nested tab widgets."""
+    if not isinstance(w, QtWidgets.QTabWidget):
+        return [(path, [])]
+    return [(p, [(w, i)] + sel) for i in range(w.count()) for p, sel in leaves(w.widget(i), path + (w.tabText(i),))]
+
+
+def _show(sel):
+    for tw, i in sel:
+        tw.setCurrentIndex(i)
+
+
+class ResultList(QtWidgets.QSplitter):
+    """The Results tab: one list of results on the left, the chosen one filling the rest under its title, its
+    sub-views (a view's own nested tabs, whose bars are hidden) as one row of segments. Keeps QTabWidget's calls."""
+    closed = QtCore.Signal()
+
+    def __init__(self):
+        super().__init__(QtCore.Qt.Horizontal, childrenCollapsible=False)
+        self.list = QtWidgets.QListWidget(objectName="resultList")
+        self.list.setAccessibleName("Results")
+        self.list.setTextElideMode(QtCore.Qt.ElideMiddle)
+        self.stack = QtWidgets.QStackedWidget()
+        self.addWidget(self.list)
+        self.addWidget(self.stack)
+        self.setStretchFactor(1, 1)
+        self.setSizes([180, 800])
+        self.views = []
+        self.list.currentRowChanged.connect(self.stack.setCurrentIndex)
+
+    def addTab(self, view, title):
+        page = QtWidgets.QWidget()
+        v = QtWidgets.QVBoxLayout(page)
+        v.setContentsMargins(6, 4, 4, 0)
+        head = QtWidgets.QHBoxLayout()
+        page.title = QtWidgets.QLabel(f"<b>{title}</b>", objectName="resultTitle")
+        page.file = QtWidgets.QLabel(objectName="hintLabel")
+        page.file.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+        head.addWidget(page.title)
+        head.addWidget(page.file, 1)
+        found = leaves(view)
+        for tw in [view, *view.findChildren(QtWidgets.QTabWidget)] if found[0][0] else []:
+            tw.tabBar().hide()
+        if len(found) > 1:
+            group = QtWidgets.QButtonGroup(page)
+            names = [p[-1] for p, _ in found]
+            for n, (p, sel) in enumerate(found):
+                b = QtWidgets.QToolButton(text=" › ".join(p) if names.count(p[-1]) > 1 else p[-1], checkable=True,
+                                          objectName="segment", checked=n == 0)
+                b.clicked.connect(lambda _=False, sel=sel: _show(sel))
+                group.addButton(b)
+                head.addWidget(b)
+            _show(found[0][1])
+        close = QtWidgets.QToolButton(autoRaise=True, icon=self.style().standardIcon(QtWidgets.QStyle.SP_TitleBarCloseButton))
+        close.setAccessibleName(f"Close {title}")
+        close.setToolTip("Close this result")
+        close.clicked.connect(lambda: self.removeTab(self.indexOf(view), delete=True))
+        head.addWidget(close)
+        v.addLayout(head)
+        v.addWidget(view, 1)
+        self.views.append(view)
+        self.stack.addWidget(page)
+        it = QtWidgets.QListWidgetItem(title)
+        it.setToolTip(title)
+        self.list.addItem(it)
+        return self.count() - 1
+
+    def count(self):
+        return len(self.views)
+
+    def widget(self, i):
+        return self.views[i]
+
+    def indexOf(self, view):
+        return self.views.index(view) if view in self.views else -1
+
+    def currentIndex(self):
+        return self.list.currentRow()
+
+    def setCurrentIndex(self, i):
+        self.list.setCurrentRow(i)
+
+    def tabText(self, i):
+        return self.list.item(i).text()
+
+    def setTabToolTip(self, i, tip):
+        self.list.item(i).setToolTip(tip)
+        self.stack.widget(i).file.setText(Path(tip).name)
+        self.stack.widget(i).file.setToolTip(tip)
+
+    def removeTab(self, i, delete=False):
+        if i < 0:
+            return
+        page = self.stack.widget(i)
+        self.views.pop(i)
+        self.list.takeItem(i)
+        self.stack.removeWidget(page)
+        if delete:
+            page.deleteLater()
+        self.closed.emit()

@@ -64,7 +64,7 @@ class Card(QFrame):
         self.setFrameShape(QFrame.StyledPanel)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setCursor(Qt.PointingHandCursor)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)  # grows with its wrapped text, never clips
         title = heading(wf["title"], 1.1, "cardTitle")
         title.setWordWrap(True)
         text = QLabel(wf["summary"], objectName="cardText", wordWrap=True)
@@ -93,6 +93,8 @@ class Card(QFrame):
             self.example.setAccessibleName(f"Try example: {wf['title']}")
             foot.addWidget(self.example, 0, Qt.AlignBottom)
         lay.addLayout(foot)
+        for label in (l for l in self.findChildren(QLabel) if l.wordWrap()):
+            label.setMinimumWidth(60)  # QLabel's own minimum for wrapped text (~160 px) would widen a narrow panel
         self.setAccessibleName(wf["title"])
         self.setAccessibleDescription(f"{wf['summary']}" + (f" Needs {n}." if n else ""))
         self.setToolTip(self.accessibleDescription())
@@ -156,6 +158,7 @@ class StartPage(QWidget):
         super().__init__()
         self.cols = 0
         head = heading("Welcome to NoSpherA2", 1.6, "")
+        head.setWordWrap(True)
         intro = QLabel("Pick what you want to do. Each task walks you through the files and settings it needs.",
                        wordWrap=True)
         self.search = QLineEdit(placeholderText="Search tasks, e.g. Hirshfeld, ESP, topology", clearButtonEnabled=True)

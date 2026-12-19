@@ -209,3 +209,10 @@ def test_fresh_logs_still_parse(tmp_path):
     assert error_summary(log) is None
     kinds = {o["path"].name: o["kind"] for o in classify_outputs([tmp_path], since)}
     assert kinds["eli.log"] == kinds["epoxide.eli_log"] == "log"
+
+
+def test_classify_is_public():
+    from nosgui import results
+    assert results.classify("x/epoxide_rho.cube") == {"kind": "cube", "path": Path("x/epoxide_rho.cube"),
+                                                      "label": results.classify("epoxide_rho.cube")["label"]}
+    assert results.classify("a.nbo.json")["kind"] == "nbo" and results.classify("notes.txt") is None

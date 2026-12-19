@@ -124,6 +124,26 @@ def test_points_and_legend(w):
     assert not w.keys() and w.pl.legend is None and w.sel == ""
 
 
+def test_critical_points_stand_out(w):
+    from nosgui.viewer import CP_LEGEND, CP_SIZE, CP_THIN
+    w.set_structure(water())
+    ball = w.atom_r.copy()
+    w.add_points("cp", [[0, 0, 0], [1, 0, 0], [0, 1, 0]], ["nuclear", "bond", "ring"])
+    pts = ds(w, "cp:pts")  # two spheres: the nuclear point is left out by default
+    assert (w.atom_r < ball).all() and w.pl.actors["atoms"].prop.opacity < 0.5  # thin, see-through molecule
+    radius = np.ptp(pts.points[:len(pts.points) // 2], axis=0).max() / 2
+    assert radius == pytest.approx(CP_SIZE * CP_THIN, rel=0.05) and radius > w.atom_r.max()
+    n = ds(w, "cp:pts").n_points
+    w.select("cp")
+    w.c_nuclear.setChecked(True)  # nuclear points only on request
+    assert ds(w, "cp:pts").n_points == n * 3 // 2
+    leg = w.pl.legend
+    assert leg.GetNumberOfEntries() == 3 and leg.GetEntryString(1).startswith("bond")
+    assert leg.GetBackgroundColor() == pv.Color(CP_LEGEND).float_rgb  # one dark chip, readable in both themes
+    w.set_visible("cp", False)
+    assert np.allclose(w.atom_r, ball) and w.pl.actors["atoms"].prop.opacity == 1  # back to the chosen style
+
+
 def test_picking_maps_world_point_to_atom(w):
     s = water()
     w.set_structure(s)
@@ -403,11 +423,39 @@ def test_measure_mode_values_and_annotations(w):
     assert not w.measurements() and "meas" not in names(w)
 
 
+def test_cell_axis_labels_and_atom_labels_beside_the_atoms(w):
+    cell = np.diag([8.0, 9.0, 10.0])
+    w.set_structure(Structure(np.array([6, 8]), np.array([[1.0, 1, 1], [3.0, 1, 1]]), cell=cell))
+    def text(a):
+        alg = w.pl.actors[f"cellaxis-{a}-labels"].GetMapper().GetInputAlgorithm()
+        while not hasattr(alg, "GetTextProperty"):
+            alg = alg.GetInputAlgorithm()
+        return alg.GetTextProperty()
+    assert [pv.Color(text(a).GetColor()).hex_rgb for a in "abc"] == ["#d62728", "#2ca02c", "#1f77b4"]
+    small = text("a").GetFontSize()
+    w.resize(1000, 900)
+    w._draw_structure()
+    assert text("a").GetFontSize() > small >= 16  # follows the view's height
+    w.set_style("spacefill")
+    w.set_labels(True)
+    pts, idx = w._labels
+
+    def outside():
+        cam = w.pl.camera
+        right = np.cross(np.subtract(cam.focal_point, cam.position), cam.up)
+        d = pts.points - w.structure.xyz[idx]
+        return all(np.linalg.norm(d, axis=1) > w.atom_r[idx]) and (d @ right > 0).all()
+    assert outside()
+    w.rotate(azimuth=90)
+    w._place_labels()  # what every render does first (offscreen Qt renders nothing, so no render event here)
+    assert outside()  # moved with the camera
+
+
 # ---- camera ----------------------------------------------------------------------------------------------------
 def test_camera_views_projection_named_views_and_fly(w):
     cell = np.array([[8.0, 0, 0], [0, 9.0, 0], [-3.0, 0, 10.0]])  # monoclinic: c* is not along c
     w.set_structure(Structure(np.array([6, 8]), np.array([[1.0, 1, 1], [3.0, 1, 1]]), cell=cell))
-    assert {"cell", "cellaxes", "cellaxes-labels"} <= names(w)
+    assert {"cell", "cellaxes", "cellaxis-a-labels"} <= names(w)
     dop = lambda: np.asarray(w.pl.camera.GetDirectionOfProjection())
     w.view_along("z")
     assert np.allclose(dop(), [0, 0, -1])

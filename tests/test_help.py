@@ -132,3 +132,21 @@ def test_failure_banner_explains_itself(main, tmp_path):
     assert main.banner.extra.text() == "What does this mean?" and main.banner.extra.isVisibleTo(main)
     main.banner.extra.click()
     assert main.help.current == ("problems", "a-file-is-missing")
+
+
+def test_code_stays_monospace_in_the_guide_with_pictures():
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    pane = H.HelpPane([])
+    pane.resize(400, 700)
+    pane.show_page("user-guide")
+    doc, b, code = pane.text.document(), pane.text.document().begin(), []
+    while b.isValid():
+        it = b.begin()
+        while not it.atEnd():
+            f = it.fragment().charFormat()
+            if f.fontFixedPitch():
+                code.append(f)
+            it += 1
+        b = b.next()
+    assert code and all(f.background().style() != QtCore.Qt.NoBrush for f in code)
+    assert "Consolas" in code[0].fontFamilies() or "monospace" in code[0].fontFamilies()

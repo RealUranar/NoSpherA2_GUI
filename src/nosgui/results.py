@@ -258,6 +258,13 @@ def _label(stem, patterns):
     return stem
 
 
+def classify(path) -> dict | None:
+    """{"kind", "path", "label"} of one file as classify_outputs describes it; None for a kind it does not know."""
+    p = Path(path)
+    kind, label = _classify(p)
+    return None if kind == "other" else {"kind": kind, "path": p, "label": label}
+
+
 def _classify(p: Path) -> tuple[str, str]:
     ext, name = p.suffix.lower(), p.name
     if ext in (".cube", ".cubeb"):

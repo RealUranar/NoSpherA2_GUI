@@ -1,6 +1,6 @@
 """Guided workflows: definitions in workflows/<id>.json (schema: docs/workflows-schema.md), one generic panel.
 The pure functions (validate, chosen_for, problems_for) do the work; WorkflowPanel only keeps state and shows it."""
-import fnmatch, json, os, re, shlex, shutil, subprocess, tempfile
+import fnmatch, json, os, re, shlex, shutil, subprocess, tempfile, time
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -634,6 +634,11 @@ BADGE = {"done": "background: palette(highlight); color: palette(highlighted-tex
          "problem": "border: 2px solid #c62828; color: #c62828; border-radius: 13px; font-weight: bold;"}
 
 
+def _ago(seconds):
+    s = int(seconds)
+    return "just now" if s < 5 else f"{s} s ago" if s < 60 else f"{s // 60} min ago" if s < 3600 else f"{s // 3600} h ago"
+
+
 class WorkflowPanel(QtWidgets.QWidget):
     runRequested = QtCore.Signal(dict)
     inputChanged = QtCore.Signal(str, str)
@@ -641,6 +646,7 @@ class WorkflowPanel(QtWidgets.QWidget):
     nextRequested = QtCore.Signal(str, dict)
     backRequested = QtCore.Signal()
     showRequested = QtCore.Signal(dict)
+    adjustRequested = QtCore.Signal(dict)     # an output drawn in 3D whose isovalue, colours, opacity the user wants
     editRequested = QtCore.Signal(str, str)   # input key, editor name ("xcw")
     exampleRequested = QtCore.Signal()        # before the example is loaded: the host may prepare examples_root
     logRequested = QtCore.Signal()            # "Show log" after a failed run
@@ -653,6 +659,8 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.values = {k: default(o) for k, o in self.opts.items()}
         self.errors, self.setters, self.rows, self.tables = {}, {}, {}, {}
         self.picking, self.pick_row, self.outputs, self.ran, self.failed = None, None, [], False, False
+        self.finished = None  # time of the last successful run while nothing changed since
+        self._clock = QtCore.QTimer(self, interval=10_000, timeout=self._changed)  # keeps "Finished 12 s ago" true
         self.labels, self.examples_root, self.blocked_reason = [], examples_root, None
         scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
@@ -1074,12 +1082,13 @@ class WorkflowPanel(QtWidgets.QWidget):
 
     def set_input(self, key, path):
         self.files[key] = str(path)
-        self.ran = self.failed = False
+        self.ran, self.failed, self.finished = False, False, None
         self._changed()
         self.inputChanged.emit(key, str(path))
 
     def set_option(self, key, value):
         self.values[key] = value
+        self.ran, self.failed, self.finished = False, False, None
         self.errors.pop(key, None)
         with QtCore.QSignalBlocker(self.findChild(QtWidgets.QWidget, f"option_{key}")):
             self.setters[key](value)
@@ -1140,6 +1149,7 @@ class WorkflowPanel(QtWidgets.QWidget):
 
     def show_results(self, outputs, ok, message):
         self.outputs, self.ran, self.failed = list(outputs), True, not ok
+        self.finished = time.time() if ok else None
         message = re.sub(r"\bTook 0 s\b", "Took under a second", message)  # main's duration() rounds down
         if self.result_box:
             self.result_box.setParent(None)  # gone at once, not at the next event loop turn
@@ -1175,6 +1185,12 @@ class WorkflowPanel(QtWidgets.QWidget):
             b.clicked.connect(lambda _=False, o=o: self.showRequested.emit(o))
             r.addWidget(lab, 1)
             r.addWidget(b, 0, QtCore.Qt.AlignTop)
+            if o["kind"] in ("cube", "surface"):
+                a = QtWidgets.QPushButton("Adjust the look", objectName="adjustButton")
+                a.setAccessibleName(f"Adjust the look of {Path(o['path']).name}")
+                a.setToolTip("Isovalue, colours, opacity and slice of this result, in the Display tab")
+                a.clicked.connect(lambda _=False, o=o: self.adjustRequested.emit(o))
+                r.addWidget(a, 0, QtCore.Qt.AlignTop)
             v.addLayout(r)
         if ok and self.wf.get("next"):
             v.addWidget(QtWidgets.QLabel("<b>What next?</b>", objectName="nextTitle"))
@@ -1199,7 +1215,7 @@ class WorkflowPanel(QtWidgets.QWidget):
     # -- reactions
     def _set(self, key, value):
         self.values[key] = value
-        self.ran = self.failed = False
+        self.ran, self.failed, self.finished = False, False, None
         self._changed()
 
     def _parse(self, o, text):
@@ -1242,7 +1258,7 @@ class WorkflowPanel(QtWidgets.QWidget):
 
     def _emit_run(self):
         if not self.problems():
-            self.ran, self.failed = True, False
+            self.ran, self.failed, self.finished = True, False, None
             self.runRequested.emit({"workflow": self.wf["id"], "argv": self.argv(), "cwd": self.cwd(), "title": self.wf["title"]})
         self._changed()  # a file gone since it was chosen: Run turns off and the sentence says which
 
@@ -1265,7 +1281,12 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.produce.setText("This will produce:\n" + "\n".join(
             f"•  {o['label']} ({output_name(o, self.wf, state).replace('*', '<n>')})" for o in outs) if outs else "")
         self.run_btn.setEnabled(not probs)
-        self.problem.setText(probs[0] if probs else "Ready to run.")
+        again = bool(self.finished and not probs)
+        self.run_btn.setText("&Run again" if again else "&Run")
+        self.problem.setText(probs[0] if probs else f"Finished {_ago(time.time() - self.finished)}. Run again to "
+                             "recompute." if again else "Ready to run.")
+        if again != self._clock.isActive():
+            self._clock.start() if again else self._clock.stop()
         from nosgui import theme  # late: theme pulls in the icon machinery
         theme.set_prop(self.problem, "state", "problem" if probs else "ok")
         self.command.setPlainText(command_line(self.argv()))

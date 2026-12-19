@@ -15,7 +15,7 @@ from nosgui.forms import SCHEMA, FlagForm, build_argv
 from nosgui.help import HelpPane, context as help_context, for_error, shortcut_table
 from nosgui.project import (REPO, STRUCTURE_EXT, ProjectTree, duration, example_root, find_library, job_env,
                             settings_for)
-from nosgui.results import _classify
+from nosgui.results import classify
 from nosgui.runner import JobQueue
 from nosgui.start import StartPage
 from nosgui.viewer import SceneView
@@ -65,14 +65,30 @@ class Banner(QtWidgets.QFrame):
         close = QtWidgets.QToolButton(autoRaise=True, icon=self.style().standardIcon(QtWidgets.QStyle.SP_TitleBarCloseButton))
         close.setAccessibleName("Close the message")
         close.clicked.connect(self.hide)
-        lay = QtWidgets.QHBoxLayout(self)
+        self.buttons = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(self.buttons)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.extra)
+        row.addWidget(self.button)
+        lay = self.grid = QtWidgets.QGridLayout(self)
         lay.setContentsMargins(10, 6, 6, 6)
         self.text.setMinimumWidth(120)
-        lay.addWidget(self.text, 1)
-        lay.addWidget(self.extra)
-        lay.addWidget(self.button)
-        lay.addWidget(close)
+        lay.addWidget(self.text, 0, 0)
+        lay.addWidget(close, 0, 2, QtCore.Qt.AlignTop)
+        lay.setColumnStretch(0, 1)
+        self.narrow = None
+        self._place(False)
         self.action, self.extra_action, self.tag = None, None, ""
+
+    def _place(self, narrow):
+        """Buttons beside the text, or under it when the banner is narrow (a side panel): never clipped."""
+        if narrow != self.narrow:
+            self.narrow = narrow
+            self.grid.addWidget(self.buttons, *((1, 0, 1, 2, QtCore.Qt.AlignRight) if narrow else (0, 1)))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._place(e.size().width() < 560)
 
     def say(self, text, kind="info", button="", action=None, tag="", extra=None):
         """extra: (text, action) of a second button."""
@@ -201,17 +217,22 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         v.addWidget(self.pages, 1)
         body = QtWidgets.QWidget()
         v = QtWidgets.QVBoxLayout(body)
-        if mol := getattr(self.scene, "mol_controls", None):  # the viewer's molecule panel, when it has one
-            v.addWidget(QtWidgets.QLabel("Molecule", objectName="groupHeading"))
-            v.addWidget(mol)
-            v.addSpacing(10)
-        v.addWidget(QtWidgets.QLabel("Selected result", objectName="groupHeading"))
+        v.addWidget(QtWidgets.QLabel("Selected result", objectName="groupHeading"))  # what a user changes most: first
         self.display_hint = QtWidgets.QLabel("Tick a result in the Project tree, then click it: its isovalue, colours "
                                              "and slice are set here.", wordWrap=True, objectName="hintLabel")
         v.addWidget(self.display_hint)
         v.addWidget(self.scene.controls)
+        if mol := getattr(self.scene, "mol_controls", None):  # the viewer's molecule (and crystal) panel
+            v.addSpacing(10)
+            self.mol_toggle = QtWidgets.QToolButton(text="Molecule and crystal", objectName="groupHeading", checkable=True,
+                                                    checked=True, autoRaise=True, arrowType=QtCore.Qt.DownArrow,
+                                                    toolButtonStyle=QtCore.Qt.ToolButtonTextBesideIcon)
+            self.mol_toggle.toggled.connect(lambda on: (mol.setVisible(on), self.mol_toggle.setArrowType(
+                QtCore.Qt.DownArrow if on else QtCore.Qt.RightArrow)))
+            v.addWidget(self.mol_toggle)
+            v.addWidget(mol)
         v.addStretch()
-        display = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
+        display = self.display_scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
         display.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         display.setWidget(body)
         self.side = QtWidgets.QTabWidget(documentMode=True, minimumWidth=340)
@@ -630,6 +651,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         p.nextRequested.connect(lambda wid, carry: self.show_workflow(wid, carry))
         p.backRequested.connect(self.go_home)
         p.showRequested.connect(self.show_output)
+        p.adjustRequested.connect(self.adjust_look)
         if wf["id"] == "xcw" and not hasattr(p, "editRequested"):
             self._xcw_button(p)
         p._changed()
@@ -704,7 +726,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
     def _run_occ(self, jobs):
         for job in jobs:
             if id := self._queue(job["cwd"], job["argv"], job.get("title") or "OCC"):
-                self.meta[id] = {"occ": True, "workflow": "occ", "inputs": {}}
+                self.meta[id].update({"occ": True, "workflow": "occ", "inputs": {}})
 
     def _poll_occ(self):
         j = self.queue.current
@@ -720,13 +742,15 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self.banner.say("Run needs the NoSpherA2 library.", "warning", "Locate NoSpherA2 library…", self._pick_library, "library")
             return None
         try:
-            return self.queue.add(self.dll, cwd, argv, title)
+            id = self.queue.add(self.dll, cwd, argv, title)
+            self.meta[id] = {"structure": self.shown_structure()}  # what its results belong to (see display)
+            return id
         except ValueError as e:
             self.banner.say(str(e), "error")
 
     def _run_panel(self, p, job):
         if id := self._queue(job["cwd"], job["argv"], job["title"]):
-            self.meta[id] = {"panel": p, "workflow": p.wf["id"], "inputs": dict(p.files)}
+            self.meta[id].update({"panel": p, "workflow": p.wf["id"], "inputs": dict(p.files)})
 
     def _expert_folder(self):
         if self.folder_edit.text().strip():
@@ -758,7 +782,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             return self.banner.say(f"The working folder does not exist: {cwd}", "error")
         argv = self.expert_argv()
         if id := self._queue(cwd, argv, "All options: " + " ".join(a for a in argv if a.startswith("-"))[:60]):
-            self.meta[id] = {"workflow": None, "inputs": {}}
+            self.meta[id].update({"workflow": None, "inputs": {}})
         return id
 
     def _job_finished(self, j):
@@ -770,9 +794,10 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.bar.hide()
         self.cancel_btn.setEnabled(False)
         self.elapsed.setText(duration(secs))
-        outs = j["outputs"]
+        outs, meta = j["outputs"], self.meta.get(j["id"], {})
+        for o in outs:
+            o["structure"] = meta.get("structure")
         self.tree.set_outputs(j, outs, self.can_show)
-        meta = self.meta.get(j["id"], {})
         if ok:
             made = [o for o in outs if o["kind"] != "log"]
             msg = f"Took {duration(secs)}." + (f" Made {len(made)} file{'s' * (len(made) != 1)}." if made else "")
@@ -814,7 +839,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         if not p.is_file():
             return self.banner.say(f"The file {p} is not there.", "error")
         self.settings.setValue("last_dir", str(p.parent))
-        kind, label = _classify(p)
+        c = classify(p) or {"kind": "other", "label": p.name}
+        kind, label = c["kind"], c["label"]
         if remember:
             self._remember("recent_files", {"title": "Opened file", "path": str(p), "time": time.time()})
         if kind in ("cube", "surface") or kind in VIEWABLE | {"fingerprint", "nbo", "tsc"} and p.suffix.lower() not in STRUCTURE_EXT:

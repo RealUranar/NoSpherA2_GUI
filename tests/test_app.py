@@ -230,7 +230,8 @@ def test_cif_crystal_view_and_atoms_picked_for_a_task(make, tmp_path):
     open_cif(w, cif(tmp_path))
     sc = w.scene
     assert w.tree.structure.child(0).text(1) == "45 atoms" and len(sc.structure.z) == 45
-    assert sc.crystal_box.isVisibleTo(w.side.widget(1)) and "H11" in w.banner.text.text()  # NPD hydrogens of the HAR
+    assert sc.crystal_box.isVisibleTo(w.side.widget(1)) and "H11" in w.statusBar().currentMessage()  # NPD hydrogens of the HAR: quiet
+    assert not w.banner.isVisibleTo(w) or "H11" not in w.banner.text.text()
     assert [a.text() for a in w.menuBar().actions()].count("&3D view") == 1 and w.a_contacts.text() == "Table of contacts"
     w.workflows["pick"] = PICK_WF
     p = w.show_workflow("pick")
@@ -330,3 +331,73 @@ def test_hirshfeld_inputs_made_from_the_crystal(make, tmp_path):
     j = w.queue.jobs[0]
     assert j["status"] == "done", w.log.toPlainText()[-2000:]
     assert any(Path(o["path"]).name == "Hirshfeld_surface_norm.obj" for o in j["outputs"])
+
+
+def test_results_of_another_structure_leave_the_view(make, tmp_path):
+    from test_viewer import gauss, write_grid_cube
+    a, b = REPO / "tests/intermolecular_nci/unit.xyz", REPO / "tests/intermolecular_nci/surrounding.xyz"
+    cube = write_grid_cube(tmp_path / "u_rho.cube", 0.3 * gauss(n=16, h=0.6))
+    w = make()
+    w.open_path(a)
+    assert wait(lambda: w.scene.structure is not None, 10000)
+    w.open_path(cube)
+    item = w.tree.items_for(cube)[0]
+    assert "u_rho.cube" in w.scene.keys() and item.checkState(0) == QtCore.Qt.Checked
+    w.open_path(b)
+    assert wait(lambda: w.tree.structure.child(0).text(0) == "surrounding.xyz", 10000)
+    assert "u_rho.cube" not in w.scene.keys() and item.checkState(0) == QtCore.Qt.Unchecked
+    w.open_path(a)  # back to its structure: its scene comes back with it
+    assert wait(lambda: "u_rho.cube" in w.scene.keys(), 10000) and item.checkState(0) == QtCore.Qt.Checked
+    w.open_path(b)
+    assert wait(lambda: "u_rho.cube" not in w.scene.keys(), 10000)
+    item.setCheckState(0, QtCore.Qt.Checked)  # ticked again over the other structure: allowed, with a note
+    assert "u_rho.cube" in w.scene.keys() and "made for unit.xyz" in w.banner.text.text()
+
+
+def test_adjust_the_look_opens_display_with_the_object_first(make, tmp_path):
+    from test_viewer import gauss, write_grid_cube
+    cube = write_grid_cube(tmp_path / "v_rho.cube", 0.3 * gauss(n=16, h=0.6))
+    w = make()
+    w.show()
+    p = w.show_workflow("maps")
+    p.show_results([{"kind": "cube", "path": cube, "label": "Density"}], True, "Took 1 s.")
+    assert w.side.currentIndex() == 0
+    p.findChild(QtWidgets.QPushButton, "adjustButton").click()
+    assert w.side.currentIndex() == 1 and w.scene.sel == "v_rho.cube" and w.scene.controls.isVisible()
+    assert w.scene.controls.y() < w.scene.mol_controls.y()  # the selected object's controls come first
+    w.mol_toggle.click()
+    assert not w.scene.mol_controls.isVisible()
+
+
+def test_results_tab_is_one_list_with_segments(make):
+    w = make()
+    w.open_path(DATA / "epoxide.native.nbo.json")
+    page = w.results.stack.currentWidget()
+    assert w.results.count() == 1 and w.results.list.count() == 1
+    assert not [t for t in page.findChildren(QtWidgets.QTabBar) if t.isVisibleTo(page)]  # no nested tab bars
+    segs = page.findChildren(QtWidgets.QToolButton, "segment")
+    assert [s.text() for s in segs] == ["Charges", "Orbitals", "Donor-acceptor", "Resonance"]
+    segs[2].click()
+    view = w.results.widget(0)
+    assert view.currentIndex() == 1 and view.currentWidget().currentIndex() == 1
+    assert "NBO" in page.title.text() and page.file.text() == "epoxide.native.nbo.json"
+    close = [b for b in page.findChildren(QtWidgets.QToolButton) if b.toolTip() == "Close this result"][0]
+    close.click()
+    assert w.results.count() == 0 and w.results_stack.currentIndex() == 0
+
+
+def test_project_tree_elides_in_the_middle_and_follows_its_width():
+    from nosgui.project import ProjectTree
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    t = ProjectTree()
+    title = "Topology and basins of a rather long structure name"
+    it = t.update_job({"id": 1, "title": title, "status": "done", "started": 0})
+    t.show()
+    widths = []
+    for wd in (200, 420):
+        t.resize(wd, 300)
+        QtWidgets.QApplication.processEvents()
+        widths.append(t.columnWidth(0))
+    assert t.textElideMode() == QtCore.Qt.ElideMiddle and title in it.toolTip(0)
+    assert widths[1] - widths[0] == 220
+    t.close()

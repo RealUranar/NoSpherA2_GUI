@@ -43,7 +43,11 @@ MAX_FINE = 4e6  # points: refinement stops here so a 150^3 cube is contoured as 
 
 LO, HI, STEPS = -5, 1, 600  # iso slider spans 1e-5..1e1
 BACKGROUNDS = {"light": ("#dde3ea", "white", "#202428"), "dark": ("#07080b", "#272c36", "#e8e8e8")}  # bottom, top, text
-CP_COLOURS = {"nuclear": "#8a8a8a", "bond": "#2ca02c", "ring": "#d62728", "cage": "#1f77b4"}
+CP_COLOURS = {"nuclear": "#b08cff", "bond": "#f2b705", "ring": "#ff5a3c", "cage": "#4aa8ff"}  # bright: on the legend's dark chip
+CP_LEGEND = "#20242c"  # the legend's chip in both themes: the colours (text too, VTK draws both in one) stay readable
+CP_NAMES = {"nuclear": "nuclear (3,−3)", "bond": "bond (3,−1)", "ring": "ring (3,+1)", "cage": "cage (3,+3)"}
+CP_THIN = 0.06 * ANGSTROM  # bond radius while critical points are shown; atoms twice that, translucent
+CP_SIZE = 2.6  # critical-point sphere radius in bond radii: clearly bigger than a bond, smaller than an atom
 SURF = dict(smooth_shading=True, ambient=0.3, diffuse=0.75, specular=0.25, specular_power=30)
 DIVERGING = "RdBu"  # red negative, blue positive: the ESP convention
 NCI_CMAP = LinearSegmentedColormap.from_list("nci", ["#1f3fff", "#22c55e", "#ff2a1a"])  # attractive, vdW, steric
@@ -227,7 +231,13 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self._draw_structure()
         self.pl.render()
 
+    def _cp_on(self):
+        """Critical points are shown: the molecule turns into thin sticks with see-through atoms so none hides."""
+        return any(o["kind"] == "points" and o["visible"] for o in self.objs.values())
+
     def _radii(self, s):
+        if self._cp_on():
+            return np.full(len(s.z), 2 * CP_THIN * self.bond_scale)
         if self.style == "ellipsoids" and (r := self._adp_radii()) is not None:
             return r
         rc = np.array([BY_Z.get(int(z), UNKNOWN)[2] for z in s.z]) * ANGSTROM
@@ -238,7 +248,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         return r * (self.atom_scale if ball else 1.0)
 
     def _draw_structure(self):
-        for n in ("atoms", "rings", "bonds", "halo", "cell", "cellaxes", "cellaxes-labels"):
+        for n in ("atoms", "rings", "bonds", "halo", "cell", "cellaxes", *(f"cellaxis-{a}-labels" for a in "abc")):
             self.pl.remove_actor(n, reset_camera=False, render=False)
         self._bar("atoms", None)
         s = self.structure
@@ -257,21 +267,23 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         pts["r"] = r[vis]
         sphere = pv.Sphere(radius=1, theta_resolution=28 if fine else 12, phi_resolution=28 if fine else 12)
         look = dict(SURF, specular=0.35, reset_camera=False, render=False)
+        thin = self._cp_on()
+        atom_look = dict(look, opacity=0.35) if thin else look
         if not vis.any():
             self.atoms_actor = None
-        elif self.style == "ellipsoids" and (a := self._draw_ellipsoids(vis, rgb, look)) is not None:
+        elif self.style == "ellipsoids" and not thin and (a := self._draw_ellipsoids(vis, rgb, look)) is not None:
             self.atoms_actor = a
         elif self.atom_values is None:
             pts["rgb"] = rgb[vis]
             self.atoms_actor = self.pl.add_mesh(pts.glyph(scale="r", orient=False, geom=sphere), scalars="rgb", rgb=True,
-                                                name="atoms", **look)
+                                                name="atoms", **atom_look)
         else:
             pts["q"] = self.atom_values[vis]
             a = self.atoms_actor = self.pl.add_mesh(pts.glyph(scale="r", orient=False, geom=sphere), scalars="q",
                                                     cmap=DIVERGING, clim=_symmetric(self.atom_values),
-                                                    show_scalar_bar=False, name="atoms", **look)
+                                                    show_scalar_bar=False, name="atoms", **atom_look)
             self._bar("atoms", a, self.atom_title or "value")
-        b = self._bonds if self.style != "spacefill" else np.zeros((0, 2), int)
+        b = self._bonds if self.style != "spacefill" or thin else np.zeros((0, 2), int)
         b = b[vis[b[:, 0]] & vis[b[:, 1]]] if len(b) else b
         if len(b):
             i, j = b.T
@@ -280,11 +292,11 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             seg = pv.PolyData(np.concatenate([s.xyz[i], mid, s.xyz[j], mid]),
                               lines=np.column_stack([np.full(2 * m, 2), np.r_[k, 2 * m + k], np.r_[m + k, 3 * m + k]]).ravel())
             seg["rgb"] = np.full((4 * m, 3), 190, np.uint8) if self.atom_values is not None else np.concatenate([rgb[i], rgb[i], rgb[j], rgb[j]])
-            if self.style == "wireframe":
+            if self.style == "wireframe" and not thin:
                 self.pl.add_mesh(seg, scalars="rgb", rgb=True, line_width=3 * self._px, name="bonds", pickable=False, lighting=False,
                                  reset_camera=False, render=False)
             else:
-                br = {"sticks": 0.2, "ellipsoids": 0.07}.get(self.style, 0.12) * ANGSTROM * self.bond_scale
+                br = CP_THIN * self.bond_scale if thin else                     {"sticks": 0.2, "ellipsoids": 0.07}.get(self.style, 0.12) * ANGSTROM * self.bond_scale
                 self.pl.add_mesh(seg.tube(radius=br, n_sides=20 if fine else 8, capping=False), scalars="rgb", rgb=True,
                                  name="bonds", pickable=False, **look)
         if self.halo:
@@ -300,9 +312,10 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             ax.cell_data["rgb"] = np.array([[214, 39, 40], [44, 160, 44], [31, 119, 180]], np.uint8)
             self.pl.add_mesh(ax, scalars="rgb", rgb=True, line_width=4 * self._px, name="cellaxes", pickable=False, lighting=False,
                              reset_camera=False, render=False)
-            self.pl.add_point_labels(cell * 1.04, ["a", "b", "c"], name="cellaxes", font_size=16 * self._px, bold=True,
-                                     text_color=fg, shape=None, show_points=False, always_visible=True,
-                                     reset_camera=False, render=False)
+            for a, end, colour in zip("abc", cell, ("#d62728", "#2ca02c", "#1f77b4")):  # the axis colours
+                self.pl.add_point_labels(end[None] * 1.06, [a], name=f"cellaxis-{a}", bold=True, text_color=colour,
+                                         font_size=int(np.clip(self.height() / 24, 16, 34)) * self._px, shape=None,
+                                         show_points=False, always_visible=True, reset_camera=False, render=False)
         self._draw_selection()
         self._draw_labels()
         self._draw_measurements()
@@ -386,16 +399,19 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self._new(key, kind="surface", path=str(obj_path), mesh=m, title=title or _prop(obj_path),
                   has_values=values is not None)
 
-    def add_points(self, key, xyz_bohr, kinds, labels=None):
+    def add_points(self, key, xyz_bohr, kinds, labels=None, nuclear=False):
+        """Critical points; nuclear ones (on the atoms) only when asked for."""
         p = pv.PolyData(np.asarray(xyz_bohr, float).reshape(-1, 3))
         p["rgb"] = np.array([pv.Color(CP_COLOURS.get(k, "#ff00ff")).int_rgb for k in kinds], dtype=np.uint8).reshape(-1, 3)
-        self._new(key, kind="points", mesh=p, kinds=list(kinds), labels=labels, opacity=1.0)
+        self._new(key, kind="points", mesh=p, kinds=list(kinds), labels=labels, opacity=1.0, nuclear=nuclear)
 
     def remove(self, key):
         o = self.objs.pop(key, None)
         if o is None:
             return
         self._clear(key, o)
+        if o["kind"] == "points":
+            self._draw_structure()  # back to the chosen style
         if self.sel == key:
             self.select(next(iter(self.objs), ""))
         self.pl.render()
@@ -436,8 +452,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         o = self.objs[key]
         self._clear(key, o)
         if not o["visible"]:
-            return
-        if o["kind"] == "cube":
+            pass
+        elif o["kind"] == "cube":
             self._draw_cube(key, o)
         elif o["kind"] == "surface":
             m = o["mesh"]
@@ -450,20 +466,30 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             else:
                 self._mesh(key, "surf", m, color="#c8c8c8", opacity=o["opacity"], **SURF)
         else:
-            m = o["mesh"]
-            sphere = pv.Sphere(radius=0.22, theta_resolution=16, phi_resolution=16)
-            self._mesh(key, "pts", m.glyph(orient=False, scale=False, geom=sphere), scalars="rgb", rgb=True,
-                       opacity=o["opacity"], pickable=False, **SURF)
-            if o["labels"]:
-                fg = BACKGROUNDS[self.bg][2]
-                o["actors"].add(f"{key}:lab-labels")
-                self.pl.add_point_labels(m.points, list(o["labels"]), name=f"{key}:lab", font_size=10 * self._px, text_color=fg,
-                                         shape=None, show_points=False, always_visible=True, reset_camera=False, render=False)
-            kinds = [k for k in CP_COLOURS if k in o["kinds"]]
-            if kinds:
-                leg = self.pl.add_legend([[k, CP_COLOURS[k]] for k in kinds], bcolor=None, face="circle",
-                                         size=(0.1, 0.03 * len(kinds)), loc="upper left")
-                leg.GetEntryTextProperty().SetColor(pv.Color(BACKGROUNDS[self.bg][2]).float_rgb)
+            self._draw_points(key, o)
+        if o["kind"] == "points":
+            self._draw_structure()  # thin sticks while points are shown, the chosen style otherwise
+
+    def _draw_points(self, key, o):
+        keep = np.array([k != "nuclear" or o["nuclear"] for k in o["kinds"]], bool)
+        if not keep.any():
+            return
+        m = pv.PolyData(o["mesh"].points[keep])
+        m["rgb"] = o["mesh"]["rgb"][keep]
+        sphere = pv.Sphere(radius=CP_SIZE * CP_THIN * self.bond_scale, theta_resolution=16, phi_resolution=16)
+        self._mesh(key, "pts", m.glyph(orient=False, scale=False, geom=sphere), scalars="rgb", rgb=True,
+                   opacity=o["opacity"], pickable=False, **SURF)
+        if o["labels"]:
+            fg = BACKGROUNDS[self.bg][2]
+            o["actors"].add(f"{key}:lab-labels")
+            self.pl.add_point_labels(m.points, [l for l, k in zip(o["labels"], keep) if k], name=f"{key}:lab",
+                                     font_size=10 * self._px, text_color=fg, shape=None, show_points=False,
+                                     always_visible=True, reset_camera=False, render=False)
+        kinds = [k for k in CP_COLOURS if k in np.asarray(o["kinds"])[keep]]
+        leg = self.pl.add_legend([[CP_NAMES[k], CP_COLOURS[k]] for k in kinds], bcolor=CP_LEGEND, border=False,
+                                 face="circle", size=(0.2, 0.055 * len(kinds)), loc="upper left")
+        leg.SetBackgroundOpacity(0.9)
+        leg.GetEntryTextProperty().BoldOn()
 
     def _draw_cube(self, key, o):
         g = o["grid"] if self._coarse else o["fine"]  # the coarse grid while the iso slider is dragged
@@ -612,6 +638,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.c_cb = QtWidgets.QComboBox()
         self.c_cb.setToolTip(f"Colour the surface by another cube. A density coloured this way is drawn at\n"
                              f"ρ = {MAPPED_ISO} au, the vdW-like surface on which the ESP is usually shown.")
+        self.c_nuclear = QtWidgets.QCheckBox("nuclear critical points too")
+        self.c_nuclear.setToolTip("(3,−3) points sit on the nuclei, inside the atoms; off, the others stand out")
         self.c_slice = QtWidgets.QCheckBox("show")
         self.c_axis = QtWidgets.QComboBox()
         self.c_axis.addItems(["x", "y", "z", "free"])
@@ -624,7 +652,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             sl.addWidget(w)
         f.addRow(self.c_title)
         for label, w in (("Isovalue", iso), ("±", self.c_pm), ("Opacity", self.c_opacity), ("Colour by", self.c_cb),
-                         ("Slice plane", sl)):
+                         ("Slice plane", sl), ("Points", self.c_nuclear)):
             f.addRow(label, w)
         self.c_iso.valueChanged.connect(lambda v: self._edit(self.sel, iso=10 ** (LO + (HI - LO) * v / STEPS)))
         self.c_iso.sliderPressed.connect(lambda: setattr(self, "_coarse", True))
@@ -636,6 +664,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.c_slice.toggled.connect(lambda on: self._edit(self.sel, slice=on))
         self.c_axis.currentTextChanged.connect(lambda a: self._edit(self.sel, axis=a))
         self.c_contours.toggled.connect(lambda on: self._edit(self.sel, contours=on))
+        self.c_nuclear.toggled.connect(lambda on: self._edit(self.sel, nuclear=on))
         self.c_interval.editingFinished.connect(
             lambda: self._edit(self.sel, interval=float(self.c_interval.text()) if self.c_interval.text() else None))
         self._sync()
@@ -685,9 +714,12 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         ws = (self.c_iso, self.c_iso_box, self.c_pm, self.c_cb, self.c_slice, self.c_axis, self.c_contours, self.c_interval)
         for w in ws:
             w.setEnabled(cube)
-        ws += (self.c_opacity,)
+        points = o is not None and o["kind"] == "points"
+        self.controls.layout().setRowVisible(self.c_nuclear, points)
+        ws += (self.c_opacity, self.c_nuclear)
         for w in ws:
             w.blockSignals(True)
+        self.c_nuclear.setChecked(points and o["nuclear"])
         self.c_title.setText(self.sel or "Nothing selected")
         self.c_cb.clear()
         self.c_cb.addItem("none", None)

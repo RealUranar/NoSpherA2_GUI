@@ -24,12 +24,19 @@ class SceneGlue:
 
     def _init_glue(self):
         self.file_labels, self._picked, self._made, self._meshes, self._contacts_tab = [], [], set(), {}, None
+        self.owner = {}  # scene key -> the structure file its output belongs to
         sc = self.scene
-        for name, slot in (("notice", lambda kind, text: self.banner.say(text, kind, tag="scene")),
+        for name, slot in (("notice", self._notice),
                            ("atomClicked", self._atom_clicked), ("crystalChanged", self._task_hints),
                            ("atomSelectionChanged", self._selection_changed)):
             if hasattr(sc, name):
                 getattr(sc, name).connect(slot)
+
+    def _notice(self, kind, text):
+        """The 3D view's messages: problems in the banner, information quietly in the status bar."""
+        if kind == "info":
+            return self.statusBar().showMessage(text, 20000)
+        self.banner.say(text, kind, tag="scene")
 
     # ---- structures ------------------------------------------------------------------------------------------
     def load_structure(self, path):
@@ -50,6 +57,7 @@ class SceneGlue:
             return self.banner.say(f"{path.name} holds no atoms, so the 3D view keeps what it shows.", "warning")
         self.save_scene()
         self.scene.set_structure(s, crystal)
+        self._drop_foreign()
         self._show_scene()
         self.tree.set_structure(path, len(s.z))
         self._reveal(self.project_dock)
@@ -61,6 +69,20 @@ class SceneGlue:
         self._task_hints()
         self.restore_scene(path)
         self.structureLoaded.emit(str(path))
+
+    def _drop_foreign(self):
+        """A new structure: results of other structures leave the view (unticked); its own saved scene comes back
+        with it (restore_scene), theirs with theirs."""
+        cur, paths = self.shown_structure(), {k: p.removesuffix("#cp") for p, k in self.keys.items()}
+        gone = [k for k in self.scene.keys() if self.owner.get(k, cur) != cur]
+        for k in gone:
+            self.scene.remove(k)
+            if k in paths:
+                self.tree.set_checked(paths[k], False)
+        self.banner.clear("foreign")
+        if gone:
+            self.statusBar().showMessage(f"Results of another structure were hidden ({', '.join(gone)}); they come back "
+                                         "with their structure, or tick them in the Project tree.", 15000)
 
     def _atom_labels(self, p):
         if hasattr(p, "set_atom_labels") and self.file_labels:
@@ -112,12 +134,16 @@ class SceneGlue:
             return  # another structure, or results, arrived meanwhile
         self.scene.restore(st)
         for o in st["objects"]:
+            self.owner[o["key"]] = self.shown_structure()
             if o["kind"] in ("cube", "surface") and o["key"] in self.scene.keys():
                 self.keys[str(o["path"])] = o["key"]
-                out = {"kind": o["kind"], "path": Path(o["path"]), "label": Path(o["path"]).name}
+                out = {"kind": o["kind"], "path": Path(o["path"]), "label": Path(o["path"]).name,
+                       "structure": self.shown_structure()}
                 if not self.tree.items_for(o["path"]):
                     self.tree.add_opened(out, True)
                 self.tree.set_checked(o["path"], o["visible"])
+            elif log := next((p for p, k in self.keys.items() if k == o["key"] and p.endswith("#cp")), None):
+                self.tree.set_checked(log.removesuffix("#cp"), o["visible"])  # critical points shown earlier this session
 
     # ---- cubes and surfaces off the GUI thread ---------------------------------------------------------------
     def _big(self, o):
@@ -277,6 +303,7 @@ class SceneGlue:
         if s is not None and not getattr(self, "_handing", False) and s is not self.scene.structure and len(s.z):
             self.save_scene()
             self.scene.set_structure(s)
+            self._drop_foreign()
             self._show_scene()
             self.tree.set_structure(s.source, len(s.z))
             self.file_labels = s.labels
