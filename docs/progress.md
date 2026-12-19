@@ -234,5 +234,16 @@ Running: opus integrator (wiring pass + e2e until 27/27); opus occ fixes in `.no
 top of parser-fixes: real solvent support in occ's driver, `output` string form) -> docs/nosphera2-patches/occ-fixes.
 After the integrator: user guide/help refresh, final zips + tests, short review of the wiring diff, final report.
 
+## 08:15
+Meter 08:10: 5-hour 62 %, weekly 86 %, Fable 78 %.
+The wiring pass is done and committed by the integrator (40dd48a .. 48e593f): the end-to-end driver now passes
+27 of 27 tasks on the real desktop, all three tours complete, suite 692 passed. occ solvent patches committed (dde3978).
+Running: opus polish pass (review of the wiring diff, leftovers a-e, visual polish from screenshots ->
+docs/polish-notes.md, startup time; owns all source except help/tour/guide; commits itself); opus help + tours +
+user guide text refresh (help/, help.py, tour.py, docs/user-guide.md, tools/make_guide.py; commits itself);
+sonnet Linux rendering check in Docker from a snapshot -> docs/linux-render-report.md.
+Then, in order: run tools/make_guide.py on the real desktop for the guide's screenshots; final zips for the three
+targets from a clean tree + tools/test_bundle runs (sonnet); final report section here; delete cron `92cc17e0`.
+
 ## Skipped or blocked
 (none yet)

@@ -5,3 +5,4 @@ __pycache__/
 dist/
 .nosphera2*/
 .nos-bin/
+dist-linux-render/
