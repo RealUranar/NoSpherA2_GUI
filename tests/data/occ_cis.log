@@ -1,0 +1,71 @@
+Parallelization: 2 std threads, 1 eigen threads
+===============================  Input  ================================
+Method string                         rhf
+Basis name                         sto-3g
+Shell kind                      spherical
+Net charge                              0
+Multiplicity                            1
+Geometry 'water.xyz' (au)  ---------------------------------------------
+ O      0.000000     0.000000     0.221665
+ H      0.000000     1.430901    -0.886659
+ H      0.000000    -1.430901    -0.886659
+Inertia tensor (x 10e-46 kg m^2)  --------------------------------------
+    0.294188    -0.000000    -0.000000
+   -0.000000     0.102262    -0.000000
+   -0.000000    -0.000000     0.191927
+Principal moments of inertia  ------------------------------------------
+    0.102262     0.191927     0.294188
+Rotational constants (GHz)  --------------------------------------------
+  820.642153   437.251513   285.260219
+
+
+Gas-phase properties (at 298.15 K)  ------------------------------------
+Rotational free energy         -9.622330 kJ/mol
+Translational free energy     -37.008634 kJ/mol
+Loaded basis set: spherical
+Number of shells:            5
+Number of  basis functions:  7
+Maximum angular momentum:    1
+Two-electron integrals: exact (4-center)
+Spinorbital kind: restricted
+Computing core hamiltonian
+Initial guess: soad
+starting restricted scf iterations
+   #         E (Hartrees)       |dE|/E max|FDS-SDF|     T (s)
+   1     -74.930665645226  5.34619e-03  6.62051e-02  2.19e-04
+   2     -74.962488786025  3.78163e-04  8.15505e-03  1.81e-04
+   3     -74.962995869631  6.02577e-06  1.47560e-03  1.70e-04
+   4     -74.963021256830  3.01681e-07  4.26662e-04  1.69e-04
+   5     -74.963022988655  2.05796e-08  1.09038e-04  1.70e-04
+   6     -74.963023141006  1.81041e-09  3.05001e-05  1.83e-04
+   7     -74.963023162926  2.60483e-10  1.42887e-08  1.77e-04
+restricted spinorbital SCF energy converged after 0.00127 seconds
+
+Component                            Energy (Hartree)
+
+nuclear  ---------------------------------------------------------------
+nuclear.repulsion                      9.189533758593
+electronic  ------------------------------------------------------------
+electronic.kinetic                    74.587565753561
+electronic.nuclear                  -196.948984184335
+electronic.1e                       -122.361418430775
+electronic                           -84.152556921520
+electronic.2e                         38.208861509255
+
+
+total                                -74.963023162926
+
+Driver: energy
+hf TDA singlet: 3 roots, first 0.484640 Eh
+wavefunction stored in cis.molden
+
+# ---- -out log ----
+Calculating WFN from input file:                                     cis.toml
+TDA singlet excitations of hf (5 x 2 pairs, dense):
+  root 0: 0.48464021 Eh = 13.1877 eV, f = 0.003542  (density)
+  root 1: 0.55655091 Eh = 15.1445 eV, f = 0.000000
+  root 2: 0.61631217 Eh = 16.7707 eV, f = 0.077219
+  unrelaxed density of root 0, natural occupations either side of the ground state's gap: 1.000000 1.000000
+  natural orbitals in cis.molden, the transition and difference densities in cis.td_dens
+ done!
+Number of atoms in Wavefunction file: 3 Number of MOs: 7

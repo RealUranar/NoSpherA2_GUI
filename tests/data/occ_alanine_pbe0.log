@@ -1,0 +1,84 @@
+Parallelization: 4 std threads, 1 eigen threads
+===============================  Input  ================================
+Method string                        pbe0
+Basis name                      def2-tzvp
+Shell kind                      spherical
+Net charge                              0
+Multiplicity                            1
+Geometry 'alanine.xyz' (au)  -------------------------------------------
+ C      7.067031    10.873091     7.854399
+ H      7.189488    10.380432     5.863035
+ C      4.377033    11.850995     8.325520
+ O      4.105746    13.781980     9.649154
+ O      2.615692    10.587560     7.322071
+ N      8.937040    12.901012     8.401798
+ C      7.624707     8.562784     9.487322
+ H      9.459588     7.762017     9.048893
+ H      6.224389     7.112552     9.150907
+ H      7.591439     9.058251    11.478918
+ H      8.733165    13.538122    10.207450
+ H      8.634893    14.371688     7.169513
+ H     10.723770    12.220433     8.140271
+Inertia tensor (x 10e-46 kg m^2)  --------------------------------------
+   17.189239     1.739799    -1.986165
+    1.739799    26.575662    -0.775363
+   -1.986165    -0.775363    36.134705
+Principal moments of inertia  ------------------------------------------
+   16.705941    26.759973    36.433692
+Rotational constants (GHz)  --------------------------------------------
+    5.023373     3.136033     2.303367
+
+
+Gas-phase properties (at 298.15 K)  ------------------------------------
+Rotational free energy        -28.031766 kJ/mol
+Translational free energy     -42.952414 kJ/mol
+Loaded basis set: spherical
+Number of shells:            94
+Number of  basis functions:  228
+Maximum angular momentum:    3
+DFT method string: pbe0
+Functionals:
+Loaded 40 DFT method definitions from D:\Claude_NoSpherA2_GUI\.nosphera2\occ\share/methods/dft_methods.json
+    0.75 x gga_x_pbe
+    gga_c_pbe
+finished calculating atom grids (149068 points)
+Coulomb  (J): density fitting [def2-universal-jkfit]
+Exchange (K): density fitting [def2-universal-jkfit]
+Spinorbital kind: restricted
+Computing core hamiltonian
+Initial guess: soad
+starting restricted scf iterations
+Storing packed 3-centre integrals: 4261 of 4261 shell pairs, 115 MiB (dense would be 231 MiB)
+Folding the Coulomb metric into the packed integrals
+   #         E (Hartrees)       |dE|/E max|FDS-SDF|     T (s)
+   1    -323.102789791447  6.26282e-01  1.08846e-01  5.83e-01
+   2    -322.952183547374  2.63003e-04  1.59199e-01  3.53e-01
+   3    -323.455252333886  8.77737e-04  2.69105e-02  3.49e-01
+   4    -323.442885284699  2.15781e-05  4.04979e-02  3.51e-01
+   5    -323.471057312492  4.91522e-05  7.06182e-03  3.45e-01
+   6    -323.470694468678  6.33060e-07  1.09040e-02  3.48e-01
+   7    -323.468755366052  3.38320e-06  2.08048e-02  3.52e-01
+   8    -323.471516063445  4.81663e-06  2.50092e-03  3.56e-01
+   9    -323.471604735333  1.54707e-07  4.59330e-05  3.61e-01
+  10    -323.471604771323  6.27924e-11  2.23911e-05  3.54e-01
+  11    -323.471604776296  8.67608e-12  1.32302e-05  3.58e-01
+  12    -323.471604777820  2.65949e-12  4.26208e-06  3.58e-01
+restricted spinorbital SCF energy converged after 4.46756 seconds
+
+Component                            Energy (Hartree)
+
+nuclear  ---------------------------------------------------------------
+nuclear.repulsion                    249.688006647596
+electronic  ------------------------------------------------------------
+electronic.kinetic                   322.038991182645
+electronic.nuclear                 -1257.933903083318
+electronic.1e                       -935.894911900677
+electronic                          -573.159611425416
+electronic.2e                        362.735300475261
+electronic.dft_xc                    -32.387594512876
+
+
+total                               -323.471604777820
+
+Driver: energy
+wavefunction stored in alanine.owf.fchk

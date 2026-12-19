@@ -1,0 +1,74 @@
+Parallelization: 2 std threads, 1 eigen threads
+===============================  Input  ================================
+Method string                         rhf
+Basis name                        cc-pvdz
+Shell kind                      spherical
+Net charge                              0
+Multiplicity                            1
+Geometry 'water.xyz' (au)  ---------------------------------------------
+ O      0.000000     0.000000     0.221665
+ H      0.000000     1.430901    -0.886659
+ H      0.000000    -1.430901    -0.886659
+Inertia tensor (x 10e-46 kg m^2)  --------------------------------------
+    0.294188    -0.000000    -0.000000
+   -0.000000     0.102262    -0.000000
+   -0.000000    -0.000000     0.191927
+Principal moments of inertia  ------------------------------------------
+    0.102262     0.191927     0.294188
+Rotational constants (GHz)  --------------------------------------------
+  820.642153   437.251513   285.260219
+
+
+Gas-phase properties (at 298.15 K)  ------------------------------------
+Rotational free energy         -9.622330 kJ/mol
+Translational free energy     -37.008634 kJ/mol
+Loaded basis set: spherical
+Number of shells:            12
+Number of  basis functions:  24
+Maximum angular momentum:    2
+Two-electron integrals: exact (4-center)
+Spinorbital kind: restricted
+Computing core hamiltonian
+Initial guess: soad
+starting restricted scf iterations
+   #         E (Hartrees)       |dE|/E max|FDS-SDF|     T (s)
+   1     -76.009722821345  3.46926e-04  8.17025e-02  5.13e-03
+   2     -76.025512162991  1.85288e-04  1.28613e-02  5.13e-03
+   3     -76.026454067324  1.10531e-05  6.43594e-03  5.31e-03
+   4     -76.026673941424  2.58019e-06  3.88029e-03  5.06e-03
+   5     -76.026740364830  7.79469e-07  1.97547e-03  5.06e-03
+   6     -76.026761642036  2.49685e-07  1.22895e-03  5.42e-03
+   7     -76.026772053163  1.22173e-07  3.81618e-06  5.15e-03
+restricted spinorbital SCF energy converged after 0.03627 seconds
+
+Component                            Energy (Hartree)
+
+nuclear  ---------------------------------------------------------------
+nuclear.repulsion                      9.189533758593
+electronic  ------------------------------------------------------------
+electronic.kinetic                    75.986762719694
+electronic.nuclear                  -199.128215172871
+electronic.1e                       -123.141452453177
+electronic                           -85.216305811757
+electronic.2e                         37.925146641420
+
+
+total                                -76.026772053163
+
+Driver: energy
+Exact backend: AO->MO transform (in-core packed GEMM); stores vvvv = 0.0 MB
+Computing packed AO integrals (300 pairs, 2 threads)
+MP2 density: MO integrals took 0.006 s
+MP2 density: Z-vector took 0.007 s
+MP2 density: density and natural orbitals took 0.000 s
+
+# ---- -out log ----
+Calculating WFN from input file:                                     mp2.toml
+MP2 density (relaxed, Z-vector), exact integrals
+  correlated: 5 occupied, 19 virtual; frozen core: 0 orbitals
+  E(MP2 correlation) = -0.2040035650
+  Z-vector equations converged in 10 iterations
+  natural occupations: 1.999907 1.987052 1.974126 1.970591 1.968622 0.023097 0.020887 0.017309 ...
+  sum of occupations: 10.00000000, smallest 3.068e-05
+ done!
+Number of atoms in Wavefunction file: 3 Number of MOs: 24

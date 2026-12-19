@@ -1,0 +1,68 @@
+Parallelization: 2 std threads, 1 eigen threads
+===============================  Input  ================================
+Method string                         pbe
+Basis name                       def2-svp
+Shell kind                      spherical
+Net charge                              0
+Multiplicity                            1
+Geometry 'water.xyz' (au)  ---------------------------------------------
+ O      0.000000     0.000000     0.221665
+ H      0.000000     1.430901    -0.886659
+ H      0.000000    -1.430901    -0.886659
+Inertia tensor (x 10e-46 kg m^2)  --------------------------------------
+    0.294188    -0.000000    -0.000000
+   -0.000000     0.102262    -0.000000
+   -0.000000    -0.000000     0.191927
+Principal moments of inertia  ------------------------------------------
+    0.102262     0.191927     0.294188
+Rotational constants (GHz)  --------------------------------------------
+  820.642153   437.251513   285.260219
+
+
+Gas-phase properties (at 298.15 K)  ------------------------------------
+Rotational free energy         -9.622330 kJ/mol
+Translational free energy     -37.008634 kJ/mol
+Loaded basis set: spherical
+Number of shells:            12
+Number of  basis functions:  24
+Maximum angular momentum:    2
+DFT method string: pbe
+Functionals:
+Loaded 40 DFT method definitions from D:/Claude_NoSpherA2_GUI/.nosphera2/occ/share/methods/dft_methods.json
+    gga_x_pbe
+    gga_c_pbe
+finished calculating atom grids (30172 points)
+Coulomb  (J): density fitting [def2-universal-jkfit]
+Spinorbital kind: restricted
+Computing core hamiltonian
+Initial guess: soad
+starting restricted scf iterations
+Storing packed 3-centre integrals: 78 of 78 shell pairs, 0 MiB (dense would be 0 MiB)
+   #         E (Hartrees)       |dE|/E max|FDS-SDF|     T (s)
+   1     -76.252414998905  4.42543e-01  5.75450e-02  1.34e-02
+   2     -76.262913608637  1.22859e-04  3.84797e-02  9.52e-03
+   3     -76.263911049504  1.16723e-05  4.48757e-02  9.58e-03
+   4     -76.271699180041  9.11306e-05  8.79110e-03  9.46e-03
+   5     -76.271297572209  4.69932e-06  1.36540e-02  9.49e-03
+   6     -76.270098639037  1.40292e-05  2.20060e-02  9.97e-03
+   7     -76.271947689356  2.16361e-05  4.50206e-03  9.19e-03
+   8     -76.272027248006  9.30929e-07  2.11560e-06  8.97e-03
+restricted spinorbital SCF energy converged after 0.07956 seconds
+
+Component                            Energy (Hartree)
+
+nuclear  ---------------------------------------------------------------
+nuclear.repulsion                      9.189533758593
+electronic  ------------------------------------------------------------
+electronic.kinetic                    75.815803138555
+electronic.nuclear                  -198.886525119862
+electronic.1e                       -123.070721981308
+electronic                           -85.461561006599
+electronic.2e                         37.609160974708
+electronic.dft_xc                     -9.268287818113
+
+
+total                                -76.272027248006
+
+Driver: energy
+wavefunction stored in water.owf.fchk
