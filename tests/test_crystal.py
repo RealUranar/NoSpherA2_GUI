@@ -1,0 +1,383 @@
+import itertools, math
+from collections import Counter
+
+import numpy as np
+import pytest
+
+import nosgui.crystal as X
+from nosgui.cube import ANGSTROM
+from nosgui.structure import read_structure
+from test_worker import REPO
+
+T = REPO / "tests"
+needs_repo = pytest.mark.skipif(not T.is_dir(), reason=f"NoSpherA2 repo not found at {REPO}")
+SUCROSE, CYT, THPP, UF6 = (T / p for p in ("sucrose_fchk_SF/sucrose.cif", "cytidine_tonto/cyt.cif",
+                                           "disorder/thpp.cif", "UF6_test/UF6.cif"))
+
+
+def formula(s, origin=None, mol=None):
+    sym = s.symbols if origin is None else [x for x, m in zip(s.symbols, origin.mol) if m == mol]
+    return dict(Counter(sym))
+
+
+def cifs():
+    return [p for p in sorted(T.rglob("*.cif")) if X.cif_blocks(p) and any("_atom_site_fract_x" in b for _, b in X.cif_blocks(p))]
+
+
+def test_parse_symop():
+    r, t = X.parse_symop("-x+1/2, y+1/2, -z")
+    assert (r == np.diag([-1, 1, -1])).all() and np.allclose(t, [0.5, 0.5, 0])
+    r, t = X.parse_symop("1/2+X,1/2-Y,1/2+Z")
+    assert (r == np.diag([1, -1, 1])).all() and np.allclose(t, [0.5, 0.5, 0.5])
+    r, t = X.parse_symop("x-y, x, z+0.25")
+    assert (r == [[1, -1, 0], [1, 0, 0], [0, 0, 1]]).all() and np.allclose(t, [0, 0, 0.25])
+    assert X.cif_number("0.0092(19)") == (0.0092, pytest.approx(0.0019)) and X.cif_number("110.(3)")[1] == 3
+    assert math.isnan(X.cif_number("?")[0]) and X.cif_number("12")[1] == 0
+    assert X.symmetry_code(1, [1, 0, 0]) == "2_655" and X.parse_symmetry_code("8") == (7, (0, 0, 0))
+    assert X.parse_symmetry_code("4_656") == (3, (1, 0, 1))
+
+
+@needs_repo
+def test_read_sucrose():
+    c = X.read_crystal(SUCROSE)
+    assert c.params == (7.7727, 8.7216, 10.8637, 90.0, 102.983, 90.0)
+    assert (c.spacegroup, c.number, c.formula_z, len(c.rot), c.warnings) == ("P 1 21 1", 4, 2, 2, [])
+    assert len(c.labels) == 45 and c.labels[0] == "O1" and c.z[0] == 8
+    assert np.allclose(c.frac[0], [-0.1315, 0.9351, 0.8770]) and c.uiso[0] == 0.0215 and c.uiso_su[0] == pytest.approx(0.0011)
+    assert c.adp_type[0] == "Uani" and (c.part == 0).all() and c.symmetry_order.tolist() == [1] * 45
+    assert np.allclose(c.u_cif[0], [[0.026, 0.001, 0.0092], [0.001, 0.020, -0.000], [0.0092, -0.000, 0.021]])
+    assert np.allclose(c.cell, X.cell_matrix(*c.params) * ANGSTROM)
+
+
+@needs_repo
+def test_every_fixture_reads_with_proper_operations():
+    files = cifs()
+    assert len(files) > 50
+    for p in files:
+        c = X.read_crystal(p)
+        assert (np.abs(np.round(np.linalg.det(c.rot))) == 1).all(), p
+        assert (c.rot[0] == np.eye(3)).all() and not c.trans[0].any(), p
+        assert (c.z > 0).all(), p
+
+
+@needs_repo
+def test_symmetry_mate_by_hand_monoclinic():
+    """Sucrose, P2_1: op 2 is -x, 1/2+y, -z. Cartesian frame and U_cart written out by hand."""
+    c = X.read_crystal(SUCROSE)
+    a, b, cc, beta = 7.7727, 8.7216, 10.8637, math.radians(102.983)
+    A = np.array([[a, 0, cc * math.cos(beta)], [0, b, 0], [0, 0, cc * math.sin(beta)]])  # columns a, b, c
+    N = np.diag([1 / (a * math.sin(beta)), 1 / b, 1 / (cc * math.sin(beta))])        # a*, b*, c* for monoclinic b
+    f = np.array([-0.1315, 0.9351, 0.8770])  # O1
+    mate = np.array([0.1315, 0.9351 + 0.5 + 1, -0.8770])  # 2_565
+    s, o = X._build(c, [0], [1], [[0, 1, 0]])
+    assert np.allclose(s.xyz[0] / ANGSTROM, A @ mate, atol=1e-9) and o.codes == ["2_565"]
+    assert X.site_labels(c, o) == ["O1_2_565"]
+    U11, U22, U33, U23, U13, U12 = 0.026, 0.020, 0.021, -0.000, 0.0092, 0.001
+    flipped = np.array([[U11, -U12, U13], [-U12, U22, -U23], [U13, -U23, U33]])  # 2-fold along b flips U12, U23
+    expect = A @ N @ flipped @ N @ A.T
+    assert np.allclose(X.adp_cartesian(c, o)[0], expect, atol=1e-12)
+    direct = A @ N @ np.array([[U11, U12, U13], [U12, U22, U23], [U13, U23, U33]]) @ N @ A.T
+    assert np.allclose(X.adp_cartesian(c)[0], direct, atol=1e-12)
+    assert X.u_equiv(direct) == pytest.approx(0.0215, abs=2 * 0.0011)
+
+
+@needs_repo
+def test_symmetry_mate_by_hand_orthorhombic():
+    """Cytidine, P2_12_12_1: op 2 is 1/2-x, -y, 1/2+z; orthogonal cell so U_cart = U_cif."""
+    c = X.read_crystal(CYT)
+    assert (c.rot[1] == np.diag([-1, -1, 1])).all() and np.allclose(c.trans[1], [0.5, 0, 0.5])
+    abc = np.array(c.params[:3])
+    i = 0
+    s, o = X._build(c, [i], [1], [[0, 0, 0]])
+    f = c.frac[i]
+    assert np.allclose(s.xyz[0] / ANGSTROM, abc * [0.5 - f[0], -f[1], 0.5 + f[2]])
+    U = c.u_cif[i]
+    assert np.allclose(X.adp_cartesian(c)[i], U, atol=1e-12)
+    flip = U * np.outer([-1, -1, 1], [-1, -1, 1])
+    assert np.allclose(X.adp_cartesian(c, o)[0], flip, atol=1e-12)
+
+
+def _distance(c, lab1, lab2, code):
+    i, j = c.labels.index(lab1), c.labels.index(lab2)
+    op, t = X.parse_symmetry_code(code)
+    q = c.rot[op] @ c.frac[j] + c.trans[op] + t
+    return np.linalg.norm(c.A @ (q - c.frac[i]))
+
+
+@needs_repo
+def test_symmetry_codes_against_cif_bond_table():
+    """UF6 (I-4) lists bonds and H-bonds to symmetry mates with ORTEP codes: our op/translation reading must give
+    the same distances."""
+    c = X.read_crystal(UF6)
+    b = X.cif_blocks(UF6)[0][1]
+    rows = zip(b["_geom_bond_atom_site_label_1"], b["_geom_bond_atom_site_label_2"], b["_geom_bond_distance"],
+               b["_geom_bond_site_symmetry_2"])
+    n = 0
+    for l1, l2, d, code in rows:
+        v, su = X.cif_number(d)
+        assert _distance(c, l1, l2, code) == pytest.approx(v, abs=3 * su + 1e-4), (l1, l2, code)
+        n += code != "."
+    assert n >= 7
+    for D, A, d, code in zip(b["_geom_hbond_atom_site_label_d"], b["_geom_hbond_atom_site_label_a"],
+                             b["_geom_hbond_distance_da"], b["_geom_hbond_site_symmetry_a"]):
+        v, su = X.cif_number(d)
+        assert _distance(c, D, A, code) == pytest.approx(v, abs=3 * su + 1e-4)
+
+
+@needs_repo
+def test_hbonds_reproduce_cif_table():
+    c = X.read_crystal(UF6)
+    s, o = X.cluster(c, 3.5)
+    lab = X.site_labels(c, o)
+    base = [l.split("_")[0] for l in lab]
+    found = {(base[d], base[a], round(dha, 2)) for d, h, a, dha, ang in X.hbonds(s, donors=("C", "F"))}
+    b = X.cif_blocks(UF6)[0][1]
+    for D, A, dha, ang in zip(b["_geom_hbond_atom_site_label_d"], b["_geom_hbond_atom_site_label_a"],
+                              b["_geom_hbond_distance_ha"], b["_geom_hbond_angle_dha"]):
+        if A.startswith("F") and X.cif_number(ang)[0] > 112:
+            assert (D, A, round(X.cif_number(dha)[0], 2)) in found
+
+
+@needs_repo
+@pytest.mark.parametrize("path,part", [(SUCROSE, None), (CYT, None), (T / "epoxide_gbw/epoxide.cif", None),
+                                       (T / "alanine_occ/alanine.cif", None), (THPP, 1), (THPP, 2),
+                                       (T / "ECP_SF/malbac.cif", None), (T / "wfn_reading/test.cif", None)])
+def test_molecules_per_cell_equal_Z(path, part):
+    c = X.read_crystal(path)
+    s, o = X.unit_cell(c, part=part)
+    assert o.mol.max() + 1 == c.formula_z
+    assert len(s.z) == c.formula_z * len(X.complete_molecules(c, part)[0].z)
+    f = X.fractional(c, [s.xyz[o.mol == m].mean(0) for m in range(o.mol.max() + 1)])
+    assert ((f > -1e-6) & (f < 1)).all()
+
+
+@needs_repo
+def test_sucrose_cell_and_formula():
+    c = X.read_crystal(SUCROSE)
+    s, o = X.complete_molecules(c)
+    assert formula(s) == {"C": 12, "H": 22, "O": 11}
+    u, uo = X.unit_cell(c)
+    assert len(u.z) == 90 and Counter(uo.mol.tolist()) == {0: 45, 1: 45}
+    assert formula(u, uo, 1) == {"C": 12, "H": 22, "O": 11}
+    assert np.allclose(u.xyz, X.cartesian(c, X._frac(c, uo.atom, uo.op, uo.cell)))
+
+
+@needs_repo
+def test_disorder_parts():
+    c = X.read_crystal(THPP)
+    assert X.parts(c) == [1, 2]
+    s, o = X.asymmetric_unit(c, part=1)
+    assert not (c.part[o.atom] == 2).any() and len(s.z) == (c.part != 2).sum()
+    for p in (1, 2):
+        s, o = X.complete_molecules(c, part=p)
+        assert formula(s) == {"C": 10, "H": 10, "F": 2, "N": 4} and o.mol.max() == 0
+    assert len(X.asymmetric_unit(c)[0].z) == 32
+
+
+@needs_repo
+@pytest.mark.parametrize("name", ["UF6_test/UF6.cif", "mohr_salt/mohrs_salt.cif", "grown/water.cif", "ECP_SF/Au2Br2.cif",
+                                  "disorder/thpp.cif", "sucrose_fchk_SF/sucrose.cif"])
+def test_site_multiplicity_matches_symmetry_order(name):
+    c = X.read_crystal(T / name)
+    m = X.site_multiplicity(c)
+    assert (c.symmetry_order * m == len(c.rot)).all()
+    if name.startswith(("UF6", "mohr", "grown", "ECP")):
+        assert (c.symmetry_order > 1).any()
+    s, o = X.unit_cell(c, whole_molecules=False)
+    assert len(s.z) == m.sum()
+
+
+@needs_repo
+@pytest.mark.parametrize("name", ["P1_test/P1_test.cif", "disorder/thpp.cif", "sucrose_fchk_SF/sucrose.cif",
+                                  "UF6_test/UF6.cif", "cytidine_tonto/cyt.cif", "SALTED/Co110.cif"])
+def test_adp_invariants(name):
+    c = X.read_crystal(T / name)
+    U = X.adp_cartesian(c)
+    assert np.allclose(U, U.transpose(0, 2, 1))
+    ani = np.array([t == "Uani" for t in c.adp_type])
+    assert ani.sum() > 5
+    # Ueq written by the refinement program (independent): trace/3 within 2 su (+ rounding of the last digit)
+    assert (np.abs(X.u_equiv(U[ani]) - c.uiso[ani]) <= 2 * c.uiso_su[ani] + 1e-5).all()
+    heavy = ani & (c.z > 1)
+    r, R = X.ellipsoid_axes(U[heavy])
+    assert not np.isnan(r).any() and (r > 0).all()
+    assert np.allclose(np.einsum("nji,njk->nik", R, R), np.eye(3), atol=1e-10)
+    s, o = X.unit_cell(c)
+    Ug = X.adp_cartesian(c, o)
+    assert np.allclose(X.u_equiv(Ug), X.u_equiv(U[o.atom]))  # a rotation keeps the trace
+    assert np.allclose(np.linalg.eigvalsh(Ug), np.linalg.eigvalsh(U[o.atom]), atol=1e-12)
+
+
+def test_ellipsoid_scale_and_npd():
+    assert math.sqrt(X.chi2_3_quantile(0.5)) == pytest.approx(1.5382, abs=1e-4)
+    assert X.chi2_3_quantile(0.99) == pytest.approx(11.345, abs=1e-3)
+    U = np.array([np.eye(3) * 0.01, np.diag([0.01, 0.02, -0.001]), np.full((3, 3), np.nan)])
+    r, R = X.ellipsoid_axes(U)
+    assert np.allclose(r[0], 1.5382 * 0.1 * ANGSTROM, rtol=1e-4)
+    assert np.isnan(r[1]).all() and np.isnan(r[2]).all()
+    assert X.non_positive_definite(U).tolist() == [False, True, False]
+
+
+@needs_repo
+def test_packing_boxes():
+    c = X.read_crystal(SUCROSE)
+    assert len(X.packing(c, 2, 1, 1)[1].mol) == 2 * 90
+    s, o = X.packing(c, (-0.5, 0.5), (0.25, 1.25), 1)  # any unit-volume box holds Z molecules
+    assert o.mol.max() + 1 == 2 and len(s.z) == 90
+    f = X.fractional(c, [s.xyz[o.mol == m].mean(0) for m in range(2)])
+    assert (f[:, 0] >= -0.5).all() and (f[:, 0] < 0.5).all() and (f[:, 1] >= 0.25).all()
+    p1 = X.read_crystal(T / "P1_test/P1_test.cif")
+    a, b = X.unit_cell(p1), X.packing(p1, 1, 1, 1)
+    assert np.allclose(a[0].xyz, b[0].xyz) and (a[1].atom == b[1].atom).all()
+    assert len(X.packing(c, 1, 1, 1, whole_molecules=False)[0].z) == 90
+
+
+NACL = """data_empty
+_journal_name 'nothing here'
+data_NaCl
+_space_group_name_H-M_alt 'F m -3 m'
+_space_group_IT_number 225
+_publ_section_comment
+;
+A text field with things that look like CIF: _cell_length_a 99
+loop_ _x
+;
+_cell_length_a 5.6402(1)
+_cell_length_b 5.6402(1)
+_cell_length_c 5.6402(1)
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+_cell_formula_units_Z 4
+loop_
+_space_group_symop_operation_xyz
+{ops}
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_B_iso_or_equiv
+_atom_site_adp_type
+Na1 Na+ 0 0 0 1.2(1) Bani
+Cl1 Cl- 0.5 0.5 0.5 1.0 Biso
+loop_
+_atom_site_aniso_label
+_atom_site_aniso_B_11
+_atom_site_aniso_B_22
+_atom_site_aniso_B_33
+_atom_site_aniso_B_23
+_atom_site_aniso_B_13
+_atom_site_aniso_B_12
+Na1 1.2 1.2 1.2 0 0 0
+"""
+
+
+def _fm3m():
+    ops = []
+    for perm in itertools.permutations(range(3)):
+        for signs in itertools.product((1, -1), repeat=3):
+            for cen in ("", "", ""), ("", "+1/2", "+1/2"), ("+1/2", "", "+1/2"), ("+1/2", "+1/2", ""):
+                ops.append("'" + ", ".join(("-" if s < 0 else "") + "xyz"[p] + t for p, s, t in zip(perm, signs, cen)) + "'")
+    return "\n".join(ops)
+
+
+def test_special_positions_nacl(tmp_path):
+    p = tmp_path / "nacl.cif"
+    p.write_text(NACL.format(ops=_fm3m()))
+    c = X.read_crystal(p)
+    assert len(c.rot) == 192 and c.number == 225 and c.params[0] == 5.6402 and c.labels == ["Na1", "Cl1"]
+    assert c.z.tolist() == [11, 17] and c.warnings == []
+    assert X.site_multiplicity(c).tolist() == [4, 4]
+    s, o = X.unit_cell(c, whole_molecules=False)
+    assert Counter(s.symbols) == {"Na": 4, "Cl": 4}
+    U = X.adp_cartesian(c)
+    assert np.allclose(U[0], np.eye(3) * 1.2 / (8 * np.pi ** 2)) and np.allclose(U[1], np.eye(3) * 1.0 / (8 * np.pi ** 2))
+    assert c.uiso[0] == pytest.approx(1.2 / (8 * np.pi ** 2)) and c.uiso_su[0] == pytest.approx(0.1 / (8 * np.pi ** 2))
+    s, o = X.complete_molecules(c)  # an ionic network: growth must stop, every site once per lattice class
+    assert len(s.z) <= 8
+
+
+def test_p1_fallback_and_beta(tmp_path):
+    p = tmp_path / "beta.cif"
+    p.write_text("""data_x
+_cell_length_a 5
+_cell_length_b 6
+_cell_length_c 8
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+loop_
+_atom_site_label
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+_atom_site_disorder_group
+C1 0.1 0.2 0.3 ? A
+O2 0.3 0.2 0.3 0.5 .
+loop_
+_atom_site_aniso_label
+_atom_site_aniso_beta_11
+_atom_site_aniso_beta_22
+_atom_site_aniso_beta_33
+_atom_site_aniso_beta_23
+_atom_site_aniso_beta_13
+_atom_site_aniso_beta_12
+C1 0.004 0.003 0.002 0.0001 0 0
+""")
+    c = X.read_crystal(p)
+    assert len(c.rot) == 1 and c.warnings and c.spacegroup is None
+    assert c.z.tolist() == [6, 8] and c.occupancy.tolist() == [1.0, 0.5] and c.part.tolist() == [1, 0]
+    U = X.adp_cartesian(c)
+    assert U[0, 0, 0] == pytest.approx(0.004 / (2 * np.pi ** 2 / 25))
+    assert U[0, 1, 2] == pytest.approx(0.0001 / (2 * np.pi ** 2 / 48))
+    assert np.isnan(U[1]).all()  # neither Uiso nor Uij
+
+
+@needs_repo
+def test_write_xyz_round_trip(tmp_path):
+    c = X.read_crystal(SUCROSE)
+    s, _ = X.cluster(c, 3.0)
+    X.write_xyz(s, tmp_path / "pack.xyz")
+    r = read_structure(tmp_path / "pack.xyz")
+    assert (r.z == s.z).all() and np.allclose(r.xyz, s.xyz, atol=1e-6 * ANGSTROM)
+
+
+@needs_repo
+def test_cluster_matches_nosphera2_pack():
+    """isosurface/asu.xyz + pack.xyz: an Olex2 export of sucrose (another refinement and origin, no CIF beside
+    them) where pack holds the 16 molecules around asu. Same neighbours: same centroid distances to the reference."""
+    asu, pack = read_structure(T / "isosurface/asu.xyz"), read_structure(T / "isosurface/pack.xyz")
+    c = X.read_crystal(SUCROSE)
+    s, o = X.cluster(c, 4.0)
+    assert formula(asu) == formula(s, o, 0) and len(pack.z) == 16 * 45 and o.mol.max() == 16
+
+    def spectrum(xyz, z, mol, ref):
+        heavy = z > 1
+        cen = np.array([xyz[(mol == m) & heavy].mean(0) for m in np.unique(mol)])
+        return np.sort(np.linalg.norm(cen - ref, axis=1)) / ANGSTROM
+
+    ours = spectrum(s.xyz, s.z, o.mol, s.xyz[(o.mol == 0) & (s.z > 1)].mean(0))[1:]
+    theirs = spectrum(pack.xyz, pack.z, np.arange(len(pack.z)) // 45, asu.xyz[asu.z > 1].mean(0))
+    assert np.allclose(ours, theirs, atol=0.01)
+    assert o.mol.max() > X.cluster(c, 3.0)[1].mol.max()  # the ~3.8 Å pair drops out
+
+
+@needs_repo
+def test_cluster_origin_and_contacts():
+    c = X.read_crystal(SUCROSE)
+    s, o = X.cluster(c, 3.5)
+    assert np.allclose(s.xyz, X.cartesian(c, X._frac(c, o.atom, o.op, o.cell)))
+    assert o.codes[0] == "1_555" and all(len(k.split("_")[1]) == 3 for k in o.codes)
+    for m in np.unique(o.mol):
+        assert formula(s, o, m) == {"C": 12, "H": 22, "O": 11}
+    sc = X.short_contacts(s, o)
+    assert sc and all(o.mol[i] != o.mol[j] for i, j, _ in sc)
+    hb = X.hbonds(s)
+    assert hb and all(s.symbols[d] == "O" and s.symbols[h] == "H" and dha <= 2.7 and ang >= 110 for d, h, a, dha, ang in hb)
+    assert any(o.mol[h] != o.mol[a] for d, h, a, _, _ in hb)
+    rec = X.reciprocal_axes(c)
+    assert np.allclose(c.cell @ rec.T, np.eye(3))
+    assert np.allclose(X.fractional(c, X.cartesian(c, c.frac)), c.frac)

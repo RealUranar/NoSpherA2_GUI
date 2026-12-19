@@ -1,0 +1,557 @@
+"""Crystal side of a CIF: symmetry, packing, molecules, ADPs. Pure numpy, no Qt."""
+import math, re
+from dataclasses import dataclass, field
+from pathlib import Path
+import numpy as np
+
+from nosgui.cube import ANGSTROM
+from nosgui.structure import BY_Z, ELEMENTS, UNKNOWN, Structure, bonds, cell_matrix
+
+MERGE_A = 0.05  # atoms closer than this are one site (special positions)
+# Bondi 1964 (+ Mantina 2009 for alkali/alkaline earth); others fall back to 2.0
+VDW = {"H": 1.20, "He": 1.40, "Li": 1.82, "Be": 1.53, "B": 1.92, "C": 1.70, "N": 1.55, "O": 1.52, "F": 1.47,
+       "Ne": 1.54, "Na": 2.27, "Mg": 1.73, "Al": 1.84, "Si": 2.10, "P": 1.80, "S": 1.80, "Cl": 1.75, "Ar": 1.88,
+       "K": 2.75, "Ca": 2.31, "Ni": 1.63, "Cu": 1.40, "Zn": 1.39, "Ga": 1.87, "Ge": 2.11, "As": 1.85, "Se": 1.90,
+       "Br": 1.85, "Kr": 2.02, "Pd": 1.63, "Ag": 1.72, "Cd": 1.58, "In": 1.93, "Sn": 2.17, "Sb": 2.06, "Te": 2.06,
+       "I": 1.98, "Xe": 2.16, "Pt": 1.75, "Au": 1.66, "Hg": 1.55, "Tl": 1.96, "Pb": 2.02, "Bi": 2.07, "U": 1.86}
+
+
+# ---------------------------------------------------------------- CIF reading
+
+def cif_blocks(path):
+    """[(name, {tag: [values]})] per data block; single items are one-element lists, tags use '_' for '.'."""
+    tokens, text = [], None
+    for l in Path(path).read_text(errors="replace").splitlines():
+        if text is not None:
+            if l.startswith(";"):
+                tokens.append("\n" + "\n".join(text))  # a leading newline marks a value that is never a tag
+                text = None
+            else:
+                text.append(l)
+            continue
+        if l.startswith(";"):
+            text = [l[1:]]
+            continue
+        tokens += [t for t in re.findall(r"'[^']*'(?=\s|$)|\"[^\"]*\"(?=\s|$)|#.*|\S+", l) if not t.startswith("#")]
+    blocks, items, i = [], None, 0
+    keyword = lambda t: t.lower() in ("loop_", "global_", "stop_") or t[:5].lower() in ("data_", "save_")
+    while i < len(tokens):
+        t = tokens[i]
+        if t[:5].lower() == "data_":
+            items = {}
+            blocks.append((t[5:], items))
+            i += 1
+        elif items is None or t[:5].lower() == "save_" or t.lower() == "global_":
+            i += 1
+        elif t.lower() == "loop_":
+            i, tags = i + 1, []
+            while i < len(tokens) and tokens[i].startswith("_"):
+                tags.append(tokens[i].lower().replace(".", "_"))
+                i += 1
+            vals = []
+            while i < len(tokens) and not tokens[i].startswith("_") and not keyword(tokens[i]):
+                vals.append(_unquote(tokens[i]))
+                i += 1
+            for k, tag in enumerate(tags):
+                items[tag] = vals[k :: len(tags)]
+        elif t.startswith("_") and i + 1 < len(tokens):
+            items[t.lower().replace(".", "_")] = [_unquote(tokens[i + 1])]
+            i += 2
+        else:
+            i += 1
+    return blocks
+
+
+def _unquote(t):
+    if t.startswith("\n"):
+        return t[1:]
+    return t[1:-1] if len(t) > 1 and t[0] in "'\"" and t[-1] == t[0] else t
+
+
+def cif_number(v):
+    """(value, su) of '1.234(5)'; '?' and '.' give nan."""
+    m = re.fullmatch(r"\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)(?:\((\d+)\))?\s*", v)
+    if m is None:
+        return math.nan, math.nan
+    val, su = m[1], m[2]
+    if su is None:
+        return float(val), 0.0
+    mant = val.lower().split("e")
+    dec = len(mant[0].split(".")[1]) if "." in mant[0] else 0
+    exp = int(mant[1]) if len(mant) > 1 else 0
+    return float(val), int(su) * 10.0 ** (exp - dec)
+
+
+def parse_symop(s):
+    """'-x+1/2, y+1/2, -z' -> (3x3 int rotation, translation as fractions)."""
+    rot, tr = np.zeros((3, 3), int), np.zeros(3)
+    parts = s.replace(" ", "").lower().split(",")
+    if len(parts) != 3:
+        raise ValueError(f"'{s}' is not a symmetry operation")
+    for r, p in enumerate(parts):
+        for sign, coef, ax in re.findall(r"([+-]?)([\d./]*)\*?([xyz]?)", p):
+            if not coef and not ax:
+                continue
+            f = (-1 if sign == "-" else 1) * (float(eval_fraction(coef)) if coef else 1.0)
+            if ax:
+                rot[r, "xyz".index(ax)] += round(f)
+            else:
+                tr[r] += f
+    return rot, tr
+
+
+def eval_fraction(s):
+    a, _, b = s.partition("/")
+    return float(a) / float(b) if b else float(a)
+
+
+def _element(symbol):
+    m = re.match(r"([A-Za-z])([a-z]?)", symbol)
+    if m is None:
+        return 0
+    two, one = m[1].upper() + m[2], m[1].upper()
+    if two in ELEMENTS:
+        return ELEMENTS[two][0]
+    return 1 if one == "D" else ELEMENTS[one][0] if one in ELEMENTS else 0
+
+
+@dataclass
+class Crystal:
+    params: tuple             # a, b, c (Å), alpha, beta, gamma (deg)
+    cell: np.ndarray          # (3,3) bohr, rows a b c (structure.cell_matrix)
+    rot: np.ndarray           # (m,3,3) int, op 0 is the identity
+    trans: np.ndarray         # (m,3) fractions
+    labels: list
+    z: np.ndarray             # (n,) atomic numbers
+    frac: np.ndarray          # (n,3)
+    occupancy: np.ndarray
+    uiso: np.ndarray          # (n,) Å², nan if not given
+    uiso_su: np.ndarray
+    adp_type: list            # 'Uani', 'Uiso', ... as in the file ('' if absent)
+    u_cif: np.ndarray         # (n,3,3) U_ij in the CIF convention (Å², a*b*c* scaled); nan rows for isotropic atoms
+    part: np.ndarray          # (n,) int disorder group, 0 = not disordered
+    assembly: list
+    symmetry_order: np.ndarray | None  # _atom_site_site_symmetry_order, if given
+    multiplicity: np.ndarray | None    # _atom_site_symmetry_multiplicity, if given
+    spacegroup: str | None = None
+    number: int | None = None
+    formula_z: int | None = None
+    warnings: list = field(default_factory=list)
+    source: Path | None = None
+
+    @property
+    def A(self):
+        """Orthogonalisation matrix in Å: cartesian = A @ fractional."""
+        return self.cell.T / ANGSTROM
+
+
+def read_crystal(path):
+    path = Path(path)
+    block = next((b for _, b in cif_blocks(path) if "_atom_site_fract_x" in b), None)
+    if block is None:
+        raise ValueError(f"{path.name} has no atom list with fractional coordinates.")
+    first = lambda *tags: next((block[t][0] for t in tags if t in block and block[t][0] not in "?."), None)
+    num = lambda v: cif_number(v)[0]
+    params = tuple(num(first(f"_cell_{k}") or "nan") for k in
+                   ("length_a", "length_b", "length_c", "angle_alpha", "angle_beta", "angle_gamma"))
+    if any(math.isnan(p) for p in params):
+        raise ValueError(f"{path.name} has no complete unit cell.")
+    warnings = []
+    ops = block.get("_space_group_symop_operation_xyz") or block.get("_symmetry_equiv_pos_as_xyz")
+    if not ops:
+        warnings.append("no symmetry operations in the file: treated as P1")
+        ops = ["x,y,z"]
+    rt = [parse_symop(o) for o in ops]
+    rot, trans = np.array([r for r, _ in rt]), np.array([t for _, t in rt])
+    ident = next((k for k in range(len(rot)) if (rot[k] == np.eye(3)).all() and np.allclose(trans[k] % 1, 0)), None)
+    if ident is None:
+        warnings.append("the operations do not include x,y,z: it was added")
+        rot, trans = np.concatenate([np.eye(3, dtype=int)[None], rot]), np.concatenate([np.zeros((1, 3)), trans])
+    elif ident:
+        order = [ident] + [k for k in range(len(rot)) if k != ident]
+        rot, trans = rot[order], trans[order]
+        warnings.append("x,y,z was not the first operation: operations were reordered")
+
+    labels = block["_atom_site_label"] if "_atom_site_label" in block else [f"X{i + 1}" for i in range(len(block["_atom_site_fract_x"]))]
+    n = len(labels)
+    col = lambda tag, default: block[tag] if tag in block and len(block[tag]) == n else [default] * n
+    types = col("_atom_site_type_symbol", None)
+    z = np.array([_element(t if t not in (None, "?", ".") else l) for t, l in zip(types, labels)])
+    frac = np.array([[num(v) for v in block[f"_atom_site_fract_{k}"]] for k in "xyz"]).T
+    occ = np.array([num(v) if v not in "?." else 1.0 for v in col("_atom_site_occupancy", "1")])
+    adp_tag = "_atom_site_adp_type" if "_atom_site_adp_type" in block else "_atom_site_thermal_displace_type"
+    adp_type = [v if v not in "?." else "" for v in col(adp_tag, "")]
+    uiso = np.array([cif_number(v) for v in col("_atom_site_u_iso_or_equiv", "?")])
+    if "_atom_site_u_iso_or_equiv" not in block and "_atom_site_b_iso_or_equiv" in block:
+        uiso = np.array([cif_number(v) for v in col("_atom_site_b_iso_or_equiv", "?")]) / (8 * np.pi ** 2)
+    groups = col("_atom_site_disorder_group", ".")
+    names = {g: k + 1 for k, g in enumerate(dict.fromkeys(g for g in groups if not re.fullmatch(r"-?\d+|[?.]", g)))}
+    part = np.array([int(g) if re.fullmatch(r"-?\d+", g) else names.get(g, 0) for g in groups])
+    asm = [v if v not in "?." else "" for v in col("_atom_site_disorder_assembly", ".")]
+    ints = lambda tag: np.array([int(num(v)) if v not in "?." else 1 for v in block[tag]]) if tag in block else None
+
+    A = cell_matrix(*params)
+    rlen = np.linalg.norm(np.linalg.inv(A.T), axis=1)  # a*, b*, c* in 1/Å
+    u = np.full((n, 3, 3), np.nan)
+    index = {l: i for i, l in enumerate(labels)}
+    ij = [(0, 0), (1, 1), (2, 2), (1, 2), (0, 2), (0, 1)]
+    for kind, scale in (("u", lambda i, j: 1.0), ("b", lambda i, j: 1 / (8 * np.pi ** 2)),
+                        ("beta", lambda i, j: 1 / (2 * np.pi ** 2 * rlen[i] * rlen[j]))):
+        tags = [f"_atom_site_aniso_{kind}_{i + 1}{j + 1}" for i, j in ij]
+        if "_atom_site_aniso_label" in block and all(t in block for t in tags):
+            for r, lab in enumerate(block["_atom_site_aniso_label"]):
+                if lab in index:
+                    m = np.zeros((3, 3))
+                    for (i, j), t in zip(ij, tags):
+                        m[i, j] = m[j, i] = num(block[t][r]) * scale(i, j)
+                    u[index[lab]] = m
+            break
+
+    zf = first("_cell_formula_units_z")
+    nr = first("_space_group_it_number", "_symmetry_int_tables_number")
+    return Crystal(params, A * ANGSTROM, rot, trans, labels, z, frac, occ, uiso[:, 0], uiso[:, 1], adp_type, u,
+                   part, asm, ints("_atom_site_site_symmetry_order"), ints("_atom_site_symmetry_multiplicity"),
+                   first("_space_group_name_h-m_alt", "_symmetry_space_group_name_h-m"),
+                   int(num(nr)) if nr else None, int(num(zf)) if zf else None, warnings, path)
+
+
+# ---------------------------------------------------------------- geometry helpers
+
+def fractional(c, xyz):
+    return np.asarray(xyz) @ np.linalg.inv(c.cell)
+
+
+def cartesian(c, frac):
+    return np.asarray(frac) @ c.cell
+
+
+def reciprocal_axes(c):
+    """Rows a*, b*, c* in cartesian coordinates (1/bohr)."""
+    return np.linalg.inv(c.cell).T
+
+
+def parts(c):
+    return sorted({int(p) for p in c.part if p})
+
+
+def symmetry_code(op, cell):
+    """ORTEP/Mercury code '2_655' for 0-based op and integer cell translation."""
+    return f"{op + 1}_{''.join(str(5 + int(t)) for t in cell)}"
+
+
+def parse_symmetry_code(code):
+    """'2_655' -> (1, (1, 0, 0)); '.' and '8' (no translation) are allowed."""
+    if code in (".", "?", ""):
+        return 0, (0, 0, 0)
+    op, _, t = code.partition("_")
+    return int(op) - 1, tuple(int(d) - 5 for d in (t or "555"))
+
+
+@dataclass
+class Origin:
+    """Where each generated atom comes from: frac = rot[op] @ frac[atom] + trans[op] + cell."""
+    atom: np.ndarray
+    op: np.ndarray
+    cell: np.ndarray
+    mol: np.ndarray
+
+    @property
+    def codes(self):
+        return [symmetry_code(o, t) for o, t in zip(self.op, self.cell)]
+
+
+def site_labels(c, origin):
+    """Labels of the asymmetric unit, with '_2_655' appended for atoms not at 1_555."""
+    return [c.labels[a] + ("" if o == 0 and not t.any() else "_" + symmetry_code(o, t))
+            for a, o, t in zip(origin.atom, origin.op, origin.cell)]
+
+
+def _frac(c, atom, op, cell):
+    return np.einsum("nij,nj->ni", c.rot[op], c.frac[atom]) + c.trans[op] + cell
+
+
+def _structure(c, atom, op, cell):
+    return Structure(c.z[atom], _frac(c, atom, op, cell) @ c.cell, c.cell.copy(), c.source)
+
+
+def _components(s):
+    root = np.arange(len(s.z))
+    find = lambda i: i if root[i] == i else find(root[i])
+    for i, j in bonds(s):
+        a, b = find(i), find(j)
+        root[max(a, b)] = min(a, b)
+    lab = np.array([find(i) for i in range(len(root))], int)
+    return np.unique(lab, return_inverse=True)[1]
+
+
+def _build(c, atom, op, cell, mol=None):
+    atom, op, cell = np.asarray(atom, int), np.asarray(op, int), np.asarray(cell, int).reshape(-1, 3)
+    s = _structure(c, atom, op, cell)
+    return s, Origin(atom, op, cell, _components(s) if mol is None else np.asarray(mol, int))
+
+
+def _keep(c, part):
+    return np.flatnonzero((c.part == 0) | (c.part == part) if part is not None else np.ones(len(c.z), bool))
+
+
+def _rcov(z):
+    return np.array([BY_Z.get(int(k), UNKNOWN)[2] for k in z])
+
+
+def _same_site(c, dfrac):
+    """dfrac (..., 3) differences equal to a lattice vector within MERGE_A."""
+    d = dfrac - np.round(dfrac)
+    return np.linalg.norm(d @ c.A.T, axis=-1) < MERGE_A
+
+
+# ---------------------------------------------------------------- builders
+
+def asymmetric_unit(c, part=None):
+    idx = _keep(c, part)
+    return _build(c, idx, np.zeros(len(idx)), np.zeros((len(idx), 3)))
+
+
+_OFF = np.array([(i, j, k) for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)])
+
+
+def complete_molecules(c, part=None):
+    """Grow the asymmetric unit along bonds through symmetry until every molecule is whole.
+    An image that is a lattice translate of an atom already present is never added: a finite molecule
+    cannot hold both, so special positions are merged and polymers stop after one repeat."""
+    idx = _keep(c, part)
+    nop = len(c.rot)
+    cand_atom, cand_op = np.tile(idx, nop), np.repeat(np.arange(nop), len(idx))
+    cand_f = _frac(c, cand_atom, cand_op, np.zeros((len(cand_atom), 3)))
+    cand_r = _rcov(c.z[cand_atom])
+    atoms, ops, cells = list(idx), [0] * len(idx), [np.zeros(3, int)] * len(idx)
+    pos = {a: [c.frac[a]] for a in idx}  # asu atom -> fractional positions present
+    frontier = list(range(len(idx)))
+    while frontier:
+        new = []
+        for k in frontier:
+            p = _frac(c, [atoms[k]], [ops[k]], [cells[k]])[0]
+            base = -np.round(cand_f - p)
+            t = base[:, None] + _OFF[None]  # (m,27,3)
+            d = np.linalg.norm((cand_f[:, None] + t - p) @ c.A.T, axis=-1)
+            ok = (d < 1.2 * (cand_r[:, None] + _rcov([c.z[atoms[k]]])[0])) & (d > MERGE_A)
+            for m, o in zip(*np.nonzero(ok)):
+                a, q = cand_atom[m], cand_f[m] + t[m, o]
+                if _same_site(c, np.array(pos[a]) - q).any():
+                    continue
+                pos[a].append(q)
+                atoms.append(a), ops.append(cand_op[m]), cells.append(t[m, o].astype(int))
+                new.append(len(atoms) - 1)
+        frontier = new
+    return _build(c, atoms, ops, cells)
+
+
+def _compose(c, k, op, cell):
+    """Apply op k to atoms given as (op, cell): returns (op', cell') with the same meaning."""
+    R = np.einsum("ij,njk->nik", c.rot[k], c.rot[op])
+    t = np.einsum("ij,nj->ni", c.rot[k], c.trans[op] + cell) + c.trans[k]
+    match = (c.rot[None] == R[:, None]).all((2, 3)) & np.isclose(((t[:, None] - c.trans[None]) + 0.5) % 1, 0.5, atol=1e-4).all(2)
+    if not match.any(1).all():
+        raise ValueError("the symmetry operations in the file do not form a group")
+    m = match.argmax(1)
+    return m, np.round(t - c.trans[m]).astype(int)
+
+
+def _cell_molecules(c, part):
+    """Whole molecules of one unit cell (centroid in [0,1)), as a list of (atom, op, cell) arrays."""
+    s, o = complete_molecules(c, part)
+    out, centres = [], []
+    for k in range(len(c.rot)):
+        op, cell = _compose(c, k, o.op, o.cell)
+        f = _frac(c, o.atom, op, cell)
+        for m in range(o.mol.max() + 1):
+            sel = o.mol == m
+            shift = -np.floor(f[sel].mean(0) + 1e-6).astype(int)
+            cen = f[sel].mean(0) + shift
+            if any(len(a) == sel.sum() and _same_site(c, cen - x) for (a, _, _), x in zip(out, centres)):
+                continue
+            out.append((o.atom[sel], op[sel], cell[sel] + shift))
+            centres.append(cen)
+    return out
+
+
+def _cell_atoms(c, part):
+    idx = _keep(c, part)
+    out = []
+    for a in idx:
+        op = np.arange(len(c.rot))
+        f = _frac(c, np.full(len(op), a), op, np.zeros((len(op), 3)))
+        cell = -np.floor(f + 1e-6).astype(int)
+        f = f + cell
+        seen = []
+        for i in range(len(op)):
+            if not any(_same_site(c, f[i] - f[j]) for j in seen):
+                seen.append(i)
+        out += [(a, op[i], cell[i]) for i in seen]
+    return out
+
+
+def site_multiplicity(c):
+    """Number of distinct images of each asymmetric-unit atom in one unit cell."""
+    n = np.zeros(len(c.z), int)
+    for a, _, _ in _cell_atoms(c, None):
+        n[a] += 1
+    return n
+
+
+def _flatten(mols):
+    atom = np.concatenate([m[0] for m in mols])
+    op = np.concatenate([m[1] for m in mols])
+    cell = np.concatenate([m[2] for m in mols])
+    mol = np.concatenate([np.full(len(m[0]), i) for i, m in enumerate(mols)])
+    return atom, op, cell, mol
+
+
+def unit_cell(c, whole_molecules=True, part=None):
+    return packing(c, 1, 1, 1, whole_molecules, part)
+
+
+def _range(r):
+    return (0.0, float(r)) if np.isscalar(r) else (float(r[0]), float(r[1]))
+
+
+def packing(c, na=1, nb=1, nc=1, whole_molecules=True, part=None):
+    """Contents of a box in fractional coordinates. Each range is n (meaning 0..n) or (lo, hi), may be
+    fractional or negative. Whole molecules are kept when their centroid is in the box, else atoms."""
+    box = np.array([_range(r) for r in (na, nb, nc)])
+    if whole_molecules:
+        units = _cell_molecules(c, part)
+    else:
+        units = [(np.array([a]), np.array([o]), np.array([t])) for a, o, t in _cell_atoms(c, part)]
+    lo, hi = np.floor(box[:, 0]).astype(int), np.ceil(box[:, 1]).astype(int)
+    eps = 1e-6
+    out = []
+    for T in np.array(np.meshgrid(*[np.arange(l, h) for l, h in zip(lo, hi)], indexing="ij")).reshape(3, -1).T:
+        for a, o, t in units:
+            cen = _frac(c, a, o, t + T).mean(0)
+            if ((cen >= box[:, 0] - eps) & (cen < box[:, 1] - eps)).all():
+                out.append((a, o, t + T))
+    if not out:
+        return _build(c, [], [], np.zeros((0, 3)), [])
+    atom, op, cell, mol = _flatten(out)
+    return _build(c, atom, op, cell, mol if whole_molecules else None)
+
+
+def cluster(c, radius_A, around=None, part=None):
+    """The reference molecules (complete_molecules, or those numbered in `around`) followed by every other
+    molecule with an atom within radius_A of a reference atom."""
+    s, o = complete_molecules(c, part)
+    pick = np.isin(o.mol, np.atleast_1d(around)) if around is not None else np.ones(len(o.atom), bool)
+    ref_f = _frac(c, o.atom[pick], o.op[pick], o.cell[pick])
+    ref_x = ref_f @ c.A.T
+    ref_mols = [(o.atom[pick & (o.mol == m)], o.op[pick & (o.mol == m)], o.cell[pick & (o.mol == m)])
+                for m in np.unique(o.mol[pick])]
+    ref_cen = [_frac(c, *m).mean(0) for m in ref_mols]
+    units = _cell_molecules(c, part)
+    ext = max(np.ptp(_frac(c, *u) @ c.A.T, axis=0).max() for u in units)
+    rlen = np.linalg.norm(np.linalg.inv(c.A), axis=1)
+    pad = (radius_A + ext) * rlen + 1
+    lo, hi = np.floor(ref_f.min(0) - pad).astype(int), np.ceil(ref_f.max(0) + pad).astype(int)
+    out = list(ref_mols)
+    for T in np.array(np.meshgrid(*[np.arange(l, h + 1) for l, h in zip(lo, hi)], indexing="ij")).reshape(3, -1).T:
+        for a, op, t in units:
+            f = _frac(c, a, op, t + T)
+            x = f @ c.A.T
+            if (x.min(0) > ref_x.max(0) + radius_A).any() or (x.max(0) < ref_x.min(0) - radius_A).any():
+                continue
+            if any(len(m[0]) == len(a) and np.linalg.norm((f.mean(0) - rc) @ c.A.T) < MERGE_A
+                   for m, rc in zip(ref_mols, ref_cen)):
+                continue
+            d = np.linalg.norm(x[:, None] - ref_x[None], axis=-1)
+            if d.min() < radius_A:
+                out.append((a, op, t + T))
+    return _build(c, *_flatten(out))
+
+
+def write_xyz(structure, path, comment=None):
+    xyz = structure.xyz / ANGSTROM
+    lines = [str(len(xyz)), comment if comment is not None else (structure.source.name if structure.source else "")]
+    lines += [f"{s:<3} {x:12.6f} {y:12.6f} {z:12.6f}" for s, (x, y, z) in zip(structure.symbols, xyz)]
+    Path(path).write_text("\n".join(lines) + "\n")
+
+
+# ---------------------------------------------------------------- ADPs
+
+def adp_cartesian(c, origin=None):
+    """(n,3,3) U in Å² in the cartesian frame of cell_matrix; isotropic atoms U_iso * I; nan if neither.
+    With origin, U of each generated atom rotated by its symmetry operation."""
+    A = c.A
+    N = np.diag(np.linalg.norm(np.linalg.inv(A), axis=1))
+    AN = A @ N
+    U = np.einsum("ij,njk,lk->nil", AN, c.u_cif, AN)
+    iso = np.isnan(U).any((1, 2))
+    U[iso] = c.uiso[iso, None, None] * np.eye(3)
+    if origin is None:
+        return U
+    Rc = np.einsum("ij,njk,kl->nil", A, c.rot[origin.op], np.linalg.inv(A))
+    return np.einsum("nij,njk,nlk->nil", Rc, U[origin.atom], Rc)
+
+
+def u_equiv(U):
+    return np.trace(U, axis1=-2, axis2=-1) / 3
+
+
+def chi2_3_quantile(p):
+    """x with P(chi2(3) <= x) = p, by bisection on the closed-form CDF."""
+    cdf = lambda x: math.erf(math.sqrt(x / 2)) - math.sqrt(2 * x / math.pi) * math.exp(-x / 2)
+    lo, hi = 0.0, 100.0
+    for _ in range(100):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if cdf(mid) < p else (lo, mid)
+    return (lo + hi) / 2
+
+
+def ellipsoid_axes(U, probability=0.5):
+    """Radii (n,3) in bohr and rotation (n,3,3), columns = principal axes. Non-positive-definite or
+    missing ADPs get nan radii: that is the flag."""
+    U = np.asarray(U, float)
+    bad = np.isnan(U).any((1, 2))
+    w, v = np.linalg.eigh(np.where(bad[:, None, None], np.eye(3), U))
+    bad |= (w <= 0).any(1)
+    radii = math.sqrt(chi2_3_quantile(probability)) * np.sqrt(np.clip(w, 0, None)) * ANGSTROM
+    radii[bad] = np.nan
+    return radii, v
+
+
+def non_positive_definite(U):
+    return np.isnan(ellipsoid_axes(U)[0]).any(1) & ~np.isnan(np.asarray(U)).any((1, 2))
+
+
+# ---------------------------------------------------------------- contacts
+
+def hbonds(structure, donors=("N", "O", "F"), max_HA_A=2.7, min_angle=110):
+    """(D, H, A, d_HA Å, angle D-H...A deg) for H covalently bound to a donor element."""
+    sym = structure.symbols
+    x = structure.xyz / ANGSTROM
+    b = bonds(structure)
+    bonded = {tuple(sorted(p)) for p in b.tolist()}
+    out = []
+    acc = [i for i, s in enumerate(sym) if s in donors]
+    for i, j in b:
+        for d, h in ((i, j), (j, i)):
+            if sym[h] != "H" or sym[d] not in donors:
+                continue
+            for a in acc:
+                if a == d or tuple(sorted((h, a))) in bonded:
+                    continue
+                dha = np.linalg.norm(x[a] - x[h])
+                if dha > max_HA_A:
+                    continue
+                u, w = x[d] - x[h], x[a] - x[h]
+                ang = math.degrees(math.acos(np.clip(u @ w / np.linalg.norm(u) / np.linalg.norm(w), -1, 1)))
+                if ang >= min_angle:
+                    out.append((int(d), int(h), int(a), float(dha), ang))
+    return out
+
+
+def short_contacts(structure, origin, tolerance_A=0.0):
+    """(i, j, d Å) between atoms of different molecules closer than the sum of van der Waals radii + tolerance."""
+    r = np.array([VDW.get(s, 2.0) for s in structure.symbols])
+    x = structure.xyz / ANGSTROM
+    d = np.linalg.norm(x[:, None] - x[None], axis=-1)
+    hit = np.triu((d < r[:, None] + r[None] + tolerance_A) & (origin.mol[:, None] != origin.mol[None]), 1)
+    return [(int(i), int(j), float(d[i, j])) for i, j in np.argwhere(hit)]
