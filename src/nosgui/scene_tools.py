@@ -1,0 +1,828 @@
+"""SceneView tools: atom selection, measurements, camera, display options, clipping, field probe, actions.
+
+A mixin of viewer.SceneView: every tool is a plain method (tests call those); mouse and keys only route to them.
+"""
+import numpy as np
+import pyvista as pv
+import vtk
+from PySide6 import QtCore, QtGui, QtWidgets
+
+from nosgui import theme
+from nosgui.cube import ANGSTROM
+from nosgui.structure import BY_Z, UNKNOWN
+
+ANNOT = "#e8590c"  # measurement annotations: readable on light and dark backgrounds
+SELECT = "#1d8bff"
+PALETTE = ["#4e79a7", "#f28e2b", "#59a14f", "#e15759", "#76b7b2", "#edc948", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac"]
+MODES = {"select": 0, "distance": 2, "angle": 3, "dihedral": 4, "probe": 0}  # atoms one measurement consumes
+STYLES = ("ball-stick", "sticks", "spacefill", "wireframe")
+LABEL_MODES = ("all", "heavy", "selected")
+AXES = {"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}
+
+
+def segments(p, dash=None):
+    """(k,2,3) segments along polyline p; with `dash`, only every other piece of that arc length (VTK has no stipple)."""
+    p = np.asarray(p, float)
+    if len(p) < 2:
+        return np.zeros((0, 2, 3))
+    keep = slice(None)
+    if dash:
+        s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+        t = np.union1d(s, np.arange(0, s[-1], dash))
+        p = np.column_stack([np.interp(t, s, p[:, k]) for k in range(3)])
+        keep = ((t[:-1] + t[1:]) / 2 // dash) % 2 == 0
+    return np.stack([p[:-1], p[1:]], 1)[keep]
+
+
+def polylines(poly):
+    """Point-id arrays of the line cells of a PolyData."""
+    a, i, out = poly.lines, 0, []
+    while i < len(a):
+        out.append(a[i + 1 : i + 1 + a[i]])
+        i += a[i] + 1
+    return out
+
+
+def lines_mesh(seg):
+    k = np.arange(len(seg))
+    return pv.PolyData(seg.reshape(-1, 3), lines=np.column_stack([np.full(len(seg), 2), 2 * k, 2 * k + 1]).ravel())
+
+
+def geometry(x):
+    """Distance (Å), angle or dihedral (degrees) of 2, 3 or 4 points given in bohr."""
+    x = np.asarray(x, float) / ANGSTROM
+    if len(x) == 2:
+        return float(np.linalg.norm(x[1] - x[0]))
+    if len(x) == 3:
+        u, v = x[0] - x[1], x[2] - x[1]
+        return float(np.degrees(np.arccos(np.clip(u @ v / np.linalg.norm(u) / np.linalg.norm(v), -1, 1))))
+    if len(x) == 4:
+        b0, b1, b2 = x[0] - x[1], x[2] - x[1], x[3] - x[2]
+        b1 = b1 / np.linalg.norm(b1)
+        v, w = b0 - (b0 @ b1) * b1, b2 - (b2 @ b1) * b1
+        return float(np.degrees(np.arctan2(np.cross(b1, v) @ w, v @ w)))
+    raise ValueError("a measurement takes 2, 3 or 4 atoms")
+
+
+class Tools:
+    def _init_tools(self):
+        self.mode, self.pending, self.selected, self.hidden, self.hydrogens = "select", [], [], set(), True
+        self.meas, self.label_mode, self.colouring, self.elem_colours = [], "all", "element", {}
+        self.atom_scale, self.bond_scale, self.clip, self.views, self.parallel = 1.0, 1.0, None, {}, False
+        self.spin, self.axes_on, self.scale_bar_on, self.depth_cue, self.ssao = None, False, False, False, False
+        self._frag, self._fly, self._press, self._actions, self._clip_widget, self._phase = None, None, None, {}, None, 0.0
+        self._timer = QtCore.QTimer(self, interval=30, timeout=self._tick)
+        if self.pl.iren is not None:  # None when pyvista renders off screen
+            self.pl.iren.add_observer("LeftButtonPressEvent", self._on_press)
+            self.pl.iren.add_observer("LeftButtonReleaseEvent", self._on_release)
+            self.pl.iren.add_observer("MouseMoveEvent", self._on_move)
+        self.pl.renderer.AddObserver("StartEvent", lambda *_: self._update_scale_bar())
+        self._build_mol_controls()
+
+    def _reset_atoms_state(self):
+        self.selected, self.hidden, self.pending, self.meas, self._frag = [], set(), [], [], None
+
+    # ---- mouse -----------------------------------------------------------------------------------------------
+    def _on_press(self, *_):
+        self._press = self.pl.iren.get_event_position()
+
+    def _on_release(self, *_):
+        p, self._press = self._press, None
+        x, y = self.pl.iren.get_event_position()
+        if p is None or abs(x - p[0]) + abs(y - p[1]) > 3:  # a drag rotates, it does not pick
+            return
+        mods = QtWidgets.QApplication.keyboardModifiers()
+        if self.mode == "probe":
+            hit = self._pick(x, y, atoms=False)
+            if hit is not None:
+                self.probe(hit)
+            return
+        hit = self._pick(x, y, atoms=True)
+        i = self._atom_at(hit) if hit is not None else -1
+        if i >= 0:
+            self.click_atom(i, ctrl=bool(mods & QtCore.Qt.ControlModifier), shift=bool(mods & QtCore.Qt.ShiftModifier))
+        elif self.mode == "select" and not mods:
+            self.select_atoms([])
+
+    def _on_move(self, *_):
+        if self.mode == "probe" and self._press is None:
+            hit = self._pick(*self.pl.iren.get_event_position(), atoms=False)
+            if hit is not None:
+                self.probe(hit)
+
+    def _pick(self, x, y, atoms):
+        picker = vtk.vtkCellPicker()
+        picker.SetTolerance(0.0005)
+        if atoms:
+            if self.atoms_actor is None:
+                return None
+            picker.PickFromListOn()
+            picker.AddPickList(self.atoms_actor)
+        elif getattr(self, "atoms_actor", None) is not None:
+            self.atoms_actor.SetPickable(False)
+        try:
+            return picker.GetPickPosition() if picker.Pick(x, y, 0, self.pl.renderer) else None
+        finally:
+            if not atoms and getattr(self, "atoms_actor", None) is not None:
+                self.atoms_actor.SetPickable(True)
+
+    def _atom_at(self, p):
+        """Index of the visible atom whose drawn sphere contains world point p (bohr), else -1."""
+        if self.structure is None or not len(self.atom_r):
+            return -1
+        d = np.linalg.norm(np.asarray(self.structure.xyz, float) - np.asarray(p, float), axis=1)
+        d[~self.visible_mask()] = np.inf
+        i = int(np.argmin(d))
+        return i if d[i] <= 1.2 * self.atom_r[i] + 0.1 else -1
+
+    def click_atom(self, i, ctrl=False, shift=False):
+        """What a click on atom i does in the current mode (Ctrl adds/removes, Shift takes its whole molecule)."""
+        self.atomPicked.emit(i)
+        n = MODES[self.mode]
+        if n:
+            self.pending.append(i)
+            if len(self.pending) == n:
+                self.add_measurement(self.pending)
+                self.pending = []
+            self._draw_selection()
+            self.pl.render()
+        elif self.mode == "select":
+            new = self.fragment_of(i) if shift else [i]
+            if ctrl:
+                cur = list(self.selected)
+                new = [j for j in cur if j not in new] + [j for j in new if j not in cur] if not shift else cur + [j for j in new if j not in cur]
+            self.select_atoms(new)
+
+    def set_mode(self, mode):
+        """'select', 'distance', 'angle', 'dihedral' (clicks build measurements until Esc) or 'probe'."""
+        self.mode, self.pending = mode if mode in MODES else "select", []
+        self._draw_selection()
+        self._check_actions()
+        self.modeChanged.emit(self.mode)
+        self.pl.render()
+
+    # ---- selection -------------------------------------------------------------------------------------------
+    def selected_atoms(self):
+        return list(self.selected)
+
+    def select_atoms(self, indices, add=False):
+        n = len(self.structure.z) if self.structure is not None else 0
+        new = [int(i) for i in indices if 0 <= int(i) < n]
+        self.selected = list(dict.fromkeys((self.selected if add else []) + new))
+        self._draw_selection()
+        if self.label_mode == "selected":
+            self._draw_labels()
+        self.atomSelectionChanged.emit(list(self.selected))
+        self.pl.render()
+
+    def select_element(self, symbol, add=False):
+        self.select_atoms([i for i, s in enumerate(self._symbols()) if s == symbol], add)
+
+    def select_all(self):
+        self.select_atoms(np.flatnonzero(self.visible_mask()))
+
+    def select_none(self):
+        self.select_atoms([])
+
+    def invert_selection(self):
+        sel = set(self.selected)
+        self.select_atoms([i for i in np.flatnonzero(self.visible_mask()) if i not in sel])
+
+    def _symbols(self):
+        return self.structure.symbols if self.structure is not None else []
+
+    def fragments(self):
+        """Molecule (bonded fragment) index of every atom."""
+        if self._frag is None:
+            lab, b = np.arange(len(self._symbols())), self._bonds
+            while len(b):
+                new = lab.copy()
+                m = np.minimum(lab[b[:, 0]], lab[b[:, 1]])
+                np.minimum.at(new, b[:, 0], m)
+                np.minimum.at(new, b[:, 1], m)
+                new = new[new]  # pointer jumping: converges in a few passes even for long chains
+                if (new == lab).all():
+                    break
+                lab = new
+            self._frag = np.unique(lab, return_inverse=True)[1]
+        return self._frag
+
+    def fragment_of(self, i):
+        return [int(j) for j in np.flatnonzero(self.fragments() == self.fragments()[i])]
+
+    # ---- hide / show -----------------------------------------------------------------------------------------
+    def visible_mask(self):
+        n = len(self._symbols())
+        m = np.ones(n, bool)
+        m[list(self.hidden)] = False
+        if not self.hydrogens and n:
+            m &= np.asarray(self.structure.z) != 1
+        return m
+
+    def hide_atoms(self, indices=None):
+        self.hidden |= set(self.selected if indices is None else map(int, indices))
+        self._redraw_atoms()
+
+    def show_atoms(self, indices=None):
+        self.hidden = set() if indices is None else self.hidden - set(map(int, indices))
+        self._redraw_atoms()
+
+    def show_only(self, indices=None):
+        keep = set(self.selected if indices is None else map(int, indices))
+        self.hidden = set(range(len(self._symbols()))) - keep
+        self._redraw_atoms()
+
+    def set_hydrogens(self, on):
+        self.hydrogens = bool(on)
+        self._redraw_atoms()
+
+    def _redraw_atoms(self):
+        self._draw_structure()
+        self._check_actions()
+        self.pl.render()
+
+    # ---- display ---------------------------------------------------------------------------------------------
+    def atom_rgb(self):
+        s = self.structure
+        if self.colouring == "fragment":
+            cols = [PALETTE[f % len(PALETTE)] for f in self.fragments()]
+        else:
+            cols = [self.elem_colours.get(sym, BY_Z.get(int(z), UNKNOWN)[1]) for sym, z in zip(s.symbols, s.z)]
+        return np.array([pv.Color(c).int_rgb for c in cols], np.uint8).reshape(-1, 3)
+
+    def set_colouring(self, mode):
+        """'element' or 'fragment' (one colour per molecule); per-atom values go through colour_atoms."""
+        self.colouring = mode
+        self._redraw_atoms()
+
+    def set_element_colour(self, symbol, colour=None):
+        """Override (or with None restore) one element's colour."""
+        if colour is None:
+            self.elem_colours.pop(symbol, None)
+        else:
+            self.elem_colours[symbol] = pv.Color(colour).hex_rgb
+        self._redraw_atoms()
+
+    def set_atom_scale(self, f):
+        self.atom_scale = float(f)
+        self._redraw_atoms()
+
+    def set_bond_scale(self, f):
+        self.bond_scale = float(f)
+        self._redraw_atoms()
+
+    def set_label_mode(self, mode):
+        """Which atoms get labels when labels are on: 'all', 'heavy' (no H) or 'selected'."""
+        self.label_mode = mode
+        self._draw_labels()
+        self._check_actions()
+        self.pl.render()
+
+    def _draw_labels(self):
+        self.pl.remove_actor("labels-labels", reset_camera=False, render=False)
+        s = self.structure
+        if not self.labels_on or s is None or not len(s.z):
+            return
+        m = self.visible_mask()
+        if self.label_mode == "heavy":
+            m &= np.asarray(s.z) != 1
+        elif self.label_mode == "selected":
+            m &= np.isin(np.arange(len(m)), self.selected)
+        idx = np.flatnonzero(m)
+        if not len(idx):
+            return
+        lab = s.labels
+        # labels that would collide are left out by VTK's label placer; size follows the view height
+        a = self.pl.add_point_labels(np.asarray(s.xyz, float)[idx], [lab[i] for i in idx], name="labels",
+                                 font_size=int(np.clip(self.height() / 42, 11, 20)) * self._px, bold=True,
+                                 text_color=self._fg(), shape=None, show_points=False, always_visible=True,
+                                 reset_camera=False, render=False, pickable=False)
+        a.GetMapper().SetMaximumLabelFraction(1.0)  # the default (5 % of the view) drops most labels
+
+    def _fg(self):
+        from nosgui.viewer import BACKGROUNDS
+        return BACKGROUNDS[self.bg][2]
+
+    def _draw_selection(self):
+        self.pl.remove_actor("selection", reset_camera=False, render=False)
+        s = self.structure
+        if s is None or not len(self.atom_r):
+            return
+        vis = self.visible_mask()
+        idx = [i for i in self.selected if vis[i]]
+        pend = [i for i in self.pending if vis[i]]
+        if not idx and not pend:
+            return
+        h = pv.PolyData(np.asarray(s.xyz, float)[idx + pend])
+        h["r"] = self.atom_r[idx + pend] * 1.25 + 0.3
+        h["rgb"] = np.array([pv.Color(SELECT).int_rgb] * len(idx) + [pv.Color(ANNOT).int_rgb] * len(pend), np.uint8)
+        g = h.glyph(scale="r", orient=False, geom=pv.Sphere(radius=1, theta_resolution=20, phi_resolution=20))
+        self.pl.add_mesh(g, scalars="rgb", rgb=True, opacity=0.4, name="selection", pickable=False, smooth_shading=True,
+                         reset_camera=False, render=False)
+
+    # ---- measurements ----------------------------------------------------------------------------------------
+    def measure(self, indices):
+        """Distance (Å), angle or dihedral (°) of 2, 3 or 4 atoms."""
+        return geometry(np.asarray(self.structure.xyz, float)[list(indices)])
+
+    def add_measurement(self, indices):
+        atoms = [int(i) for i in indices]
+        v = self.measure(atoms)
+        kind = {2: "distance", 3: "angle", 4: "dihedral"}[len(atoms)]
+        lab = self.structure.labels
+        m = dict(atoms=atoms, kind=kind, value=v, text=f"{v:.3f} Å" if kind == "distance" else f"{v:.1f}°",
+                 label="–".join(lab[i] for i in atoms))
+        self.meas.append(m)
+        self._draw_measurements()
+        self.measurementsChanged.emit()
+        self.pl.render()
+        return m
+
+    def measurements(self):
+        return [dict(m) for m in self.meas]
+
+    def remove_measurement(self, i):
+        del self.meas[i]
+        self._draw_measurements()
+        self.measurementsChanged.emit()
+        self.pl.render()
+
+    def clear_measurements(self):
+        self.meas = []
+        self._draw_measurements()
+        self.measurementsChanged.emit()
+        self.pl.render()
+
+    def _draw_measurements(self):
+        for n in ("meas", "meas-labels"):
+            self.pl.remove_actor(n, reset_camera=False, render=False)
+        if not self.meas or self.structure is None:
+            return
+        x = np.asarray(self.structure.xyz, float)
+        seg, at = [], []
+        for m in self.meas:
+            p = x[m["atoms"]]
+            seg.append(segments(p, 0.12 * ANGSTROM))
+            if len(p) == 2:
+                at.append(p.mean(0))
+            elif len(p) == 3:  # outside the angle, just clear of the vertex atom
+                u = 2 * p[1] - p[0] - p[2]
+                at.append(p[1] + u / (np.linalg.norm(u) or 1) * (self.atom_r[m["atoms"][1]] + 0.3 * ANGSTROM))
+            else:  # on the first arm: the central bond often carries a distance already
+                at.append((p[0] + p[1]) / 2)
+        a = self.pl.add_mesh(lines_mesh(np.concatenate(seg)), color=ANNOT, line_width=3 * self._px, name="meas",
+                             pickable=False, lighting=False, reset_camera=False, render=False)
+        a.mapper.SetRelativeCoincidentTopologyLineOffsetParameters(0, -66000)  # drawn over the atoms and bonds
+        a = self.pl.add_point_labels(np.array(at), [m["text"] for m in self.meas], name="meas", text_color=ANNOT, bold=True,
+                                 font_size=int(np.clip(self.height() / 36, 12, 22)) * self._px, shape=None, show_points=False,
+                                 always_visible=True, reset_camera=False, render=False, pickable=False)
+        a.GetMapper().SetMaximumLabelFraction(1.0)
+        a.GetMapper().PlaceAllLabelsOn()  # a measurement is never hidden behind another label
+
+    # ---- camera ----------------------------------------------------------------------------------------------
+    def reset_view(self):
+        """Frame the visible atoms and scene objects, keeping the viewing direction."""
+        self.frame(self._scene_points())
+
+    def _scene_points(self):
+        pts = []
+        if self.structure is not None and len(self.atom_r):  # atom centres padded by their drawn radius
+            m = self.visible_mask()
+            x, r = np.asarray(self.structure.xyz, float)[m], self.atom_r[m][:, None]
+            pts += [x + r * e for e in np.vstack([np.eye(3), -np.eye(3)])]
+        for o in self.objs.values():
+            for n in o["actors"] if o["visible"] else ():
+                a = self.pl.actors.get(n)
+                if a is not None and n.split(":")[-1] in ("+", "-", "surf", "pts"):
+                    a.mapper.Update()  # pyvista feeds mappers through a pipeline that is only current after a render
+                    p = a.mapper.dataset.points
+                    pts.append(p[:: max(1, len(p) // 5000)].reshape(-1, 3))
+        return np.concatenate(pts) if pts else np.zeros((0, 3))
+
+    def frame(self, points, margin=1.08):
+        """Point the camera at `points` and fit their projection (VTK's reset fits the bounding sphere, which
+        leaves a flat or long molecule small)."""
+        c = self.pl.camera
+        if not len(points):
+            self.pl.reset_camera()
+            return self.pl.render()
+        d = np.asarray(c.GetDirectionOfProjection())
+        up = np.asarray(c.GetViewUp())
+        up = up - (up @ d) * d
+        up /= np.linalg.norm(up)
+        right = np.cross(d, up)
+        q = points @ np.column_stack([right, up, d])
+        lo, hi = q.min(0), q.max(0)
+        centre = np.column_stack([right, up, d]) @ ((lo + hi) / 2)
+        aspect = max(self.width(), 1) / max(self.height(), 1)
+        mid = (lo + hi) / 2
+        ext = np.maximum(np.abs(q[:, 1] - mid[1]), np.abs(q[:, 0] - mid[0]) / aspect) * margin + 0.5
+        if c.GetParallelProjection():
+            dist = (hi[2] - lo[2]) + 10.0
+            c.SetParallelScale(ext.max())
+        else:  # every point inside the 30 degree cone, the near ones (seen larger) included
+            c.SetViewAngle(30.0)
+            dist = float(np.max(ext / np.tan(np.radians(15.0)) + (mid[2] - q[:, 2])))
+        c.SetFocalPoint(*centre)
+        c.SetPosition(*(centre - d * dist))
+        c.SetViewUp(*up)
+        self.pl.renderer.ResetCameraClippingRange()
+        self.pl.render()
+
+    def axis_vector(self, axis):
+        """Unit vector of 'x' 'y' 'z', cell axes 'a' 'b' 'c' or reciprocal 'a*' 'b*' 'c*' (a leading '-' flips it)."""
+        sign, name = (-1, axis[1:]) if axis.startswith("-") else (1, axis)
+        if name in AXES:
+            v = np.array(AXES[name], float)
+        else:
+            cell = None if self.structure is None else self.structure.cell
+            if cell is None or name[0] not in "abc":
+                raise ValueError(f"no axis '{axis}' here: cell axes need a periodic structure")
+            cell = np.asarray(cell, float)
+            v = (np.linalg.inv(cell).T if name.endswith("*") else cell)["abc".index(name[0])]
+        return sign * v / np.linalg.norm(v)
+
+    def view_along(self, axis):
+        """Look down an axis (it points at the viewer)."""
+        d = self.axis_vector(axis)
+        up = min((np.array(u, float) for u in ((0, 0, 1), (0, 1, 0), (1, 0, 0))), key=lambda u: abs(u @ d))
+        c = self.pl.camera
+        f = np.asarray(c.GetFocalPoint())
+        c.SetPosition(*(f + d))
+        c.SetViewUp(*(up - (up @ d) * d))
+        self.reset_view()
+
+    def fit_selection(self):
+        s = self.structure
+        if s is None or not self.selected:
+            return self.reset_view()
+        self.frame(np.asarray(s.xyz, float)[self.selected], margin=1.4)
+
+    def set_parallel(self, on):
+        self.parallel = bool(on)
+        c = self.pl.camera
+        if self.parallel:  # same size on screen at the focal plane
+            c.SetParallelScale(c.GetDistance() * np.tan(np.radians(c.GetViewAngle() / 2)))
+        c.SetParallelProjection(self.parallel)
+        self._check_actions()
+        self.pl.render()
+
+    def rotate(self, azimuth=0.0, elevation=0.0):
+        c = self.pl.camera
+        c.Azimuth(azimuth)
+        c.Elevation(elevation)
+        c.OrthogonalizeViewUp()
+        self.pl.render()
+
+    def zoom(self, f):
+        self.pl.camera.Zoom(f)
+        self.pl.render()
+
+    def set_spin(self, mode=None):
+        """None, 'spin' (turn about the vertical) or 'rock' (swing back and forth)."""
+        self.spin = mode
+        self._check_actions()
+        self._timer.start() if mode or self._fly else self._timer.stop()
+
+    def camera_state(self):
+        c = self.pl.camera
+        return dict(position=list(c.GetPosition()), focal_point=list(c.GetFocalPoint()), up=list(c.GetViewUp()),
+                    parallel=bool(c.GetParallelProjection()), scale=c.GetParallelScale(), angle=c.GetViewAngle())
+
+    def set_camera_state(self, d):
+        c = self.pl.camera
+        c.SetPosition(d["position"])
+        c.SetFocalPoint(d["focal_point"])
+        c.SetViewUp(d["up"])
+        c.SetParallelProjection(d["parallel"])
+        c.SetParallelScale(d["scale"])
+        c.SetViewAngle(d["angle"])
+        self.parallel = d["parallel"]
+        self.pl.renderer.ResetCameraClippingRange()
+        self._check_actions()
+        self.pl.render()
+
+    def save_view(self, name):
+        self.views[name] = self.camera_state()
+
+    def restore_view(self, name):
+        self.set_camera_state(self.views[name])
+
+    def centre_on(self, xyz, fly=True):
+        """Move the view centre to xyz (bohr), in a short flight when the view is on screen."""
+        c = self.pl.camera
+        d = np.asarray(xyz, float) - np.asarray(c.GetFocalPoint())
+        n = 12 if fly and self.pl.iren is not None else 1
+        self._fly = [d / n, n]
+        self._fly_step() if n == 1 else self._timer.start()
+
+    def _fly_step(self):
+        step, n = self._fly
+        c = self.pl.camera
+        c.SetFocalPoint(*(np.asarray(c.GetFocalPoint()) + step))
+        c.SetPosition(*(np.asarray(c.GetPosition()) + step))
+        self._fly = [step, n - 1] if n > 1 else None
+        self.pl.renderer.ResetCameraClippingRange()
+        self.pl.render()
+
+    def _tick(self):
+        if self._fly:
+            self._fly_step()
+        if self.spin == "spin":
+            self.pl.camera.Azimuth(1.0)
+        elif self.spin == "rock":
+            self._phase += 0.06
+            self.pl.camera.Azimuth(1.2 * np.cos(self._phase))
+        if not self.spin and not self._fly:
+            self._timer.stop()
+        self.pl.render()
+
+    # ---- extras ----------------------------------------------------------------------------------------------
+    def set_axes(self, on):
+        """Orientation triad in the corner (needs the on-screen interactor)."""
+        self.axes_on = bool(on)
+        if self.pl.iren is not None:
+            self.pl.show_axes() if on else self.pl.hide_axes()
+        self._check_actions()
+        self.pl.render()
+
+    def set_scale_bar(self, on):
+        self.scale_bar_on = bool(on)
+        if not hasattr(self, "_sb"):
+            line, text = vtk.vtkActor2D(), vtk.vtkTextActor()
+            m = vtk.vtkPolyDataMapper2D()
+            c = vtk.vtkCoordinate()
+            c.SetCoordinateSystemToNormalizedViewport()
+            m.SetTransformCoordinate(c)
+            line.SetMapper(m)
+            text.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
+            text.GetTextProperty().BoldOn()
+            self._sb = (line, text)
+        for a in self._sb:
+            self.pl.remove_actor(a, reset_camera=False, render=False)
+            if on:
+                self.pl.add_actor(a, reset_camera=False, render=False, pickable=False)
+        self._update_scale_bar()
+        self._check_actions()
+        self.pl.render()
+
+    def scale_bar_length(self):
+        """(length in Å, fraction of the view width) of the scale bar for the current camera."""
+        c, (w, h) = self.pl.camera, (max(self.width(), 1), max(self.height(), 1))
+        view_h = 2 * c.GetParallelScale() if c.GetParallelProjection() else \
+            2 * c.GetDistance() * np.tan(np.radians(c.GetViewAngle() / 2))
+        width_a = view_h * w / h / ANGSTROM  # Å across the view at the focal plane
+        nice = [x * 10.0**e for e in range(-2, 4) for x in (1, 2, 5)]
+        length = max([x for x in nice if x <= 0.2 * width_a] or [nice[0]])
+        return length, length / width_a
+
+    def _update_scale_bar(self):
+        if not self.scale_bar_on or not hasattr(self, "_sb"):
+            return
+        length, frac = self.scale_bar_length()
+        line, text = self._sb
+        line.GetProperty().SetLineWidth(3 * self._px)
+        text.GetTextProperty().SetFontSize(15 * self._px)
+        line.GetMapper().SetInputData(pv.PolyData(np.array([[0.04, 0.05, 0], [0.04 + frac, 0.05, 0]]), lines=[2, 0, 1]))
+        fg = pv.Color(self._fg()).float_rgb
+        line.GetProperty().SetColor(fg)
+        text.SetInput(f"{length:g} Å")
+        text.GetTextProperty().SetColor(fg)
+        text.SetPosition(0.04, 0.065)
+
+    def set_depth_cue(self, on):
+        """Depth cue as eye-dome lighting (outlines by depth); VTK's OpenGL2 back end has no fog."""
+        self.depth_cue = bool(on)
+        self.pl.enable_eye_dome_lighting() if on else self.pl.disable_eye_dome_lighting()
+        self._check_actions()
+        self.pl.render()
+
+    def set_ssao(self, on):
+        """Screen-space ambient occlusion: contact shadows between atoms, off by default (slower)."""
+        self.ssao = bool(on)
+        if on:
+            self.pl.enable_ssao(radius=0.5 * ANGSTROM, kernel_size=128)
+        else:
+            self.pl.disable_ssao()
+        self._check_actions()
+        self.pl.render()
+
+    # ---- clipping --------------------------------------------------------------------------------------------
+    def set_clip(self, on, normal=None, origin=None):
+        """Clip plane for surfaces only (the molecule stays whole); default: through the view centre, facing the
+        viewer, so the near half is cut away and the inside of a density shows."""
+        c = self.pl.camera
+        self.clip = None if not on else dict(
+            normal=[float(x) for x in (normal if normal is not None else c.GetDirectionOfProjection())],
+            origin=[float(x) for x in (origin if origin is not None else c.GetFocalPoint())])
+        if self._clip_widget is not None:
+            self._clip_widget.Off()
+            self.pl.widgets.plane_widgets.remove(self._clip_widget)
+            self._clip_widget = None
+        if on and self.pl.iren is not None:
+            self._clip_widget = self.pl.add_plane_widget(
+                lambda n, p: self.set_clip_plane(n, p), normal=self.clip["normal"], origin=self.clip["origin"],
+                bounds=self.pl.bounds, interaction_event="always", outline_opacity=0.1, color=SELECT,
+                test_callback=False)
+        self._reclip()
+        self._check_actions()
+
+    def set_clip_plane(self, normal, origin):
+        self.clip = dict(normal=[float(x) for x in normal], origin=[float(x) for x in origin])
+        self._reclip()
+
+    def _reclip(self):
+        for o in self.objs.values():
+            for n in o["actors"]:
+                if n.split(":")[-1] in ("+", "-", "surf") and n in self.pl.actors:
+                    self._apply_clip(self.pl.actors[n])
+        self.pl.render()
+
+    def _apply_clip(self, actor):
+        actor.mapper.RemoveAllClippingPlanes()
+        if self.clip:
+            p = vtk.vtkPlane()
+            p.SetNormal(*self.clip["normal"])
+            p.SetOrigin(*self.clip["origin"])
+            actor.mapper.AddClippingPlane(p)
+
+    # ---- field probe -----------------------------------------------------------------------------------------
+    def probe(self, xyz):
+        """Values of every visible cube (and the property mapped on it) at xyz (bohr); shown and emitted."""
+        pt = pv.PolyData(np.asarray(xyz, float).reshape(1, 3))
+        values, mapped = {}, {}
+        for k, o in self.objs.items():
+            if o["kind"] != "cube" or not o["visible"]:
+                continue
+            s = pt.sample(o["fine"])
+            if s["vtkValidPointMask"][0]:
+                values[k] = float(s["values"][0])
+                if "mapped" in s.point_data:
+                    mapped[k] = float(s["mapped"][0])
+            if o["cb"] is not None and o["cb"] != "same":
+                t = pt.sample(o["cb"])
+                if t["vtkValidPointMask"][0]:
+                    mapped[k] = float(t["values"][0])
+        d = dict(xyz=[float(x) for x in np.ravel(xyz)], xyz_angstrom=[float(x) / ANGSTROM for x in np.ravel(xyz)],
+                 values=values, mapped=mapped)
+        lines = [f"{k}: {v:.4g}" + (f"   mapped {mapped[k]:.4g}" if k in mapped else "") for k, v in values.items()]
+        lines.append("at ({:.2f}, {:.2f}, {:.2f}) Å".format(*d["xyz_angstrom"]))
+        self.pl.add_text("\n".join(lines), position="lower_left", font_size=10, color=self._fg(), name="probe")
+        self.probed.emit(d)
+        self.pl.render()
+        return d
+
+    # ---- actions ---------------------------------------------------------------------------------------------
+    def _action_table(self):
+        """name: (text, icon or None, shortcut, checkable, slot taking the checked state)."""
+        t = {
+            "reset_view": ("Reset view", None, "R", False, lambda _: self.reset_view()),
+            "fit_selection": ("Fit to selection", None, "F", False, lambda _: self.fit_selection()),
+            "parallel": ("Orthographic projection", None, "O", True, self.set_parallel),
+            "spin": ("Spin", None, "Space", True, lambda on: self.set_spin("spin" if on else None)),
+            "rock": ("Rock", None, "Shift+Space", True, lambda on: self.set_spin("rock" if on else None)),
+            "zoom_in": ("Zoom in", None, "+", False, lambda _: self.zoom(1.15)),
+            "zoom_out": ("Zoom out", None, "-", False, lambda _: self.zoom(1 / 1.15)),
+            "rotate_left": ("Rotate left", None, "Left", False, lambda _: self.rotate(azimuth=-5)),
+            "rotate_right": ("Rotate right", None, "Right", False, lambda _: self.rotate(azimuth=5)),
+            "rotate_up": ("Rotate up", None, "Up", False, lambda _: self.rotate(elevation=5)),
+            "rotate_down": ("Rotate down", None, "Down", False, lambda _: self.rotate(elevation=-5)),
+            "labels": ("Atom labels", "labels", "L", True, self.set_labels),
+            "hydrogens": ("Show hydrogens", None, "H", True, self.set_hydrogens),
+            "distance": ("Measure distance", "tools", "M", True, lambda on: self.set_mode("distance" if on else "select")),
+            "angle": ("Measure angle", None, "Shift+M", True, lambda on: self.set_mode("angle" if on else "select")),
+            "dihedral": ("Measure dihedral", None, "Ctrl+Shift+M", True,
+                         lambda on: self.set_mode("dihedral" if on else "select")),
+            "probe": ("Probe field values", "search", "P", True, lambda on: self.set_mode("probe" if on else "select")),
+            "escape": ("End tool", None, "Esc", False, lambda _: self.set_mode("select")),
+            "clear_measurements": ("Clear measurements", None, "Ctrl+Shift+Del", False, lambda _: self.clear_measurements()),
+            "select_all": ("Select all atoms", None, "Ctrl+A", False, lambda _: self.select_all()),
+            "select_none": ("Select none", None, "Ctrl+Shift+A", False, lambda _: self.select_none()),
+            "invert_selection": ("Invert selection", None, "Ctrl+I", False, lambda _: self.invert_selection()),
+            "hide_selection": ("Hide selected atoms", None, "Ctrl+H", False, lambda _: self.hide_atoms()),
+            "show_only_selection": ("Show only selected atoms", None, "Shift+H", False, lambda _: self.show_only()),
+            "show_all": ("Show all atoms", None, "Ctrl+Shift+H", False, lambda _: self.show_atoms()),
+            "axes": ("Axes triad", None, "", True, self.set_axes),
+            "scale_bar": ("Scale bar", None, "", True, self.set_scale_bar),
+            "depth_cue": ("Depth cue", None, "", True, self.set_depth_cue),
+            "ssao": ("Ambient occlusion", None, "", True, self.set_ssao),
+            "clip": ("Clip surfaces", "slice", "K", True, self.set_clip),
+            "save_image": ("Save image…", "save-image", "Ctrl+Shift+S", False, lambda _: self._ask_save_image()),
+            "copy_image": ("Copy image", None, "Ctrl+Shift+C", False, lambda _: self.copy_image()),
+            "export_scene": ("Export 3D scene…", None, "", False, lambda _: self._ask_export()),
+        }
+        for k, st in enumerate(STYLES, 1):
+            t[f"style_{st}"] = ({"ball-stick": "Ball and stick", "sticks": "Sticks", "spacefill": "Space filling",
+                                 "wireframe": "Wireframe"}[st], "style" if k == 1 else None, str(k), True,
+                                lambda on, st=st: on and self.set_style(st))
+        for a in ("x", "y", "z", "a", "b", "c", "a*", "b*", "c*"):
+            key = a.upper() if len(a) == 1 else "Shift+" + a[0].upper()
+            t[f"view_{a}"] = (f"View along {a}", None, key, False, lambda _, a=a: self._view_action(a))
+        return t
+
+    def _view_action(self, axis):
+        try:
+            self.view_along(axis)
+        except ValueError:  # a, b, c without a cell: nothing to look along
+            pass
+
+    def actions(self):
+        """QActions for a toolbar or menu: checkable where they are modes, shortcuts active while the view has focus."""
+        if not self._actions:
+            styles, modes = QtGui.QActionGroup(self), QtGui.QActionGroup(self)
+            modes.setExclusionPolicy(QtGui.QActionGroup.ExclusionPolicy.ExclusiveOptional)
+            for name, (text, icon, key, check, slot) in self._action_table().items():
+                a = QtGui.QAction(text, self)
+                if icon and (theme.ICONS / f"{icon}.svg").exists():
+                    a.setIcon(theme.icon(icon))
+                if key:
+                    a.setShortcut(QtGui.QKeySequence(key))
+                    a.setShortcutContext(QtCore.Qt.WidgetWithChildrenShortcut)
+                a.setToolTip(f"{text} ({key})" if key else text)
+                a.setCheckable(check)
+                (a.toggled if check else a.triggered).connect(slot)
+                if name.startswith("style_"):
+                    styles.addAction(a)
+                if name in ("distance", "angle", "dihedral", "probe"):
+                    modes.addAction(a)
+                self.addAction(a)
+                self._actions[name] = a
+            self._check_actions()
+        return dict(self._actions)
+
+    def shortcuts(self):
+        """(key, description) pairs for the help page, mouse first."""
+        mouse = [("Left drag", "rotate"), ("Right drag / wheel", "zoom"), ("Middle drag / Shift+drag", "pan"),
+                 ("Click", "select an atom"), ("Ctrl+Click", "add or remove an atom"),
+                 ("Shift+Click", "select the whole molecule")]
+        return mouse + [(k, text) for text, _, k, _, _ in self._action_table().values() if k]
+
+    def _check_actions(self):
+        """Checked state of the actions and the molecule panel from the view's state."""
+        state = dict(parallel=self.parallel, spin=self.spin == "spin", rock=self.spin == "rock", labels=self.labels_on,
+                     hydrogens=self.hydrogens, distance=self.mode == "distance", angle=self.mode == "angle",
+                     dihedral=self.mode == "dihedral", probe=self.mode == "probe", axes=self.axes_on,
+                     scale_bar=self.scale_bar_on, depth_cue=self.depth_cue, ssao=self.ssao, clip=self.clip is not None,
+                     **{f"style_{s}": self.style == s for s in STYLES})
+        for k, on in state.items():
+            a = self._actions.get(k)
+            if a is not None and a.isChecked() != on:
+                a.blockSignals(True)
+                a.setChecked(on)
+                a.blockSignals(False)
+        if hasattr(self, "m_style"):
+            self._sync_mol()
+
+    # ---- molecule panel --------------------------------------------------------------------------------------
+    def _build_mol_controls(self):
+        c = self.mol_controls = QtWidgets.QWidget()
+        f = QtWidgets.QFormLayout(c)
+        self.m_style = QtWidgets.QComboBox()
+        self.m_style.addItems(["Ball and stick", "Sticks", "Space filling", "Wireframe"])
+        self.m_atom = QtWidgets.QSlider(QtCore.Qt.Horizontal, minimum=40, maximum=200)
+        self.m_bond = QtWidgets.QSlider(QtCore.Qt.Horizontal, minimum=40, maximum=250)
+        self.m_labels = QtWidgets.QComboBox()
+        self.m_labels.addItems(["off", "all atoms", "non-hydrogen", "selected"])
+        self.m_colour = QtWidgets.QComboBox()
+        self.m_colour.addItems(["element", "molecule"])
+        self.m_h = QtWidgets.QCheckBox("show hydrogens")
+        for label, w in (("Style", self.m_style), ("Atom size", self.m_atom), ("Bond size", self.m_bond),
+                         ("Labels", self.m_labels), ("Colour", self.m_colour), ("", self.m_h)):
+            f.addRow(label, w)
+        self.m_style.currentIndexChanged.connect(lambda i: self.set_style(STYLES[i]))
+        for s, fn in ((self.m_atom, self.set_atom_scale), (self.m_bond, self.set_bond_scale)):  # redraw on release
+            s.sliderReleased.connect(lambda s=s, fn=fn: fn(s.value() / 100))
+            s.valueChanged.connect(lambda v, s=s, fn=fn: None if s.isSliderDown() else fn(v / 100))
+        self.m_labels.currentIndexChanged.connect(self._labels_combo)
+        self.m_colour.currentIndexChanged.connect(lambda i: self.set_colouring(("element", "fragment")[i]))
+        self.m_h.toggled.connect(self.set_hydrogens)
+        self.m_meas = QtWidgets.QListWidget(maximumHeight=110)
+        delete, clear = QtWidgets.QPushButton("Delete"), QtWidgets.QPushButton("Clear")
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(delete)
+        row.addWidget(clear)
+        f.addRow("Measurements", self.m_meas)
+        f.addRow("", row)
+        delete.clicked.connect(lambda: self.m_meas.currentRow() >= 0 and self.remove_measurement(self.m_meas.currentRow()))
+        clear.clicked.connect(self.clear_measurements)
+        self.measurementsChanged.connect(
+            lambda: (self.m_meas.clear(), self.m_meas.addItems([f"{m['label']}  {m['text']}" for m in self.meas])))
+        self._sync_mol()
+
+    def _labels_combo(self, i):
+        if i:
+            self.label_mode = LABEL_MODES[i - 1]
+        self.set_labels(i > 0)
+
+    def _sync_mol(self):
+        ws = (self.m_style, self.m_atom, self.m_bond, self.m_labels, self.m_colour, self.m_h)
+        for w in ws:
+            w.blockSignals(True)
+        self.m_style.setCurrentIndex(STYLES.index(self.style) if self.style in STYLES else 0)
+        self.m_atom.setValue(round(self.atom_scale * 100))
+        self.m_bond.setValue(round(self.bond_scale * 100))
+        self.m_labels.setCurrentIndex(1 + LABEL_MODES.index(self.label_mode) if self.labels_on else 0)
+        self.m_colour.setCurrentIndex(self.colouring == "fragment")
+        self.m_h.setChecked(self.hydrogens)
+        for w in ws:
+            w.blockSignals(False)

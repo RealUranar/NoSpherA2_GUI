@@ -70,5 +70,41 @@ main.py integration; workflows A (tsc_dmin, tsc_disorder, tsc_rifit, tsc_salted,
 hirshfeld_surface, nci, fukui, density_difference, deformation); C (nbo, charges, rgbi, ibo, fba, eqc); D (convert_wfn,
 cube_tools, xcw, interaction_energy, properties); views.py; viewer v2 (quality + tools); crystal.py; occ.py.
 
+## Landed 01:50-02:10 (all committed)
+views.py, crystal.py, occ.py, and 23 more workflow definitions (26 in total) with examples (12 MB).
+
+## To route next (one agent at a time)
+1. workflow.py schema gaps reported by the four workflow authors:
+   - crash: a `file` option without `flag` used only in a template raises KeyError when visible and filled;
+   - inputs and `requires` cannot depend on a choice (`show_if` / conditional `required` for inputs; `requires`
+     ignores visibility); with no input set the working folder is unknown and Run is still allowed;
+   - `example.test` must be optional (no tests.toml case for -nbo, -npa/-partition, -ibo, -fba, interaction energy);
+   - `atoms`: cannot be a rows column, cannot feed a template/positional, no max count, shows 0-based numbers while
+     the 3D labels are 1-based (show labels, emit the base the flag needs);
+   - rows: columns have no help/default; the table gets only ~130 px; example file/rows paths are not resolved
+     against the example folder; no folder input; `carry` takes the first output of a kind;
+   - an output's `show_if` cannot test a file extension; a choice cannot depend on an input's extension;
+   - main.py finds the XCW settings slot by matching the word "setting": give the schema an explicit `editor: "xcw"`.
+   Then let the authors' workarounds be simplified where the schema now allows (tsc_disorder, nci, cube_tools, rgbi, eqc).
+2. flags.json says `-nrt_arrows` takes 0 arguments; it takes a depth (the wiki patch fixes the wiki, regenerate after).
+3. results.py labels `_rho_esp_shape.obj` "Shape index"; it is the uncoloured surface.
+4. Wire views.py, occ.py, crystal.py and the viewer v2 tools into main.py (after the main-window agent reports).
+
+## NoSpherA2 findings for Lukas (not GUI bugs)
+- `[scf] solvent_name` in an `-occ` input crashes the library (access violation).
+- RI-fitting an .fchk that NoSpherA2 wrote itself crashes (0xC0000005).
+- `-repulsion_overlap` above 0 silently drops the `-repulsion_exchange` setting.
+- `-calc_dens_1D`, `-hirsh`, `-eli_basin_cube` read their values without checking they exist; `-eli_analysis`/`-qtaim`
+  call stod on any two following non-option tokens.
+- `-nbo_47`/`-nbo_keep47` after `-convert_to_47` or `-nbo_external` are dropped without a warning.
+- `-fukui` on a wavefunction without virtual orbitals exits 0, writes nothing, warns only in NoSpherA2_cube.log.
+- Wiki: `-hirshfeld_surface asu.xyz pack.xyz -wfn mol.gbw -esp` gives no ESP (ESP comes only from the first positional
+  file); the interaction-energies job file needs `cif`, and `cutoff`/`lattice`/`output` are undocumented; the wiki example
+  `-nrt -nrt_arrows -nbo_e2min 0.5` fails ("invalid stoi").
+- OCC input: `output` as a string is ignored (must be an array); correlated methods write no wavefunction file; XDM and
+  CHELPG keys are never evaluated on the `-occ` path; density fitting cannot be switched off.
+- `-partition` prints its charge table to stdout, not to the `-out` log. `-write_ri_coefs` ends the run.
+- Ni(CO)4 `-fba` fails after 19 s (Boys localisation not converged).
+
 ## Skipped or blocked
 (none yet)

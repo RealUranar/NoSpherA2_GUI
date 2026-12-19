@@ -1,4 +1,8 @@
-"""SceneView: the always-visible 3D centre. Contract in docs/design.md. Scene units are bohr."""
+"""SceneView: the always-visible 3D centre. Contract in docs/design.md. Scene units are bohr.
+
+Tools (selection, measurements, camera, display, clipping, probe, actions) live in scene_tools.py,
+export and session state in scene_io.py; both are mixins of SceneView.
+"""
 import re
 import sys
 from pathlib import Path
@@ -6,17 +10,53 @@ from pathlib import Path
 import numpy as np
 import pyvista as pv
 import vtk
+from matplotlib.colors import LinearSegmentedColormap
 from pyvistaqt import QtInteractor
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from nosgui.cube import ANGSTROM, read_cube, to_grid
+from nosgui.cube import ANGSTROM, read_cube
+from nosgui.scene_io import Export, read_obj
+from nosgui.scene_tools import Tools, lines_mesh, polylines, segments
 from nosgui.structure import BY_Z, UNKNOWN, Structure, bonds
+
+# Defaults per kind of data, matched on the file name (first match wins). NoSpherA2 cubes are atomic units
+# (rho e/bohr^3, ESP Eh/e, MO bohr^-3/2). kind: (name pattern, isovalue, scalar-bar title)
+PRESETS = {
+    "nci": (r"rdg|nci", 0.5, "RDG"),  # NCIPLOT standard: s = 0.5, coloured by sign(l2)rho in +-0.05, rho > 0.05 cut away
+    "eli": (r"eli", 1.5, "ELI-D"),  # 1.5 separates core, bond and lone-pair basins (Kohout)
+    "elf": (r"elf", 0.8, "ELF"),  # 0.8: bond and lone-pair localisation domains (Savin/Silvi)
+    "fukui": (r"fukui|dual", 0.005, "f (e/bohr³)"),  # frontier-orbital densities: ~10x smaller than orbital amplitudes
+    "esp": (r"esp|potential", 0.05, "ESP (Eh/e)"),  # +-0.05: sigma-holes and lone-pair minima clear of the atoms
+    "def": (r"hdef|def|diff", 0.0074, "Δρ (e/bohr³)"),  # +-0.05 e/Å³ = 0.0074 e/bohr³, the difference-map convention
+    "lap": (r"lap", 0.1, "∇²ρ (e/bohr⁵)"),  # +-0.1: valence-shell charge concentrations without the core shells
+    "mo": (r"mo_?\d|homo|lumo|orb|nto", 0.05, "ψ (bohr^-3/2)"),  # +-0.05: the usual orbital picture
+    "signed": (r"signed", 0.02, "sign(λ₂)ρ (e/bohr³)"),
+    "rho": (r"rho|dens", 0.05, "ρ (e/bohr³)"),  # 0.05 outlines the bonds; mapped (ESP on rho) uses MAPPED_ISO
+}
+MAPPED_ISO = 0.002  # rho = 0.002 au: the vdW-like surface on which ESP is conventionally shown (= -esp_isosurface default)
+NCI_CUT, NCI_LIM = 0.05, 0.05  # NCI: no surface where |rho| > cut (covalent); colours over +-lim
+SURFACE_OPACITY = 0.75  # the molecule shows through every surface
+FINE = 0.15  # bohr: coarser cubes are refined to this spacing before contouring
+MAX_FINE = 4e6  # points: refinement stops here so a 150^3 cube is contoured as is
 
 LO, HI, STEPS = -5, 1, 600  # iso slider spans 1e-5..1e1
 BACKGROUNDS = {"light": ("#dde3ea", "white", "#202428"), "dark": ("#07080b", "#272c36", "#e8e8e8")}  # bottom, top, text
 CP_COLOURS = {"nuclear": "#8a8a8a", "bond": "#2ca02c", "ring": "#d62728", "cage": "#1f77b4"}
-SURF = dict(smooth_shading=True, specular=0.5, specular_power=30, ambient=0.15, diffuse=0.85)
+SURF = dict(smooth_shading=True, ambient=0.3, diffuse=0.75, specular=0.25, specular_power=30)
 DIVERGING = "RdBu"  # red negative, blue positive: the ESP convention
+NCI_CMAP = LinearSegmentedColormap.from_list("nci", ["#1f3fff", "#22c55e", "#ff2a1a"])  # attractive, vdW, steric
+# VTK's own font has no Greek letters for the scalar-bar titles; a system font has
+FONT = next((str(p) for p in map(Path, ("C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                                         "/System/Library/Fonts/Supplemental/Arial.ttf")) if p.exists()), None)
+
+
+def preset(path):
+    """(kind, isovalue, title) from a cube's file name; 'other' when nothing matches."""
+    name = Path(path).stem.lower()
+    for kind, (pat, iso, title) in PRESETS.items():
+        if re.search(pat, name):
+            return kind, iso, title
+    return "other", 0.05, _prop(path)
 
 
 def _prop(path):
@@ -29,77 +69,126 @@ def _symmetric(v):
     return (-lim, lim) if lim > 0 else (-1.0, 1.0)
 
 
+def nice(x):
+    """x rounded down to 1, 2 or 5 times a power of ten: contour intervals people can read."""
+    e = 10.0 ** np.floor(np.log10(x))
+    return max(m * e for m in (1, 2, 5) if m * e <= x * (1 + 1e-9))
+
+
 def _cell_box(cell):
     corners = np.array([i * cell[0] + j * cell[1] + k * cell[2] for i in (0, 1) for j in (0, 1) for k in (0, 1)])
     edges = [(p, p | b) for p in range(8) for b in (1, 2, 4) if not p & b]
     return pv.PolyData(corners, lines=np.array([(2, p, q) for p, q in edges]).ravel())
 
 
-def _read_obj(path):
-    m = pv.read(path)
-    kd = {}
-    mtl = Path(path).with_suffix(".mtl")
-    if mtl.exists():
-        name = None
-        for line in mtl.read_text(errors="replace").splitlines():
-            t = line.split()
-            if t[:1] == ["newmtl"]:
-                name = t[1]
-            elif t[:1] == ["Kd"] and name:
-                kd[name] = [float(x) for x in t[1:4]]
-    names = m.field_data["MaterialNames"] if "MaterialNames" in m.field_data else []
-    if len(names) and "MaterialIds" in m.cell_data:
-        def rgb(n):  # NoSpherA2 names materials by colour, so a missing .mtl still has them
-            g = re.search(r"(\d+)_(\d+)_(\d+)$", n)
-            return kd.get(n) or ([int(x) / 255 for x in g.groups()] if g else [0.8, 0.8, 0.8])
-        table = np.array([rgb(str(n)) for n in names])
-        m.cell_data["rgb"] = (255 * table[np.clip(m.cell_data["MaterialIds"], 0, len(table) - 1)]).astype(np.uint8)
-    m = m.clean()  # the writer repeats every vertex per face; merged vertices shade smoothly
-    if "rgb" in m.cell_data:  # per-vertex colours blend the face colours instead of a patchwork of flat triangles
-        m.point_data["rgb"] = m.cell_data_to_point_data()["rgb"].astype(np.uint8)
-    return m
+def refine(v, f):
+    """Cubic (Catmull-Rom) refinement by an integer factor along each axis, keeping the cube's own values.
+    Where the four samples are monotone the result stays between its two neighbours, so a step (RDG's 101 plateau)
+    cannot ring into a false surface; around a maximum or minimum the cubic is kept (a lobe is not flattened)."""
+    for ax in range(3):
+        n = v.shape[ax]
+        if f == 1 or n < 2:
+            continue
+        t = np.arange((n - 1) * f + 1) / f
+        i = np.minimum(t.astype(int), n - 2)
+        u = (t - i)[:, None]
+        w = np.hstack([-0.5 * u**3 + u**2 - 0.5 * u, 1.5 * u**3 - 2.5 * u**2 + 1,
+                       -1.5 * u**3 + 2 * u**2 + 0.5 * u, 0.5 * u**3 - 0.5 * u**2])
+        m = np.zeros((len(t), n))
+        for k in range(4):
+            np.add.at(m, (np.arange(len(t)), np.clip(i + k - 1, 0, n - 1)), w[:, k])
+        out = np.moveaxis(np.tensordot(m, v, axes=(1, ax)), 0, ax)
+        a0, a, b, b1 = (np.take(v, np.clip(i + k, 0, n - 1), ax) for k in (-1, 0, 1, 2))
+        mono = ((a0 <= a) & (a <= b) & (b <= b1)) | ((a0 >= a) & (a >= b) & (b >= b1))
+        v = np.where(mono, np.clip(out, np.minimum(a, b), np.maximum(a, b)), out)
+    return v
 
 
-class SceneView(QtWidgets.QWidget):
-    atomPicked = QtCore.Signal(int)
-    selectionChanged = QtCore.Signal(str)
+def make_grid(values, origin, axes):
+    """ImageData for axis-aligned cubes (fast filters), a StructuredGrid otherwise; values on the points as 'values'."""
+    if np.allclose(axes, np.diag(np.diag(axes))) and (np.diag(axes) > 0).all():
+        g = pv.ImageData(dimensions=values.shape, spacing=np.diag(axes), origin=origin)
+    else:
+        idx = np.stack(np.meshgrid(*map(np.arange, values.shape), indexing="ij"), -1)
+        p = origin + idx @ axes
+        g = pv.StructuredGrid(p[..., 0], p[..., 1], p[..., 2])
+    g.point_data["values"] = values.ravel(order="F")  # VTK is x-fastest
+    return g
+
+
+def load_grids(path):
+    """(cube, grid, fine): the cube, its grid and the grid refined to ~FINE bohr (the same object when fine enough)."""
+    c = read_cube(path)
+    c.values = np.nan_to_num(c.values)
+    g = make_grid(c.values, c.origin, c.axes)
+    f = int(np.ceil(np.linalg.norm(c.axes, axis=1).max() / FINE - 1e-6))
+    while f > 1 and np.prod([(n - 1) * f + 1 for n in c.values.shape]) > MAX_FINE:
+        f -= 1
+    fine = make_grid(refine(c.values, f), c.origin, c.axes / f) if f > 1 else g
+    g.field_data["h"] = [np.linalg.norm(c.axes, axis=1).max()]
+    fine.field_data["h"] = [np.linalg.norm(c.axes, axis=1).max() / f]
+    return c, g, fine
+
+
+def _same_frame(a, b):
+    return a.dimensions == b.dimensions and np.allclose(a.points[[0, -1]], b.points[[0, -1]])
+
+
+class SceneView(Tools, Export, QtWidgets.QWidget):
+    atomPicked = QtCore.Signal(int)  # every click on an atom, whatever the mode
+    selectionChanged = QtCore.Signal(str)  # key of the scene object whose controls are shown
+    atomSelectionChanged = QtCore.Signal(list)  # selected atoms (0-based) after any change
+    measurementsChanged = QtCore.Signal()
+    probed = QtCore.Signal(dict)
+    modeChanged = QtCore.Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.pl = QtInteractor(self)
         QtWidgets.QVBoxLayout(self).addWidget(self.pl)
         self.layout().setContentsMargins(0, 0, 0, 0)
-        self.pl.enable_depth_peeling()
-        self.pl.enable_anti_aliasing("fxaa")
+        self.setFocusPolicy(QtCore.Qt.StrongFocus)
+        self.look(self.pl)
         vtk.vtkMapper.SetResolveCoincidentTopologyToPolygonOffset()  # contour lines drawn on the slice stay in front
-        self.structure, self.objs, self.sel, self.bars = None, {}, "", {}
+        self.structure, self.objs, self.sel, self.bars, self._grids = None, {}, "", {}, {}
         self.style, self.labels_on, self.halo, self.atom_values, self.atom_title = "ball-stick", False, [], None, ""
-        self.atom_r = np.zeros(0)
-        self._press = None
-        if self.pl.iren is not None:  # None when pyvista renders off screen
-            self.pl.iren.add_observer("LeftButtonPressEvent", self._on_press)
-            self.pl.iren.add_observer("LeftButtonReleaseEvent", self._on_release)
+        self.atom_r, self._bonds, self._coarse = np.zeros(0), np.zeros((0, 2), int), False
+        self._px = 1  # pixel sizes (fonts, lines) are multiplied by this while an image is rendered larger
+        self.bg = "light"
+        self._init_tools()
         self._build_controls()
         self.set_background("light")
+
+    @staticmethod
+    def look(p, export=False):
+        """Rendering settings shared by the live view and the off-screen export copy."""
+        p.enable_depth_peeling(number_of_peels=8)  # translucent surfaces with the molecule inside
+        try:
+            p.enable_anti_aliasing("ssaa" if export else "fxaa")
+        except Exception:  # shortcut: some drivers refuse a pass; the picture is only less smooth
+            pass
 
     # ---- structure -------------------------------------------------------------------------------------------
     def set_structure(self, s):
         first = self.structure is None
         self.structure, self.halo, self.atom_values = s, [], None
+        self._bonds = bonds(s) if s is not None and len(s.z) else np.zeros((0, 2), int)
+        self._reset_atoms_state()
         self._draw_structure()
         if s is not None and (first or not self.objs):
-            self.pl.reset_camera()
-            self.pl.camera.zoom(1.3)  # reset_camera fits the bounding sphere, which leaves a molecule small
+            self.reset_view()
         self.pl.render()
 
     def set_style(self, style):
-        self.style = style
+        self.style = {"licorice": "sticks", "ball-and-stick": "ball-stick"}.get(style, style)
         self._draw_structure()
+        self._check_actions()
         self.pl.render()
 
     def set_labels(self, on):
-        self.labels_on = on
-        self._draw_structure()
+        self.labels_on = bool(on)
+        self._draw_labels()
+        self._check_actions()
         self.pl.render()
 
     def highlight_atoms(self, indices):
@@ -114,36 +203,45 @@ class SceneView(QtWidgets.QWidget):
 
     def _radii(self, s):
         rc = np.array([BY_Z.get(int(z), UNKNOWN)[2] for z in s.z]) * ANGSTROM
-        return {"ball-stick": 0.15 * ANGSTROM + 0.35 * rc, "sticks": np.full(len(rc), 0.2 * ANGSTROM),
-                "spacefill": rc + 0.8 * ANGSTROM}[self.style]  # rcov + 0.8 A is close to the vdW radius
+        r = {"ball-stick": 0.15 * ANGSTROM + 0.35 * rc, "sticks": np.full(len(rc), 0.2 * ANGSTROM),
+             "spacefill": rc + 0.8 * ANGSTROM,  # rcov + 0.8 A is close to the vdW radius
+             "wireframe": np.full(len(rc), 0.1 * ANGSTROM)}[self.style]
+        return r * (self.atom_scale if self.style == "ball-stick" else 1.0)
 
     def _draw_structure(self):
-        for n in ("atoms", "bonds", "labels-labels", "halo", "cell"):  # add_point_labels appends "-labels"
+        for n in ("atoms", "bonds", "halo", "cell", "cellaxes", "cellaxes-labels"):
             self.pl.remove_actor(n, reset_camera=False, render=False)
         self._bar("atoms", None)
         s = self.structure
         if s is None or not len(s.z):
             self.atom_r = np.zeros(0)
+            self._draw_selection()
+            self._draw_labels()
+            self._draw_measurements()
             return
         fg = BACKGROUNDS[self.bg][2]
-        fine = len(s.z) < 500
+        vis = self.visible_mask()
+        fine = vis.sum() < 500
         r = self.atom_r = self._radii(s)
-        rgb = np.array([pv.Color(BY_Z.get(int(z), UNKNOWN)[1]).int_rgb for z in s.z], dtype=np.uint8)
-        pts = pv.PolyData(np.asarray(s.xyz, float))
-        pts["r"] = r
-        sphere = pv.Sphere(radius=1, theta_resolution=24 if fine else 10, phi_resolution=24 if fine else 10)
-        look = dict(smooth_shading=True, specular=0.4, specular_power=25, reset_camera=False, render=False)
-        if self.atom_values is None:
-            pts["rgb"] = rgb
-            a = self.pl.add_mesh(pts.glyph(scale="r", orient=False, geom=sphere), scalars="rgb", rgb=True,
-                                 name="atoms", **look)
+        rgb = self.atom_rgb()
+        pts = pv.PolyData(np.asarray(s.xyz, float)[vis])
+        pts["r"] = r[vis]
+        sphere = pv.Sphere(radius=1, theta_resolution=28 if fine else 12, phi_resolution=28 if fine else 12)
+        look = dict(SURF, specular=0.35, reset_camera=False, render=False)
+        if not vis.any():
+            self.atoms_actor = None
+        elif self.atom_values is None:
+            pts["rgb"] = rgb[vis]
+            self.atoms_actor = self.pl.add_mesh(pts.glyph(scale="r", orient=False, geom=sphere), scalars="rgb", rgb=True,
+                                                name="atoms", **look)
         else:
-            pts["q"] = self.atom_values
-            a = self.pl.add_mesh(pts.glyph(scale="r", orient=False, geom=sphere), scalars="q", cmap=DIVERGING,
-                                 clim=_symmetric(self.atom_values), show_scalar_bar=False, name="atoms", **look)
+            pts["q"] = self.atom_values[vis]
+            a = self.atoms_actor = self.pl.add_mesh(pts.glyph(scale="r", orient=False, geom=sphere), scalars="q",
+                                                    cmap=DIVERGING, clim=_symmetric(self.atom_values),
+                                                    show_scalar_bar=False, name="atoms", **look)
             self._bar("atoms", a, self.atom_title or "value")
-        self.atoms_actor = a
-        b = bonds(s) if self.style != "spacefill" else np.zeros((0, 2), int)
+        b = self._bonds if self.style != "spacefill" else np.zeros((0, 2), int)
+        b = b[vis[b[:, 0]] & vis[b[:, 1]]] if len(b) else b
         if len(b):
             i, j = b.T
             m, k = len(i), np.arange(len(i))
@@ -151,46 +249,32 @@ class SceneView(QtWidgets.QWidget):
             seg = pv.PolyData(np.concatenate([s.xyz[i], mid, s.xyz[j], mid]),
                               lines=np.column_stack([np.full(2 * m, 2), np.r_[k, 2 * m + k], np.r_[m + k, 3 * m + k]]).ravel())
             seg["rgb"] = np.full((4 * m, 3), 190, np.uint8) if self.atom_values is not None else np.concatenate([rgb[i], rgb[i], rgb[j], rgb[j]])
-            br = 0.2 * ANGSTROM if self.style == "sticks" else 0.12 * ANGSTROM
-            self.pl.add_mesh(seg.tube(radius=br, n_sides=16 if fine else 8, capping=False), scalars="rgb", rgb=True,
-                             name="bonds", pickable=False, **look)
+            if self.style == "wireframe":
+                self.pl.add_mesh(seg, scalars="rgb", rgb=True, line_width=3 * self._px, name="bonds", pickable=False, lighting=False,
+                                 reset_camera=False, render=False)
+            else:
+                br = (0.2 if self.style == "sticks" else 0.12) * ANGSTROM * self.bond_scale
+                self.pl.add_mesh(seg.tube(radius=br, n_sides=20 if fine else 8, capping=False), scalars="rgb", rgb=True,
+                                 name="bonds", pickable=False, **look)
         if self.halo:
             h = pv.PolyData(np.asarray(s.xyz, float)[self.halo])
             h["r"] = r[self.halo] * 1.5 + 0.35
             self.pl.add_mesh(h.glyph(scale="r", orient=False, geom=pv.Sphere(radius=1)), color="#ffc400", opacity=0.35,
                              name="halo", pickable=False, **look)
-        if self.labels_on:
-            self.pl.add_point_labels(np.asarray(s.xyz, float), s.labels, name="labels", font_size=14, bold=True, text_color=fg,
-                                     shape=None, show_points=False, always_visible=True, reset_camera=False, render=False)
         if s.cell is not None:
-            self.pl.add_mesh(_cell_box(np.asarray(s.cell, float)), color=fg, opacity=0.5, line_width=1.5, name="cell",
-                             pickable=False, reset_camera=False, render=False)
-
-    # ---- picking ---------------------------------------------------------------------------------------------
-    def _on_press(self, *_):
-        self._press = self.pl.iren.get_event_position()
-
-    def _on_release(self, *_):
-        p, self._press = self._press, None
-        x, y = self.pl.iren.get_event_position()
-        if p is None or abs(x - p[0]) + abs(y - p[1]) > 3 or not len(self.atom_r):  # a drag rotates, it does not pick
-            return
-        picker = vtk.vtkCellPicker()
-        picker.SetTolerance(0.0005)
-        picker.PickFromListOn()
-        picker.AddPickList(self.atoms_actor)
-        if picker.Pick(x, y, 0, self.pl.renderer):
-            i = self._atom_at(picker.GetPickPosition())
-            if i >= 0:
-                self.atomPicked.emit(i)
-
-    def _atom_at(self, p):
-        """Index of the atom whose drawn sphere contains world point p (bohr), else -1."""
-        if self.structure is None or not len(self.atom_r):
-            return -1
-        d = np.linalg.norm(np.asarray(self.structure.xyz, float) - np.asarray(p, float), axis=1)
-        i = int(np.argmin(d))
-        return i if d[i] <= 1.2 * self.atom_r[i] + 0.1 else -1
+            cell = np.asarray(s.cell, float)
+            self.pl.add_mesh(_cell_box(cell), color=fg, opacity=0.5, line_width=1.5 * self._px, name="cell", pickable=False,
+                             reset_camera=False, render=False)
+            ax = pv.PolyData(np.r_[np.zeros((1, 3)), cell], lines=[2, 0, 1, 2, 0, 2, 2, 0, 3])
+            ax.cell_data["rgb"] = np.array([[214, 39, 40], [44, 160, 44], [31, 119, 180]], np.uint8)
+            self.pl.add_mesh(ax, scalars="rgb", rgb=True, line_width=4 * self._px, name="cellaxes", pickable=False, lighting=False,
+                             reset_camera=False, render=False)
+            self.pl.add_point_labels(cell * 1.04, ["a", "b", "c"], name="cellaxes", font_size=16 * self._px, bold=True,
+                                     text_color=fg, shape=None, show_points=False, always_visible=True,
+                                     reset_camera=False, render=False)
+        self._draw_selection()
+        self._draw_labels()
+        self._draw_measurements()
 
     # ---- scene objects ---------------------------------------------------------------------------------------
     def keys(self):
@@ -202,48 +286,69 @@ class SceneView(QtWidgets.QWidget):
         return o["grid"] if o and o["kind"] == "cube" else None
 
     def _new(self, key, fit=None, **o):
-        fit = self.structure is None and not self.objs if fit is None else fit
+        fit = not self.objs if fit is None else fit
         self.remove(key)
-        self.objs[key] = dict(visible=True, opacity=1.0, actors=set(), widget=None) | o
+        self.objs[key] = dict(visible=True, opacity=SURFACE_OPACITY, actors=set(), widget=None) | o
         self._draw(key)
         if fit:  # first thing in the scene: frame it, later additions keep the camera
-            self.pl.reset_camera()
-            self.pl.camera.zoom(1.3)
+            self.reset_view()
         self.select(key)
 
-    def add_cube(self, key, path, colour_by=None):
-        c = read_cube(path)
-        c.values = np.nan_to_num(c.values)
-        g = to_grid(c)
+    def _load(self, path):
+        p = str(path)
+        if p not in self._grids:
+            self._grids[p] = load_grids(path)
+        return self._grids[p]
+
+    def add_cube(self, key, path, colour_by=None, iso=None):
+        c, g, fine = self._load(path)
         v = c.values
-        fit = self.structure is None and not self.objs
+        fit = not self.objs
         if self.structure is None:
             self.set_structure(Structure(c.atoms_z, c.atoms_xyz, source=Path(path)))
+        kind, iso0, title = preset(path)
         a = np.abs(v)
         signed = bool(v.min() < 0 < v.max())
         if signed:
-            slim, slog = _symmetric(v), False
+            lim = float(np.percentile(a[a > 0], 99.5))  # the slice keeps colour where the surfaces are drawn
+            slim, slog = (-lim, lim), False
         else:  # one-signed data (densities) spans decades: log colours
             pos = a[a > 0]
             hi = float(np.percentile(pos, 99.5)) if pos.size else 1.0
             slim, slog = (max(float(np.percentile(pos, 5)) if pos.size else 1e-6, hi * 1e-4), hi), True
-        self._new(key, fit, kind="cube", path=str(path), grid=g, iso=max(min(0.05, 0.5 * float(a.max())), 10.0**LO),
-                  pm=bool(v.min() < 0), opacity=0.6 if colour_by is None else 1.0, colour_by=None, cb_grid=None,
-                  slice=False, axis="z", normal=(0.0, 0.0, 1.0), origin=tuple(g.center), contours=True,
-                  slim=slim, slog=slog, signed=signed)
+        sib = Path(path).with_name(re.sub("rdg", "signed_rho", Path(path).name)) if kind == "nci" else None
+        if colour_by is None and sib is not None and sib.exists():
+            colour_by = sib
+        if iso is None:
+            iso = MAPPED_ISO if colour_by and kind == "rho" else iso0
+        thr = 0.02 * max(abs(slim[0]), abs(slim[1])) if signed else slim[0]
+        self._new(key, fit, kind="cube", path=str(path), grid=g, fine=fine, preset=kind, title=title,
+                  iso=max(min(iso, 0.5 * float(a.max())), 10.0**LO), pm=bool(v.min() < 0) and kind != "nci",
+                  colour_by=None, cb=None, slice=False, axis="z", normal=(0.0, 0.0, 1.0), origin=tuple(g.center),
+                  contours=True, interval=None, slim=slim, slog=slog, signed=signed, box=self._data_box(fine, thr))
         if colour_by:
             self._edit(key, colour_by=str(colour_by))
 
+    @staticmethod
+    def _data_box(g, thr):
+        """Bounds (x0,x1,y0,y1,z0,z1) of the region where |value| > thr: the slice stays on the data."""
+        p = g.points[np.abs(g["values"]) > thr]
+        if not len(p):
+            return g.bounds
+        lo, hi = p.min(0) - 0.5, p.max(0) + 0.5
+        return tuple(np.ravel([lo, hi], order="F"))
+
     def add_surface(self, key, obj_path, values=None, title=""):
-        m = _read_obj(obj_path)  # NoSpherA2 writes .obj vertices in bohr (marching cubes on the bohr grid): no scaling
+        m = read_obj(obj_path)  # NoSpherA2 writes .obj vertices in bohr (marching cubes on the bohr grid): no scaling
         if values is not None:
             m.cell_data["values"] = np.asarray(values, float)[: m.n_cells]
-        self._new(key, kind="surface", mesh=m, title=title or _prop(obj_path), has_values=values is not None)
+        self._new(key, kind="surface", path=str(obj_path), mesh=m, title=title or _prop(obj_path),
+                  has_values=values is not None)
 
     def add_points(self, key, xyz_bohr, kinds, labels=None):
         p = pv.PolyData(np.asarray(xyz_bohr, float).reshape(-1, 3))
         p["rgb"] = np.array([pv.Color(CP_COLOURS.get(k, "#ff00ff")).int_rgb for k in kinds], dtype=np.uint8).reshape(-1, 3)
-        self._new(key, kind="points", mesh=p, kinds=list(kinds), labels=labels)
+        self._new(key, kind="points", mesh=p, kinds=list(kinds), labels=labels, opacity=1.0)
 
     def remove(self, key):
         o = self.objs.pop(key, None)
@@ -281,7 +386,10 @@ class SceneView(QtWidgets.QWidget):
     def _mesh(self, key, part, mesh, **kw):
         name = f"{key}:{part}"
         self.objs[key]["actors"].add(name)
-        return self.pl.add_mesh(mesh, name=name, reset_camera=False, render=False, **kw)
+        a = self.pl.add_mesh(mesh, name=name, reset_camera=False, render=False, **kw)
+        if part in ("+", "-", "surf"):
+            self._apply_clip(a)
+        return a
 
     def _draw(self, key):
         o = self.objs[key]
@@ -296,7 +404,7 @@ class SceneView(QtWidgets.QWidget):
                 a = self._mesh(key, "surf", m, scalars="values", cmap=DIVERGING, clim=_symmetric(m["values"]),
                                show_scalar_bar=False, opacity=o["opacity"], **SURF)
                 self._bar(f"{key}:surf", a, o["title"])
-            elif "rgb" in m.cell_data:
+            elif "rgb" in m.point_data:
                 self._mesh(key, "surf", m, scalars="rgb", rgb=True, opacity=o["opacity"], **SURF)
             else:
                 self._mesh(key, "surf", m, color="#c8c8c8", opacity=o["opacity"], **SURF)
@@ -304,11 +412,11 @@ class SceneView(QtWidgets.QWidget):
             m = o["mesh"]
             sphere = pv.Sphere(radius=0.22, theta_resolution=16, phi_resolution=16)
             self._mesh(key, "pts", m.glyph(orient=False, scale=False, geom=sphere), scalars="rgb", rgb=True,
-                       opacity=o["opacity"], pickable=False, smooth_shading=True, specular=0.4)
+                       opacity=o["opacity"], pickable=False, **SURF)
             if o["labels"]:
                 fg = BACKGROUNDS[self.bg][2]
                 o["actors"].add(f"{key}:lab-labels")
-                self.pl.add_point_labels(m.points, list(o["labels"]), name=f"{key}:lab", font_size=10, text_color=fg,
+                self.pl.add_point_labels(m.points, list(o["labels"]), name=f"{key}:lab", font_size=10 * self._px, text_color=fg,
                                          shape=None, show_points=False, always_visible=True, reset_camera=False, render=False)
             kinds = [k for k in CP_COLOURS if k in o["kinds"]]
             if kinds:
@@ -317,21 +425,30 @@ class SceneView(QtWidgets.QWidget):
                 leg.GetEntryTextProperty().SetColor(pv.Color(BACKGROUNDS[self.bg][2]).float_rgb)
 
     def _draw_cube(self, key, o):
-        g = o["grid"]
+        g = o["grid"] if self._coarse else o["fine"]  # the coarse grid while the iso slider is dragged
         clim = None  # shared by both lobes, from the first one drawn
-        for sign, part, colour in ((1, "+", "#3b6fd8"), (-1, "-", "#e0483a")):
+        for sign, part, colour in ((1, "+", "#2f6fe0"), (-1, "-", "#e5402f")):
             if sign < 0 and not o["pm"]:
                 continue
-            m = g.contour([sign * o["iso"]], scalars="values")
+            m = g.contour([sign * o["iso"]], scalars="values", compute_normals=True)
             if not m.n_points:
                 continue
-            if o["cb_grid"] is not None:
-                p = m.sample(o["cb_grid"], pass_point_data=False)
-                m["mapped"] = np.where(p["vtkValidPointMask"] > 0, p["values"], np.nan)
-                clim = clim or _symmetric(m["mapped"])
-                a = self._mesh(key, part, m, scalars="mapped", cmap=DIVERGING, clim=clim, nan_color="#b0b0b0",
-                               show_scalar_bar=False, opacity=o["opacity"], **SURF)
-                self._bar(f"{key}:+", a, _prop(o["colour_by"]))
+            if g.field_data["h"][0] > 1.5 * FINE:  # too big to refine: smooth the mesh instead (does not shrink it)
+                m = m.smooth_taubin(n_iter=20, pass_band=0.05, normalize_coordinates=True)
+            if o["cb"] is not None:
+                if o["cb"] != "same":  # another grid: sample it at the surface (refined, so colours stay smooth)
+                    p = m.sample(o["cb"], pass_point_data=False)
+                    m["mapped"] = np.where(p["vtkValidPointMask"] > 0, p["values"], np.nan)
+                nci = o["preset"] == "nci"
+                if nci:  # NCIPLOT's density cut: the covalent part of the RDG surface is not an interaction
+                    m["abs"] = np.abs(np.nan_to_num(m["mapped"], nan=1.0))
+                    m = m.clip_scalar(scalars="abs", invert=True, value=NCI_CUT)
+                    if not m.n_points:
+                        continue
+                clim = clim or ((-NCI_LIM, NCI_LIM) if nci else _symmetric(m["mapped"]))
+                a = self._mesh(key, part, m, scalars="mapped", cmap=NCI_CMAP if nci else DIVERGING, clim=clim,
+                               nan_color="#b0b0b0", show_scalar_bar=False, opacity=o["opacity"], **SURF)
+                self._bar(f"{key}:+", a, preset(o["colour_by"])[2])
             else:
                 self._mesh(key, part, m, color=colour, opacity=o["opacity"], **SURF)
         if o["slice"]:
@@ -340,7 +457,7 @@ class SceneView(QtWidgets.QWidget):
                 free = o["axis"] == "free"
                 o["widget"] = self.pl.add_plane_widget(
                     lambda n, p, key=key: self._drag(key, n, p), normal=o["normal"], origin=o["origin"],
-                    bounds=g.bounds, factor=1.0, assign_to_axis=None if free else o["axis"], normal_rotation=free,
+                    bounds=o["box"], factor=1.0, assign_to_axis=None if free else o["axis"], normal_rotation=free,
                     interaction_event="always", outline_opacity=0.15, color="#ffb000", test_callback=False)
 
     def _drag(self, key, normal, origin):
@@ -351,20 +468,37 @@ class SceneView(QtWidgets.QWidget):
     def _draw_slice(self, key):
         o = self.objs[key]
         self._clear(key, o, ("slice", "lines"))
-        s = o["grid"].slice(normal=o["normal"], origin=o["origin"])
+        s = o["fine"].slice(normal=o["normal"], origin=o["origin"])
+        if s.n_points:
+            s = s.clip_box(o["box"], invert=False)
         if not s.n_points:
             return
         lo, hi = o["slim"]
         if o["slog"]:
             s["values"] = np.clip(s["values"], lo, None)
-        a = self._mesh(key, "slice", s, scalars="values", cmap=DIVERGING if o["signed"] else "magma",
-                       clim=o["slim"], log_scale=o["slog"], show_scalar_bar=False, pickable=False, ambient=0.4, opacity=0.85)
-        self._bar(f"{key}:slice", a, _prop(o["path"]))
+            alpha = np.clip(np.linspace(0, 1, 33) * 2.5, 0, 0.92)  # the faint outskirts fade out
+        else:
+            alpha = np.clip(np.abs(np.linspace(-1, 1, 33)) * 8, 0.0, 0.75)  # translucent where |value| is tiny
+        # control points (pyvista takes an array of n_colors as 0-1 but shorter ones as 0-255: keep it short)
+        a = self._mesh(key, "slice", s, scalars="values", cmap=DIVERGING if o["signed"] else "YlGnBu",
+                       clim=o["slim"], log_scale=o["slog"], show_scalar_bar=False, pickable=True, lighting=False,
+                       opacity=alpha.tolist())
+        self._bar(f"{key}:slice", a, o["title"])
         if o["contours"]:
-            levels = np.geomspace(lo, hi, 9) if o["slog"] else np.linspace(lo, hi, 12)
-            c = s.contour(list(levels), scalars="values")
-            if c.n_points:
-                self._mesh(key, "lines", c, color="#303030", line_width=1.6, pickable=False, lighting=False)
+            d = o["interval"]
+            if o["slog"]:
+                levels = np.geomspace(lo, hi, 9) if not d else np.arange(d, hi, d)
+            else:
+                d = d or nice(hi / 7)
+                pos = np.arange(d, hi + 1e-12, d)
+                levels = np.r_[-pos[::-1], pos]
+            c = s.contour(list(levels[:200]), scalars="values")
+            if c.n_lines:  # crystallographic convention: positive solid, negative dashed
+                s = c.strip(join=True)
+                seg = [segments(s.points[ids], 0.15 * ANGSTROM if s["values"][ids[0]] < 0 else None)
+                       for ids in polylines(s)]
+                self._mesh(key, "lines", lines_mesh(np.concatenate(seg)), color="#202020", line_width=2 * self._px,
+                           pickable=False, lighting=False)
 
     # ---- scalar bars -----------------------------------------------------------------------------------------
     def _bar(self, name, actor, title=""):
@@ -379,6 +513,7 @@ class SceneView(QtWidgets.QWidget):
             b.SetLabelFormat("%-#6.2g")
             b.SetBarRatio(0.3)
             b.UnconstrainedFontSizeOn()
+            b.SetUseOpacity(False)
             self.bars[name] = b
             self.pl.add_actor(b, reset_camera=False, render=False, pickable=False)
         self._style_bars()
@@ -386,14 +521,17 @@ class SceneView(QtWidgets.QWidget):
     def _style_bars(self):
         fg = pv.Color(BACKGROUNDS[self.bg][2]).float_rgb
         for i, b in enumerate(reversed(list(self.bars.values()))):
-            b.SetPosition(0.89 - 0.095 * i, 0.08)
-            b.SetPosition2(0.08, 0.42)
+            b.SetPosition(0.89 - 0.11 * i, 0.08)
+            b.SetPosition2(0.1, 0.42)
             for t, size in ((b.GetTitleTextProperty(), 15), (b.GetLabelTextProperty(), 13)):
                 t.SetColor(fg)
-                t.SetFontSize(size)
+                t.SetFontSize(size * self._px)
                 t.ShadowOff()
                 t.ItalicOff()
                 t.SetBold(t is b.GetTitleTextProperty())
+                if FONT:
+                    t.SetFontFamily(vtk.VTK_FONT_FILE)
+                    t.SetFontFile(FONT)
 
     # ---- look ------------------------------------------------------------------------------------------------
     def set_background(self, mode):
@@ -406,21 +544,6 @@ class SceneView(QtWidgets.QWidget):
                 self._draw(k)
         self._style_bars()
         self.pl.render()
-
-    def save_image(self, path):
-        try:
-            self.pl.screenshot(str(path), scale=2)
-        except pv.plotting.errors.RenderWindowUnavailable:  # never painted (off screen): render the same props elsewhere
-            p = pv.Plotter(off_screen=True, window_size=(self.width(), self.height()))
-            p.set_background(*BACKGROUNDS[self.bg][:1], top=BACKGROUNDS[self.bg][1])
-            p.enable_depth_peeling()
-            p.enable_anti_aliasing("fxaa")
-            props = self.pl.renderer.GetViewProps()
-            for i in range(props.GetNumberOfItems()):
-                p.renderer.AddViewProp(props.GetItemAsObject(i))
-            p.camera = self.pl.camera.copy()
-            p.screenshot(str(path), scale=2)
-            p.close()
 
     def load(self, path):
         """Kept from CubeViewer: clear the scene and show one cube with its own atoms."""
@@ -446,18 +569,25 @@ class SceneView(QtWidgets.QWidget):
         self.c_pm = QtWidgets.QCheckBox("show the negative lobe too")
         self.c_opacity = QtWidgets.QSlider(QtCore.Qt.Horizontal, minimum=5, maximum=100)
         self.c_cb = QtWidgets.QComboBox()
+        self.c_cb.setToolTip(f"Colour the surface by another cube. A density coloured this way is drawn at\n"
+                             f"ρ = {MAPPED_ISO} au, the vdW-like surface on which the ESP is usually shown.")
         self.c_slice = QtWidgets.QCheckBox("show")
         self.c_axis = QtWidgets.QComboBox()
         self.c_axis.addItems(["x", "y", "z", "free"])
         self.c_contours = QtWidgets.QCheckBox("contour lines")
+        self.c_interval = QtWidgets.QLineEdit(maximumWidth=70, placeholderText="auto")
+        self.c_interval.setValidator(v)
+        self.c_interval.setToolTip("Fixed contour interval; empty: automatic. Negative contours are dashed.")
         sl = QtWidgets.QHBoxLayout()
-        for w in (self.c_slice, self.c_axis, self.c_contours):
+        for w in (self.c_slice, self.c_axis, self.c_contours, self.c_interval):
             sl.addWidget(w)
         f.addRow(self.c_title)
         for label, w in (("Isovalue", iso), ("±", self.c_pm), ("Opacity", self.c_opacity), ("Colour by", self.c_cb),
                          ("Slice plane", sl)):
             f.addRow(label, w)
         self.c_iso.valueChanged.connect(lambda v: self._edit(self.sel, iso=10 ** (LO + (HI - LO) * v / STEPS)))
+        self.c_iso.sliderPressed.connect(lambda: setattr(self, "_coarse", True))
+        self.c_iso.sliderReleased.connect(self._refine)
         self.c_iso_box.editingFinished.connect(lambda: self._edit(self.sel, iso=float(self.c_iso_box.text())))
         self.c_pm.toggled.connect(lambda on: self._edit(self.sel, pm=on))
         self.c_opacity.valueChanged.connect(lambda v: self._edit(self.sel, opacity=v / 100))
@@ -465,20 +595,26 @@ class SceneView(QtWidgets.QWidget):
         self.c_slice.toggled.connect(lambda on: self._edit(self.sel, slice=on))
         self.c_axis.currentTextChanged.connect(lambda a: self._edit(self.sel, axis=a))
         self.c_contours.toggled.connect(lambda on: self._edit(self.sel, contours=on))
+        self.c_interval.editingFinished.connect(
+            lambda: self._edit(self.sel, interval=float(self.c_interval.text()) if self.c_interval.text() else None))
         self._sync()
+
+    def _refine(self):
+        """Iso slider released: the coarse preview drawn while dragging is replaced by the refined surface."""
+        self._coarse = False
+        if self.sel in self.objs:
+            self._edit(self.sel)
 
     def _edit(self, key, **kw):
         o = self.objs.get(key)
         if o is None:
             return
         if "colour_by" in kw and kw["colour_by"] != o.get("colour_by"):
-            p = kw["colour_by"]
-            same = [x["grid"] for x in self.objs.values() if x.get("path") == p]
-            o["cb_grid"] = (same[0] if same else to_grid(read_cube(p))) if p else None
+            self._colour_by(o, kw["colour_by"])
         if "axis" in kw and kw["axis"] != "free":
             o["normal"] = tuple(float(kw["axis"] == a) for a in "xyz")
         o.update(kw)
-        if kw.keys() == {"contours"}:
+        if kw and kw.keys() <= {"contours", "interval"}:
             if o["slice"]:
                 self._draw_slice(key)
         else:
@@ -486,13 +622,29 @@ class SceneView(QtWidgets.QWidget):
         self._sync()
         self.pl.render()
 
+    def _colour_by(self, o, p):
+        if o["kind"] != "cube":
+            return
+        for g in (o["grid"], o["fine"]):
+            g.point_data.pop("mapped", None)
+        o["cb"] = None
+        if p:
+            _, cg, cf = self._load(p)
+            if _same_frame(o["grid"], cg):  # same grid (NoSpherA2 writes all cubes of a run on one): exact, no sampling
+                o["grid"]["mapped"], o["fine"]["mapped"], o["cb"] = cg["values"], cf["values"], "same"
+            else:
+                o["cb"] = cf
+        if o["preset"] == "rho" and o["iso"] in (PRESETS["rho"][1], MAPPED_ISO):
+            o["iso"] = MAPPED_ISO if p else PRESETS["rho"][1]
+
     def _sync(self):
         o = self.objs.get(self.sel)
         self.controls.setEnabled(o is not None)
         cube = o is not None and o["kind"] == "cube"
-        for w in (self.c_iso, self.c_iso_box, self.c_pm, self.c_cb, self.c_slice, self.c_axis, self.c_contours):
+        ws = (self.c_iso, self.c_iso_box, self.c_pm, self.c_cb, self.c_slice, self.c_axis, self.c_contours, self.c_interval)
+        for w in ws:
             w.setEnabled(cube)
-        ws =(self.c_iso, self.c_iso_box, self.c_pm, self.c_opacity, self.c_cb, self.c_slice, self.c_axis, self.c_contours)
+        ws += (self.c_opacity,)
         for w in ws:
             w.blockSignals(True)
         self.c_title.setText(self.sel or "Nothing selected")
@@ -503,6 +655,7 @@ class SceneView(QtWidgets.QWidget):
         if cube:
             self.c_iso.setValue(round((np.log10(o["iso"]) - LO) / (HI - LO) * STEPS))
             self.c_iso_box.setText(f"{o['iso']:.4g}")
+            self.c_iso.setToolTip(f"{o['title']}: default {PRESETS.get(o['preset'], (0, 0.05))[1]:g} for this kind of data")
             self.c_pm.setChecked(o["pm"])
             for k, x in self.objs.items():
                 if x["kind"] == "cube" and k != self.sel:
@@ -513,6 +666,7 @@ class SceneView(QtWidgets.QWidget):
             self.c_slice.setChecked(o["slice"])
             self.c_axis.setCurrentText(o["axis"])
             self.c_contours.setChecked(o["contours"])
+            self.c_interval.setText(f"{o['interval']:g}" if o["interval"] else "")
         for w in ws:
             w.blockSignals(False)
 
@@ -545,6 +699,7 @@ if __name__ == "__main__":
         win = QtWidgets.QSplitter()
         win.addWidget(w)
         win.addWidget(w.controls)
-        win.resize(1300, 750)
+        win.addWidget(w.mol_controls)
+        win.resize(1500, 750)
         win.show()
         sys.exit(app.exec())

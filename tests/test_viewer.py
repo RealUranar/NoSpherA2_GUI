@@ -53,6 +53,13 @@ def names(w):
     return set(w.pl.actors)
 
 
+def ds(w, name):
+    """The dataset an actor shows (pyvista's mapper input is a pipeline, current only after an update)."""
+    m = w.pl.actors[name].mapper
+    m.Update()
+    return m.dataset
+
+
 def test_structure_shown_and_replaced(w):
     w.set_structure(water())
     assert {"atoms", "bonds"} <= names(w)
@@ -86,12 +93,13 @@ def test_colour_by_second_cube(w, ep):
     from nosgui.cube import read_cube
     esp = read_cube(ep / "epoxide_esp.cube").values
     w.add_cube("rho", ep / "epoxide_rho.cube", colour_by=ep / "epoxide_esp.cube")
-    m = w.pl.actors["rho:+"].mapper.dataset
+    m = ds(w, "rho:+")
     v = m["mapped"]
     assert np.isfinite(v).mean() > 0.95
-    assert esp.min() - 1e-9 <= np.nanmin(v) and np.nanmax(v) <= esp.max() + 1e-9
+    slack = 0.1 * np.ptp(esp)  # cubic refinement may pass a sampled extreme a little
+    assert esp.min() - slack <= np.nanmin(v) and np.nanmax(v) <= esp.max() + slack
     lo, hi = w.pl.actors["rho:+"].mapper.scalar_range
-    assert lo == -hi and hi > 0 and "rho:+" in w.bars and w.bars["rho:+"].GetTitle() == "esp"
+    assert lo == -hi and hi > 0 and "rho:+" in w.bars and w.bars["rho:+"].GetTitle() == "ESP (Eh/e)"
     w._edit("rho", colour_by=None)
     assert "rho:+" not in w.bars
 
@@ -100,13 +108,13 @@ def test_colour_by_second_cube(w, ep):
 def test_obj_surface_values_and_missing_mtl(w, ep, tmp_path):
     w.set_structure(water())
     w.add_surface("esp", ep / "epoxide_rho_esp.obj")
-    m = w.pl.actors["esp:surf"].mapper.dataset
+    m = ds(w, "esp:surf")
     assert m.n_cells > 100 and "rgb" in m.point_data and m.point_data["rgb"].std() > 0
     shutil.copy(ep / "epoxide_rho_esp.obj", tmp_path / "bare.obj")  # no .mtl next to it
     w.add_surface("bare", tmp_path / "bare.obj", values=np.linspace(-1, 2, 10000), title="d_norm")
     assert "bare:surf" in w.bars and w.bars["bare:surf"].GetTitle() == "d_norm"
     w.add_surface("bare2", tmp_path / "bare.obj")
-    assert w.pl.actors["bare2:surf"].mapper.dataset.point_data["rgb"].std() > 0  # colours from material names
+    assert ds(w, "bare2:surf").point_data["rgb"].std() > 0  # colours from material names
 
 
 def test_points_and_legend(w):
@@ -166,7 +174,7 @@ def test_every_control_changes_the_object(w, ep):
     c.c_opacity.setValue(30)
     assert o["opacity"] == 0.3
     c.c_cb.setCurrentIndex(c.c_cb.findText("esp"))
-    assert o["colour_by"] == str(ep / "epoxide_esp.cube") and "mapped" in w.pl.actors["mo:+"].mapper.dataset.array_names
+    assert o["colour_by"] == str(ep / "epoxide_esp.cube") and "mapped" in ds(w, "mo:+").array_names
     c.c_cb.setCurrentIndex(0)
     assert o["colour_by"] is None
     c.c_slice.setChecked(True)
@@ -175,9 +183,9 @@ def test_every_control_changes_the_object(w, ep):
     assert o["normal"] == (1.0, 0.0, 0.0)
     c.c_contours.setChecked(False)
     assert not o["contours"] and "mo:lines" not in names(w) and "mo:slice" in names(w)
-    before = w.pl.actors["mo:slice"].mapper.dataset.bounds
+    before = ds(w, "mo:slice").bounds
     w._drag("mo", (1, 0, 0), (o["origin"][0] + 1.0, *o["origin"][1:]))  # what the plane widget calls while dragging
-    assert w.pl.actors["mo:slice"].mapper.dataset.bounds[0] > before[0]
+    assert ds(w, "mo:slice").bounds[0] > before[0]
     c.c_axis.setCurrentText("free")
     assert o["axis"] == "free" and o["normal"] == (1.0, 0.0, 0.0)
     c.c_slice.setChecked(False)
@@ -204,6 +212,364 @@ def test_robustness(w, tmp_path):
     g = np.arange(18) * 1.5 * 1.8897
     many = np.stack(np.meshgrid(g, g, g), -1).reshape(-1, 3)[:5000]
     w.set_structure(Structure(np.full(5000, 6), many))
-    assert w.pl.actors["atoms"].mapper.dataset.n_points > 5000
+    assert ds(w, "atoms").n_points > 5000
     w.set_labels(True)
     w.set_style("sticks")
+
+
+# ---- defaults, refinement, slice ---------------------------------------------------------------------------------
+from nosgui.cube import ANGSTROM
+from nosgui.scene_tools import geometry, segments
+from nosgui.viewer import MAPPED_ISO, NCI_CUT, SURFACE_OPACITY, load_grids, preset, refine
+
+
+@pytest.mark.parametrize("name, kind, iso", [
+    ("epoxide_rho.cube", "rho", 0.05), ("w_rdg.cube", "nci", 0.5), ("w_eli.cube", "eli", 1.5),
+    ("w_elf.cube", "elf", 0.8), ("epoxide_MO_12.cube", "mo", 0.05), ("w_esp.cube", "esp", 0.05),
+    ("w_def.cube", "def", 0.0074), ("w_HDEF.cube", "def", 0.0074), ("w_lap.cube", "lap", 0.1),
+    ("w_fukui_plus.cube", "fukui", 0.005), ("w_dual_descriptor.cube", "fukui", 0.005),
+    ("w_signed_rho.cube", "signed", 0.02), ("something.cube", "other", 0.05)])
+def test_presets_from_file_names(name, kind, iso):
+    assert preset(name)[:2] == (kind, iso)
+
+
+def test_refine_is_smooth_exact_at_nodes_and_never_overshoots(tmp_path):
+    x = np.linspace(0, 3, 13)
+    v = np.sin(x)[:, None, None] * np.cos(x)[None, :, None] * np.ones(4)[None, None, :]
+    f = refine(v, 3)
+    assert f.shape == (37, 37, 10) and np.allclose(f[::3, ::3, ::3], v)
+    xf = np.linspace(0, 3, 37)
+    err = np.abs(f[:, :, 0] - np.sin(xf)[:, None] * np.cos(xf)[None, :])[3:-3, 3:-3]  # the edges lack a neighbour
+    assert err.max() < 2e-3  # linear interpolation: ~8e-3
+    step = np.where(np.arange(10) < 5, 2.0, 101.0)[:, None, None] * np.ones((1, 3, 3))
+    assert refine(step, 4).min() >= 2.0  # no ringing below the plateau: no false RDG = 0.5 surface
+    c, g, fine = load_grids(write_cube(tmp_path / "x_rho.cube", np.random.default_rng(1).random((6, 6, 6))))
+    assert fine.field_data["h"][0] <= 0.15 + 1e-9 and fine.n_points > g.n_points and np.allclose(fine.bounds, g.bounds)
+
+
+def gauss(n=24, h=0.4, sign=1.0, centre=(0, 0, 0), w=1.0):
+    ax = (np.arange(n) - (n - 1) / 2) * h
+    x, y, z = np.meshgrid(ax, ax, ax, indexing="ij")
+    return sign * np.exp(-((x - centre[0]) ** 2 + (y - centre[1]) ** 2 + (z - centre[2]) ** 2) / w)
+
+
+def write_grid_cube(path, values, h=0.4, z=(8,), xyz=((0.0, 0.0, 0.0),)):
+    n = values.shape
+    o = -(n[0] - 1) / 2 * h
+    lines = ["synthetic", "cube", f"{len(z)} {o} {o} {o}"]
+    lines += [f"{n[i]} " + " ".join(f"{h}" if j == i else "0.0" for j in range(3)) for i in range(3)]
+    lines += [f"{zi} {zi}.0 {x} {y} {zz}" for zi, (x, y, zz) in zip(z, xyz)]
+    lines += [" ".join(f"{v:.6e}" for v in values.ravel())]
+    path.write_text("\n".join(lines) + "\n")
+    return path
+
+
+def test_mapped_density_and_nci_defaults(w, tmp_path):
+    rho = write_grid_cube(tmp_path / "m_rho.cube", 0.3 * gauss())
+    esp = write_grid_cube(tmp_path / "m_esp.cube", gauss(sign=-0.1, centre=(1, 0, 0)) + 0.02)
+    w.add_cube("rho", rho, colour_by=esp)
+    o = w.objs["rho"]
+    assert o["iso"] == MAPPED_ISO and o["opacity"] == SURFACE_OPACITY and o["cb"] == "same"
+    m = ds(w, "rho:+")
+    assert m["mapped"].std() > 1e-3  # the ESP varies over the surface: not one colour
+    w._edit("rho", colour_by=None)
+    assert o["iso"] == 0.05 and "rho:+" not in w.bars
+    rdg = write_grid_cube(tmp_path / "m_rdg.cube", 2 - 1.8 * gauss(w=2.0))
+    write_grid_cube(tmp_path / "m_signed_rho.cube", np.linspace(-0.1, 0.1, 24)[:, None, None] * np.ones((1, 24, 24)))
+    w.add_cube("nci", rdg)
+    o = w.objs["nci"]
+    assert o["colour_by"].endswith("m_signed_rho.cube") and o["iso"] == 0.5 and not o["pm"]
+    mapped = ds(w, "nci:+")["mapped"]
+    assert np.abs(mapped).max() <= NCI_CUT + 1e-9 and mapped.min() < 0 < mapped.max()
+
+
+def test_slice_contours_dashed_negative_and_interval(w, tmp_path):
+    v = gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0))
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * v))
+    w._edit("mo", slice=True)
+    o = w.objs["mo"]
+    s, lines = ds(w, "mo:slice"), ds(w, "mo:lines")
+    lut = w.pl.actors["mo:slice"].mapper.lookup_table
+    assert lut.GetTableValue(128)[3] < 0.1 < lut.GetTableValue(0)[3]  # translucent where |value| is tiny
+    neg, pos = lines.points[:, 0] > 0, lines.points[:, 0] < 0  # the negative lobe sits at +x
+    seg_len = lambda m: np.linalg.norm(np.diff(lines.points.reshape(-1, 2, 3), axis=1), axis=-1)[m[::2]]
+    assert seg_len(neg).sum() < 0.7 * seg_len(pos).sum()  # same contours, but every other dash left out
+    n_auto = lines.n_cells
+    w._edit("mo", interval=0.004)
+    assert ds(w, "mo:lines").n_cells > n_auto
+    assert all(lo >= b - 1e-6 for lo, b in zip(s.bounds[::2], o["box"][::2]))
+    w._edit("mo", contours=False)
+    assert "mo:lines" not in names(w)
+
+
+def test_segments_dash_and_geometry():
+    full = segments([[0, 0, 0], [4, 0, 0]])
+    dash = segments([[0, 0, 0], [4, 0, 0]], 0.5)
+    assert len(full) == 1 and np.isclose(np.linalg.norm(dash[:, 1] - dash[:, 0], axis=1).sum(), 2.0)
+    a = ANGSTROM
+    assert np.isclose(geometry([[0, 0, 0], [3 * a, 4 * a, 0]]), 5.0)
+    assert np.isclose(geometry([[1, 0, 0], [0, 0, 0], [0, 2, 0]]), 90.0)
+    for t in (60.0, -120.0, 180.0):
+        r = np.radians(t)
+        assert np.isclose(abs(geometry([[1, 0, 0], [0, 0, 0], [0, 0, 1], [np.cos(r), np.sin(r), 1]])), abs(t))
+    assert geometry([[1, 0, 0], [0, 0, 0], [0, 0, 1], [0, 1, 1]]) > 0  # IUPAC sign: clockwise is positive
+    with pytest.raises(ValueError):
+        geometry([[0, 0, 0]])
+
+
+# ---- selection, hiding, measurements ---------------------------------------------------------------------------
+def two_waters():
+    s = water()
+    return Structure(np.r_[s.z, s.z], np.r_[s.xyz, s.xyz + [0, 0, 6.0]])
+
+
+def test_click_selection_model_and_signals(w):
+    w.set_structure(two_waters())
+    got, picked = [], []
+    w.atomSelectionChanged.connect(got.append)
+    w.atomPicked.connect(picked.append)
+    w.click_atom(0)
+    assert w.selected_atoms() == [0] and got[-1] == [0] and picked == [0] and "selection" in names(w)
+    w.click_atom(1, ctrl=True)
+    assert w.selected_atoms() == [0, 1]
+    w.click_atom(0, ctrl=True)
+    assert w.selected_atoms() == [1]
+    w.click_atom(4, shift=True)
+    assert w.selected_atoms() == [3, 4, 5]
+    w.click_atom(0, ctrl=True, shift=True)
+    assert sorted(w.selected_atoms()) == [0, 1, 2, 3, 4, 5]
+    w.select_element("H")
+    assert w.selected_atoms() == [1, 2, 4, 5]
+    w.invert_selection()
+    assert w.selected_atoms() == [0, 3]
+    w.select_all()
+    assert len(w.selected_atoms()) == 6
+    w.select_none()
+    assert w.selected_atoms() == [] and "selection" not in names(w) and got[-1] == []
+    assert list(w.fragments()) == [0, 0, 0, 1, 1, 1]
+
+
+def test_hide_show_hydrogens(w):
+    w.set_structure(two_waters())
+    n = lambda: ds(w, "atoms").n_points
+    full = n()
+    w.select_atoms([3, 4, 5])
+    w.hide_atoms()
+    assert n() == full // 2 and w._atom_at(w.structure.xyz[3]) == -1
+    w.show_atoms()
+    assert n() == full
+    w.set_hydrogens(False)
+    assert n() == full // 3 and w._atom_at(w.structure.xyz[1]) == -1 and w._atom_at(w.structure.xyz[0]) == 0
+    w.set_hydrogens(True)
+    w.show_only([0])
+    assert n() == full // 6 and "bonds" not in names(w)
+    w.show_atoms()
+    w.set_labels(True)
+    count = lambda: w.pl.actors["labels-labels"].GetMapper().GetInputAlgorithm().GetInput().GetNumberOfPoints()
+    assert count() == 6
+    w.set_label_mode("heavy")
+    assert count() == 2
+    w.select_atoms([1])
+    w.set_label_mode("selected")
+    assert count() == 1
+
+
+def test_measure_mode_values_and_annotations(w):
+    s = water()
+    w.set_structure(s)
+    oh = np.hypot(1.43, 1.1) / ANGSTROM
+    assert np.isclose(w.measure([0, 1]), oh)
+    assert np.isclose(w.measure([1, 0, 2]), 2 * np.degrees(np.arctan2(1.43, 1.1)))
+    changed = []
+    w.measurementsChanged.connect(lambda: changed.append(1))
+    w.set_mode("angle")
+    for i in (1, 0):
+        w.click_atom(i)
+    assert w.pending == [1, 0] and not w.measurements()
+    w.click_atom(2)
+    m = w.measurements()
+    assert len(m) == 1 and m[0]["kind"] == "angle" and m[0]["label"] == "H2–O1–H3" and changed and not w.pending
+    assert m[0]["text"].endswith("°") and {"meas", "meas-labels"} <= names(w) and w.m_meas.count() == 1
+    assert w.selected_atoms() == []  # clicks in a measure mode do not select
+    w.set_mode("distance")
+    w.click_atom(0)
+    w.click_atom(1)
+    assert w.measurements()[1]["text"] == f"{oh:.3f} Å"
+    w.actions()["escape"].trigger()
+    assert w.mode == "select" and not w.actions()["distance"].isChecked()
+    w.remove_measurement(0)
+    assert len(w.measurements()) == 1
+    w.clear_measurements()
+    assert not w.measurements() and "meas" not in names(w)
+
+
+# ---- camera ----------------------------------------------------------------------------------------------------
+def test_camera_views_projection_named_views_and_fly(w):
+    cell = np.array([[8.0, 0, 0], [0, 9.0, 0], [-3.0, 0, 10.0]])  # monoclinic: c* is not along c
+    w.set_structure(Structure(np.array([6, 8]), np.array([[1.0, 1, 1], [3.0, 1, 1]]), cell=cell))
+    assert {"cell", "cellaxes", "cellaxes-labels"} <= names(w)
+    dop = lambda: np.asarray(w.pl.camera.GetDirectionOfProjection())
+    w.view_along("z")
+    assert np.allclose(dop(), [0, 0, -1])
+    w.view_along("c")
+    assert np.allclose(dop(), -cell[2] / np.linalg.norm(cell[2]))
+    w.view_along("a*")
+    astar = np.cross(cell[1], cell[2])
+    assert np.allclose(dop(), -astar / np.linalg.norm(astar))
+    w.set_structure(water())
+    with pytest.raises(ValueError):
+        w.view_along("b")
+    w.set_parallel(True)
+    assert w.pl.camera.GetParallelProjection() and w.state()["camera"]["parallel"]
+    w.save_view("top")
+    w.rotate(30, 10)
+    w.zoom(2.0)
+    w.restore_view("top")
+    assert np.allclose(w.camera_state()["position"], w.views["top"]["position"])
+    w.set_parallel(False)
+    w.centre_on([5.0, 0, 0])  # off screen: one step; on screen the timer flies 12 steps
+    while w._fly:
+        w._fly_step()
+    assert np.allclose(w.pl.camera.GetFocalPoint(), [5, 0, 0])
+    w.select_atoms([1])
+    w.fit_selection()
+    assert np.allclose(w.pl.camera.GetFocalPoint(), w.structure.xyz[1], atol=1e-6)
+    w.set_spin("rock")
+    assert w._timer.isActive() and w.actions()["rock"].isChecked()
+    w._tick()
+    w.set_spin(None)
+    assert not w._timer.isActive()
+
+
+# ---- display, clip, probe ----------------------------------------------------------------------------------------
+def test_display_options(w):
+    w.set_structure(two_waters())
+    rgb = lambda: ds(w, "atoms")["rgb"]
+    w.set_element_colour("O", "#00ff00")
+    assert (rgb() == [0, 255, 0]).all(axis=1).any()
+    w.set_element_colour("O")
+    w.set_colouring("fragment")
+    a = w.atom_rgb()
+    assert (a[0] == a[2]).all() and not (a[0] == a[3]).all()
+    w.set_colouring("element")
+    r0 = w.atom_r.copy()
+    w.set_atom_scale(1.5)
+    assert np.allclose(w.atom_r, 1.5 * r0)
+    w.set_style("wireframe")
+    assert ds(w, "bonds").n_cells == 8 and w.actions()["style_wireframe"].isChecked()
+    w.set_style("licorice")
+    assert w.style == "sticks" and w.mol_controls.findChildren(QtWidgets.QComboBox)[0].currentIndex() == 1
+    w.set_scale_bar(True)
+    length, frac = w.scale_bar_length()
+    assert length in (0.5, 1, 2, 5, 10, 20) and 0.05 < frac <= 0.2 + 1e-9
+    w.set_depth_cue(True)
+    w.set_ssao(True)
+    w.set_axes(True)
+    assert w.depth_cue and w.ssao and w.axes_on and w.actions()["scale_bar"].isChecked()
+    w.set_ssao(False)
+    w.set_depth_cue(False)
+
+
+def test_clip_plane_only_cuts_surfaces_and_probe(w, tmp_path):
+    w.add_cube("rho", write_grid_cube(tmp_path / "p_rho.cube", 0.3 * gauss()))
+    planes = lambda n: w.pl.actors[n].mapper.GetNumberOfClippingPlanes()
+    w.set_clip(True, normal=(1, 0, 0), origin=(0, 0, 0))
+    assert planes("rho:+") == 1 and planes("atoms") == 0 and w.actions()["clip"].isChecked()
+    w._edit("rho", iso=0.1)  # redrawn surfaces stay clipped
+    assert planes("rho:+") == 1
+    w.set_clip(False)
+    assert planes("rho:+") == 0
+    got = []
+    w.probed.connect(got.append)
+    d = w.probe([0.0, 0.0, 0.0])
+    assert np.isclose(d["values"]["rho"], 0.3, rtol=0.05) and got and got[0]["xyz"] == [0, 0, 0]
+    assert w.probe([50.0, 0, 0])["values"] == {}  # outside every cube
+    w.set_mode("probe")
+    assert w.actions()["probe"].isChecked() and w.mode == "probe"
+
+
+def test_actions_and_shortcuts(w):
+    w.set_structure(water())
+    a = w.actions()
+    for k in ("reset_view", "labels", "hydrogens", "distance", "angle", "dihedral", "probe", "parallel", "spin",
+              "style_ball-stick", "style_spacefill", "view_x", "view_a*", "zoom_in", "rotate_left", "select_all",
+              "hide_selection", "clip", "save_image", "copy_image", "export_scene"):
+        assert k in a, k
+    assert a["labels"].isCheckable() and not a["reset_view"].isCheckable() and not a["labels"].icon().isNull()
+    a["labels"].trigger()
+    assert w.labels_on and "labels-labels" in names(w)
+    a["style_spacefill"].trigger()
+    assert w.style == "spacefill" and not a["style_ball-stick"].isChecked()
+    a["hydrogens"].trigger()
+    assert not w.hydrogens
+    a["distance"].trigger()
+    a["probe"].trigger()  # modes exclude each other
+    assert w.mode == "probe" and not a["distance"].isChecked()
+    keys = dict(w.shortcuts())
+    assert keys["R"] == "Reset view" and keys["M"] == "Measure distance" and keys["1"] == "Ball and stick"
+    assert "Ctrl+Click" in keys and a["reset_view"].toolTip() == "Reset view (R)"
+
+
+# ---- export and state ------------------------------------------------------------------------------------------
+def test_image_options_clipboard_and_scene_export(w, tmp_path):
+    w.set_structure(water())
+    w.set_labels(True)
+    w.save_image(tmp_path / "x1.png", scale=1, transparent=True)
+    img = pv.read(tmp_path / "x1.png")
+    assert img.dimensions[0] == w.width() and np.asarray(img.active_scalars).shape[1] == 4
+    pub = w.image(scale=3, publication=True)
+    assert pub.shape[:2] == (3 * w.height(), 3 * w.width()) and (pub[0, 0] == 255).all()  # white, no gradient
+    assert w._px == 1 and w.bg == "light"
+    w.set_background("dark")
+    w.image(scale=1, publication=True)
+    assert w.bg == "dark"
+    q = w.copy_image(scale=1)
+    assert not q.isNull() and not QtWidgets.QApplication.clipboard().image().isNull()
+    for ext in (".gltf", ".obj", ".wrl", ".pov"):
+        p = tmp_path / f"scene{ext}"
+        w.export_scene(p)
+        assert p.stat().st_size > 2000, ext
+    with pytest.raises(ValueError):
+        w.export_scene(tmp_path / "scene.xyz")
+
+
+def test_state_round_trip(w, tmp_path):
+    import json
+    s = tmp_path / "w.xyz"
+    s.write_text("3\n\nO 0 0 0\nH 0.757 0.586 0\nH -0.757 0.586 0\n")
+    from nosgui.structure import load_structure
+    w.set_structure(load_structure(s))
+    w.add_cube("mo", write_grid_cube(tmp_path / "r_MO_2.cube", 0.2 * (gauss(centre=(-1, 0, 0)) - gauss(centre=(1, 0, 0)))))
+    w._edit("mo", slice=True, axis="x", iso=0.03, interval=0.02)
+    w.add_points("cp", [[0, 0, 0]], ["bond"], labels=["b1"])
+    w.set_visible("cp", False)
+    w.select_atoms([1])
+    w.add_measurement([1, 0, 2])
+    w.set_hydrogens(False)
+    w.set_style("sticks")
+    w.set_element_colour("O", "#112233")
+    w.set_clip(True, normal=(0, 0, 1), origin=(0, 0, 0))
+    w.save_view("v1")
+    st = json.loads(json.dumps(w.state()))
+    v = SceneView()
+    v.resize(600, 450)
+    assert v.restore(st) == []
+    st2 = v.state()
+    assert st2["objects"] == st["objects"] and st2["display"] == st["display"] and st2["views"] == st["views"]
+    assert np.allclose(st2["camera"]["position"], st["camera"]["position"]) and v.sel == st["selected"]
+    assert "mo:slice" in v.pl.actors and "cp:pts" not in v.pl.actors and v.measurements()[0]["kind"] == "angle"
+    (tmp_path / "r_MO_2.cube").unlink()
+    v2 = SceneView()
+    assert v2.restore(st) == [str(tmp_path / "r_MO_2.cube")] and v2.keys() == ["cp"]
+    v.close()
+    v2.close()
+
+
+def test_coarse_preview_while_dragging_then_refined(w, tmp_path):
+    w.add_cube("rho", write_grid_cube(tmp_path / "d_rho.cube", 0.3 * gauss(n=16, h=0.6)))
+    fine = ds(w, "rho:+").n_points
+    w.c_iso.sliderPressed.emit()
+    w.c_iso.setValue(w.c_iso.value() - 3)
+    coarse = ds(w, "rho:+").n_points
+    w.c_iso.sliderReleased.emit()
+    assert coarse < fine / 3 and ds(w, "rho:+").n_points > 3 * coarse

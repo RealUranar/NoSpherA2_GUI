@@ -1,0 +1,212 @@
+"""SceneView export and session state: images, clipboard, 3D scene files, state() / restore(). A mixin of SceneView."""
+import re
+from pathlib import Path
+
+import numpy as np
+import pyvista as pv
+import vtk
+from PySide6 import QtGui, QtWidgets
+
+from nosgui.cube import ANGSTROM
+
+SCENE_FORMATS = {".gltf": "glTF", ".glb": "glTF", ".obj": "Wavefront OBJ", ".wrl": "VRML", ".vrml": "VRML", ".pov": "POV-Ray"}
+
+
+def read_obj(path):
+    m = pv.read(path)
+    kd = {}
+    mtl = Path(path).with_suffix(".mtl")
+    if mtl.exists():
+        name = None
+        for line in mtl.read_text(errors="replace").splitlines():
+            t = line.split()
+            if t[:1] == ["newmtl"]:
+                name = t[1]
+            elif t[:1] == ["Kd"] and name:
+                kd[name] = [float(x) for x in t[1:4]]
+    names = m.field_data["MaterialNames"] if "MaterialNames" in m.field_data else []
+    if len(names) and "MaterialIds" in m.cell_data:
+        def rgb(n):  # NoSpherA2 names materials by colour, so a missing .mtl still has them
+            g = re.search(r"(\d+)_(\d+)_(\d+)$", n)
+            return kd.get(n) or ([int(x) / 255 for x in g.groups()] if g else [0.8, 0.8, 0.8])
+        table = np.array([rgb(str(n)) for n in names])
+        m.cell_data["rgb"] = (255 * table[np.clip(m.cell_data["MaterialIds"], 0, len(table) - 1)]).astype(np.uint8)
+    m = m.clean()  # the writer repeats every vertex per face; merged vertices shade smoothly
+    if "rgb" in m.cell_data:  # per-vertex colours blend the face colours instead of a patchwork of flat triangles
+        m.point_data["rgb"] = m.cell_data_to_point_data()["rgb"].astype(np.uint8)
+    return m.compute_normals(cell_normals=False, auto_orient_normals=False, split_vertices=False)
+
+
+class Export:
+    # ---- pictures --------------------------------------------------------------------------------------------
+    def _offscreen(self, publication=False, scale=1):
+        """An off-screen plotter showing the same props and camera: exports never disturb the live view, and work
+        before the widget has ever been painted (and under Qt's offscreen platform, which has no OpenGL)."""
+        from nosgui.viewer import BACKGROUNDS
+        p = pv.Plotter(off_screen=True, window_size=(max(self.width(), 200) * scale, max(self.height(), 150) * scale))
+        if publication:
+            p.set_background("white")
+        else:
+            p.set_background(BACKGROUNDS[self.bg][0], top=BACKGROUNDS[self.bg][1])
+        self.look(p, export=True)
+        props = self.pl.renderer.GetViewProps()
+        for i in range(props.GetNumberOfItems()):
+            p.renderer.AddViewProp(props.GetItemAsObject(i))
+        p.camera = self.pl.camera.copy()
+        if self.ssao:
+            p.enable_ssao(radius=0.5 * ANGSTROM, kernel_size=128)
+        if self.depth_cue:
+            p.enable_eye_dome_lighting()
+        return p
+
+    def image(self, scale=2, transparent=False, publication=False, path=None):
+        """The view as an (h, w, 3|4) uint8 array (also written to `path`); `publication`: white background, dark text."""
+        dark = publication and self.bg != "light"
+        if dark:
+            self.set_background("light")
+        self._px = int(scale)  # rendered at full size: fonts and lines grow with it instead of staying thin
+        self._redraw_all()
+        try:
+            p = self._offscreen(publication, self._px)
+            img = p.screenshot(str(path) if path else None, transparent_background=transparent, return_img=True)
+            p.close()
+        finally:
+            self._px = 1
+            self._redraw_all()
+            if dark:
+                self.set_background("dark")
+        return img
+
+    def _redraw_all(self):
+        self._draw_structure()
+        for k in self.objs:
+            self._draw(k)
+        self._style_bars()
+        self._update_scale_bar()
+
+    def save_image(self, path, scale=2, transparent=False, publication=False):
+        """PNG (or any format pyvista writes) at `scale` times the view size (1-4)."""
+        self.image(scale, transparent, publication, path)
+
+    def copy_image(self, scale=2, publication=False):
+        img = np.ascontiguousarray(self.image(scale, False, publication))
+        h, w, c = img.shape
+        q = QtGui.QImage(img.data, w, h, c * w, QtGui.QImage.Format_RGB888 if c == 3 else QtGui.QImage.Format_RGBA8888).copy()
+        QtWidgets.QApplication.clipboard().setImage(q)
+        return q
+
+    def export_scene(self, path):
+        """The 3D scene as glTF (.gltf/.glb), OBJ (.obj + .mtl), VRML (.wrl) or POV-Ray (.pov)."""
+        path = Path(path)
+        ext = path.suffix.lower()
+        if ext not in SCENE_FORMATS:
+            raise ValueError(f"{path.name}: scenes are exported as {', '.join(SCENE_FORMATS)}")
+        p = self._offscreen()
+        p.render()
+        if ext in (".gltf", ".glb"):
+            p.export_gltf(str(path))
+        elif ext == ".obj":
+            p.export_obj(str(path))
+        elif ext in (".wrl", ".vrml"):
+            p.export_vrml(str(path))
+        else:
+            e = vtk.vtkPOVExporter()
+            e.SetRenderWindow(p.ren_win)
+            e.SetFileName(str(path))
+            e.Write()
+        p.close()
+
+    def _ask_save_image(self):
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save image", "view.png", "PNG image (*.png)")
+        if path:
+            self.save_image(path)
+
+    def _ask_export(self):
+        filters = ";;".join(f"{n} (*{e})" for e, n in SCENE_FORMATS.items())
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export 3D scene", "scene.glb", filters)
+        if path:
+            self.export_scene(path)
+
+    # ---- session state ---------------------------------------------------------------------------------------
+    def state(self):
+        """JSON-ready description of the scene: structure file, objects, display settings, camera and saved views."""
+        objs = []
+        for k, o in self.objs.items():
+            d = dict(key=k, kind=o["kind"], visible=o["visible"], opacity=o["opacity"])
+            if o["kind"] == "cube":
+                d |= {n: o[n] for n in ("path", "colour_by", "iso", "pm", "slice", "axis", "contours", "interval")}
+                d |= dict(normal=list(o["normal"]), origin=list(o["origin"]))
+            elif o["kind"] == "surface":
+                d |= dict(path=o["path"], title=o["title"],
+                          values=o["mesh"]["values"].tolist() if o["has_values"] else None)
+            else:
+                d |= dict(xyz=o["mesh"].points.tolist(), kinds=o["kinds"], labels=o["labels"])
+            objs.append(d)
+        s = self.structure
+        return dict(
+            version=1, structure=str(s.source) if s is not None and s.source else None, objects=objs, selected=self.sel,
+            display=dict(style=self.style, labels=self.labels_on, label_mode=self.label_mode, background=self.bg,
+                         atom_scale=self.atom_scale, bond_scale=self.bond_scale, colouring=self.colouring,
+                         element_colours=dict(self.elem_colours), hydrogens=self.hydrogens, hidden=sorted(self.hidden),
+                         selection=list(self.selected), measurements=[m["atoms"] for m in self.meas], clip=self.clip,
+                         axes=self.axes_on, scale_bar=self.scale_bar_on, depth_cue=self.depth_cue, ssao=self.ssao),
+            camera=self.camera_state(), views=dict(self.views))
+
+    def restore(self, d):
+        """Rebuild the scene from state(). Returns the files that could not be shown (moved or deleted)."""
+        from nosgui.structure import load_structure
+        missing = []
+        for k in list(self.objs):
+            self.remove(k)
+        src = d.get("structure")
+        cur = self.structure.source if self.structure is not None else None
+        if src and (cur is None or Path(cur) != Path(src)):
+            try:
+                self.set_structure(load_structure(src))
+            except (OSError, ValueError, KeyError):
+                missing.append(src)
+        for o in d.get("objects", []):
+            k = o["key"]
+            try:
+                if o["kind"] == "cube":
+                    cb = o["colour_by"] if o["colour_by"] and Path(o["colour_by"]).exists() else None
+                    self.add_cube(k, o["path"], colour_by=cb, iso=o["iso"])
+                    self._edit(k, **{n: o[n] for n in ("pm", "opacity", "slice", "axis", "contours", "interval")},
+                               normal=tuple(o["normal"]), origin=tuple(o["origin"]))
+                elif o["kind"] == "surface":
+                    self.add_surface(k, o["path"], values=o["values"], title=o["title"])
+                    self._edit(k, opacity=o["opacity"])
+                else:
+                    self.add_points(k, o["xyz"], o["kinds"], o["labels"])
+            except (OSError, ValueError):
+                missing.append(o.get("path", k))
+                continue
+            if not o["visible"]:
+                self.set_visible(k, False)
+        v = d.get("display", {})
+        self.style, self.labels_on = v.get("style", self.style), v.get("labels", self.labels_on)
+        self.label_mode, self.colouring = v.get("label_mode", "all"), v.get("colouring", "element")
+        self.atom_scale, self.bond_scale = v.get("atom_scale", 1.0), v.get("bond_scale", 1.0)
+        self.elem_colours, self.hydrogens = dict(v.get("element_colours", {})), v.get("hydrogens", True)
+        n = len(self.structure.z) if self.structure is not None else 0
+        self.hidden = {i for i in v.get("hidden", []) if i < n}
+        self.meas = []
+        self.set_background(v.get("background", self.bg))  # redraws the structure with all of the above
+        for atoms in v.get("measurements", []):
+            if max(atoms) < n:
+                self.add_measurement(atoms)
+        self.select_atoms(v.get("selection", []))
+        for name, fn in (("axes", self.set_axes), ("scale_bar", self.set_scale_bar), ("depth_cue", self.set_depth_cue),
+                         ("ssao", self.set_ssao)):
+            if v.get(name, False) != getattr(self, "axes_on" if name == "axes" else
+                                              "scale_bar_on" if name == "scale_bar" else name):
+                fn(v.get(name, False))
+        clip = v.get("clip")
+        self.set_clip(bool(clip), **(clip or {}))
+        self.views = dict(d.get("views", {}))
+        if d.get("camera"):
+            self.set_camera_state(d["camera"])
+        self.select(d.get("selected", ""))
+        self._check_actions()
+        return missing
+
