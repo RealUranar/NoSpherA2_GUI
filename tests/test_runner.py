@@ -202,6 +202,46 @@ def test_only_jobs_that_write_a_table_set_the_earlier_one_aside(tmp_path):
         moved[tmp_path / "experimental.tscb"].rename(tmp_path / "experimental.tscb")
 
 
+def _boom(*a, **k):
+    raise PermissionError(13, "file in use")
+
+
+@pytest.mark.parametrize("fault", ["classify_outputs", "error_summary", "read_log", "log open", "backup rename"])
+def test_a_fault_while_collecting_results_still_ends_the_job_and_the_queue_goes_on(tmp_path, monkeypatch, fault):
+    import builtins, nosgui.results as results
+    shutil.copy(EPOXIDE, tmp_path)
+    shutil.copy(REPO / "tests/epoxide_gbw/epoxide.cif", tmp_path)
+    (tmp_path / "experimental.tscb").write_bytes(b"old")
+    q = JobQueue()
+    fin, done = [], []
+    q.jobFinished.connect(fin.append)
+    q.runner.done.connect(lambda *a: done.append(a))
+    # error_summary/read_log only run for a failed job: the first job fails (missing cif), the others succeed
+    bad = ["-wfn", "epoxide.gbw", "-cif", "missing.cif", "-dmin", "1.5", "-out", "bad.log"]
+    q.add(DLL, tmp_path, bad if fault in ("error_summary", "read_log") else
+          ["-wfn", "epoxide.gbw", "-cif", "epoxide.cif", "-dmin", "1.5", "-acc", "0"], "faulty")
+    q.add(DLL, tmp_path, ["-wfn", "epoxide.gbw", "-rho", "-resolution", "0.5", "-radius", "2.0"], "next")
+    assert wait(lambda: q.runner.proc.state() == QtCore.QProcess.Running, 60000)
+    if fault == "log open":
+        real_open = builtins.open
+        monkeypatch.setattr(builtins, "open", lambda f, *a, **k: _boom() if str(f).endswith(".log") else real_open(f, *a, **k))
+    elif fault == "backup rename":
+        monkeypatch.setattr(Path, "rename", _boom)
+        monkeypatch.setattr(Path, "replace", _boom)
+        monkeypatch.setattr(q.runner, "_put_back", _boom)
+    else:
+        monkeypatch.setattr(results, fault, _boom)
+    assert wait(lambda: fin, 120000), "the faulty job never ended"
+    monkeypatch.undo()
+    assert wait(lambda: len(fin) == 2, 120000), "the queue did not move on"
+    if fault == "log open":  # a locked log only stops the streaming
+        assert fin[0]["status"] == "done" and fin[0]["outputs"], fin[0]
+    else:
+        assert fin[0]["status"] == "failed" and fin[0]["ended"] and isinstance(fin[0]["error"], str), fin[0]
+    assert fin[1]["status"] == "done", fin[1]["error"]
+    assert len(done) == 2 and q.current is None and not q.runner.timer.isActive()
+
+
 def test_a_failed_table_job_gives_the_earlier_table_back(tmp_path):
     from nosgui.runner import Runner, set_aside
     QtCore.QCoreApplication.instance() or QtCore.QCoreApplication([])

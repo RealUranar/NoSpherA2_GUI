@@ -190,30 +190,43 @@ class Runner(QtCore.QObject):
             self.progress.emit(*bar)
 
     def _finished(self, code, status):
-        from nosgui.results import classify_outputs, error_summary, read_log
         if self.job["ended"] is not None:  # already given up on (start timeout)
             return
         self.timer.stop()
-        self._poll(final=True)
         crashed = status != QtCore.QProcess.NormalExit
-        j, argv = self.job, self.job["argv"]
-        folders = [j["cwd"]]
-        if "-wfn" in argv[:-1]:
-            folders.append(Path(j["cwd"], argv[argv.index("-wfn") + 1]).parent)
-        outputs = [] if crashed else \
-            classify_outputs(list(dict.fromkeys(Path(os.path.abspath(f)) for f in folders)), j["started"])
+        j = self.job
+        try:
+            j["outputs"] = self._collect(code, crashed)
+        except Exception as e:  # whatever goes wrong here, the job ends and the queue moves on
+            j["error"] = f"The job ended (exit code {code}), but its results could not be read: {e!r}"
+        finally:
+            j.update(ended=time.time(), code=code, crashed=crashed)
+            self.done.emit(code, crashed)
+            self.finished.emit(j)
+
+    def _collect(self, code, crashed):
+        """The job's outputs; sets job["error"] for a failed job. May raise (a locked or vanished file)."""
+        from nosgui.results import classify_outputs, error_summary, read_log
         failed = bool(code or crashed)
-        outputs += [{"kind": "tsc", "path": k, "label": f"Earlier table, kept as {k.name}"} for k in self._put_back(failed)]
-        j.update(ended=time.time(), code=code, crashed=crashed, outputs=outputs)
-        if code or crashed:
+        try:
+            self._poll(final=True)
+            j, argv = self.job, self.job["argv"]
+            folders = [j["cwd"]]
+            if "-wfn" in argv[:-1]:
+                folders.append(Path(j["cwd"], argv[argv.index("-wfn") + 1]).parent)
+            outputs = [] if crashed else \
+                classify_outputs(list(dict.fromkeys(Path(os.path.abspath(f)) for f in folders)), j["started"])
+        finally:
+            kept = self._put_back(failed)  # the earlier table goes back even if collecting failed
+        outputs += [{"kind": "tsc", "path": k, "label": f"Earlier table, kept as {k.name}"} for k in kept]
+        if failed:
             try:
                 log = read_log(self.log) if self.old is None else ""
             except OSError:
                 log = ""
             # a refusal before the log opens (worker's own message) is only on stdout
-            j["error"] = error_summary(log) or error_summary(self.stdout) or self.stdout.strip() or None
-        self.done.emit(code, crashed)
-        self.finished.emit(j)
+            self.job["error"] = error_summary(log) or error_summary(self.stdout) or self.stdout.strip() or None
+        return outputs
 
 
 class JobQueue(QtCore.QObject):
@@ -271,7 +284,7 @@ class JobQueue(QtCore.QObject):
         j, self.current = self.current, None
         status = j["status"]
         j.update(record)
-        j["status"] = "cancelled" if status == "cancelled" else "failed" if record["code"] or record["crashed"] else "done"
+        j["status"] = "cancelled" if status == "cancelled" else "failed" if record["code"] or record["crashed"] or record["error"] else "done"
         self._repoint({k: p for p, k in record.get("set_aside", {}).items() if p.exists() and not k.exists()}, j)  # put back
         self.jobFinished.emit(j)
         self.changed.emit()
