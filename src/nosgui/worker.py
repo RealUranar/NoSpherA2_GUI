@@ -7,13 +7,23 @@ import ctypes, json, os, sys
 
 
 def command():
-    """The worker's command line. -I: neither the job folder (the cwd) nor PYTHON* variables can put modules on
-    sys.path, so a json.py lying in a data folder is never imported; nosgui comes from site-packages (or the
-    editable install's .pth there)."""
+    """The worker's command line, to run with environment() and outside the job folder (START_DIR). -P: the folder
+    it starts in is not put on sys.path, so a json.py lying in a data folder is never imported; nosgui comes from
+    site-packages, the user's site-packages (a `pip install --user`, which -I would hide) or an editable install's
+    .pth there. The worker changes into the job folder only after its imports."""
     exe = os.path.abspath(sys.executable)
     if os.path.basename(exe).lower() == "pythonw.exe":  # the worker needs real stdout for NoSpherA2's errors
         exe = os.path.join(os.path.dirname(exe), "python.exe")
-    return [exe, "-I", "-m", "nosgui.worker"]
+    return [exe, "-P", "-m", "nosgui.worker"]
+
+
+START_DIR = os.path.dirname(os.path.abspath(sys.executable))  # the interpreter's own folder, never a data folder
+UNSAFE = ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONINSPECT")  # would put modules or code in the worker
+
+
+def environment(base=None):
+    """This process's environment for the worker, without the variables that inject modules or code."""
+    return {k: v for k, v in (os.environ if base is None else base).items() if k.upper() not in UNSAFE}
 
 
 def main():

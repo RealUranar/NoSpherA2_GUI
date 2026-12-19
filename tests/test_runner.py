@@ -150,6 +150,8 @@ def test_a_json_py_in_the_job_folder_is_not_imported(tmp_path):
     fin = []
     q.jobFinished.connect(fin.append)
     q.add(DLL, tmp_path, ["-wfn", "epoxide.gbw", "-rho", "-resolution", "0.5"], "shadow")
+    assert Path(q.runner.proc.workingDirectory()) != tmp_path  # started outside the job folder
+    assert not q.runner.proc.processEnvironment().contains("PYTHONPATH")
     assert wait(lambda: fin, 60000)
     assert fin[0]["status"] == "done", fin[0]["error"]
     assert not any(m.exists() for m in marks)
@@ -182,3 +184,28 @@ def test_env_is_merged_into_the_childs_environment():
     r = Runner(env={"OCC_DATA_PATH": "x/share"})
     e = r.proc.processEnvironment()
     assert e.value("OCC_DATA_PATH") == "x/share" and e.contains("PATH")
+
+
+def test_only_jobs_that_write_a_table_set_the_earlier_one_aside(tmp_path):
+    from nosgui.runner import set_aside
+    (tmp_path / "experimental.tscb").write_bytes(b"old")
+    for argv in (["-wfn", "a.gbw", "-rho"], ["-eli_analysis", "a.fchk"], ["-wfn", "a.gbw", "-cif", "a.cif"],
+                 ["-tscb", "x.tsc"], ["-merge", "a.tsc", "b.tsc"]):
+        assert set_aside(tmp_path, argv) == {}, argv
+        assert (tmp_path / "experimental.tscb").read_bytes() == b"old"
+    for argv in (["-wfn", "a.gbw", "-cif", "a.cif", "-dmin", "0.8"], ["-occ", "w.toml", "-cif", "a.cif", "-hkl", "a.hkl"]):
+        moved = set_aside(tmp_path, argv)
+        assert list(moved) == [tmp_path / "experimental.tscb"], argv
+        moved[tmp_path / "experimental.tscb"].rename(tmp_path / "experimental.tscb")
+
+
+def test_a_failed_table_job_gives_the_earlier_table_back(tmp_path):
+    from nosgui.runner import Runner, set_aside
+    QtCore.QCoreApplication.instance() or QtCore.QCoreApplication([])
+    (tmp_path / "experimental.tscb").write_bytes(b"old")
+    r = Runner()
+    r.kept = set_aside(tmp_path, ["-wfn", "a.gbw", "-cif", "a.cif", "-dmin", "0.8"])
+    (tmp_path / "experimental.tscb").write_bytes(b"half")  # written before the job failed
+    assert r._put_back(failed=True) == []
+    assert (tmp_path / "experimental.tscb").read_bytes() == b"old"
+    assert (tmp_path / "experimental_failed.tscb").read_bytes() == b"half" and not (tmp_path / "experimental_1.tscb").exists()

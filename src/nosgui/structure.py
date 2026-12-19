@@ -169,10 +169,10 @@ def gbw_structure(path, dll):
     path = Path(path).resolve()
     key = (path, path.stat().st_mtime)
     if key not in _GBW:
-        from nosgui.worker import command
+        from nosgui.worker import START_DIR, command, environment
         with tempfile.TemporaryDirectory() as d:
             job = json.dumps({"dll": str(Path(dll).resolve()), "cwd": d, "argv": ["-wfn", str(path), "-gbw2wfn"]})
-            r = subprocess.run(command(), input=job, text=True, capture_output=True, cwd=d,
+            r = subprocess.run(command(), input=job, text=True, capture_output=True, cwd=START_DIR, env=environment(),
                                timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             out = Path(d) / "converted.wfx"
             if r.returncode != 0 or not out.exists():
