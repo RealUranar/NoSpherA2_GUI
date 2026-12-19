@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 ANGSTROM = 1.8897261246  # bohr per Angstrom
-CHUNK = 1 << 23  # bytes of a text cube's values parsed at a time
+CHUNK = 1 << 20  # bytes of a text cube's values parsed at a time: small beside the file held in memory
 
 
 @dataclass

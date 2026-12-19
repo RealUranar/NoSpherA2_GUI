@@ -105,9 +105,24 @@ def test_text_cube_is_read_in_bounded_memory(tmp_path, monkeypatch):
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
     np.testing.assert_allclose(c.values.ravel(), vals, rtol=1e-5)
-    # the file read at once (a rerun must be able to replace it, Windows refuses while it is open) and the array; the
-    # old reader held ~100 bytes per value
-    assert peak < 3 * c.values.nbytes
+    # the file's bytes (read at once: a rerun must be able to replace it, Windows refuses while it is open), the array
+    # and a few chunks; the old reader held ~100 bytes per value
+    assert peak < (tmp_path / "big.cube").stat().st_size + 1.25 * c.values.nbytes
+
+
+def test_text_cube_file_is_closed_while_its_values_are_parsed(tmp_path, monkeypatch):
+    import nosgui.cube
+    write_text(tmp_path / "a.cube", 1, (4, 4, 4), np.arange(64.0))
+    parse, moved = nosgui.cube.np.fromstring, []
+
+    def fromstring(*a, **k):  # a rerun replacing the file mid-parse
+        if not moved:
+            (tmp_path / "a.cube").replace(tmp_path / "b.cube")
+            moved.append(1)
+        return parse(*a, **k)
+    monkeypatch.setattr(nosgui.cube.np, "fromstring", fromstring)
+    np.testing.assert_allclose(read_cube(tmp_path / "a.cube").values.ravel(), np.arange(64.0))
+    assert moved
 
 
 def test_cube_without_atoms_and_malformed_cubes_say_what_is_wrong(tmp_path):

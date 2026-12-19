@@ -357,3 +357,10 @@ def test_electron_count_leaves_out_the_ecp_core(app):
     p = occ.OccPanel(SHARE)
     p.set_structure(hi)
     assert p.electrons.text().startswith("26 electrons")
+
+
+@pytest.mark.parametrize("name", ["alanine_pbe0", "pbe_df", "hf_sto3g", "mp2"])
+def test_energy_table_rows_add_up_to_the_total(name):
+    r = occ.parse_occ_log(log(name))  # the indented exchange-correlation row is part of the two-electron term
+    rows = [r["components"][k] for k, label in occ.COMPONENTS if k in r["components"] and not label.startswith(" ")]
+    assert len(rows) == 4 and sum(rows) == pytest.approx(r["total"], abs=1e-8)
