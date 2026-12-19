@@ -1,0 +1,44 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+Reading:                               "ch3.owf.fchk" done!
+Number of atoms in Wavefunction file: 4 Number of MOs: 98
+[NAO/NPA] Reed, Weinstock & Weinhold, J. Chem. Phys. 83 (1985) 735, DOI 10.1063/1.449486
+
+Natural population analysis (total density):
+  atom       charge      core   valence   Rydberg     total
+  C1       -0.48709   1.99999   4.47196   0.01514   6.48709
+  H2        0.16233   0.00000   0.83679   0.00088   0.83767
+  H3        0.16238   0.00000   0.83683   0.00079   0.83762
+  H4        0.16238   0.00000   0.83683   0.00079   0.83762
+  total     0.00000   1.99999   6.98241   0.01759   9.00000
+
+Natural population analysis (alpha spin):
+  atom         core   valence   Rydberg     total
+  C1        1.00000   1.69630   0.00552   2.70181
+  H2        0.00000   0.43232   0.00043   0.43275
+  H3        0.00000   0.43235   0.00037   0.43272
+  H4        0.00000   0.43235   0.00037   0.43272
+  total     1.00000   2.99331   0.00669   4.00000
+
+Natural population analysis (beta spin):
+  atom         core   valence   Rydberg     total
+  C1        1.00000   2.77567   0.00962   3.78528
+  H2        0.00000   0.40447   0.00045   0.40492
+  H3        0.00000   0.40449   0.00041   0.40490
+  H4        0.00000   0.40449   0.00041   0.40490
+  total     1.00000   3.98910   0.01090   5.00000
+
+Natural charges and spin populations:
+  atom       charge  spin (alpha - beta)
+  C1       -0.48709    -1.08348
+  H2        0.16233     0.02784
+  H3        0.16238     0.02782
+  H4        0.16238     0.02782
+

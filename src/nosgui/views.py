@@ -12,14 +12,20 @@ import numpy as np
 from PySide6.QtCore import QAbstractTableModel, QPointF, QRectF, QSortFilterProxyModel, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QPainter, QPalette, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout,
-                               QHeaderView, QLabel, QLineEdit, QMenu, QPushButton, QSplitter, QStyledItemDelegate,
+                               QHeaderView, QLabel, QLineEdit, QListWidget, QMenu, QPushButton, QSplitter, QStyledItemDelegate,
                                QTableView, QTabWidget, QVBoxLayout, QWidget)
 
 from .cube import ANGSTROM
-from .results import (error_summary, parse_basins, parse_critical_points, read_face_values, read_fingerprint, read_log, read_nbo,
-                      tsc_summary)
+from .structure import ELEMENTS
+from .results import (bond_elements, error_summary, parse_basins, parse_critical_points, parse_dipoles, parse_eqc, parse_npa,
+                      parse_pair_energy, parse_rgbi, read_bond_profile, read_face_values, read_fingerprint, read_fractal,
+                      read_interaction_energies, read_log, read_nbo, read_partition_log, read_polarizabilities, read_xyzq,
+                      tensor, tsc_summary)
 
 BOHR3 = ANGSTROM ** 3  # bohr³ per Å³
+DEBYE = 2.541746473  # D per e bohr
+HARTREE = {"kJ/mol": 2625.4996394799, "kcal/mol": 627.5094740631, "Hartree": 1.0, "eV": 27.211386245988}  # per Eh
+ENERGY_FMT = {"kJ/mol": ".2f", "kcal/mol": ".3f", "Hartree": ".6f", "eV": ".4f"}
 CP_COLOURS = {"nuclear": "#8a8a8a", "bond": "#2ca02c", "ring": "#d62728", "cage": "#1f77b4"}  # as in viewer.py
 NEGATIVE, POSITIVE = QColor(214, 39, 40, 90), QColor(31, 119, 180, 90)  # translucent: readable on light and dark
 
@@ -293,13 +299,52 @@ def _column(*widgets, margins=6):
     return w
 
 
-class ChargesView(QWidget):
-    """Natural population analysis: one row per atom."""
+class AtomValuesView(QWidget):
+    """One row per atom (rows carry "atom", counted from 1, and "label"). colour: [(key, title)] per-atom values the 3D
+    view can colour atoms by (several: a choice next to the tick box); vectors: (xyz in bohr, or None for the atoms of
+    the shown structure in file order, (n, 3) vectors, title) behind a "Show dipole arrows" tick box."""
     atomsSelected = Signal(list)
     colourAtomsRequested = Signal(object, str)
+    vectorsRequested = Signal(object, object, str)  # (None, None, "") removes the arrows
 
-    def __init__(self, npa, parent=None):
+    def __init__(self, rows, cols, note, colour=(), vectors=None, bars=(), totals=(), parent=None):
         super().__init__(parent)
+        self.table = DataTable(rows, cols, totals=totals)
+        for k in bars:
+            self.table.set_bars(k, signed=True)
+        self.table.rowsSelected.connect(lambda rs: self.atomsSelected.emit([r["atom"] - 1 for r in rs]))
+        ordered = sorted(rows, key=lambda r: r["atom"])
+        self.colours = {title: [r[key] for r in ordered] for key, title in colour}
+        self.colour = QCheckBox("Colour atoms by charge", enabled=bool(rows))
+        self.scheme = QComboBox()
+        self.scheme.addItems(list(self.colours))
+        self.colour.toggled.connect(self._colour)
+        self.scheme.currentTextChanged.connect(lambda _: self.colour.isChecked() and self._colour(True))
+        self.arrows = QCheckBox("Show dipole arrows")
+        self.arrows.setToolTip("Draws each atom's dipole moment as an arrow in the 3D view.")
+        self.arrows.toggled.connect(lambda on: self.vectorsRequested.emit(*(vectors if on else (None, None, ""))))
+        controls = QHBoxLayout()
+        for w, shown in ((self.colour, colour), (self.scheme, len(colour) > 1), (self.arrows, vectors)):
+            if shown:
+                controls.addWidget(w)
+        controls.addStretch(1)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.addWidget(_note(note))
+        lay.addLayout(controls)
+        lay.addWidget(self.table, 1)
+
+    @property
+    def values(self):
+        return self.colours.get(self.scheme.currentText())
+
+    def _colour(self, on):
+        self.colourAtomsRequested.emit(self.values if on else None, self.scheme.currentText() if on else "")
+
+
+class ChargesView(AtomValuesView):
+    """Natural population analysis: one row per atom."""
+    def __init__(self, npa, parent=None):
         rows = [{**r, "label": f"{r['element']}{r['atom']}"} for r in npa]
         cols = [("label", "Atom", "", "", "Element and number, as labelled in the 3D view."),
                 ("charge", "Natural charge", ".4f", "e",
@@ -312,22 +357,60 @@ class ChargesView(QWidget):
         if any("spin_density" in r for r in npa):
             cols.append(("spin_density", "Spin density", ".4f", "e",
                          "Excess of alpha over beta electrons on the atom; where the unpaired electron sits."))
-        self.table = DataTable(rows, cols, totals=[c[0] for c in cols[1:]])
-        self.table.set_bars("charge", signed=True)
-        self.table.rowsSelected.connect(lambda rs: self.atomsSelected.emit([r["atom"] - 1 for r in rs]))
-        self.colour = QCheckBox("Colour atoms by charge")
-        self.values = [r["charge"] for r in sorted(npa, key=lambda r: r["atom"])]
-        self.colour.toggled.connect(lambda on: self.colourAtomsRequested.emit(
-            self.values if on else None, "NPA charge / e" if on else ""))
-        self.colour.setEnabled(bool(npa))
-        top = QHBoxLayout()
-        top.addWidget(_note("Natural population analysis (NPA): how the electrons are shared out between the atoms. "
-                            "Blue bars: positive atoms, red bars: negative atoms."), 1)
-        top.addWidget(self.colour)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(6, 6, 6, 6)
-        lay.addLayout(top)
-        lay.addWidget(self.table, 1)
+        super().__init__(rows, cols, "Natural population analysis (NPA): how the electrons are shared out between the "
+                         "atoms. Blue bars: positive atoms, red bars: negative atoms.",
+                         colour=[("charge", "NPA charge / e")], bars=["charge"], totals=[c[0] for c in cols[1:]],
+                         parent=parent)
+
+
+def _charge_cols(schemes, fmt=".4f"):
+    return [("label", "Atom", "", "", "Element and number, as labelled in the 3D view."),
+            *((s, f"{s} charge", fmt, "e", f"Nuclear charge minus the electrons the {s} partition gives the atom; "
+               "negative means the atom gained electrons.") for s in schemes)]
+
+
+def xyzq_view(d):
+    """Charges, dipoles and quadrupoles of one partition (-partition's .xyzq)."""
+    s = d["scheme"]
+    rows = [{"label": a["label"], "atom": a["atom"], s: a["charge"], "mu": float(np.linalg.norm(a["dipole"])),
+             **dict(zip(("mux", "muy", "muz"), a["dipole"])), **dict(zip(("qxx", "qyy", "qzz", "qxy", "qxz", "qyz"),
+                                                                       a["quadrupole"]))} for a in d["atoms"]]
+    mu = "Atomic dipole: how the atom's own electrons sit off-centre, towards its neighbours or lone pairs."
+    q = "Traceless quadrupole: how the atom's electrons are stretched (positive) or squeezed (negative) along {}."
+    cols = [*_charge_cols([s]), ("mu", "Dipole |μ|", ".4f", "e bohr", mu),
+            *((f"mu{x}", f"μ{x}", ".4f", "e bohr", f"{x} component of the atomic dipole.") for x in "xyz"),
+            *((f"q{k}", f"Q{k}", ".4f", "e bohr²", q.format(k)) for k in ("xx", "yy", "zz", "xy", "xz", "yz"))]
+    total = f" The whole molecule's dipole is {d['debye']:.3f} D." if d["debye"] is not None else ""
+    xyz = np.array([a["xyz"] for a in d["atoms"]]) * ANGSTROM
+    return AtomValuesView(rows, cols, f"{s} partition: the charge, dipole and quadrupole of every atom.{total}",
+                          colour=[(s, f"{s} charge / e")], bars=[s], totals=[s],
+                          vectors=(xyz, np.array([a["dipole"] for a in d["atoms"]]), f"{s} atomic dipoles / e bohr"))
+
+
+def partition_view(d):
+    """Charges of several partitions side by side (-fba's .partition_log)."""
+    s = d["schemes"]
+    counted = ", ".join(f"{k} {v:.4f}" for k, v in d["electrons"].items())
+    return AtomValuesView(d["atoms"], _charge_cols(s, ".3f"), "The same atoms' charges from different ways of dividing the "
+                          "electron density between atoms; they differ, so compare charges of one scheme only."
+                          + (f" Electrons counted: {counted}." if counted else ""),
+                          colour=[(k, f"{k} charge / e") for k in s], bars=s, totals=s)
+
+
+def dipoles_view(rows):
+    """Hirshfeld atomic dipoles of -dipole_moments (log only; no positions there, so the arrows go on the shown atoms)."""
+    rows = [{"label": f"{r['element']}{r['atom']}", "atom": r["atom"], **dict(zip(("mux", "muy", "muz"), r["dipole"])),
+             "mu": float(np.linalg.norm(r["dipole"]))} for r in rows]
+    for r in rows:
+        r["debye"] = r["mu"] * DEBYE
+    cols = [("label", "Atom", "", "", "Element and number, as labelled in the 3D view."),
+            ("mu", "Dipole |μ|", ".4f", "e bohr", "Size of the atom's dipole: how far its electrons sit off-centre."),
+            ("debye", "|μ|", ".3f", "D", "The same in Debye."),
+            *((f"mu{x}", f"μ{x}", ".4f", "e bohr", f"{x} component.") for x in "xyz")]
+    return AtomValuesView(rows, cols, "Dipole moment of each Hirshfeld atom: the direction in which the atom's electrons "
+                          "are pulled towards its neighbours.",
+                          vectors=(None, np.array([[r["mux"], r["muy"], r["muz"]] for r in rows]),
+                                   "Hirshfeld atomic dipoles / e bohr"))
 
 
 _TYPES = {"BD": "bond", "BD*": "antibond", "LP": "lone pair", "CR": "core", "RY": "Rydberg", "RY*": "Rydberg",
@@ -783,28 +866,257 @@ class HistogramView(QWidget):
         self.plot.set_values(self.values[k] if k else [], self.pick.currentText())
 
 
+def nice_ticks(lo, hi, n=6):
+    """Round tick values (1, 2, 2.5 or 5 times a power of ten) inside lo..hi, and their step."""
+    raw = (hi - lo) / n if hi > lo else 1.0
+    mag = 10 ** math.floor(math.log10(raw))
+    step = next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw * (1 - 1e-9))
+    return [k * step for k in range(math.ceil(lo / step - 1e-9), math.floor(hi / step + 1e-9) + 1)], step
+
+
+def tick_text(v, step):
+    if step >= 1e5 or step < 1e-4:
+        return f"{v:.3g}".replace("-", "−")
+    d = max(0, -math.floor(math.log10(step)))
+    d += abs(step * 10 ** d - round(step * 10 ** d)) > 1e-6  # 0.25 needs one more digit than 0.2
+    s = f"{v:.{d}f}"
+    return "0" if float(s) == 0 else s.replace("-", "−")
+
+
+def plot_colours(widget):
+    """Theme tokens while the theme is applied (its palette is the app's), else the widget's palette."""
+    from . import theme
+    t, pal = theme.tokens(), widget.palette()
+    if QColor(t["bg"]) == pal.color(QPalette.Window):
+        c = {k: QColor(t[k]) for k in ("text", "text_muted", "divider", "surface", "accent", "error", "success", "warning")}
+    else:
+        c = {"text": pal.color(QPalette.Text), "text_muted": pal.color(QPalette.PlaceholderText),
+             "divider": pal.color(QPalette.Mid), "surface": pal.color(QPalette.Base), "accent": pal.color(QPalette.Highlight),
+             "error": QColor(214, 39, 40), "success": QColor(44, 160, 44), "warning": QColor(214, 140, 0)}
+    c["series"] = [c["accent"], c["warning"], c["success"], c["error"], QColor(142, 91, 208)]
+    return c
+
+
+class Plot(_Plot):
+    """Lines (optionally with dots), rectangles (bars), marked points and reference lines on axes with round ticks.
+    Hovering shows the nearest point's values. Colours: an index into the series colours or a plot_colours key."""
+    def __init__(self, xlabel="", ylabel="", parent=None):
+        super().__init__()
+        self.setParent(parent)
+        self.xlabel, self.ylabel = xlabel, ylabel
+        self.xlim = self.ylim = self.yticks = None  # yticks: [(value, text)] instead of numbers
+        self.clear()
+        self.setMinimumSize(320, 220)
+
+    def clear(self):
+        self.lines, self.rects, self.marks, self.rules = [], [], [], []
+        self.update()
+
+    def line(self, x, y, name="", colour=0, dots=False, tips=None):
+        self.lines.append({"x": np.asarray(x, float), "y": np.asarray(y, float), "name": name, "colour": colour,
+                           "dots": dots, "tips": tips})
+        self.update()
+
+    def rect(self, x0, x1, y0, y1, name="", colour=0, tip=""):
+        self.rects.append({"r": (min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1)), "name": name, "colour": colour,
+                           "tip": tip})
+        self.update()
+
+    def mark(self, x, y, text):
+        self.marks.append((x, y, text))
+        self.update()
+
+    def rule(self, x=None, y=None, text=""):
+        """A reference line at x (vertical) or y (horizontal), labelled at its top or right end."""
+        self.rules.append((x, y, text))
+        self.update()
+
+    def _range(self, axis):
+        lim = self.xlim if axis == 0 else self.ylim
+        if lim:
+            return lim
+        v = [l["x" if axis == 0 else "y"] for l in self.lines]
+        v += [np.array(r["r"][2 * axis:2 * axis + 2]) for r in self.rects]
+        v += [np.array([m[axis]]) for m in self.marks]
+        v = np.concatenate(v) if v else np.zeros(0)
+        v = v[np.isfinite(v)]
+        lo, hi = (float(v.min()), float(v.max())) if v.size else (0.0, 1.0)
+        pad = (hi - lo) * 0.05 or abs(hi) * 0.1 or 1.0
+        return lo - pad, hi + pad
+
+    def _colour(self, c, colours):
+        return colours["series"][c % len(colours["series"])] if isinstance(c, int) else colours[c]
+
+    def plot_rect(self):
+        fm = self.fontMetrics()
+        (ylo, yhi), legend = self._range(1), any(s["name"] for s in self.lines + self.rects)
+        texts = [t for _, t in self.yticks] if self.yticks else [tick_text(v, s) for t, s in [nice_ticks(ylo, yhi)] for v in t]
+        left = 14 + fm.height() + max((fm.horizontalAdvance(t) for t in texts), default=20)
+        top = 10 + (fm.height() + 8 if legend or any(x is not None and t for x, _, t in self.rules) else 0)
+        return QRectF(left, top, max(self.width() - left - 18, 40), max(self.height() - top - 2 * fm.height() - 16, 40))
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        c, fm, r = plot_colours(self), self.fontMetrics(), self.plot_rect()
+        (xlo, xhi), (ylo, yhi) = self._range(0), self._range(1)
+        px = lambda x: r.left() + (x - xlo) / (xhi - xlo) * r.width()
+        py = lambda y: r.bottom() - (y - ylo) / (yhi - ylo) * r.height()
+        p.fillRect(r, c["surface"])
+        # grid and ticks
+        xt, xs = nice_ticks(xlo, xhi, max(2, int(r.width() / 90)))
+        yt = self.yticks or [(v, tick_text(v, s)) for t, s in [nice_ticks(ylo, yhi, max(2, int(r.height() / 50)))] for v in t]
+        for v in xt:
+            x = px(v)
+            p.setPen(QPen(c["divider"], 1, Qt.DotLine))
+            p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()))
+            p.setPen(c["text_muted"])
+            s = tick_text(v, xs)
+            p.drawText(QPointF(x - fm.horizontalAdvance(s) / 2, r.bottom() + 4 + fm.ascent()), s)
+        for v, s in yt:
+            y = py(v)
+            p.setPen(QPen(c["divider"], 1, Qt.DotLine))
+            p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y))
+            p.setPen(c["text_muted"])
+            p.drawText(QPointF(r.left() - 6 - fm.horizontalAdvance(s), y + fm.ascent() / 2 - 1), s)
+        p.setPen(c["text"])
+        p.drawText(QRectF(r.left(), r.bottom() + 6 + fm.height(), r.width(), fm.height() + 4), Qt.AlignCenter, self.xlabel)
+        p.save()
+        p.translate(4, r.center().y())
+        p.rotate(-90)
+        p.drawText(QRectF(-r.height() / 2, 0, r.height(), fm.height() + 2), Qt.AlignCenter, self.ylabel)
+        p.restore()
+        # data, clipped to the axes
+        p.save()
+        p.setClipRect(r)
+        for x, y, text in self.rules:
+            p.setPen(QPen(c["text_muted"], 1, Qt.DashLine))
+            if x is not None:
+                p.drawLine(QPointF(px(x), r.top()), QPointF(px(x), r.bottom()))
+            else:
+                p.drawLine(QPointF(r.left(), py(y)), QPointF(r.right(), py(y)))
+        for s in self.rects:
+            x0, x1, y0, y1 = s["r"]
+            col = QColor(self._colour(s["colour"], c))
+            box = QRectF(QPointF(px(x0), py(y1)), QPointF(px(x1), py(y0)))
+            col.setAlpha(200)
+            p.fillRect(box, col)
+            p.setPen(QPen(self._colour(s["colour"], c), 1))
+            p.drawRect(box)
+        for s in self.lines:
+            col = self._colour(s["colour"], c)
+            ok = np.isfinite(s["x"]) & np.isfinite(s["y"])
+            pts = [QPointF(px(x), py(y)) for x, y in zip(s["x"][ok], s["y"][ok])]
+            p.setPen(QPen(col, 2))
+            p.drawPolyline(pts)
+            if s["dots"]:
+                p.setBrush(col)
+                for q in pts:
+                    p.drawEllipse(q, 3, 3)
+                p.setBrush(Qt.NoBrush)
+        p.restore()
+        for x, y, text in self.rules:  # labels outside the clip
+            if text:
+                p.setPen(c["text"])
+                if x is not None:
+                    p.drawText(QPointF(min(max(px(x) - fm.horizontalAdvance(text) / 2, r.left()),
+                                           r.right() - fm.horizontalAdvance(text)), r.top() - 3), text)
+                else:
+                    p.drawText(QPointF(r.right() - fm.horizontalAdvance(text) - 4, py(y) - 4), text)
+        for x, y, text in self.marks:
+            q = QPointF(px(x), py(y))
+            if not r.contains(q):
+                continue
+            p.setPen(QPen(c["text"], 2))
+            p.setBrush(c["surface"])
+            p.drawEllipse(q, 5, 5)
+            self._label(p, q + QPointF(9, -9), text, c, r)
+        p.setPen(c["text"])
+        p.setBrush(Qt.NoBrush)
+        p.drawRect(r)
+        # legend above the axes
+        x = r.left()
+        for name, col in dict((s["name"], s["colour"]) for s in self.lines + self.rects if s["name"]).items():
+            p.fillRect(QRectF(x, 10 + fm.height() / 2 - 5, 14, 10), self._colour(col, c))
+            p.setPen(c["text"])
+            p.drawText(QPointF(x + 18, 10 + fm.ascent()), name)
+            x += 18 + fm.horizontalAdvance(name) + 16
+        if self.mouse is not None and r.contains(self.mouse):
+            tip = self._hover(px, py)
+            if tip:
+                q, text = tip
+                if q is not None:
+                    p.setPen(QPen(c["text"], 2))
+                    p.drawEllipse(q, 6, 6)
+                self._label(p, self.mouse + QPointF(14, 14), text, c, r)
+        p.end()
+
+    def _label(self, p, at, text, c, r):
+        """Text in a box at `at`, moved inside the axes."""
+        fm = p.fontMetrics()
+        lines = text.split("\n")
+        box = QRectF(0, 0, max(fm.horizontalAdvance(l) for l in lines) + 10, len(lines) * fm.height() + 6)
+        box.moveTopLeft(QPointF(min(at.x(), r.right() - box.width() - 2), min(at.y(), r.bottom() - box.height() - 2)))
+        box.moveTopLeft(QPointF(max(box.left(), r.left() + 2), max(box.top(), r.top() + 2)))
+        p.setPen(QPen(c["divider"], 1))
+        p.setBrush(c["surface"])
+        p.drawRect(box)
+        p.setPen(c["text"])
+        p.drawText(box.adjusted(5, 3, -5, -3), Qt.AlignLeft | Qt.AlignTop, text)
+
+    def _hover(self, px, py):
+        """(point to ring or None, text) of what the mouse is over: the nearest point within 24 px, else a rectangle."""
+        m, best = self.mouse, (24.0, None)
+        for s in self.lines:
+            ok = np.flatnonzero(np.isfinite(s["x"]) & np.isfinite(s["y"]))
+            if not ok.size:
+                continue
+            d = np.hypot(np.array([px(x) for x in s["x"][ok]]) - m.x(), np.array([py(y) for y in s["y"][ok]]) - m.y())
+            k = int(d.argmin())
+            if d[k] < best[0]:
+                i = int(ok[k])
+                text = s["tips"][i] if s["tips"] else (f"{self.xlabel}: {s['x'][i]:.4g}\n{self.ylabel}: {s['y'][i]:.4g}")
+                best = (d[k], (QPointF(px(s["x"][i]), py(s["y"][i])), text))
+        if best[1]:
+            return best[1]
+        for s in self.rects:
+            x0, x1, y0, y1 = s["r"]
+            if QRectF(QPointF(px(x0), py(y1)), QPointF(px(x1), py(y0))).contains(m) and s["tip"]:
+                return None, s["tip"]
+        return None
+
+
+def _save_plot(plot, name="plot.png"):
+    path, _ = QFileDialog.getSaveFileName(plot, "Save image", name, "PNG image (*.png)")
+    if path:
+        plot.save_image(path)
+
+
+def _plot_panel(plot, note, name="plot.png", *extra):
+    """The plot under a row of its explanation, extra controls and "Save image…"."""
+    save = QPushButton("Save image…")
+    save.setToolTip("Saves the plot as a PNG picture.")
+    save.clicked.connect(lambda: _save_plot(plot, name))
+    row = QHBoxLayout()
+    row.addWidget(note if isinstance(note, QWidget) else _note(note), 1)
+    for w in (*extra, save):
+        row.addWidget(w, 0, Qt.AlignTop)
+    w = _column(plot)
+    w.layout().insertLayout(0, row)
+    return w
+
+
 class FingerprintView(QTabWidget):
     """Hirshfeld-surface fingerprint plot, plus distributions of the other per-face columns."""
     def __init__(self, di, de, values=None, parent=None):
         super().__init__(parent)
         self.plot = FingerprintPlot(di, de)
-        save = QPushButton("Save image…")
-        save.clicked.connect(self._save)
-        row = QHBoxLayout()
-        row.addWidget(_note("Each point of the Hirshfeld surface plotted by its distance to the nearest nucleus "
-                            "inside (d_i) and outside (d_e). Spikes at short distances are hydrogen bonds."), 1)
-        row.addWidget(save, 0, Qt.AlignTop)
-        w = _column(self.plot)
-        w.layout().insertLayout(0, row)
-        self.addTab(w, "Fingerprint")
+        self.addTab(_plot_panel(self.plot, "Each point of the Hirshfeld surface plotted by its distance to the nearest "
+                                "nucleus inside (d_i) and outside (d_e). Spikes at short distances are hydrogen bonds.",
+                                "fingerprint.png"), "Fingerprint")
         if values:
             self.histograms = HistogramView(values)
             self.addTab(self.histograms, "Distributions")
-
-    def _save(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Save fingerprint plot", "fingerprint.png", "PNG (*.png)")
-        if path:
-            self.plot.save_image(path)
 
 
 def _size(n):
@@ -868,14 +1180,432 @@ class LogSummary(QFrame):
         lay.addWidget(link, 0, Qt.AlignTop)
 
 
+def _unit_box(units, default, changed, tip="Unit of the energies shown."):
+    box = QComboBox()
+    box.addItems(units)
+    box.setCurrentText(default)
+    box.setToolTip(tip)
+    box.currentTextChanged.connect(changed)
+    return box
+
+
+def _swap(old, new):
+    """new in old's place in its layout."""
+    old.parentWidget().layout().replaceWidget(old, new)
+    old.deleteLater()
+    return new
+
+
+def _row(*items):
+    """A horizontal layout of labels (str) and widgets, left-aligned."""
+    lay = QHBoxLayout()
+    for x in items:
+        lay.addWidget(QLabel(x) if isinstance(x, str) else x)
+    lay.addStretch(1)
+    return lay
+
+
+_RGBI_COLS = [
+    ("covalent", "Covalent index", ".3f", "", "Electron pairs the two atoms share: about 1 for a single covalent bond."),
+    ("ionic", "Ionic index", ".3f", "",
+     "Charge passed from one atom to the other inside the bond; near 0 for a bond between like atoms."),
+    ("total", "Total index", ".3f", "", "Bond index from both parts, √(covalent² + ionic²): about 1 for a single bond, "
+     "2 for a double bond."),
+    ("pyth", "Covalency", ".1f", "%", "Covalent share of the bond, covalent² / total²: 100 % purely covalent, 0 % ionic."),
+    ("arak", "Covalency (angle)", ".1f", "%", "The covalent share measured as the angle between the two parts; "
+     "a second scale for the same thing."),
+    ("s_ab", "Shared electrons", ".3f", "e", "Electrons the two hold in common: n(A) + n(B) − n(A and B together).")]
+
+
+class BondIndicesView(QWidget):
+    """Roby-Gould bond indices of atom pairs and, when groups were given, of group pairs; strongest first."""
+    atomsSelected = Signal(list)
+
+    def __init__(self, d, parent=None):
+        super().__init__(parent)
+        pairs = [{**r, "bond": "-".join(f"{e}{i + 1}" for i, e in zip((r["a"], r["b"]), r["elements"].split("-"))),
+                  "_atoms": [r["a"], r["b"]]} for r in d["pairs"]]
+        g = d["groups"]
+        name = lambda k: f"{k} ({g[k]['formula']})" if g.get(k, {}).get("formula") else k
+        groups = [{**r, "bond": f"{name(r['a'])} – {name(r['b'])}",
+                   "_atoms": sorted(g.get(r["a"], {}).get("atoms", []) + g.get(r["b"], {}).get("atoms", []))}
+                  for r in d["group_pairs"]]
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        share = (f" The atomic orbitals used describe {d['accounted']:.2f} % of the {d['electrons']:g} electrons."
+                 if d["accounted"] is not None and d["electrons"] is not None else "")
+        lay.addWidget(_note("Roby-Gould bond indices: how many electron pairs two atoms share (covalent) and how much "
+                            "charge one passes to the other (ionic). Strongest bonds first; selecting a row highlights "
+                            "the atoms." + share))
+        self.pairs = self.groups = None
+        for rows, what, tip in ((pairs, "Bond", "The two atoms, numbered as in the 3D view."),
+                                (groups, "Groups", "The two groups of atoms, with their formulas.")):
+            if not rows:
+                continue
+            t = DataTable(rows, [("bond", what, "", "", tip), *_RGBI_COLS], sort=(3, Qt.DescendingOrder),
+                          filter_box=what == "Bond")
+            t.set_bars("total", signed=False)
+            t.rowsSelected.connect(lambda rs: self.atomsSelected.emit(sorted({a for r in rs for a in r["_atoms"]})))
+            if pairs and groups:
+                lay.addWidget(QLabel("Between atoms" if what == "Bond" else "Between groups"))
+            lay.addWidget(t, 3 if what == "Bond" else 1)
+            setattr(self, "pairs" if what == "Bond" else "groups", t)
+
+
+_EQC_ENERGIES = [
+    ("dE", "ΔE, the bond energy", "Energy of the molecule minus that of the fragments; negative: the bond holds."),
+    ("dnX", "Δ(nX̄), covalent part", "Change in the electrons' binding energy (electronegativity × number)."),
+    ("dV", "Δ(Vnn − Eee), ionic part", "Change in nuclear repulsion minus electron repulsion: the electrostatic part."),
+    ("dE_n", "Δ(E/n)", "The bond energy per electron."),
+    ("dX", "Δ(X̄)", "Change in the electrons' average binding energy."),
+    ("dVnn_n", "Δ(Vnn/n)", "Change in nuclear repulsion per electron."),
+    ("dEee_n", "Δ(Eee/n)", "Change in electron repulsion per electron."),
+    ("dV_n", "Δ(Vnn − Eee)/n", "The ionic part per electron.")]
+_EQC_RATIOS = [
+    ("covalency", "Covalency", "%", "Share of the bond energy that comes from the covalent part."),
+    ("ionicity", "Ionicity", "%", "Share from the ionic part; covalency + ionicity = 100 %."),
+    ("Q", "Q", "", "2 Δ(nX̄) / ΔE − 1: +1 when the bond energy is all covalent, −1 when it is all ionic."),
+    ("dEeeE", "Δ|Eee/E|", "%", "Change in the share of electron repulsion in the total energy.")]
+
+
+class EqcView(QWidget):
+    """EQC split of a bond energy (Rahm & Hoffmann): stacked bar of the two parts, the terms, and the energies of
+    molecule and fragments; the log's eV switchable."""
+    def __init__(self, d, parent=None):
+        super().__init__(parent)
+        self.d = d
+        self.unit = _unit_box(list(HARTREE), "kJ/mol", self._fill)
+        self.plot = Plot()
+        self.plot.setMinimumHeight(170)
+        self.plot.yticks, self.plot.ylim = [(1, "Bond energy"), (0, "Its two parts")], (-0.6, 1.6)
+        t = d["terms"]
+        self.summary = QLabel(f"<b>Covalency {t.get('covalency', math.nan):.1f} %</b>, ionicity "
+                              f"{t.get('ionicity', math.nan):.1f} %: how much of the bond energy comes from sharing "
+                              "electrons and how much from electrostatics.", wordWrap=True)
+        self.summary.setToolTip("Rahm & Hoffmann's energy decomposition: E = nX̄ + (Vnn − Eee) for the molecule and "
+                                "for its fragments; the bond energy splits the same way.")
+        self.terms = QWidget()
+        self.fragments = QWidget()
+        split = QTabWidget()
+        split.addTab(_column(self.terms, margins=0), "Energy terms")
+        split.addTab(_column(self.fragments, margins=0), "Molecule and fragments")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.addWidget(_note(d["title"]))
+        lay.addLayout(_row("Unit", self.unit))
+        lay.addWidget(_plot_panel(self.plot, self.summary, "eqc.png"), 0)
+        lay.addWidget(split, 1)
+        self._fill(self.unit.currentText())
+
+    def _fill(self, unit):
+        f, fmt, t = HARTREE[unit] / HARTREE["eV"], ENERGY_FMT[unit], self.d["terms"]
+        p = self.plot
+        p.clear()
+        p.xlabel = f"Energy / {unit}"
+        de, parts = t["dE"] * f, [(t["dnX"] * f, "Covalent part Δ(nX̄)", 0), (t["dV"] * f, "Ionic part Δ(Vnn − Eee)", 1)]
+        p.rect(0, de, 0.7, 1.3, "", "text_muted", f"ΔE = {de:{fmt}} {unit}")
+        ends = {True: 0.0, False: 0.0}  # positive parts stack to the right of 0, negative ones to the left
+        for v, name, colour in parts:
+            start = ends[v >= 0]
+            ends[v >= 0] = start + v
+            p.rect(start, start + v, -0.3, 0.3, name, colour, f"{name} = {v:{fmt}} {unit}")
+        p.rule(x=0)
+        rows = [{"term": n, "value": t[k] * f, "unit": unit, "meaning": m} for k, n, m in _EQC_ENERGIES if k in t]
+        rows += [{"term": n, "value": t[k], "unit": u, "meaning": m} for k, n, u, m in _EQC_RATIOS if k in t]
+        self.terms = _swap(self.terms, DataTable(rows, [
+            ("term", "Term", "", ""), ("value", "Value", fmt, ""), ("unit", "Unit", "", ""),
+            ("meaning", "Meaning", "", "")], filter_box=False))
+        e = ("E", "Energy", "Total energy."), ("nX", "nX̄", "Number of electrons times their average binding energy."), \
+            ("Vnn", "Vnn", "Repulsion between the nuclei."), ("Eee", "Eee", "Vnn − (E − nX̄), the electron repulsion term.")
+        rows = [{**w, **{k: w[k] * f for k, *_ in e}} for w in self.d["wavefunctions"]]
+        self.fragments = _swap(self.fragments, DataTable(rows, [
+            ("name", "Wavefunction", "", "", "The whole molecule (parent) and the fragments it was cut into."),
+            ("n", "Electrons", "d", ""), *((k, h, fmt, unit, tip) for k, h, tip in e),
+            ("iter", "SCF steps", "d", "", "Iterations to converge this wavefunction."),
+            ("source", "Computed by", "", "")], filter_box=False))
+
+
+_PAIR_TERMS = {"nucleus-nucleus": "Nuclei of A with nuclei of B", "nuclei A - rho B": "Nuclei of A with electrons of B",
+               "nuclei B - rho A": "Nuclei of B with electrons of A", "rho A - rho B": "Electrons of A with electrons of B",
+               "electrostatic": "Electrostatic (sum of the four above)", "pol. A in field B": "Polarisation of A by B",
+               "pol. B in field A": "Polarisation of B by A", "dispersion D4": "Dispersion (D4)",
+               "rep. kin. TF": "Repulsion, kinetic part", "rep. exch. Dirac": "Exchange, attractive part",
+               "repulsion GK": "Repulsion (kinetic + exchange)", "total": "Total interaction energy",
+               "vW/9 not in total": "von Weizsäcker term (not in the total)"}
+_CRYSTAL_TERMS = [("E_elst", "Electrostatic", "Attraction and repulsion of the two molecules' charges."),
+                  ("E_pol", "Polarisation", "Each molecule's electrons shifting in the other's field."),
+                  ("E_disp", "Dispersion", "The weak attraction between all atoms (D4)."),
+                  ("E_rep", "Repulsion", "Kinetic repulsion of the overlapping densities."),
+                  ("E_xc", "Exchange", "Exchange of the overlapping densities; attractive."),
+                  ("E_total", "Total", "Sum of the terms: negative means the pair holds together.")]
+
+
+class InteractionView(QWidget):
+    """Pair energies of a crystal (interaction_energies.txt), strongest first, and the lattice energy; selecting a pair
+    centres the view between the two molecules."""
+    pointSelected = Signal(object)
+
+    def __init__(self, d, parent=None):
+        super().__init__(parent)
+        self.d = d
+        self.unit = _unit_box(["kJ/mol", "kcal/mol", "Hartree", "eV"], "kJ/mol", self._fill)
+        self.lattice = QLabel(wordWrap=True)
+        self.lattice.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.lattice.setToolTip("Sum of all pair energies around one molecule, halved because each pair is shared by two "
+                                "molecules; the energy to take the crystal apart into molecules, per molecule.")
+        self.table = QWidget()
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.addWidget(_note("Interaction energy of the reference molecule with each neighbour that touches it, strongest "
+                            "first. Selecting a pair centres the 3D view between the two molecules."))
+        lay.addLayout(_row("Unit", self.unit))
+        lay.addWidget(self.lattice)
+        lay.addWidget(self.table, 1)
+        self._fill("kJ/mol")
+
+    def _fill(self, unit):
+        f, fmt = HARTREE[unit] / HARTREE["kJ/mol"], ENERGY_FMT[unit]
+        names = [c for c in _CRYSTAL_TERMS if c[0] in self.d["energies"]]
+        rows = [{**r, "rank": i + 1, "shift": " ".join(map(str, r["n"])), **{k: r[k] * f for k, *_ in names},
+                 "_mid": [(a + b) / 2 * ANGSTROM for a, b in zip(r["a"], r["b"])]} for i, r in enumerate(self.d["pairs"])]
+        t = DataTable(rows, [
+            ("rank", "#", "d", "", "Order in the file (by distance)."),
+            ("symop", "Partner", "", "", "Symmetry operation that makes the neighbour from the reference molecule."),
+            ("shift", "Cell shift", "", "", "Whole cells the neighbour is moved by along a, b and c."),
+            ("R", "Distance", ".3f", "Å", "Distance between the centres of the two molecules."),
+            *((k, h, fmt, unit, tip) for k, h, tip in names)], sort=(3 + len(names), Qt.AscendingOrder))
+        t.set_bars("E_total", signed=True)
+        t.rowsSelected.connect(lambda rs: rs and self.pointSelected.emit(rs[-1]["_mid"]))
+        self.table = _swap(self.table, t)
+        lat = self.d["lattice"]
+        if lat:
+            parts = ", ".join(f"{h.lower()} {lat[k] * f:{fmt}}" for k, h, _ in names[:-1] if k in lat)
+            self.lattice.setText(f"<b>Lattice energy {lat['E_total'] * f:{fmt}} {unit}</b> per molecule, from "
+                                 f"{lat['pairs']} pairs within {lat['R']:g} Å ({parts}).")
+        else:
+            self.lattice.setText("No lattice energy: add a “lattice” line with a radius to the job file to get one.")
+
+
+class PairEnergyView(QWidget):
+    """-interaction_energy A B: the energy terms (log only) and their split by atom pair."""
+    def __init__(self, d, parent=None):
+        super().__init__(parent)
+        self.d = d
+        self.unit = _unit_box(["kJ/mol", "kcal/mol", "Hartree", "eV"], "kJ/mol", self._fill)
+        self.terms, self.atoms = QWidget(), QWidget()
+        tabs = QTabWidget()
+        tabs.addTab(_column(self.terms, margins=0), "Energy terms")
+        tabs.addTab(_column(self.atoms, margins=0), "By atom pair")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.addWidget(_note("Interaction energy of molecule A with molecule B, from their fitted densities. Negative: "
+                            "they attract. The atom-pair table splits the electrostatic energy between A's atoms (rows) "
+                            "and B's atoms (columns)."))
+        lay.addLayout(_row("Unit", self.unit))
+        lay.addWidget(tabs, 1)
+        self._fill("kJ/mol")
+
+    def _fill(self, unit):
+        f, fmt = HARTREE[unit], ENERGY_FMT[unit]
+        rows = [{"term": _PAIR_TERMS.get(n, n), "log": n, "value": v * f, "_total": n == "total"}
+                for n, v in self.d["terms"]]
+        self.terms = _swap(self.terms, DataTable(rows, [("term", "Term", "", ""), ("value", "Energy", fmt, unit),
+                                                       ("log", "As in the log", "", "")], filter_box=False))
+        m = self.d["atom_pairs"]
+        if not m:
+            self.atoms = _swap(self.atoms, _note("The log has no split by atom pair."))
+            return
+        f /= HARTREE["kcal/mol"]
+        b = [f"{e}{j + 1}" for j, e in enumerate(m["b"])]
+        rows = [{"atom": f"{e}{i + 1}", **{f"b{j}": v * f for j, v in enumerate(vals)}, "sum": sum(vals) * f}
+                for i, (e, vals) in enumerate(zip(m["a"], m["values"]))]
+        self.atoms = _swap(self.atoms, DataTable(rows, [("atom", "Atom of A", "", ""),
+                                                        *((f"b{j}", f"B {x}", fmt, "") for j, x in enumerate(b)),
+                                                        ("sum", "Sum", fmt, unit)], filter_box=False))
+
+
+def principal(t):
+    """Eigenvalues (largest first), unit axes as columns, isotropic mean and anisotropy of a symmetric 3x3 tensor."""
+    w, v = np.linalg.eigh(t)
+    w, v = w[::-1], v[:, ::-1]
+    return w, v, float(w.mean()), float(np.sqrt(((w[0] - w[1]) ** 2 + (w[1] - w[2]) ** 2 + (w[2] - w[0]) ** 2) / 2))
+
+
+_PARTS = {"a": "Total α", "p": "Own dipole α_p", "c": "Charge flow α_c"}
+
+
+class PolarizabilityView(QWidget):
+    """Atomic polarisability tensors per partition: a table of atoms (molecule last) and a card of the chosen one."""
+    atomsSelected = Signal(list)
+
+    def __init__(self, rows, parent=None):
+        super().__init__(parent)
+        self.rows = rows
+        self.scheme = QComboBox()
+        for key in dict.fromkeys((r["scheme"], r["boundary"]) for r in rows):
+            self.scheme.addItem(f"{key[0]}, {key[1]} boundary", key)
+        self.scheme.setToolTip("How the molecule is split into atoms. Frozen: the atoms' borders of the field-free "
+                               "molecule; moving: redrawn in every field. The molecule's total is the same for all.")
+        self.part = QComboBox()
+        for k, v in _PARTS.items():
+            self.part.addItem(v, k)
+        self.part.setToolTip("α = α_p + α_c. α_p: the atom's own electrons shifting in the field; α_c: charge flowing "
+                             "through the bonds to the neighbours.")
+        self.unit = _unit_box(["a.u. (bohr³)", "Å³"], "a.u. (bohr³)", lambda _: self._fill(),
+                              "Polarisability is a volume: 1 a.u. = 1 bohr³ = 0.148 Å³.")
+        for box in (self.scheme, self.part):
+            box.currentIndexChanged.connect(lambda _: self._fill())
+        self.table, self.card = QWidget(), QLabel(wordWrap=True, objectName="card")
+        self.card.setTextFormat(Qt.RichText)
+        self.card.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.card.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        self.card.setMinimumWidth(260)
+        split = QSplitter()
+        split.addWidget(_column(self.table, margins=0))
+        split.addWidget(self.card)
+        split.setStretchFactor(0, 3)
+        split.setStretchFactor(1, 2)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.addWidget(_note("How easily each atom's electrons are pushed by an electric field (a volume: bigger means "
+                            "softer). Select an atom for its tensor; with nothing selected the card shows the molecule."))
+        lay.addLayout(_row("Atoms by", self.scheme, "Part", self.part, "Unit", self.unit))
+        lay.addWidget(split, 1)
+        self._fill()
+
+    def _fill(self):
+        key, part, unit = self.scheme.currentData(), self.part.currentData(), self.unit.currentText()
+        f = 1 / BOHR3 if unit == "Å³" else 1.0
+        atoms = [r for r in self.rows if (r["scheme"], r["boundary"]) == key]
+        rows = []
+        for r in atoms + [{"label": "Molecule (sum)", "atom": None, "Q": sum(r["Q"] for r in atoms), "_total": True,
+                           part: list(np.sum([r[part] for r in atoms], axis=0))}]:
+            t = tensor(r[part]) * f
+            w, v, iso, aniso = principal(t)
+            rows.append({**r, "iso": iso, "aniso": aniso, "_t": t})
+        u = "bohr³" if unit != "Å³" else unit
+        t = DataTable(rows, [
+            ("label", "Atom", "", "", "Element and number, as labelled in the 3D view."),
+            ("Q", "Charge", ".4f", "e", "The atom's charge in this partition."),
+            ("iso", "Isotropic", ".3f", u, "Average over all field directions: (αxx + αyy + αzz) / 3."),
+            ("aniso", "Anisotropy", ".3f", u, "How much the response depends on the direction; 0 for a sphere.")],
+            filter_box=False)
+        t.set_bars("iso", signed=False)
+        t.rowsSelected.connect(self._show)
+        self.table, self.molecule = _swap(self.table, t), rows[-1]
+        self._show([])
+
+    def _show(self, rows):
+        if rows:
+            self.atomsSelected.emit([r["atom"] - 1 for r in rows])
+        r = rows[-1] if rows else self.molecule
+        w, v, iso, aniso = principal(r["_t"])
+        u = "Å³" if self.unit.currentText() == "Å³" else "bohr³"
+        n = lambda x, d=3, sign="": f"{round(x, d) + 0:{sign}.{d}f}".replace("-", "−")  # + 0: no "-0.000"
+        cell = lambda x: f"<td align=right>&nbsp;&nbsp;{n(x)}</td>"
+        grid = "".join(f"<tr><th align=left>{a}</th>{''.join(cell(x) for x in row)}</tr>" for a, row in zip("xyz", r["_t"]))
+        axes = "".join(f"<tr><td align=right>{n(x)}</td><td>&nbsp;along ({', '.join(n(c, 2, '+') for c in a)})</td></tr>"
+                       for x, a in zip(w, v.T))
+        self.card.setText(
+            f"<b>{r['label']}</b>, {self.part.currentText()} / {u}"
+            f"<table cellspacing=0><tr><th></th>{''.join(f'<th align=right>{a}</th>' for a in 'xyz')}</tr>{grid}</table>"
+            f"<p>Isotropic <b>{iso:.3f}</b> {u}, anisotropy {aniso:.3f} {u}</p>"
+            f"<p>Principal values and axes:</p><table cellspacing=0>{axes}</table>")
+
+
+class BondProfileView(QWidget):
+    """Laplacian of the density along each bond (or bond path): a list of bonds and the profile of the chosen one."""
+    def __init__(self, profiles, labels=None, current=0, parent=None):
+        super().__init__(parent)
+        self.profiles, lab = profiles, lambda i: (labels or {}).get(i, f"#{i + 1}")
+        self.list = QListWidget()
+        for d in profiles:
+            i, j = d["atoms"]
+            self.list.addItem(f"{lab(i)}–{lab(j)}   {d['s'][-1] / ANGSTROM:.3f} Å")
+        self.list.setMaximumWidth(180)
+        self.list.setToolTip("Bonds; the length is along the line (or path) between the two nuclei.")
+        self.plot = Plot(ylabel="Laplacian ∇²ρ / e bohr⁻⁵")
+        self.lab = lab
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.addWidget(self.list)
+        lay.addWidget(_plot_panel(self.plot, "Negative: electrons are concentrated there (shared, covalent); "
+                                  "positive: depleted (ionic or closed-shell contacts). Near the nuclei the curve "
+                                  "runs off the plot.", "laplacian.png"), 1)
+        self.list.currentRowChanged.connect(self.select)
+        self.list.setCurrentRow(current)
+
+    def select(self, k):
+        d, p = self.profiles[k], self.plot
+        i, j = map(self.lab, d["atoms"])
+        s, lap = d["s"] / ANGSTROM, d["laplacian"]
+        n = len(s)
+        inner = slice(n // 5, n - n // 5)  # the valence region: the nuclear cusps would squash the rest to a line
+        lo, hi = min(lap[inner].min(), 0), max(lap[inner].max(), 0)
+        p.clear()
+        p.ylim = (lo - 0.1 * (hi - lo), hi + 0.1 * (hi - lo))
+        p.xlabel = f"Distance from {i} {'along the bond path ' if d['rho'] is not None else ''}/ Å"
+        p.line(s, lap, tips=[f"{x:.3f} Å from {i}\n∇²ρ {y:.4g} e bohr⁻⁵" for x, y in zip(s, lap)])
+        p.rule(y=0)
+        p.rule(x=s[0], text=i)
+        p.rule(x=s[-1], text=j)
+        m = n // 10 + int(np.argmin(lap[n // 10:n - n // 10]))  # lowest point between the atoms, away from the cusps
+        p.mark(s[m], lap[m], f"lowest {lap[m]:.3g} at {s[m]:.2f} Å")
+        if d["bcp"] is not None and d["bcp"] < n:
+            p.mark(s[d["bcp"]], lap[d["bcp"]], f"bond critical point {lap[d['bcp']]:.3g}")
+
+
+class FractalView(QWidget):
+    """Fractal dimension of a residual density map against the residual value (Meindl & Henn's plot)."""
+    def __init__(self, d, parent=None):
+        super().__init__(parent)
+        ok = d["df"] > 0  # levels the map never crosses have no dimension (written as 0)
+        x, y = d["rho"][ok], d["df"][ok]
+        self.plot = p = Plot("Residual density ρ0 / e Å⁻³", "Fractal dimension df")
+        p.ylim = (0, 3.0)
+        p.line(x, y, dots=True, tips=[f"ρ0 {a:.3f} e Å⁻³\ndf {b:.3f}" for a, b in zip(x, y)])
+        p.rule(x=0)
+        top = int(np.argmax(y)) if len(y) else None
+        if top is not None:
+            p.mark(x[top], y[top], f"top {y[top]:.2f}")
+        self.summary = QLabel(
+            f"Map from {d['rho_min']:.3f} to {d['rho_max']:.3f} e Å⁻³; e_gross {d['e_gross']:.2f} e, "
+            f"e_net {d['e_net']:.3f} e." + (f" Highest df {y[top]:.2f} at {x[top]:.2f} e Å⁻³." if top is not None else ""),
+            wordWrap=True)
+        self.summary.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.summary.setToolTip("e_gross: half the sum of |ρ0| over the map, the residual electrons in all; e_net: the "
+                                "plain sum, near 0 when positive and negative residuals balance. Units assume a "
+                                "residual map in e Å⁻³.")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.addWidget(_note("How rugged the residual map is at each level. Pure noise gives one symmetric parabola "
+                            "with its top close to 3 at zero; shoulders, a tilt or a low top point to errors in the "
+                            "model or the data."))
+        lay.addWidget(_plot_panel(p, self.summary, "fractal.png"), 1)
+
+
+def bond_profiles(path):
+    """The view of one bond profile file with its siblings of the same run, atoms labelled from the run's log."""
+    path = Path(path)
+    stem = re.sub(r"_(bondwise_laplacian|bond_path)_\d+_\d+$", r"_\1_", path.stem)
+    files = sorted(path.parent.glob(stem + "*_*.dat"), key=lambda p: [int(n) for n in re.findall(r"\d+", p.stem[len(stem):])])
+    files = [f for f in files if re.fullmatch(re.escape(stem) + r"\d+_\d+", f.stem)] or [path]
+    log = path.parent / "NoSpherA2.log"
+    z = bond_elements(read_log(log)) if log.is_file() else {}
+    symbols = {v[0]: k for k, v in ELEMENTS.items()}
+    labels = {i: f"{symbols.get(n, '')}{i + 1}" for i, n in z.items()}
+    return BondProfileView([read_bond_profile(f) for f in files], labels, files.index(path) if path in files else 0)
+
+
 class ResultTabs(QTabWidget):
     """Tabs of views that passes their selection signals on."""
     atomsSelected = Signal(list)
     pointSelected = Signal(object)
     colourAtomsRequested = Signal(object, str)
+    vectorsRequested = Signal(object, object, str)
 
     def add(self, view, title):
-        for name in ("atomsSelected", "pointSelected", "colourAtomsRequested"):
+        for name in ("atomsSelected", "pointSelected", "colourAtomsRequested", "vectorsRequested"):
             if hasattr(view, name):
                 getattr(view, name).connect(getattr(self, name))
         self.addTab(view, title)
@@ -903,12 +1633,33 @@ def view_for(output: dict) -> QWidget | None:
         return FingerprintView(*read_fingerprint(path), read_face_values(path))
     if kind == "tsc":
         return TscView(path)
+    if kind == "charges":
+        return xyzq_view(read_xyzq(path)) if path.suffix.lower() == ".xyzq" else partition_view(read_partition_log(read_log(path)))
+    if kind == "bond_indices":
+        return BondIndicesView(parse_rgbi(read_log(path)))
+    if kind == "eqc":
+        return EqcView(parse_eqc(read_log(path)))
+    if kind == "interaction":
+        return InteractionView(read_interaction_energies(path))
+    if kind == "polarizability":
+        return PolarizabilityView(read_polarizabilities(path))
+    if kind == "bond_profile":
+        return bond_profiles(path)
+    if kind == "fractal":
+        return FractalView(read_fractal(path))
     if kind == "log":
         log = read_log(path)
         cps, basins = parse_critical_points(log), parse_basins(log)
-        if not cps and not basins["qtaim"] and not basins["eli"]:
+        npa, dipoles, pair = parse_npa(log), parse_dipoles(log), parse_pair_energy(log)
+        if not (cps or basins["qtaim"] or basins["eli"] or npa or dipoles or pair):
             return None
         w, labels = ResultTabs(), log_labels(log, basins)
+        if npa:
+            w.add(ChargesView(npa), "Natural charges")
+        if dipoles:
+            w.add(dipoles_view(dipoles), "Atomic dipoles")
+        if pair:
+            w.add(PairEnergyView(pair), "Interaction energy")
         if cps:
             w.add(CriticalPointsView(cps, labels), "Critical points")
         if basins["qtaim"] or basins["eli"]:

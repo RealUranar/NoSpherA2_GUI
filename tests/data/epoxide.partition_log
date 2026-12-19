@@ -1,0 +1,46 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+
+================================================================================
+  Atomic charges: Becke, Hirshfeld, TFVC, MBIS and EMBIS partitions
+================================================================================
+  Wavefunction : epoxide.gbw
+  Full run log : NoSpherA2.log (this file repeats the result sections of it)
+
+  References for this analysis:
+    [Becke grid] Becke, J. Chem. Phys. 88 (1988) 2547, DOI 10.1063/1.454033
+    [Hirshfeld] Hirshfeld, Theor. Chim. Acta 44 (1977) 129, DOI 10.1007/BF00549096
+    [TFVC] Salvador & Ramos-Cordoba, J. Chem. Phys. 139 (2013) 071103, DOI 10.1063/1.4818751
+    [MBIS] Verstraelen et al., J. Chem. Theory Comput. 12 (2016) 3894, DOI 10.1021/acs.jctc.6b00456
+    [MBIS] Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 14 (2026), DOI 10.1107/S2052252526010808
+    [EMBIS] Nielsen & Jensen, J. Chem. Theory Comput. 21 (2025) 8753, DOI 10.1021/acs.jctc.5c00788
+
+--------------------------------------------------------------------------------
+  Charges by partitioning scheme
+--------------------------------------------------------------------------------
+Table of Charges in electrons
+      Atom     Becke Hirshfeld      TFVC      MBIS     EMBIS
+        O0    -0.058    -0.199    -1.020    -0.365    -0.414
+        C1    -0.062     0.006     0.718     0.005     0.017
+        H2     0.051     0.051    -0.093     0.088     0.097
+        H3     0.047     0.049    -0.099     0.088     0.093
+        C4    -0.045     0.004     0.758     0.027     0.035
+        H5     0.033     0.046    -0.131     0.081     0.091
+        H6     0.034     0.044    -0.130     0.077     0.082
+Total number of electrons:
+ Becke:      24.000371
+ Hirshfeld:  23.998665
+ TVFC:       23.997510
+ MBIS:       23.998902
+ EMBIS:      23.998915
+
+================================================================================
+  End of partition results
+================================================================================

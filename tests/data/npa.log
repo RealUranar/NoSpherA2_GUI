@@ -1,0 +1,104 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+Reading:                                "epoxide.gbw" done!
+Number of atoms in Wavefunction file: 7 Number of MOs: 62
+[NAO/NPA] Reed, Weinstock & Weinhold, J. Chem. Phys. 83 (1985) 735, DOI 10.1063/1.449486
+
+Natural atomic orbital occupancies (total density):
+    nao  atom  function  class    shell   occupancy
+      1  O1    s         core     1s        1.99997
+      2  O1    s         valence  2s        1.73954
+      3  O1    s         Rydberg  3s        0.00075
+      4  O1    py        valence  2p        1.72786
+      5  O1    pz        valence  2p        1.64383
+      6  O1    px        valence  2p        1.43865
+      7  O1    py        Rydberg  3p        0.00144
+      8  O1    pz        Rydberg  3p        0.00136
+      9  O1    px        Rydberg  3p        0.00116
+     10  O1    dxy       Rydberg  3d        0.00093
+     11  O1    dyz       Rydberg  3d        0.00151
+     12  O1    dz2       Rydberg  3d        0.00151
+     13  O1    dxz       Rydberg  3d        0.00139
+     14  O1    dx2y2     Rydberg  3d        0.00108
+
+     15  C2    s         core     1s        1.99995
+     16  C2    s         valence  2s        1.00311
+     17  C2    s         Rydberg  3s        0.00275
+     18  C2    py        valence  2p        1.02857
+     19  C2    pz        valence  2p        0.92523
+     20  C2    px        valence  2p        1.06397
+     21  C2    py        Rydberg  3p        0.00272
+     22  C2    pz        Rydberg  3p        0.00270
+     23  C2    px        Rydberg  3p        0.00093
+     24  C2    dxy       Rydberg  3d        0.00088
+     25  C2    dyz       Rydberg  3d        0.00204
+     26  C2    dz2       Rydberg  3d        0.00199
+     27  C2    dxz       Rydberg  3d        0.00115
+     28  C2    dx2y2     Rydberg  3d        0.00132
+
+     29  H3    s         valence  1s        0.83520
+     30  H3    s         Rydberg  2s        0.00206
+     31  H3    py        Rydberg  2p        0.00032
+     32  H3    pz        Rydberg  2p        0.00088
+     33  H3    px        Rydberg  2p        0.00041
+
+     34  H4    s         valence  1s        0.83956
+     35  H4    s         Rydberg  2s        0.00215
+     36  H4    py        Rydberg  2p        0.00132
+     37  H4    pz        Rydberg  2p        0.00021
+     38  H4    px        Rydberg  2p        0.00027
+
+     39  C5    s         core     1s        1.99995
+     40  C5    s         valence  2s        0.98128
+     41  C5    s         Rydberg  3s        0.00256
+     42  C5    py        valence  2p        1.11396
+     43  C5    pz        valence  2p        1.03817
+     44  C5    px        valence  2p        0.86009
+     45  C5    py        Rydberg  3p        0.00124
+     46  C5    pz        Rydberg  3p        0.00098
+     47  C5    px        Rydberg  3p        0.00362
+     48  C5    dxy       Rydberg  3d        0.00183
+     49  C5    dyz       Rydberg  3d        0.00090
+     50  C5    dz2       Rydberg  3d        0.00100
+     51  C5    dxz       Rydberg  3d        0.00188
+     52  C5    dx2y2     Rydberg  3d        0.00167
+
+     53  H6    s         valence  1s        0.85173
+     54  H6    s         Rydberg  2s        0.00181
+     55  H6    py        Rydberg  2p        0.00048
+     56  H6    pz        Rydberg  2p        0.00069
+     57  H6    px        Rydberg  2p        0.00050
+
+     58  H7    s         valence  1s        0.85137
+     59  H7    s         Rydberg  2s        0.00197
+     60  H7    py        Rydberg  2p        0.00097
+     61  H7    pz        Rydberg  2p        0.00051
+     62  H7    px        Rydberg  2p        0.00021
+
+Natural population analysis (total density):
+  atom       charge      core   valence   Rydberg     total
+  O1       -0.56097   1.99997   6.54988   0.01113   8.56097
+  C2       -0.03729   1.99995   4.02087   0.01647   6.03729
+  H3        0.16112   0.00000   0.83520   0.00368   0.83888
+  H4        0.15649   0.00000   0.83956   0.00395   0.84351
+  C5       -0.00912   1.99995   3.99350   0.01567   6.00912
+  H6        0.14479   0.00000   0.85173   0.00348   0.85521
+  H7        0.14499   0.00000   0.85137   0.00365   0.85501
+  total     0.00000   5.99986  17.94211   0.05803  24.00000
+
+Natural electron configurations (total density, shells above 0.005 e):
+  O1     [core] 2s 1.74  2p 4.81  3d 0.01
+  C2     [core] 2s 1.00  2p 3.02  3p 0.01  3d 0.01
+  H3     1s 0.84
+  H4     1s 0.84
+  C5     [core] 2s 0.98  2p 3.01  3p 0.01  3d 0.01
+  H6     1s 0.85
+  H7     1s 0.85
+

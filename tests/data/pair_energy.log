@@ -1,0 +1,50 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+
+Electrostatic interaction energy of the fitted densities
+  nucleus-nucleus       66.936017 Eh  42002.9847 kcal/mol
+  nuclei A - rho B     -67.073934 Eh -42089.5291 kcal/mol
+  nuclei B - rho A     -66.773911 Eh -41901.2617 kcal/mol
+  rho A - rho B         66.911221 Eh  41987.4252 kcal/mol
+  electrostatic         -0.000607 Eh     -0.3808 kcal/mol
+
+Beyond electrostatics: Thakkar polarizabilities in the partner's field, D4 with PBE damping, density overlap S = Int rhoA rhoB
+[D4] Caldeweyher et al., J. Chem. Phys. 150 (2019) 154122, DOI 10.1063/1.5090222
+[Gordon-Kim] Gordon & Kim, J. Chem. Phys. 56 (1972) 3122, DOI 10.1063/1.1677649
+  S                  1.715394e-04 e^2/bohr^3  (repulsion Gordon-Kim on a Becke grid holding 24.0003 / 24.0004 e)
+  pol. A in field B     -0.000211 Eh     -0.1326 kcal/mol
+  pol. B in field A     -0.000065 Eh     -0.0408 kcal/mol
+  dispersion D4         -0.001391 Eh     -0.8727 kcal/mol
+  rep. kin. TF           0.002716 Eh      1.7045 kcal/mol
+  rep. exch. Dirac      -0.002235 Eh     -1.4026 kcal/mol
+  repulsion GK           0.000481 Eh      0.3019 kcal/mol
+  total                 -0.001793 Eh     -1.1251 kcal/mol
+  vW/9 not in total      0.000000 Eh      0.0000 kcal/mol
+
+By atom pair, kcal/mol, rows A columns B
+              O        C        H        H        C        H        H      sum
+     O   54.082   28.144  -27.367  -27.300   17.477  -22.202  -19.546    3.289
+     C   28.966   19.072  -17.331  -17.230   10.511  -12.549  -11.059    0.380
+     H  -23.529  -14.696   13.809   13.062   -8.632   10.219    9.237   -0.529
+     H  -25.925  -16.314   14.466   15.380   -9.332   11.383    9.733   -0.609
+     C   48.485   24.271  -25.593  -24.325   12.584  -17.107  -15.348    2.968
+     H  -48.983  -23.573   23.630   25.245  -12.713   17.715   15.076   -3.603
+     H  -37.288  -19.428   20.948   17.536  -10.713   13.691   12.976   -2.277
+
+By rank, kcal/mol, rows A columns B, n = nuclei
+                n        l=0        l=1        l=2        l=3        l=4        l=5      sum
+     n  42002.985 -42333.556    224.711     15.119      4.267     -0.055     -0.015    -86.544
+   l=0 -41610.910  41936.749   -221.220    -14.762     -4.151      0.067      0.013     85.787
+   l=1   -306.039    307.241     -1.606      0.112     -0.173     -0.005      0.001     -0.469
+   l=2     13.103    -10.670     -1.106     -0.492      0.100     -0.003     -0.000      0.932
+   l=3      2.265     -2.555      0.104      0.090      0.007     -0.003      0.000     -0.093
+   l=4      0.321     -0.332      0.012      0.005     -0.003      0.001     -0.000      0.005
+   l=5     -0.001      0.002     -0.001     -0.001      0.000     -0.000      0.000      0.000
+

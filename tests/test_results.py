@@ -2,8 +2,10 @@ import math, os, shutil, time
 from pathlib import Path
 import pytest
 from test_worker import DLL, REPO, run_worker
-from nosgui.results import (classify_outputs, error_summary, parse_basins, parse_critical_points, parse_progress,
-                            read_face_values, read_fingerprint, read_nbo, tsc_summary)
+from nosgui.results import (bond_elements, classify, classify_outputs, error_summary, parse_basins, parse_critical_points,
+                            parse_dipoles, parse_eqc, parse_npa, parse_pair_energy, parse_progress, parse_rgbi,
+                            read_bond_profile, read_face_values, read_fingerprint, read_fractal, read_interaction_energies,
+                            read_nbo, read_partition_log, read_polarizabilities, read_xyzq, tensor, tsc_summary)
 
 DATA = Path(__file__).parent / "data"
 IDS = ["06a5b42400ef8df80008000000fe37df", "078255b0012fad6d00060000025e3fbc", "0728f5c3021bda5100010000036a7efa",
@@ -176,7 +178,14 @@ def test_classify_outputs(tmp_path):
         "experimental.tsc": ("tsc", "Form factors"), "experimental.tscb": ("tsc", "Form factors (binary)"),
         "epoxide.native.nbo.json": ("nbo", "NBO analysis"), "Hirshfeld_surface.dat": ("fingerprint", "Fingerprint plot"),
         "unit_surrounding_nci.dat": ("table", "NCI surface values"),
-        "epoxide_bond_path_1_2.dat": ("table", "Bond path 1-2"),
+        "epoxide.gbw_bond_path_1_2.dat": ("bond_profile", "Bond path, atoms 2-3"),
+        "epoxide.gbw_bondwise_laplacian_0_4.dat": ("bond_profile", "Laplacian along the bond, atoms 1-5"),
+        "epoxide.xyzq": ("charges", "Atomic charges, dipoles and quadrupoles"),
+        "epoxide.partition_log": ("charges", "Atomic charges of five partitions"),
+        "nh3bh3.rgbi_log": ("bond_indices", "Bond indices (Roby-Gould)"), "ethane.eqc_log": ("eqc", "Bond energy split (EQC)"),
+        "interaction_energies.txt": ("interaction", "Interaction energies of the crystal's pairs"),
+        "polarizabilities.dat": ("polarizability", "Atomic polarisabilities"),
+        "sucrose_diff.cube_fractal_plot": ("fractal", "Fractal dimension plot"),
         "converted.wfx": ("wavefunction", "Wavefunction (wfx)"), "job.log": ("log", "Log"),
         "epoxide.eli_log": ("log", "ELI-D report"), "Hirshfeld_surface_e.mtl": ("other", "Hirshfeld_surface_e.mtl"),
     }
@@ -216,3 +225,157 @@ def test_classify_is_public():
     assert results.classify("x/epoxide_rho.cube") == {"kind": "cube", "path": Path("x/epoxide_rho.cube"),
                                                       "label": results.classify("epoxide_rho.cube")["label"]}
     assert results.classify("a.nbo.json")["kind"] == "nbo" and results.classify("notes.txt") is None
+
+
+def test_npa_from_the_log():
+    # samples: `-wfn epoxide.gbw -npa` (charges example) and `-npa -npa_summary` on tests/ch3_occ/ch3.owf.fchk
+    assert "  O1       -0.56097   1.99997   6.54988   0.01113   8.56097" in text("npa.log")
+    rows = parse_npa(text("npa.log"))
+    assert len(rows) == 7 and rows[0] == {"atom": 1, "element": "O", "charge": -0.56097, "core": 1.99997,
+                                          "valence": 6.54988, "rydberg": 0.01113, "total": 8.56097}
+    assert sum(r["charge"] for r in rows) == pytest.approx(0, abs=1e-4) and "spin_density" not in rows[0]
+    assert "  C1       -0.48709    -1.08348" in text("npa_spin.log")
+    spin = parse_npa(text("npa_spin.log"))
+    assert [r["atom"] for r in spin] == [1, 2, 3, 4] and spin[0]["spin_density"] == -1.08348 and spin[0]["charge"] == -0.48709
+    assert parse_npa(text("topology.log")) == []
+
+
+def test_xyzq_and_partition_charges():
+    assert "O1            0.394963      6.979622      0.803098   -0.364593   -0.027864" in text("epoxide.xyzq")
+    d = read_xyzq(DATA / "epoxide.xyzq")
+    o = d["atoms"][0]
+    assert d["scheme"] == "MBIS" and len(d["atoms"]) == 7 and d["debye"] == 2.125962
+    assert (o["label"], o["atom"], o["xyz"], o["charge"]) == ("O1", 1, [0.394963, 6.979622, 0.803098], -0.364593)
+    assert o["dipole"] == [-0.027864, 0.025912, 0.038531] and o["quadrupole"][-1] == 0.086354
+    assert sum(a["charge"] for a in d["atoms"]) == pytest.approx(0.0011, abs=1e-4)  # as the e2e check found
+    assert "        O0    -0.058    -0.199    -1.020    -0.365    -0.414" in text("epoxide.partition_log")
+    p = read_partition_log(text("epoxide.partition_log"))
+    assert p["schemes"] == ["Becke", "Hirshfeld", "TFVC", "MBIS", "EMBIS"] and len(p["atoms"]) == 7
+    assert p["atoms"][0] == {"label": "O1", "element": "O", "atom": 1, "Becke": -0.058, "Hirshfeld": -0.199,
+                             "TFVC": -1.02, "MBIS": -0.365, "EMBIS": -0.414}  # counted from 1, like the other tables
+    assert p["electrons"]["Becke"] == 24.000371
+    with pytest.raises(ValueError, match="not a complete .xyzq"):
+        read_xyzq(DATA / "npa.log")
+    with pytest.raises(ValueError, match="No table of charges"):
+        read_partition_log(text("npa.log"))
+
+
+def test_rgbi():
+    # `-rgbi -rgbi_groups 0,4,5,7 1,2,3,6 -rgbi_basis nao -rgbi_theta -rgbi_EVs` on nh3bh3.gbw (the rgbi example)
+    assert "   0 -   1    N -  B   9.296   8.244  16.336   1.204   1.016   0.612   1.186  73.412  65.511" in text("nh3bh3.rgbi_log")
+    d = parse_rgbi(text("nh3bh3.rgbi_log"))
+    assert len(d["pairs"]) == 7 and d["pairs"][0] == {"a": 0, "b": 1, "elements": "N-B", "n_a": 9.296, "n_b": 8.244,
+                                                      "n_ab": 16.336, "s_ab": 1.204, "covalent": 1.016, "ionic": 0.612,
+                                                      "total": 1.186, "pyth": 73.412, "arak": 65.511}
+    assert d["pairs"][4]["ionic"] == -0.011  # a negative index read through the theta and eigenvalue reports
+    assert d["groups"] == {"G0": {"atoms": [0, 4, 5, 7], "formula": "NH3"}, "G1": {"atoms": [1, 2, 3, 6], "formula": "BH3"}}
+    g = d["group_pairs"][0]
+    assert (g["a"], g["b"], g["covalent"], g["ionic"], g["total"], g["pyth"]) == ("G0", "G1", 1.140, 1.121, 1.599, 50.804)
+    assert d["electrons"] == 18.0 and d["accounted"] == 99.7649
+    with pytest.raises(ValueError, match="No bond index table"):
+        parse_rgbi(text("npa.log"))
+
+
+def test_eqc():
+    # the eqc example (tests.toml case eqc_ethane): -eqc ethane.gbw -eqc_frag 0,2-4 0 2 1,5-7 0 2
+    log = text("ethane.eqc_log")
+    assert "  Delta E               -3.694453" in log and "  Covalency (%)         59.479440" in log
+    d = parse_eqc(log)
+    assert [w["name"] for w in d["wavefunctions"]] == ["parent", "fragment 1", "fragment 2"]
+    assert d["wavefunctions"][1] == {"name": "fragment 1", "n": 9, "E": -1075.383066, "nX": -732.470244,
+                                     "Vnn": 261.375641, "Eee": 604.288463, "iter": 16,
+                                     "source": "occ HF, seeded from the parent"}
+    t = d["terms"]
+    assert (t["dE"], t["dnX"], t["dV"], t["covalency"], t["ionicity"], t["Q"]) == (
+        -3.694453, -2.19744, -1.497013, 59.47944, 40.52056, 0.189589)
+    assert t["dnX"] + t["dV"] == pytest.approx(t["dE"], abs=1e-6) and len(t) == 12
+    assert d["title"].startswith("EQC analysis, Mode 1: ethane.gbw")
+    good = parse_eqc((REPO / "tests/eqc_water_fg/eqc_water_fg.good").read_text()) if REPO.exists() else None
+    assert good is None or good["terms"]["covalency"] == 6.807593 and good["wavefunctions"][2]["n"] == 1
+    with pytest.raises(ValueError, match="No EQC energy terms"):
+        parse_eqc(text("npa.log"))
+
+
+def test_interaction_energies():
+    # the interaction_energy example (crystal.job, epoxide crystal, lattice 12)
+    raw = text("interaction_energies.txt")
+    assert "0 0 -x,-y+2,-z 0 2 0 3.7108 -0.2461 7.5357 1.6233 0.2461 9.2643 -1.6233 -12.171 -2.406 -7.050 16.934 -12.620 -17.313" in raw
+    d = read_interaction_energies(DATA / "interaction_energies.txt")
+    p = d["pairs"][0]
+    assert len(d["pairs"]) == 9 and d["energies"] == ["E_elst", "E_pol", "E_disp", "E_rep", "E_xc", "E_total"]
+    assert (p["symop"], p["n"], p["R"], p["a"], p["b"], p["E_total"]) == (
+        "-x,-y+2,-z", [0, 2, 0], 3.7108, [-0.2461, 7.5357, 1.6233], [0.2461, 9.2643, -1.6233], -17.313)
+    assert sum(p[k] for k in d["energies"][:-1]) == pytest.approx(p["E_total"], abs=2e-3)
+    assert "# lattice 12.000 72 -17.883 -6.193 -25.790 40.862 -34.560 -43.564 -43.564" in raw
+    assert d["lattice"] == {"R": 12.0, "pairs": 72, "E_elst": -17.883, "E_pol": -6.193, "E_disp": -25.79,
+                            "E_rep": 40.862, "E_xc": -34.56, "E_total": -43.564, "E_total+dE_dip": -43.564}
+    with pytest.raises(ValueError, match="no pair energies"):
+        read_interaction_energies(DATA / "npa.log")
+
+
+def test_pair_energy_from_the_log():
+    # -interaction_energy epoxide.gbw epoxide.npy epoxide_b.xyz epoxide.npy (the example's pair mode; GridManager lines cut)
+    log = text("pair_energy.log")
+    assert "  total                 -0.001793 Eh     -1.1251 kcal/mol" in log
+    d = parse_pair_energy(log)
+    terms = dict(d["terms"])
+    assert len(terms) == 13 and terms["total"] == -0.001793 and terms["electrostatic"] == -0.000607
+    assert terms["total"] * 2625.4996 == pytest.approx(-4.706, abs=2e-3)  # the crystal table's x-1,y,z pair
+    m = d["atom_pairs"]
+    assert m["a"] == m["b"] == ["O", "C", "H", "H", "C", "H", "H"] and m["values"][0][:2] == [54.082, 28.144]
+    assert parse_pair_energy(text("npa.log")) == {}
+
+
+def test_polarizabilities():
+    # the polarizability example (acetylene, fields of 0.005 a.u.)
+    d = read_polarizabilities(DATA / "polarizabilities.dat")
+    assert len(d) == 40 and {(r["scheme"], r["boundary"]) for r in d} >= {("Becke", "frozen"), ("MBIS", "moving")}
+    c1 = d[0]
+    assert (c1["scheme"], c1["atom"], c1["label"], c1["Q"]) == ("Becke", 1, "C1", -0.122877388)
+    assert c1["a"][2] == 12.1190166 and c1["p"][2] + c1["c"][2] == pytest.approx(c1["a"][2])  # α = α_p + α_c
+    t = tensor(c1["a"])
+    assert t[0, 1] == t[1, 0] == c1["a"][3] and t[2, 2] == 12.1190166
+    becke = [r for r in d if r["scheme"] == "Becke" and r["boundary"] == "frozen"]
+    assert sum(tensor(r["a"]).trace() / 3 for r in becke) == pytest.approx(20.9119, abs=1e-3)  # log: "sum ... 20.9119"
+    with pytest.raises(ValueError, match="not a polarisability table"):
+        read_polarizabilities(DATA / "npa.log")
+
+
+def test_dipoles_from_the_log():
+    assert "  0 (O) |   9.095873e-02,  -6.979635e-02,  -1.453471e-01" in text("dipoles.log")
+    d = parse_dipoles(text("dipoles.log"))
+    assert len(d) == 7 and d[0] == {"atom": 1, "element": "O", "dipole": [0.09095873, -0.06979635, -0.1453471]}
+    assert d[6]["element"] == "H" and parse_dipoles(text("npa.log")) == []
+
+
+def test_bond_profiles():
+    # -laplacian_bonds epoxide.gbw (properties example) and a bond path of the fba example
+    b = read_bond_profile(DATA / "bonds/epoxide.gbw_bondwise_laplacian_0_1.dat")
+    assert b["atoms"] == (0, 1) and len(b["s"]) == 1001 and b["rho"] is None and b["bcp"] is None
+    assert (b["s"][-1], b["laplacian"][0], b["laplacian"][-1]) == (2.708802, -1.165249e+06, -2.553539e+05)
+    assert bond_elements(text("bonds/NoSpherA2.log")) == {0: 8, 1: 6, 2: 1, 3: 1, 4: 6, 5: 1, 6: 1}
+    p = read_bond_profile(DATA / "epoxide.gbw_bond_path_0_1.dat")
+    assert p["bcp"] == 171 and len(p["s"]) == 272 and p["rho"][0] == 279.3881 and p["laplacian"][1] == -5.965347e+05
+    with pytest.raises(ValueError, match="not a bond profile"):
+        read_bond_profile(DATA / "npa.log")
+
+
+def test_fractal():
+    # -fractal sucrose_diff.cube (cube_tools example); first line: steps, map min and max, e_gross, e_net
+    assert text("sucrose_diff.cube_fractal_plot").startswith(
+        "      35 -1.65305000e-01  1.26519000e-01  9.80727348e+00 -1.10699148e-01")
+    f = read_fractal(DATA / "sucrose_diff.cube_fractal_plot")
+    assert (f["rho_min"], f["rho_max"], f["e_gross"], f["e_net"]) == (-0.165305, 0.126519, 9.80727348, -0.110699148)
+    assert len(f["rho"]) == 35 and f["rho"][0] == -0.19 and f["df"][3] == 0.678274776
+    assert f["df"].max() == pytest.approx(2.658, abs=1e-3) and f["rho"][f["df"].argmax()] == pytest.approx(0, abs=1e-9)
+    with pytest.raises(ValueError, match="not a fractal"):
+        read_fractal(DATA / "npa.log")
+
+
+def test_fba_outputs_classify_to_their_views():
+    names = ["NoSpherA2.log", "NoSpherA2_MBIS.log", "epoxide.eli_log", "epoxide.qtaim_log", "epoxide.nbo_log",
+             "epoxide.native.nbo.json", "epoxide.partition_log", "epoxide.rgbi_log", "epoxide.gbw_bond_path_0_1.dat",
+             "epoxide.gbw_bondwise_laplacian_4_6.dat", "epoxide.gbw", "epoxide.cif"]
+    kinds = [(classify(n) or {}).get("kind") for n in names]
+    assert kinds == ["log", "log", "log", "log", "log", "nbo", "charges", "bond_indices", "bond_profile", "bond_profile",
+                     None, None]

@@ -204,3 +204,152 @@ def test_view_for(tmp_path):
     empty = tmp_path / "empty.nbo.json"
     empty.write_text(json.dumps({"name": "x"}))
     assert views.view_for({"kind": "nbo", "path": empty}).count() == 1  # no charges tab, the NBO view says what is missing
+
+
+def view(name):
+    from nosgui.results import classify
+    return views.view_for(classify(DATA / name) or {"kind": "log", "path": DATA / name})
+
+
+def test_plot_ticks_hover_and_image(tmp_path):
+    assert views.nice_ticks(-0.165, 0.127, 6) == (pytest.approx([-0.15, -0.1, -0.05, 0, 0.05, 0.1]), 0.05)
+    assert views.nice_ticks(0, 3, 6)[1] == 0.5 and views.nice_ticks(-356, 0, 6)[1] == 100  # 59 a step rounds up
+    assert [views.tick_text(v, 0.25) for v in (-0.5, 0.0, 0.25)] == ["−0.50", "0", "0.25"]
+    p = views.Plot("x / Å", "y / e")
+    p.line([0, 1, 2], [0, 1, 4], name="curve", dots=True)
+    p.rect(0, -2, 0.5, 1.5, "bar", 1, "bar −2")
+    p.rule(y=0)
+    p.mark(1, 1, "here")
+    p.resize(400, 300)
+    r = p.plot_rect()
+    x0, x1 = p._range(0)
+    y0, y1 = p._range(1)
+    px = lambda x: r.left() + (x - x0) / (x1 - x0) * r.width()
+    py = lambda y: r.bottom() - (y - y0) / (y1 - y0) * r.height()
+    p.mouse = views.QPointF(px(2), py(4) + 5)
+    assert p._hover(px, py)[1] == "x / Å: 2\ny / e: 4"
+    p.mouse = views.QPointF(px(-1), py(1))
+    assert p._hover(px, py) == (None, "bar −2")
+    assert p.save_image(tmp_path / "p.png") and (tmp_path / "p.png").stat().st_size > 1000
+
+
+def test_charges_views_from_partitions():
+    x = view("epoxide.xyzq")
+    atoms, colours, arrows = spy(x.atomsSelected), spy(x.colourAtomsRequested), spy(x.vectorsRequested)
+    x.table.sort("MBIS")
+    x.table.select_row(0)
+    assert atoms[-1] == [0] and x.table.selected()[0]["mu"] == pytest.approx(0.0542, abs=1e-4)  # |μ| of O1, stdout table
+    x.colour.setChecked(True)
+    assert colours[-1][0][0] == -0.364593 and colours[-1][1] == "MBIS charge / e"
+    x.arrows.setChecked(True)
+    xyz, vec, title = arrows[-1]
+    assert xyz[0] == pytest.approx(np.array([0.394963, 6.979622, 0.803098]) * ANGSTROM) and vec[0].tolist() == [-0.027864, 0.025912, 0.038531]
+    x.arrows.setChecked(False)
+    assert arrows[-1] == (None, None, "")
+    p = view("epoxide.partition_log")
+    colours = spy(p.colourAtomsRequested)
+    assert p.scheme.count() == 5 and column(p.table, "TFVC")[0] == -1.02
+    p.colour.setChecked(True)
+    p.scheme.setCurrentText("TFVC charge / e")
+    assert colours[-1] == ([-1.02, 0.718, -0.093, -0.099, 0.758, -0.131, -0.13], "TFVC charge / e")
+
+
+def test_npa_and_dipoles_from_logs():
+    npa = view("npa_spin.log")
+    assert isinstance(npa, views.ResultTabs) and npa.tabText(0) == "Natural charges"
+    c = npa.widget(0)
+    assert column(c.table, "spin_density") == [-1.08348, 0.02784, 0.02782, 0.02782] and c.values[0] == -0.48709
+    d = view("dipoles.log")
+    arrows = spy(d.vectorsRequested)
+    w = d.widget(0)
+    assert d.tabText(0) == "Atomic dipoles" and column(w.table, "mu")[0] == pytest.approx(math.hypot(0.09095873, -0.06979635, -0.1453471))
+    w.arrows.setChecked(True)
+    xyz, vec, _ = arrows[-1]
+    assert xyz is None and vec.shape == (7, 3)  # no positions in the log: the shown structure's atoms
+    assert view("npa.log").count() == 1
+
+
+def test_bond_indices_view():
+    v = view("nh3bh3.rgbi_log")
+    atoms = spy(v.atomsSelected)
+    rows = v.pairs.visible_rows()
+    assert rows[0]["bond"] == "N1-B2" and rows[0]["total"] == 1.186  # strongest first
+    v.pairs.select_row(0)
+    assert atoms[-1] == [0, 1]
+    assert v.groups.visible_rows()[0]["bond"] == "G0 (NH3) – G1 (BH3)"
+    v.groups.select_row(0)
+    assert atoms[-1] == [0, 1, 2, 3, 4, 5, 6, 7]
+
+
+def test_eqc_view_units():
+    v = view("ethane.eqc_log")
+    kj = {r["term"]: r["value"] for r in v.terms.visible_rows()}
+    assert kj["ΔE, the bond energy"] == pytest.approx(-3.694453 * 96.4853, abs=0.01)  # eV -> kJ/mol
+    assert kj["Covalency"] == 59.47944  # percentages are not converted
+    bars = [r["r"] for r in v.plot.rects]
+    assert bars[1][:2] == pytest.approx((-2.19744 * 96.4853, 0), abs=0.01)  # covalent part from 0
+    assert bars[2][0] == pytest.approx(-3.694453 * 96.4853, abs=0.01)  # ionic part stacked after it, ending at ΔE
+    v.unit.setCurrentText("Hartree")
+    assert {r["term"]: r["value"] for r in v.terms.visible_rows()}["ΔE, the bond energy"] == pytest.approx(-0.135769, abs=1e-6)
+    assert column(v.fragments, "E")[0] == pytest.approx(-79.174969626, abs=1e-5)  # the log's E(occ) of the parent
+    assert v.plot.xlabel == "Energy / Hartree"
+
+
+def test_interaction_views():
+    v = view("interaction_energies.txt")
+    points = spy(v.pointSelected)
+    assert column(v.table, "E_total")[0] == -17.313 and "Lattice energy −43.56".replace("−", "-") in v.lattice.text()
+    v.table.select_row(0)
+    assert points[-1] == pytest.approx([0, 8.4 * ANGSTROM, 0])  # midway between the centroids, in bohr
+    v.unit.setCurrentText("kcal/mol")
+    assert column(v.table, "E_total")[0] == pytest.approx(-17.313 / 4.184, abs=1e-3)
+    p = view("pair_energy.log").widget(0)
+    assert isinstance(p, views.PairEnergyView)
+    total = [r for r in p.terms.visible_rows() if r["log"] == "total"][0]
+    assert total["_total"] and total["value"] == pytest.approx(-4.708, abs=2e-3)
+    assert column(p.atoms, "b0")[0] == pytest.approx(54.082 * 4.184, abs=1e-3)
+
+
+def test_polarizability_view():
+    v = view("polarizabilities.dat")
+    atoms = spy(v.atomsSelected)
+    assert v.scheme.count() == 10 and v.molecule["iso"] == pytest.approx(20.9119, abs=1e-3)  # log: Becke frozen "sum"
+    assert "20.912" in v.card.text() and "31.177" in v.card.text()  # α_zz along the molecular axis
+    v.table.select_row(0)
+    assert atoms[-1] == [0] and "<b>C1</b>" in v.card.text() and "8.615" in v.card.text()
+    v.unit.setCurrentText("Å³")
+    assert v.molecule["iso"] == pytest.approx(20.9119 / views.BOHR3, abs=1e-3)
+    v.part.setCurrentIndex(2)
+    assert v.molecule["iso"] == pytest.approx(8.0524 / views.BOHR3, abs=1e-3)  # log: iso_c of the sum
+
+
+def test_bond_profile_view():
+    v = view("bonds/epoxide.gbw_bondwise_laplacian_1_2.dat")
+    assert v.list.count() == 2 and v.list.currentRow() == 1 and v.list.item(0).text().startswith("O1–C2")
+    p = v.plot
+    assert p.xlabel == "Distance from C2 / Å" and [t for *_, t in p.rules] == ["", "C2", "H3"]
+    s, lap = p.lines[0]["x"], p.lines[0]["y"]
+    assert s[-1] == pytest.approx(1.88464 / ANGSTROM) and p.ylim[0] < lap[len(lap) // 2] < 0
+    v.list.setCurrentRow(0)
+    assert p.marks[0][2] == "lowest -1.26 at 0.38 Å"  # interior minimum of the O1-C2 profile
+    path = view("epoxide.gbw_bond_path_0_1.dat")
+    assert path.list.item(0).text().startswith("#1–#2") and path.plot.marks[1][2].startswith("bond critical point")
+
+
+def test_fractal_view():
+    v = view("sucrose_diff.cube_fractal_plot")
+    x, y = v.plot.lines[0]["x"], v.plot.lines[0]["y"]
+    assert len(x) == 29 and y.min() > 0 and v.plot.marks[0][2] == "top 2.66"  # the 6 uncrossed levels are left out
+    assert "e_gross 9.81 e, e_net -0.111 e" in v.summary.text()
+
+
+def test_new_views_render_in_both_themes(tmp_path):
+    from nosgui import theme
+    for mode in ("light", "dark"):
+        theme.apply(app, mode)
+        for name in ("ethane.eqc_log", "sucrose_diff.cube_fractal_plot", "bonds/epoxide.gbw_bondwise_laplacian_0_1.dat"):
+            w = view(name)
+            w.resize(800, 500)
+            assert not w.grab().toImage().isNull()
+        assert views.plot_colours(views.Plot())["surface"] == views.QColor(theme.TOKENS[mode]["surface"])
+    theme.apply(app, "light")

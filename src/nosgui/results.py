@@ -223,6 +223,314 @@ def parse_basins(log: str) -> dict[str, list[dict]]:
     return out
 
 
+_NUM = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
+
+
+def _floats(tokens):
+    return [float(t) for t in tokens]
+
+
+def _label_atom(label):
+    """("O", 1) from "O1"."""
+    m = re.fullmatch(r"([A-Z][a-z]?)(\d+)", label)
+    if not m:
+        raise ValueError(f"'{label}' is not an atom label.")
+    return m[1], int(m[2])
+
+
+def _section(lines, start):
+    """Lines after the first one that starts with `start` (stripped), up to the next blank line."""
+    i = next((i for i, l in enumerate(lines) if l.strip().startswith(start)), None)
+    if i is None:
+        return []
+    out = []
+    for l in lines[i + 1:]:
+        if not l.strip():
+            break
+        out.append(l)
+    return out
+
+
+def parse_npa(log: str) -> list[dict]:
+    """Natural charges of an -npa run, rows as in read_nbo's "npa"; empty when the log has none.
+    Only in the log: keyed on "Natural population analysis (total density):" and, for open shells,
+    "Natural charges and spin populations:" (nbo/nao.cpp print_one)."""
+    lines = log.splitlines()
+    starts = [i for i, l in enumerate(lines) if l.startswith("Natural population analysis (total density)")]
+    if not starts:
+        return []
+    rows = []
+    for l in _section(lines[starts[-1]:], "Natural population analysis")[1:]:
+        t = l.split()
+        if t[0] == "total":
+            break
+        try:
+            element, atom = _label_atom(t[0])
+            rows.append({"atom": atom, "element": element, **dict(zip(("charge", "core", "valence", "rydberg", "total"),
+                                                                      _floats(t[1:6])))})
+        except (ValueError, IndexError):  # a row cut short (cancelled run)
+            break
+    spin = {t[0]: float(t[2]) for t in (l.split() for l in _section(lines, "Natural charges and spin populations")[1:])
+            if len(t) == 3}
+    for r in rows:
+        if f"{r['element']}{r['atom']}" in spin:
+            r["spin_density"] = spin[f"{r['element']}{r['atom']}"]
+    return rows
+
+
+def read_xyzq(path) -> dict:
+    """<stem>.xyzq of -partition: {"scheme", "atoms": [{label, element, atom (1-based), xyz Å, charge, dipole [3] e bohr,
+    quadrupole [xx yy zz xy xz yz] e bohr²}], "dipole": molecular [3] e bohr, "debye"}."""
+    lines = read_text(path).splitlines()
+    name = Path(path).name
+    try:
+        n = int(lines[0])
+        atoms = []
+        for l in lines[2:2 + n]:
+            t = l.split()
+            element, atom = _label_atom(t[0])
+            v = _floats(t[1:14])
+            if len(v) != 13:
+                raise ValueError
+            atoms.append({"label": t[0], "element": element, "atom": atom, "xyz": v[:3], "charge": v[3],
+                          "dipole": v[4:7], "quadrupole": v[7:13]})
+        if len(atoms) != n or not n:
+            raise ValueError
+    except (ValueError, IndexError):
+        raise ValueError(f"{name} is not a complete .xyzq table (atom count, a comment, then label, x y z, charge, "
+                         "3 dipole and 6 quadrupole numbers per atom).") from None
+    m = re.search(rf"molecular dipole ({_NUM}) ({_NUM}) ({_NUM}) \[e bohr\], ({_NUM}) Debye", lines[1])
+    return {"scheme": lines[1].split()[0], "atoms": atoms, "dipole": _floats(m.groups()[:3]) if m else None,
+            "debye": float(m[4]) if m else None}
+
+
+def read_partition_log(text: str) -> dict:
+    """The "Table of Charges in electrons" of a .partition_log (-fba): {"schemes": [...], "atoms": [{label, element, atom
+    (1-based), <scheme>: charge}], "electrons": {scheme: total}}. The labels there count from 0 ("O0")."""
+    lines = text.splitlines()
+    head = _section(lines, "Table of Charges in electrons")
+    if not head or head[0].split()[0] != "Atom":
+        raise ValueError("No table of charges in this file.")
+    schemes, rows = head[0].split()[1:], []
+    for l in head[1:]:
+        t = l.split()
+        if len(t) != len(schemes) + 1 or not re.fullmatch(r"[A-Z][a-z]?\d+", t[0]):
+            break
+        rows.append((t[0], _floats(t[1:])))
+    base = 0 if any(_label_atom(l)[1] == 0 for l, _ in rows) else 1  # the -partition table counts from 1
+    atoms = []
+    for label, values in rows:
+        element, n = _label_atom(label)
+        atoms.append({"label": f"{element}{n - base + 1}", "element": element, "atom": n - base + 1,
+                      **dict(zip(schemes, values))})
+    electrons = {m[1]: float(m[2]) for m in re.finditer(rf"^\s*(\w+):\s+({_NUM})\s*$", text, re.M)}
+    return {"schemes": schemes, "atoms": atoms, "electrons": electrons}
+
+
+_RGBI = ("n_a", "n_b", "n_ab", "s_ab", "covalent", "ionic", "total", "pyth", "arak")
+
+
+def parse_rgbi(text: str) -> dict:
+    """Roby-Gould bond indices of a .rgbi_log (or the run log): {"pairs": [{a, b (0-based), elements, n_a, n_b, n_ab, s_ab,
+    covalent, ionic, total, pyth, arak (% covalent)}], "groups": {name: {"atoms": [0-based], "formula"}},
+    "group_pairs": [{a, b (group names), ...}], "electrons", "accounted" (%)}. The eigenvalue and theta reports
+    between the tables are skipped."""
+    lines = text.splitlines()
+    out = {"pairs": [], "groups": {}, "group_pairs": [], "electrons": None, "accounted": None}
+    for i, l in enumerate(lines):
+        t = l.split()
+        if l.startswith("Atom Nr") or l.startswith("Group ") and "s_G1G2" in l:
+            rows, group = [], t[0] == "Group"
+            for r in lines[i + 2:]:
+                t = r.replace(" - ", " ").split()
+                if r.startswith("---") or len(t) < 11:
+                    break
+                try:
+                    if group:
+                        rows.append({"a": t[0], "b": t[1], **dict(zip(_RGBI, _floats(t[2:11])))})
+                    else:
+                        rows.append({"a": int(t[0]), "b": int(t[1]), "elements": f"{t[2]}-{t[3]}",
+                                     **dict(zip(_RGBI, _floats(t[4:13])))})
+                except ValueError:
+                    break
+            out["group_pairs" if group else "pairs"] = rows
+        elif re.match(r"\s+G\d+: atoms ", l):
+            name, _, atoms = l.strip().partition(": atoms ")
+            out["groups"][name] = {"atoms": [int(a) for a in re.findall(r"(\d+)\(", atoms)], "formula": ""}
+        elif m := re.match(r"\s+Population of (G\d+) \((.*)\)", l):
+            out["groups"].setdefault(m[1], {"atoms": []})["formula"] = m[2]
+        elif l.startswith("Number of electrons in system:"):
+            out["electrons"] = float(t[-1])
+        elif l.startswith("Percentage of electrons accounted for:"):
+            out["accounted"] = float(t[-2])
+    if not out["pairs"] and not out["group_pairs"]:
+        raise ValueError("No bond index table in this file.")
+    return out
+
+
+_EQC_TERMS = {"Delta E": "dE", "Delta(nX-bar)": "dnX", "Delta(Vnn-Eee)": "dV", "Delta(E/n)": "dE_n",
+              "Delta(X-bar)": "dX", "Delta(Vnn/n)": "dVnn_n", "Delta(Eee/n)": "dEee_n", "Delta(Vnn-Eee)/n": "dV_n",
+              "Q": "Q", "Delta|Eee/E| (%)": "dEeeE", "Covalency (%)": "covalency", "Ionicity (%)": "ionicity"}
+
+
+def parse_eqc(text: str) -> dict:
+    """EQC energy decomposition of a .eqc_log: {"wavefunctions": [{name, n, E, nX, Vnn, Eee (eV), iter, source}],
+    "terms": {key of _EQC_TERMS: value (eV, % or plain)}, "title"}; keyed on "Terms per wavefunction" and
+    "Fragments -> parent"."""
+    lines = text.splitlines()
+    wfns = []
+    f = r"\s+(-?\d+\.\d+)"  # energies have a decimal point, so "fragment 1" stays one name
+    for l in _section(lines, "Terms per wavefunction")[1:]:
+        m = re.match(r"(\S.*?)\s+(\d+)" + f * 4 + r"\s+(\d+)\s+\S+\s+(.*)$", l)
+        if not m:
+            break
+        wfns.append({"name": m[1], "n": int(m[2]), **dict(zip(("E", "nX", "Vnn", "Eee"), _floats(m.group(3, 4, 5, 6)))),
+                     "iter": int(m[7]), "source": m[8].strip()})
+    terms = {}
+    for l in _section(lines, "Fragments -> parent"):
+        m = re.match(rf"\s+(\S.*?)\s+({_NUM})\s*$", l)
+        if m and m[1] in _EQC_TERMS:
+            terms[_EQC_TERMS[m[1]]] = float(m[2])
+    if "dE" not in terms or not wfns:
+        raise ValueError("No EQC energy terms in this file.")
+    title = next((l.strip() for l in lines if l.startswith("EQC analysis, ")), "")
+    return {"wavefunctions": wfns, "terms": terms, "title": title}
+
+
+def read_interaction_energies(path) -> dict:
+    """interaction_energies.txt of -interaction_energies: {"pairs": [{A, B, symop, n [3], R (Å), a, b (centroids, Å),
+    E_elst ... E_total (kJ/mol)}], "energies": [column names], "lattice": {R, pairs, E_...} | None}."""
+    cols, pairs, lattice, lattice_cols = None, [], None, None
+    for l in read_text(path).splitlines():
+        t = l.split()
+        if l.startswith("# A B symop"):
+            cols = t[1:]
+        elif l.startswith("# lattice") and len(t) > 2:
+            if re.fullmatch(_NUM, t[2]):
+                lattice = dict(zip(lattice_cols or [], _floats(t[2:])))
+            else:
+                lattice_cols = t[2:]  # zip stops at the values, before the "(kJ/mol per molecule ...)" note
+        elif t and not l.startswith("#") and cols and len(t) == len(cols):
+            try:
+                r = dict(zip(cols, [t[0], t[1], t[2], *_floats(t[3:])]))
+            except ValueError:
+                continue
+            pairs.append({"A": int(r["A"]), "B": int(r["B"]), "symop": r["symop"], "n": [int(r[k]) for k in ("n1", "n2", "n3")],
+                          "R": r["R_AB"], "a": [r["xA"], r["yA"], r["zA"]], "b": [r["xB"], r["yB"], r["zB"]],
+                          **{k: v for k, v in r.items() if k.startswith("E_")}})
+    if not pairs:
+        raise ValueError(f"{Path(path).name} has no pair energies (a '# A B symop ...' line, then one row per pair).")
+    if lattice is not None:  # names as in the pair columns: "R pairs E_elst ... E_total E_total+dE_dip"
+        lattice["pairs"] = int(lattice.get("pairs", 0))
+    return {"pairs": pairs, "energies": [c for c in cols if c.startswith("E_")], "lattice": lattice}
+
+
+def parse_pair_energy(log: str) -> dict:
+    """-interaction_energy A B: {"terms": [(name, Eh)], "atom_pairs": {"a": [...], "b": [...], "values": [[kcal/mol]]}}
+    or {} when the log has none. Only in the log: keyed on the "<name>  <x> Eh  <y> kcal/mol" lines after
+    "Electrostatic interaction energy" and the "By atom pair" matrix."""
+    lines = log.splitlines()
+    i = next((i for i, l in enumerate(lines) if l.startswith("Electrostatic interaction energy")), None)
+    if i is None:
+        return {}
+    terms = [(m[1], float(m[2])) for m in (re.match(rf"\s+(\S.*?)\s+({_NUM}) Eh\s+{_NUM} kcal/mol\s*$", l)
+                                            for l in lines[i:]) if m]
+    block = _section(lines, "By atom pair")
+    matrix = {}
+    if block:
+        b = block[0].split()[:-1]
+        rows = [l.split() for l in block[1:]]
+        try:
+            matrix = {"a": [r[0] for r in rows], "b": b, "values": [_floats(r[1:1 + len(b)]) for r in rows]}
+        except ValueError:
+            matrix = {}
+    return {"terms": terms, "atom_pairs": matrix}
+
+
+_TENSOR = ("xx", "yy", "zz", "xy", "xz", "yz")
+
+
+def read_polarizabilities(path) -> list[dict]:
+    """polarizabilities.dat of -polarizabilities, one row per scheme and atom: {boundary, scheme, atom (1-based), label,
+    Q, a, p, c} with a (total), p (polarisation), c (charge translation) as [xx yy zz xy xz yz] in bohr³ (a.u.)."""
+    rows = []
+    for l in read_text(path).splitlines():
+        t = l.split()
+        if l.startswith("#") or not t:
+            continue
+        try:
+            v = _floats(t[5:])
+            if len(v) != 18:
+                raise ValueError
+            rows.append({"boundary": t[0], "scheme": t[1], "atom": int(t[2]), "label": t[3], "Q": float(t[4]),
+                         "a": v[0:6], "p": v[6:12], "c": v[12:18]})
+        except (ValueError, IndexError):
+            raise ValueError(f"{Path(path).name} is not a polarisability table (boundary, scheme, atom, label, charge, "
+                             "then 18 tensor components per line).") from None
+    if not rows:
+        raise ValueError(f"{Path(path).name} has no polarisabilities.")
+    return rows
+
+
+def tensor(six) -> np.ndarray:
+    """3x3 symmetric matrix of [xx yy zz xy xz yz]."""
+    xx, yy, zz, xy, xz, yz = six
+    return np.array([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]], float)
+
+
+def parse_dipoles(log: str) -> list[dict]:
+    """-dipole_moments: [{atom (1-based), element, dipole [x y z] in a.u. (e bohr)}]. Only in the log: keyed on the
+    "  0 (O) |  x,  y,  z" rows under " atom   |  dipole moment x, ..." (atoms counted from 0 there)."""
+    rows = []
+    lines = log.splitlines()
+    i = next((i for i, l in enumerate(lines) if "|  dipole moment x" in l), None)
+    for l in lines[i + 2:] if i is not None else []:
+        m = re.match(rf"\s*(\d+) \((\w+)\) \|\s*({_NUM}),\s*({_NUM}),\s*({_NUM})\s*$", l)
+        if not m:
+            break
+        rows.append({"atom": int(m[1]) + 1, "element": m[2], "dipole": _floats(m.groups()[2:])})
+    return rows
+
+
+def bond_elements(log: str) -> dict[int, int]:
+    """0-based atom -> atomic number from the "Bond between 0 (8) and 1 (6)" lines of a bond-wise analysis log."""
+    return {int(a): int(z) for m in re.finditer(r"^Bond between (\d+) \((\d+)\) and (\d+) \((\d+)\)", log, re.M)
+            for a, z in (m.group(1, 2), m.group(3, 4))}
+
+
+def read_bond_profile(path) -> dict:
+    """*_bondwise_laplacian_<i>_<j>.dat (distance, Laplacian) or *_bond_path_<i>_<j>.dat (s x y z rho Laplacian):
+    {"atoms": (i, j) 0-based, "s": bohr from atom i, "laplacian": a.u., "rho": a.u. or None, "bcp": row or None}."""
+    p = Path(path)
+    m = re.search(r"_(\d+)_(\d+)$", p.stem)
+    text = read_text(p)
+    rows = [l for l in text.splitlines() if l.strip() and not l.startswith("#")]
+    try:
+        d = np.loadtxt(rows, ndmin=2)
+    except ValueError:
+        d = np.zeros((0, 0))
+    if not m or d.shape[0] < 2 or d.shape[1] not in (2, 6):
+        raise ValueError(f"{p.name} is not a bond profile (distance and Laplacian, or s x y z rho Laplacian, per line).")
+    bcp = re.search(r"bond critical point is point (\d+)", text)
+    return {"atoms": (int(m[1]), int(m[2])), "s": d[:, 0], "laplacian": d[:, -1], "rho": d[:, 4] if d.shape[1] == 6 else None,
+            "bcp": int(bcp[1]) if bcp else None}
+
+
+def read_fractal(path) -> dict:
+    """<cube>_fractal_plot of -fractal (cube.cpp fractal_dimension): first line steps, map minimum and maximum, e_gross
+    (sum |ρ|/2 dV) and e_net (sum ρ dV); then residual value and fractal dimension per line."""
+    lines = read_text(path).split("\n")
+    try:
+        head = lines[0].split()
+        steps, (rmin, rmax, gross, net) = int(head[0]), _floats(head[1:5])
+        d = np.loadtxt([l for l in lines[1:] if l.strip()], ndmin=2)
+        if d.shape != (steps, 2):
+            raise ValueError
+    except (ValueError, IndexError):
+        raise ValueError(f"{Path(path).name} is not a fractal-dimension plot file.") from None
+    return {"rho": d[:, 0], "df": d[:, 1], "rho_min": rmin, "rho_max": rmax, "e_gross": gross, "e_net": net}
+
+
 _CUBES = [  # stem suffix -> label, most specific first
     (r"_rho_diff_RI", "Density difference (RI fit)"), (r"_(?:rho_RI|RI_rho)", "Electron density (RI fit)"),
     (r"_signed_rho", "sign(λ2)ρ"), (r"_s_rho", "Spin density"), (r"_rho(?:_WFN)?", "Electron density"),
@@ -242,9 +550,18 @@ _SURFACES = [
 ]
 _TABLES = [
     (r".*_nci", "NCI surface values"), (r".*_values", "NCI points (sign(λ2)ρ, RDG)"),
-    (r".*_bond_path_(\d+)_(\d+)", "Bond path {}-{}"), (r".*_bondwise_laplacian_(\d+)_(\d+)", "Laplacian along bond {}-{}"),
-    (r"polarizabilities", "Polarizabilities"), (r".*fukui.*", "Fukui values"),
+    (r".*fukui.*", "Fukui values"),
 ]
+_PROFILES = [(r".*_bond_path_(\d+)_(\d+)", "Bond path, atoms {}-{}"),
+             (r".*_bondwise_laplacian_(\d+)_(\d+)", "Laplacian along the bond, atoms {}-{}")]
+_NAMED = {  # extension or whole name -> (kind, label)
+    ".xyzq": ("charges", "Atomic charges, dipoles and quadrupoles"),
+    ".partition_log": ("charges", "Atomic charges of five partitions"),
+    ".rgbi_log": ("bond_indices", "Bond indices (Roby-Gould)"), ".eqc_log": ("eqc", "Bond energy split (EQC)"),
+    ".cube_fractal_plot": ("fractal", "Fractal dimension plot"),
+    "interaction_energies.txt": ("interaction", "Interaction energies of the crystal's pairs"),
+    "polarizabilities.dat": ("polarizability", "Atomic polarisabilities"),
+}
 _REPORTS = {".eli_log": "ELI-D report", ".qtaim_log": "QTAIM report", ".nbo_log": "NBO report"}
 
 
@@ -259,7 +576,9 @@ def _label(stem, patterns):
 
 
 def classify(path) -> dict | None:
-    """{"kind", "path", "label"} of one file as classify_outputs describes it; None for a kind it does not know."""
+    """{"kind", "path", "label"} of one file as classify_outputs describes it; None for a kind it does not know.
+    Kinds with a result view besides the design's: charges, bond_indices, eqc, interaction, polarizability,
+    bond_profile, fractal."""
     p = Path(path)
     kind, label = _classify(p)
     return None if kind == "other" else {"kind": kind, "path": p, "label": label}
@@ -279,6 +598,11 @@ def _classify(p: Path) -> tuple[str, str]:
         return "nbo", "NBO analysis"
     if name == "Hirshfeld_surface.dat":
         return "fingerprint", "Fingerprint plot"
+    if name in _NAMED or ext in _NAMED:
+        return _NAMED.get(name) or _NAMED[ext]
+    for pattern, label in _PROFILES if ext == ".dat" else ():
+        if m := re.fullmatch(pattern, p.stem):
+            return "bond_profile", label.format(*(int(g) + 1 for g in m.groups()))  # the file counts atoms from 0
     if ext == ".dat":
         return "table", _label(p.stem, _TABLES)
     if ext in (".wfn", ".wfx", ".fchk", ".molden"):
