@@ -50,5 +50,23 @@ This file is what a restarted session reads first. Newest entries at the bottom 
 | 01:20 | 9 % | 62 % | 63 % | plan approved |
 | 01:31 | 17 % | 64 % | 64 % | 8 agents running, 2 more started |
 
+| 01:46 | 38 % | 67 % | 67 % | 9 opus agents in parallel burn about 1.4 points of the 5-hour window per minute |
+
+Pacing rule from 01:46: nine parallel Opus agents would empty the window by about 02:30 and agents cut off mid-task
+lose their work. After the current wave finishes, run at most 2 agents at a time until 06:00 (target: window full at
+about 05:45), then the same pace in the second window (target: full at about 10:50). Integration and review come
+before more breadth.
+
+## Done and committed (01:46)
+structure.py, results.py (+tests/data), viewer.py (SceneView), workflow.py + 3 workflows + examples, start.py, runner.py
+(JobQueue), xcw.py, theme.py + icons, gen_flags/flags.json/forms ordering for master, make_bundle (3 targets) +
+tools/test_bundle, tools/known_commands.py + tests/data/known_commands.json (106 verified commands),
+docs/nosphera2-patches (wiki patch for master, branch wiki-master-gaps in .nosphera2-wiki). Suite: 143 passed.
+
+## Running (01:46), all opus
+main.py integration; workflows A (tsc_dmin, tsc_disorder, tsc_rifit, tsc_salted, tsc_tools); B (esp_surface,
+hirshfeld_surface, nci, fukui, density_difference, deformation); C (nbo, charges, rgbi, ibo, fba, eqc); D (convert_wfn,
+cube_tools, xcw, interaction_energy, properties); views.py; viewer v2 (quality + tools); crystal.py; occ.py.
+
 ## Skipped or blocked
 (none yet)
