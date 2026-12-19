@@ -65,6 +65,11 @@ cover.
 | Section 7 promises a Delocalisation tab (matrix and pair list) for the basins task; it appears only when NoSpherA2 writes `<name>.basins.json`, which the bundled library does not | guide text says so; the picture shows the QTAIM atoms table |
 | "Closing the window cancels the running job": since 9fa5ccb it asks first | guide and Help › The job queue updated |
 | The Help pane read the guide's pictures from the repository's docs folder: an installed package showed the guide without pictures | fixed: pictures shipped in src/nosgui/help/user-guide/ |
-| QTAIM atoms table: the delocalisation index column is off to the right in the 670 px Results area | open (row 20, column choice per view) |
-| Step 2 after "Try with example data" shows *Default settings (modified)*: the example sets a coarser grid; correct, but a new user may wonder what they modified | open (could read "Example settings") |
+| QTAIM atoms table: the delocalisation index column is off to the right in the 670 px Results area | fixed: Atom, Charge, DI, Electrons, LI, Volume (596 px); with the result list open the table is ~460 px: Atom, Charge, DI and Electrons fit, LI and Volume scroll |
+| Step 2 after "Try with example data" shows *Default settings (modified)*: the example sets a coarser grid; correct, but a new user may wonder what they modified | fixed: the example's values are the baseline ("Default settings"); a change after it shows "(modified)" |
 
+First paint (cold start to the start page) measured 4.01 / 3.99 / 3.93 s on the desktop (3 runs, file cache warm);
+about 2.7 s of it is importing pyvista / VTK / matplotlib for SceneView. Deferring the scene is not done: Main uses
+the scene during construction in the Display tab (controls), the toolbar and File / 3D view menus (its QActions),
+the signal wiring, SceneGlue, the Help shortcut table and the session restore, so all of these need a "scene ready"
+step, plus moving the scene_crystal / scene_io imports in app_scene into the functions that use them.
