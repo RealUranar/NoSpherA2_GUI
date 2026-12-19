@@ -24,6 +24,16 @@ def find_library(saved=""):
     return None
 
 
+def is_library(path):
+    """True for a file that starts like a shared library (PE, ELF, Mach-O); the worker checks the rest."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4)
+    except OSError:
+        return False
+    return head[:2] == b"MZ" or head in (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+
+
 def settings_for(scope=None):
     """(QSettings, data folder) of the app. NOSGUI_SETTINGS (or `scope`) keeps a test run off the owner's settings:
     an .ini path (data next to it) or an application name under the AKL organisation."""
@@ -34,10 +44,11 @@ def settings_for(scope=None):
     return s, None if not scope else Path(QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.GenericDataLocation)) / "AKL" / scope
 
 
-def job_env():
-    """OCC's data files for jobs: inherited when OCC_DATA_PATH is set, else the clone's share folder if there."""
-    share = REPO / ".nosphera2" / "occ" / "share"
-    return {} if "OCC_DATA_PATH" in os.environ or not share.is_dir() else {"OCC_DATA_PATH": share}
+def job_env(occ_data=""):
+    """OCC's data folder for jobs, by occ.share_dir's rule (the one the OCC panel checks against)."""
+    from nosgui.occ import share_dir
+    share = share_dir(occ_data)
+    return {"OCC_DATA_PATH": share} if share else {}
 
 
 def example_root(folder, data_dir):
@@ -162,6 +173,11 @@ class ProjectTree(QtWidgets.QTreeWidget):
         it.setToolTip(0, f"{j['title']}: {j['status']}")
         self._icon(it, STATUS_ICON.get(j["status"], "queue"))
         return it
+
+    def drop_unstarted(self, ids):
+        """Nodes of jobs taken out of the queue before they ran (ids: the jobs still in it)."""
+        for i in [i for i, it in self.jobs.items() if i not in ids and it.text(1) == "queued"]:
+            self.takeTopLevelItem(self.indexOfTopLevelItem(self.jobs.pop(i)))
 
     def set_outputs(self, j, outputs, displayable):
         it = self.update_job(j)

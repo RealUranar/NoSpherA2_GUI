@@ -1727,7 +1727,13 @@ class WorkflowPanel(QtWidgets.QWidget):
             r.addWidget(log)
             r.addWidget(QtWidgets.QLabel("Fix what it says and press Run again.", wordWrap=True), 1)
             v.addLayout(r)
-        if ok and not outputs:
+        made = {Path(o["path"]).name for o in outputs}
+        missing = [f"{o['label']} ({output_name(o, self.wf, st).replace('*', '<n>')})" for o in expected_outputs(self.wf, st)
+                   if o["kind"] != "log" and not any(fnmatch.fnmatch(n, output_name(o, self.wf, st)) for n in made)]
+        if ok and missing:  # exit code 0 is not the whole story: say what did not come
+            v.addWidget(QtWidgets.QLabel("Expected but not made: " + ", ".join(missing) + ". The log may say why.",
+                                         objectName="missingOutputs", wordWrap=True))
+        elif ok and not outputs:
             v.addWidget(QtWidgets.QLabel("It made no new files; the numbers are in the log.", wordWrap=True))
         shown = [p["path"] for p in display_plan_for(self.wf, st, self.outputs)]
         main, minor = [], []  # what the task is for first, in the definition's display order; logs and helper files fold away

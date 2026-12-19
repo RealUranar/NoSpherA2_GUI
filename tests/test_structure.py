@@ -168,3 +168,19 @@ def test_unknown_extension(tmp_path):
         load_structure(tmp_path / "notes.txt")
     with pytest.raises(ValueError, match="library"):
         load_structure(tmp_path / "x.gbw")
+
+
+@pytest.mark.parametrize("name, text", [("a.fchk", "junk\n"), ("a.molden", "[Molden Format]\n[Atoms] AU\nC 1\n"),
+                                        ("a.wfx", "<Number of Nuclei>\n3\n"), ("a.xyz", "2\n\nO 0 0\n")])
+def test_a_garbled_structure_file_is_one_plain_sentence(tmp_path, name, text):
+    (tmp_path / name).write_text(text)
+    with pytest.raises(ValueError, match=f"^{name} is not a complete {name[2:]} file.$"):
+        load_structure(tmp_path / name)
+
+
+@pytest.mark.parametrize("text, why", [("v 0 0 0\nf 1 2 3\n", "a face names vertex 3 of 1"), ("garbage\n", "it has no vertices")])
+def test_a_garbled_obj_is_refused_before_vtk_reads_it(tmp_path, text, why):
+    from nosgui.scene_io import read_obj
+    (tmp_path / "s.obj").write_text(text)  # VTK's reader crashes the process on the first one
+    with pytest.raises(ValueError, match=why):
+        read_obj(tmp_path / "s.obj")

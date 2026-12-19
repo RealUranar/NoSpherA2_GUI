@@ -5,7 +5,6 @@ Tools (selection, measurements, camera, display, clipping, probe, actions) live 
 of SceneView.
 """
 import re
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -48,6 +47,7 @@ CP_LEGEND = "#20242c"  # the legend's chip in both themes: the colours (text too
 CP_NAMES = {"nuclear": "nuclear (3,−3)", "bond": "bond (3,−1)", "ring": "ring (3,+1)", "cage": "cage (3,+3)"}
 CP_THIN = 0.06 * ANGSTROM  # bond radius while critical points are shown; atoms twice that, translucent
 CP_SIZE = 2.6  # critical-point sphere radius in bond radii: clearly bigger than a bond, smaller than an atom
+CP_SURFACE = 0.3  # surface opacity while critical points are shown: the points inside a density stay visible
 SURF = dict(smooth_shading=True, ambient=0.3, diffuse=0.75, specular=0.25, specular_power=30)
 DIVERGING = "RdBu"  # red negative, blue positive: the ESP convention
 NCI_CMAP = LinearSegmentedColormap.from_list("nci", ["#1f3fff", "#22c55e", "#ff2a1a"])  # attractive, vdW, steric
@@ -137,6 +137,12 @@ def load_grids(path):
     return c, g, fine
 
 
+def stamp(path):
+    """(path, mtime, size): a cube read under this key is the file's current content."""
+    st = Path(path).stat()
+    return str(path), st.st_mtime_ns, st.st_size
+
+
 def _same_frame(a, b):
     return a.dimensions == b.dimensions and np.allclose(a.points[[0, -1]], b.points[[0, -1]])
 
@@ -158,6 +164,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         super().__init__(parent)
         self.pl = QtInteractor(self)
         QtWidgets.QVBoxLayout(self).addWidget(self.pl)
+        self.pl.installEventFilter(self)  # a click or wheel in the view: the camera is the user's (Tools.eventFilter)
         self.layout().setContentsMargins(0, 0, 0, 0)
         self.setFocusPolicy(QtCore.Qt.StrongFocus)
         self.look(self.pl)
@@ -222,18 +229,42 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.pl.render()
 
     def highlight_atoms(self, indices):
-        self.halo = list(indices)
+        """Halo around displayed atoms; indices this structure does not have are left out."""
+        n = len(self.structure.z) if self.structure is not None else 0
+        self.halo = [int(i) for i in indices if 0 <= int(i) < n]
         self._draw_structure()
         self.pl.render()
 
     def colour_atoms(self, values=None, title=""):
-        self.atom_values, self.atom_title = (None if values is None else np.asarray(values, float)), title
+        """One value per atom of the file (asymmetric unit of a crystal: every copy shown takes its atom's value)."""
+        v = None if values is None else np.asarray(values, float)
+        n = len(self.crystal.labels) if self.origin is not None else len(self.structure.z) if self.structure is not None else 0
+        if v is not None and len(v) != n:
+            v = None
+            self.notice.emit("warning", f"These {len(values)} values belong to another structure ({n} atoms here): the "
+                                        "atoms keep their element colours.")
+        if v is not None and self.origin is not None:
+            v = v[self.origin.atom]
+        self.atom_values, self.atom_title = v, title
         self._draw_structure()
         self.pl.render()
 
     def _cp_on(self):
         """Critical points are shown: the molecule turns into thin sticks with see-through atoms so none hides."""
         return any(o["kind"] == "points" and o["visible"] for o in self.objs.values())
+
+    def _opacity(self, o):
+        """A surface's opacity; see-through while critical points are shown, so the points inside stay visible."""
+        return min(o["opacity"], CP_SURFACE) if self._cp_on() else o["opacity"]
+
+    def _cp_follow(self):
+        """Critical points shown or not: thin sticks and see-through surfaces while they are."""
+        self._draw_structure()
+        if (on := self._cp_on()) != getattr(self, "_cp_shown", False):
+            self._cp_shown = on
+            for k, x in self.objs.items():
+                if x["kind"] in ("cube", "surface") and x["visible"]:
+                    self._draw(k)
 
     def _radii(self, s):
         if self._cp_on():
@@ -248,6 +279,16 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         return r * (self.atom_scale if ball else 1.0)
 
     def _draw_structure(self):
+        try:
+            self._build_structure()
+        except Exception as e:  # per-atom values or halos that cannot be drawn: never leave half the atoms drawn
+            if self.atom_values is None and not self.halo:
+                raise
+            self.atom_values, self.halo = None, []
+            self.notice.emit("error", f"The atoms could not be drawn that way ({e}); they are shown in element colours.")
+            self._build_structure()
+
+    def _build_structure(self):
         for n in ("atoms", "rings", "bonds", "halo", "cell", "cellaxes", *(f"cellaxis-{a}-labels" for a in "abc")):
             self.pl.remove_actor(n, reset_camera=False, render=False)
         self._bar("atoms", None)
@@ -332,29 +373,61 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
 
     def _new(self, key, fit=None, **o):
         fit = not self.objs if fit is None else fit
-        self.remove(key)
+        self.remove(key, release=False)  # the new object's grids are still to be taken from the cache
         self.objs[key] = dict(visible=True, opacity=SURFACE_OPACITY, actors=set(), widget=None) | o
-        self._draw(key)
+        try:
+            self._draw(key)
+        except Exception:
+            self.objs.pop(key)
+            raise
         if fit:  # first thing in the scene: frame it, later additions keep the camera
             self.reset_view()
         self.select(key)
 
     def _load(self, path):
-        p = str(path)
-        if p not in self._grids:
-            self._grids[p] = load_grids(path)
-        return self._grids[p]
+        """The grids of a cube file, read again whenever the file changed (NoSpherA2 rewrites fixed names)."""
+        k = stamp(path)
+        if k not in self._grids:
+            self._grids[k] = load_grids(path)
+        return self._grids[k]
 
     def preload(self, path):
         """Read and grid a cube file ahead of add_cube; safe to call from a worker thread (numpy and VTK data only)."""
         return self._load(path)
 
+    def cached(self, path):
+        return stamp(path) in self._grids
+
+    def fits(self, key):
+        """False when a cube brings a different number of atoms than the structure (its file or its displayed
+        atoms) has: it was made for another molecule."""
+        o, s = self.objs[key], self.structure
+        n = o.get("natoms")
+        return not n or s is None or n in (len(s.z), len(self.crystal.labels) if self.origin is not None else len(s.z))
+
+    def stale(self, key):
+        """True when the file a cube object was drawn from has changed since."""
+        o = self.objs[key]
+        if o["kind"] != "cube" or o.get("stamp") is None:
+            return False
+        try:
+            return stamp(o["path"]) != o["stamp"] or bool(o["colour_by"]) and stamp(o["colour_by"]) != o["cb_stamp"]
+        except OSError:  # deleted meanwhile: keep what is drawn
+            return False
+
+    def _release(self):
+        """Forget grids no object shows: the objects hold their own, a removed cube's memory goes with it."""
+        used = {str(p) for o in self.objs.values() for p in (o.get("path"), o.get("colour_by")) if p}
+        for k in [k for k in self._grids if k[0] not in used]:
+            del self._grids[k]
+
     def add_cube(self, key, path, colour_by=None, iso=None):
         """Isosurfaces of a cube: a file path, or an already-read Cube (then `key` stands for the file name)."""
         if isinstance(path, Cube):
-            self._grids[key] = load_grids(path)
-            path = key
-        c, g, fine = self._load(path)
+            c, g, fine = load_grids(path)
+            path, st = key, None
+        else:
+            (c, g, fine), st = self._load(path), stamp(path)
         v = c.values
         fit = not self.objs
         if self.structure is None:
@@ -375,12 +448,13 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         if iso is None:
             iso = MAPPED_ISO if colour_by and kind == "rho" else iso0
         thr = 0.02 * max(abs(slim[0]), abs(slim[1])) if signed else slim[0]
-        self._new(key, fit, kind="cube", path=str(path), grid=g, fine=fine, preset=kind, title=title,
+        self._new(key, fit, kind="cube", path=str(path), stamp=st, natoms=len(c.atoms_z), grid=g, fine=fine, preset=kind, title=title,
                   iso=max(min(iso, 0.5 * float(a.max())), 10.0**LO), pm=bool(v.min() < 0) and kind != "nci",
                   colour_by=None, cb=None, slice=False, axis="z", normal=(0.0, 0.0, 1.0), origin=tuple(g.center),
                   contours=True, interval=None, slim=slim, slog=slog, signed=signed, box=self._data_box(fine, thr))
         if colour_by:
             self._edit(key, colour_by=str(colour_by))
+        self._release()
 
     @staticmethod
     def _data_box(g, thr):
@@ -399,19 +473,25 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self._new(key, kind="surface", path=str(obj_path), mesh=m, title=title or _prop(obj_path),
                   has_values=values is not None)
 
-    def add_points(self, key, xyz_bohr, kinds, labels=None, nuclear=False):
-        """Critical points; nuclear ones (on the atoms) only when asked for."""
+    def add_points(self, key, xyz_bohr, kinds, labels=None, nuclear=False, path=None):
+        """Critical points (from the log at `path`); nuclear ones (on the atoms) only when asked for."""
         p = pv.PolyData(np.asarray(xyz_bohr, float).reshape(-1, 3))
         p["rgb"] = np.array([pv.Color(CP_COLOURS.get(k, "#ff00ff")).int_rgb for k in kinds], dtype=np.uint8).reshape(-1, 3)
-        self._new(key, kind="points", mesh=p, kinds=list(kinds), labels=labels, opacity=1.0, nuclear=nuclear)
+        self._new(key, kind="points", mesh=p, kinds=list(kinds), labels=labels, opacity=1.0, nuclear=nuclear,
+                  path=path and str(path))
 
-    def remove(self, key):
+    def remove(self, key, release=True):
         o = self.objs.pop(key, None)
         if o is None:
             return
         self._clear(key, o)
+        if release:
+            self._release()
         if o["kind"] == "points":
-            self._draw_structure()  # back to the chosen style
+            self._cp_follow()  # back to the chosen style
+            for k, x in self.objs.items():  # the legend is one for all: the points still shown bring theirs back
+                if x["kind"] == "points" and x["visible"]:
+                    self._draw(k)
         if self.sel == key:
             self.select(next(iter(self.objs), ""))
         self.pl.render()
@@ -450,6 +530,13 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
 
     def _draw(self, key):
         o = self.objs[key]
+        try:
+            self._draw_object(key, o)
+        except Exception:  # nothing half drawn stays; the caller says what failed
+            self._clear(key, o)
+            raise
+
+    def _draw_object(self, key, o):
         self._clear(key, o)
         if not o["visible"]:
             pass
@@ -459,16 +546,16 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             m = o["mesh"]
             if o["has_values"]:
                 a = self._mesh(key, "surf", m, scalars="values", cmap=DIVERGING, clim=_symmetric(m["values"]),
-                               show_scalar_bar=False, opacity=o["opacity"], **SURF)
+                               show_scalar_bar=False, opacity=self._opacity(o), **SURF)
                 self._bar(f"{key}:surf", a, o["title"])
             elif "rgb" in m.point_data:
-                self._mesh(key, "surf", m, scalars="rgb", rgb=True, opacity=o["opacity"], **SURF)
+                self._mesh(key, "surf", m, scalars="rgb", rgb=True, opacity=self._opacity(o), **SURF)
             else:
-                self._mesh(key, "surf", m, color="#c8c8c8", opacity=o["opacity"], **SURF)
+                self._mesh(key, "surf", m, color="#c8c8c8", opacity=self._opacity(o), **SURF)
         else:
             self._draw_points(key, o)
         if o["kind"] == "points":
-            self._draw_structure()  # thin sticks while points are shown, the chosen style otherwise
+            self._cp_follow()
 
     def _draw_points(self, key, o):
         keep = np.array([k != "nuclear" or o["nuclear"] for k in o["kinds"]], bool)
@@ -514,10 +601,10 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                         continue
                 clim = clim or ((-NCI_LIM, NCI_LIM) if nci else _symmetric(m["mapped"]))
                 a = self._mesh(key, part, m, scalars="mapped", cmap=NCI_CMAP if nci else DIVERGING, clim=clim,
-                               nan_color="#b0b0b0", show_scalar_bar=False, opacity=o["opacity"], **SURF)
+                               nan_color="#b0b0b0", show_scalar_bar=False, opacity=self._opacity(o), **SURF)
                 self._bar(f"{key}:+", a, preset(o["colour_by"])[2])
             else:
-                self._mesh(key, part, m, color=colour, opacity=o["opacity"], **SURF)
+                self._mesh(key, part, m, color=colour, opacity=self._opacity(o), **SURF)
         if o["slice"]:
             self._draw_slice(key)
             if o["widget"] is None and self.pl.iren is not None:
@@ -647,6 +734,11 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.c_interval = QtWidgets.QLineEdit(maximumWidth=70, placeholderText="auto")
         self.c_interval.setValidator(v)
         self.c_interval.setToolTip("Fixed contour interval; empty: automatic. Negative contours are dashed.")
+        # the form's labels are not buddies (the rows are layouts): screen readers get these names instead
+        for w, name in ((self.c_iso, "Isovalue"), (self.c_iso_box, "Isovalue"), (self.c_opacity, "Opacity"),
+                        (self.c_cb, "Colour by"), (self.c_slice, "Show the slice plane"), (self.c_axis, "Slice axis"),
+                        (self.c_interval, "Contour interval")):
+            w.setAccessibleName(name)
         sl = QtWidgets.QHBoxLayout()
         for w in (self.c_slice, self.c_axis, self.c_contours, self.c_interval):
             sl.addWidget(w)
@@ -684,11 +776,14 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         if "axis" in kw and kw["axis"] != "free":
             o["normal"] = tuple(float(kw["axis"] == a) for a in "xyz")
         o.update(kw)
-        if kw and kw.keys() <= {"contours", "interval"}:
-            if o["slice"]:
-                self._draw_slice(key)
-        else:
-            self._draw(key)
+        try:
+            if kw and kw.keys() <= {"contours", "interval"}:
+                if o["slice"]:
+                    self._draw_slice(key)
+            else:
+                self._draw(key)
+        except Exception as e:  # a control's slot: say so, keep the window
+            self.notice.emit("error", f"{key} could not be drawn: {e}")
         self._sync()
         self.pl.render()
 
@@ -697,9 +792,10 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             return
         for g in (o["grid"], o["fine"]):
             g.point_data.pop("mapped", None)
-        o["cb"] = None
+        o["cb"] = o["cb_stamp"] = None
         if p:
             _, cg, cf = self._load(p)
+            o["cb_stamp"] = stamp(p)
             if _same_frame(o["grid"], cg):  # same grid (NoSpherA2 writes all cubes of a run on one): exact, no sampling
                 o["grid"]["mapped"], o["fine"]["mapped"], o["cb"] = cg["values"], cf["values"], "same"
             else:
@@ -746,33 +842,3 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
 
 CubeViewer = SceneView
 
-
-if __name__ == "__main__":
-    # python -m nosgui.viewer [structure] cube [rho.cube@esp.cube] [surface.obj] [--png out.png]
-    app = QtWidgets.QApplication(sys.argv)
-    args = sys.argv[1:]
-    png = args.pop(args.index("--png") + 1) if "--png" in args else None
-    args = [a for a in args if a != "--png"]
-    pv.OFF_SCREEN = bool(png)
-    w = SceneView()
-    for a in args:
-        path, _, cb = a.partition("@")
-        ext = Path(path).suffix.lower()
-        if ext in (".cube", ".cubeb"):
-            w.add_cube(Path(path).name, path, colour_by=cb or None)
-        elif ext == ".obj":
-            w.add_surface(Path(path).name, path)
-        else:
-            from nosgui.structure import load_structure
-            w.set_structure(load_structure(path))
-    w.resize(1000, 750)
-    if png:
-        w.save_image(png)
-    else:
-        win = QtWidgets.QSplitter()
-        win.addWidget(w)
-        win.addWidget(w.controls)
-        win.addWidget(w.mol_controls)
-        win.resize(1500, 750)
-        win.show()
-        sys.exit(app.exec())

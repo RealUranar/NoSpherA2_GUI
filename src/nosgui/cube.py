@@ -1,11 +1,11 @@
-import struct
+import struct, warnings
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-import pyvista as pv
 
 ANGSTROM = 1.8897261246  # bohr per Angstrom
+CHUNK = 1 << 23  # bytes of a text cube's values parsed at a time
 
 
 @dataclass
@@ -19,31 +19,42 @@ class Cube:
 
 
 def _read_text(path: Path) -> Cube:
-    lines = path.read_text().split("\n")
-    na, *org = lines[2].split()[:4]
-    na = int(na)
-    n, axes = [], []
-    for line in lines[3:6]:
-        t = line.split()
-        n.append(int(t[0]))
-        axes.append([float(x) for x in t[1:4]])
-    axes = np.array(axes)
-    for i, ni in enumerate(n):  # negative n: that axis is given in Angstrom
-        if ni < 0:
-            axes[i] *= ANGSTROM
-    n = [abs(i) for i in n]
-    nat = abs(na)
-    atoms = np.array([l.split()[:5] for l in lines[6 : 6 + nat]], dtype=float)
-    pos = 6 + nat
-    nmo = 1
-    if na < 0:  # "nMO idx..." line; interleaved MOs: keep only the first
-        nmo = int(lines[pos].split()[0])
-        pos += 1
-    vals = np.array(" ".join(lines[pos:]).split(), dtype=float)
-    if vals.size != n[0] * n[1] * n[2] * nmo:
-        raise ValueError(f"{path}: {vals.size} values, expected {n[0]}*{n[1]}*{n[2]}*{nmo}")
+    """The header line by line, the values straight into their array (numpy's own text parser: no Python object per
+    value, so memory stays near the array's own size)."""
+    with open(path, "rb") as f:
+        head = [f.readline().decode(errors="replace") for _ in range(6)]
+        na, *org = head[2].split()[:4]
+        na, org = int(na), np.array(org, dtype=float)
+        n, axes = [], []
+        for line in head[3:6]:
+            t = line.split()
+            n.append(int(t[0]))
+            axes.append([float(x) for x in t[1:4]])
+        axes = np.array(axes).reshape(3, 3)
+        for i, ni in enumerate(n):  # negative n: that axis is given in Angstrom
+            if ni < 0:
+                axes[i] *= ANGSTROM
+        n = [abs(i) for i in n]
+        atoms = np.array([f.readline().split()[:5] for _ in range(abs(na))], dtype=float).reshape(-1, 5)
+        nmo = int(f.readline().split()[0]) if na < 0 else 1  # "nMO idx..." line; interleaved MOs: keep the first
+        count = n[0] * n[1] * n[2] * nmo
+        vals, got, rest = np.empty(count), 0, b""
+        while True:  # chunks cut after whitespace, so no number is split
+            chunk = f.read(CHUNK)
+            text = rest + chunk
+            cut = max(text.rfind(b" "), text.rfind(b"\n")) + 1 if chunk else len(text)
+            text, rest = text[:cut], text[cut:]
+            with warnings.catch_warnings():  # a non-number ends the parse; the count below says so
+                warnings.simplefilter("ignore", DeprecationWarning)
+                v = np.fromstring(text, sep=" ") if text.strip() else np.zeros(0)
+            vals[got:got + len(v)] = v[:max(count - got, 0)]
+            got += len(v)
+            if not chunk:
+                break
+    if got != count:
+        raise ValueError(f"{path}: {got} values, expected {n[0]}*{n[1]}*{n[2]}*{nmo}")
     vals = vals.reshape(*n, nmo)[..., 0]
-    return Cube(lines[0].strip(), np.array(org, dtype=float), axes, vals, atoms[:, 0].astype(int), atoms[:, 2:5])
+    return Cube(head[0].strip(), org, axes, vals, atoms[:, 0].astype(int), atoms[:, 2:5])
 
 
 def _read_binary(path: Path) -> Cube:  # layout: Src/core/cube.cpp write_binary
@@ -69,14 +80,11 @@ def _read_binary(path: Path) -> Cube:  # layout: Src/core/cube.cpp write_binary
 
 
 def read_cube(path) -> Cube:
+    """ValueError with a plain message for a file that is not a complete cube."""
     path = Path(path)
-    return _read_binary(path) if path.suffix == ".cubeb" else _read_text(path)
-
-
-def to_grid(c: Cube) -> pv.StructuredGrid:
-    nx, ny, nz = c.values.shape
-    idx = np.stack(np.meshgrid(np.arange(nx), np.arange(ny), np.arange(nz), indexing="ij"), -1)
-    p = c.origin + idx @ c.axes
-    g = pv.StructuredGrid(p[..., 0], p[..., 1], p[..., 2])
-    g.point_data["values"] = c.values.ravel(order="F")  # VTK is x-fastest
-    return g
+    try:
+        return _read_binary(path) if path.suffix == ".cubeb" else _read_text(path)
+    except (IndexError, struct.error, TypeError) as e:  # a header cut short or garbled
+        raise ValueError(f"{path.name} is not a complete cube file ({e})") from None
+    except ValueError as e:
+        raise ValueError(f"{path.name} is not a complete cube file: {e}") from None

@@ -914,3 +914,13 @@ def test_adjust_the_look_per_drawn_output(toy):
     assert len(buttons) == 1
     buttons[0].click()
     assert asked == [outs[0]]
+
+
+def test_a_finished_run_without_its_declared_outputs_says_which_are_missing(toy):
+    p, tmp = toy
+    p.set_option("maps", ["rho"])
+    p.show_results([{"kind": "log", "path": str(tmp / "NoSpherA2.log"), "label": "Log"}], True, "Took 3 s.")
+    miss = p.findChild(QtWidgets.QLabel, "missingOutputs")
+    assert miss is not None and "Density (a_rho.cube)" in miss.text()
+    p.show_results([{"kind": "cube", "path": str(tmp / "a_rho.cube"), "label": "Density"}], True, "Took 3 s.")
+    assert p.findChild(QtWidgets.QLabel, "missingOutputs") is None

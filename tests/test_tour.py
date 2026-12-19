@@ -67,7 +67,7 @@ def test_first_tour_end_to_end(make):
         p.run_btn.click()
         assert tr.i == 7 and not tr.bubble.next.isEnabled()  # waits for the job
         assert wait(lambda: tr.i == 8, 60000), w.log.toPlainText()[-1500:]
-        assert any(k.endswith("_rho.cube") for k in w.scene.keys())
+        assert wait(lambda: any(k.endswith("_rho.cube") for k in w.scene.keys()))  # big cubes: read in a thread
     else:
         tr.fire("job_started")
         tr.fire("job_done")

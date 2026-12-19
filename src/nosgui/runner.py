@@ -26,9 +26,19 @@ START_TIMEOUT = 30  # s; a worker still "Starting" after this is given up
 TABLES = ("experimental.tsc", "experimental.tscb")  # NoSpherA2's fixed output names: a second run would overwrite
 
 
+def makes_table(argv):
+    """True for a command that writes experimental.tsc(b): a structure (-cif) with reflections (-hkl) or a resolution
+    (-dmin), and no one-shot tool (they stop before the table)."""
+    from nosgui.forms import SCHEMA
+    one_shot = {f["flag"] for f in SCHEMA if f["one_shot"]}
+    return "-cif" in argv and ("-hkl" in argv or "-dmin" in argv) and not one_shot & set(argv)
+
+
 def set_aside(cwd, argv):
-    """Rename the form-factor tables in cwd that the job does not read to experimental_<n>.<ext> (first free n),
-    so that no run silently destroys an earlier result. Returns {original: kept}."""
+    """Rename the form-factor tables in cwd that a table-writing job does not read to experimental_<n>.<ext> (first
+    free n), so that no run silently destroys an earlier result. Returns {original: kept}."""
+    if not makes_table(argv):
+        return {}
     named = {os.path.normcase(os.path.abspath(Path(cwd, a))) for a in argv if not a.startswith("-")}
     moved = {}
     for name in TABLES:
@@ -59,16 +69,20 @@ class Runner(QtCore.QObject):
         super().__init__(parent)
         self.proc = QtCore.QProcess(self)
         self.proc.setProcessChannelMode(QtCore.QProcess.MergedChannels)
-        if env:
-            e = QtCore.QProcessEnvironment.systemEnvironment()
-            for k, v in env.items():
-                e.insert(k, str(v))
-            self.proc.setProcessEnvironment(e)
+        self.set_env(env)
         self.proc.readyReadStandardOutput.connect(self._stdout)
         self.proc.finished.connect(self._finished)
         self.proc.errorOccurred.connect(self._error)
         self.timer = QtCore.QTimer(self, interval=300, timeout=self._poll)
         self.job = None
+
+    def set_env(self, env):
+        """Variables the next jobs get on top of this process's environment."""
+        from nosgui.worker import environment
+        e = QtCore.QProcessEnvironment()
+        for k, v in {**environment(), **(env or {})}.items():
+            e.insert(k, str(v))
+        self.proc.setProcessEnvironment(e)
 
     def running(self):
         return self.proc.state() != QtCore.QProcess.NotRunning
@@ -76,7 +90,7 @@ class Runner(QtCore.QObject):
     def start(self, dll, cwd, argv, title=""):
         """Raises ValueError for an -out without a file name, before anything starts. A missing folder or a worker
         that cannot start ends the job as failed (`finished` comes from the event loop, never from inside start)."""
-        from nosgui.worker import command
+        from nosgui.worker import START_DIR, command
         self.log = log_path(cwd, argv)
         if self.log is None:
             self.log = Path(cwd, "NoSpherA2.log")
@@ -92,7 +106,7 @@ class Runner(QtCore.QObject):
             self.kept = set_aside(cwd, argv)
         except OSError as e:
             return self._fail(f"An earlier form-factor table could not be set aside, so the job was not started: {e}")
-        self.proc.setWorkingDirectory(str(cwd))
+        self.proc.setWorkingDirectory(START_DIR)  # not the job folder: the worker changes there after its imports
         exe, *args = command()
         self.proc.start(exe, args)
         if self.proc.state() != QtCore.QProcess.NotRunning:
@@ -110,11 +124,14 @@ class Runner(QtCore.QObject):
         if error == QtCore.QProcess.FailedToStart:  # no `finished` follows
             self._fail(f"The worker process could not be started: {self.proc.errorString()}")
 
-    def _put_back(self):
-        """Tables set aside go back unless the job wrote a new one; returns the ones kept under numbered names."""
+    def _put_back(self, failed=False):
+        """Tables set aside go back unless the job wrote a new one; returns the ones kept under numbered names.
+        After a failed job the earlier table always goes back; what it wrote is kept as experimental_failed.<ext>."""
         kept = []
         for p, k in self.kept.items():
             try:
+                if failed and p.exists():
+                    p.replace(p.with_name(f"{p.stem}_failed{p.suffix}"))
                 if not p.exists():
                     k.rename(p)
                     continue
@@ -129,7 +146,7 @@ class Runner(QtCore.QObject):
         def end(job=self.job):
             if job is self.job and job["ended"] is None:
                 self.timer.stop()
-                self._put_back()
+                self._put_back(failed=True)
                 job.update(ended=time.time(), code=-1, crashed=False, error=message)
                 self.done.emit(-1, False)
                 self.finished.emit(job)
@@ -184,7 +201,8 @@ class Runner(QtCore.QObject):
             folders.append(Path(j["cwd"], argv[argv.index("-wfn") + 1]).parent)
         outputs = [] if crashed else \
             classify_outputs(list(dict.fromkeys(Path(os.path.abspath(f)) for f in folders)), j["started"])
-        outputs += [{"kind": "tsc", "path": k, "label": f"Earlier table, kept as {k.name}"} for k in self._put_back()]
+        failed = bool(code or crashed)
+        outputs += [{"kind": "tsc", "path": k, "label": f"Earlier table, kept as {k.name}"} for k in self._put_back(failed)]
         j.update(ended=time.time(), code=code, crashed=crashed, outputs=outputs)
         if code or crashed:
             try:

@@ -1,4 +1,4 @@
-import os, shutil
+import json, os, shutil
 import numpy as np
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
@@ -76,7 +76,7 @@ def test_example_run_fills_project_scene_and_panel(make, wid):
     assert {str(o["path"]) for o in j["outputs"]} <= names
     assert p.result_box is not None and p.ran
     if wid == "maps":
-        assert any(k.endswith("epoxide_rho.cube") for k in w.scene.keys())
+        assert wait(lambda: any(k.endswith("epoxide_rho.cube") for k in w.scene.keys()), 30000)  # big cubes: read in a thread
         assert w.centre.currentWidget() is w.scene
     else:  # a table or plot of the result
         assert w.results.count() >= 1 or w.scene.keys()
@@ -89,6 +89,7 @@ def test_density_is_coloured_by_the_esp(make):
     p.set_option("maps", ["rho", "esp"])
     p.run_btn.click()
     assert finished(w) and w.queue.jobs[0]["status"] == "done"
+    assert wait(lambda: any(k.endswith("_rho.cube") for k in w.scene.keys()), 30000)  # big cubes: read in a thread
     key = next(k for k in w.scene.keys() if k.endswith("_rho.cube"))
     assert w.scene.objs[key]["colour_by"].endswith("_esp.cube")
     sc = w.scene  # the Display tab shows the object as drawn: mapped isovalue, ESP, translucent over visible atoms
@@ -401,3 +402,269 @@ def test_project_tree_elides_in_the_middle_and_follows_its_width():
     assert t.textElideMode() == QtCore.Qt.ElideMiddle and title in it.toolTip(0)
     assert widths[1] - widths[0] == 220
     t.close()
+
+
+# ---- review 2 ----------------------------------------------------------------------------------------------------
+@needs_dll
+def test_a_rerun_shows_the_new_cube_and_replaces_the_earlier_run(make):
+    from nosgui.cube import read_cube
+    w = make()
+    p = w.show_workflow("maps", example=True)
+    assert wait(lambda: w.scene.structure is not None, 30000)
+    p.set_option("res", 0.5)
+    p.set_option("maps", ["rho", "esp"])
+    p.run_btn.click()
+    assert finished(w) and w.queue.jobs[0]["status"] == "done"
+    rho = next(o["path"] for o in w.queue.jobs[0]["outputs"] if str(o["path"]).endswith("_rho.cube"))
+    key = w.keys[str(rho)]
+    first = w.scene.objs[key]["grid"].dimensions
+    p.set_option("res", 0.25)
+    p.set_option("maps", ["rho"])
+    p.run_btn.click()
+    assert finished(w, 2) and w.queue.jobs[1]["status"] == "done"
+    shown = w.scene.objs[key]["grid"].dimensions
+    assert shown == read_cube(rho).values.shape != first
+    assert w.scene.objs[key]["colour_by"].endswith("_esp.cube")  # the look stays
+    assert "rewritten" in w.statusBar().currentMessage()
+    w.scene.remove(key)  # remove and show again: still the new file
+    w.display(next(o for o in w.queue.jobs[1]["outputs"] if o["path"] == rho))
+    assert w.scene.objs[key]["grid"].dimensions == shown
+
+
+def test_occ_without_data_says_so_and_offers_to_locate_it(make, tmp_path, monkeypatch):
+    from nosgui import occ
+    monkeypatch.setenv("OCC_DATA_PATH", str(tmp_path / "stale"))
+    monkeypatch.setenv("NOS_REPO", str(tmp_path / "no clone"))
+    monkeypatch.setattr(occ, "DEFAULT_SHARE", tmp_path / "no share")
+    w = make()
+    w.show_workflow("occ")
+    assert w.occ is None and w.banner.isVisibleTo(w) and "OCC" in w.banner.text.text()
+    assert w.banner.button.text() == "Locate OCC data…"
+    good = REPO / "occ" / "share"
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getExistingDirectory", lambda *a, **k: str(good))
+    w.banner.button.click()
+    assert w.occ is not None and w.occ.share == good and w.settings.value("occ_data") == str(good)
+    assert w.queue.runner.proc.processEnvironment().value("OCC_DATA_PATH") == str(good)
+
+
+
+@needs_dll
+@pytest.mark.parametrize("first", ["fails", "cancelled", "writes no new wavefunction", "ok"])
+def test_occ_follow_ups_run_only_on_the_wavefunction_of_this_run(make, tmp_path, first):
+    w = make()
+    shutil.copy(REPO / "tests/epoxide_gbw/epoxide.gbw", tmp_path)
+    old = tmp_path / "epoxide_rho.cube"  # stands for the .owf.fchk an earlier run left
+    old.write_text("old")
+    os.utime(old, (1e9, 1e9))
+    argv = {"fails": ["-wfn", "nope.gbw", "-rho"], "cancelled": ["-wfn", "epoxide.gbw", "-rho", "-resolution", "0.01", "-radius", "8"],
+            "writes no new wavefunction": ["-wfn", "epoxide.gbw", "-MO", "5", "-resolution", "0.5"],
+            "ok": ["-wfn", "epoxide.gbw", "-rho", "-resolution", "0.5"]}[first]
+    w._run_occ([{"title": "OCC", "cwd": tmp_path, "argv": argv + ["-out", "occ.log"]},
+                {"title": "Maps", "cwd": tmp_path, "needs": old,
+                 "argv": ["-wfn", "epoxide.gbw", "-esp", "-resolution", "0.5", "-out", "maps.log"]}])
+    if first == "cancelled":
+        assert wait(lambda: w.queue.jobs[0]["status"] == "running")
+        QtCore.QTimer.singleShot(1000, lambda: w.queue.cancel(w.queue.jobs[0]["id"]))
+    assert finished(w)
+    wait(lambda: len(w.queue.jobs) > 1, 2000)  # a follow-up would be queued at once
+    if first == "ok":
+        assert finished(w, 2) and [(j["title"], j["status"]) for j in w.queue.jobs] == [("OCC", "done"), ("Maps", "done")]
+    else:
+        status = {"fails": "failed", "cancelled": "cancelled", "writes no new wavefunction": "done"}[first]
+        assert [(j["title"], j["status"]) for j in w.queue.jobs] == [("OCC", status)]
+    if first == "writes no new wavefunction":
+        assert "epoxide_rho.cube" in w.banner.text.text() and "not started" in w.banner.text.text()
+
+
+def test_occ_log_poll_passes_no_text_and_only_runs_for_the_occ_job(make, tmp_path):
+    w = make()
+    o = w.show_workflow("occ")
+    o.set_xyz(REPO / "tests/ccsd_water/water.xyz")
+    shutil.copy(DATA / "occ_alanine_pbe0.log", tmp_path / "NoSpherA2_OCC.log")
+    o.toml = tmp_path / "water.toml"
+    o.started = 1
+    w.queue.current = {"id": 99, "cwd": tmp_path, "argv": ["-occ", "water.toml"]}
+    w.meta[99] = {"occ": True}
+    for _ in range(60):
+        w._poll_occ()
+    assert o.outlog == "" and o.parsed["iterations"]
+    w.queue.current = {"id": 98, "cwd": tmp_path, "argv": ["-wfn", "water.owf.fchk", "-rho"], "title": "Maps"}
+    w.meta[98] = {"occ": True}
+    w._job_started(w.queue.current)
+    assert not w.occ_timer.isActive()  # the maps after OCC leave the panel's banner alone
+    w.queue.current = None
+
+
+@needs_dll
+def test_occ_and_its_maps_run_with_a_stale_occ_data_path(make, tmp_path, monkeypatch):
+    monkeypatch.setenv("OCC_DATA_PATH", str(tmp_path / "gone" / "occ"))  # as on the owner's PC
+    shutil.copy(REPO / "tests/ccsd_water/water.xyz", tmp_path)
+    w = make()
+    o = w.show_workflow("occ")
+    o.set_xyz(tmp_path / "water.xyz")
+    o.method.set_key("hf")
+    o.basis.set_key("def2-svp")
+    o.do_maps.setChecked(True)
+    o.res.setValue(0.3)
+    o._changed()
+    assert not o.problems(), o.problems()
+    o.run_btn.click()
+    assert finished(w, 2), [j["status"] for j in w.queue.jobs]
+    assert [j["status"] for j in w.queue.jobs] == ["done", "done"], w.log.toPlainText()[-2000:]
+
+
+
+@needs_dll
+def test_results_of_a_run_started_before_its_structure_was_read_stay(make, monkeypatch):
+    import threading
+    import nosgui.app_scene
+    go, real = threading.Event(), nosgui.app_scene.read_with_crystal
+    monkeypatch.setattr(nosgui.app_scene, "read_with_crystal", lambda path, dll: go.wait(60) and real(path, dll))
+    w = make()
+    p = w.show_workflow("maps", example=True)
+    p.set_option("res", 0.5)
+    p.run_btn.click()  # at once: the .gbw is still being read
+    assert finished(w) and w.queue.jobs[0]["status"] == "done"
+    go.set()
+    assert wait(lambda: w.scene.structure is not None and w.scene.structure.source.suffix == ".gbw", 30000)
+    wait(lambda: False, 300)
+    rho = next(o["path"] for o in w.queue.jobs[0]["outputs"] if str(o["path"]).endswith("_rho.cube"))
+    assert w.keys[str(rho)] in w.scene.keys() and w.tree.items_for(rho)[0].checkState(0) == QtCore.Qt.Checked
+    assert "another structure" not in w.statusBar().currentMessage()
+    assert not (w.banner.isVisibleTo(w) and "was made for" in w.banner.text.text())
+    assert w.owner[w.keys[str(rho)]] == str(Path(p.files["wfn"]).resolve())
+
+
+
+def test_a_table_highlights_every_copy_of_its_atom_in_a_crystal(make, tmp_path):
+    from PySide6.QtCore import Signal
+    centro = REPO / "tests/xcw_chemspace/cases/031_centro_00/model.cif"
+
+    class View(QtWidgets.QWidget):
+        atomsSelected = Signal(list)
+        colourAtomsRequested = Signal(object, str)
+    w = make()
+    shutil.copy(centro, tmp_path / "c.cif")
+    open_cif(w, tmp_path / "c.cif")
+    v = View()
+    w.view_for = lambda o: v
+    w.open_view({"kind": "nbo", "path": tmp_path / "c.nbo.json", "label": "charges"})
+    v.atomsSelected.emit([2])
+    assert sorted(w.scene.halo) == w.scene.displayed([2]) and len(w.scene.halo) == 2
+    v.colourAtomsRequested.emit(np.arange(3.0), "q")
+    assert w.scene.atom_values is not None and len(w.scene.atom_values) == 6
+
+
+
+def test_occ_gets_the_molecule_not_the_packing_and_writes_nothing_before_run(make, tmp_path):
+    w = make()
+    path = cif(tmp_path)
+    open_cif(w, path)
+    w.scene.set_crystal_view("packing", n=(2, 2, 2), wait=True)
+    assert len(w.scene.structure.z) > 45
+    o = w.show_workflow("occ")
+    assert len(o.structure().z) == 45 and o.structure().cell is None
+    assert "45 atoms from sucrose.cif, one molecule" in o.slot_label.text()
+    xyz = path.with_name("sucrose_occ.xyz")
+    assert not xyz.exists()  # written when Run is pressed, not on opening the panel
+    o.jobs()
+    assert xyz.is_file() and xyz.read_text().splitlines()[0] == "45"
+    w.scene.select_atoms(list(range(5)))  # a selection is what the user means
+    w.occ_use.click()
+    assert len(o.structure().z) == 5 and "5 selected atoms from sucrose.cif" in o.slot_label.text()
+
+
+def test_a_big_cube_unticked_while_it_is_read_stays_hidden(make, tmp_path, monkeypatch):
+    import nosgui.app_scene
+    from test_viewer import gauss, write_grid_cube
+    monkeypatch.setattr(nosgui.app_scene, "ASYNC_BYTES", 0)
+    w = make()
+    cube = write_grid_cube(tmp_path / "t_rho.cube", 0.3 * gauss(n=16, h=0.6))
+    w.open_path(cube)
+    w.tree.items_for(cube)[0].setCheckState(0, QtCore.Qt.Unchecked)
+    assert wait(lambda: not w.banner.isVisibleTo(w))
+    assert "t_rho.cube" not in w.scene.keys() and w.tree.items_for(cube)[0].checkState(0) == QtCore.Qt.Unchecked
+
+
+@needs_dll
+def test_a_queued_job_taken_out_leaves_the_project_tree(make, tmp_path):
+    w = make()
+    shutil.copy(REPO / "tests/epoxide_gbw/epoxide.gbw", tmp_path)
+    w.folder_edit.setText(str(tmp_path))
+    w.extra.setText("-wfn epoxide.gbw -rho -resolution 0.01 -radius 8")
+    first = w.run_expert()
+    w.extra.setText("-wfn epoxide.gbw -rho -resolution 0.5")
+    middle, last = w.run_expert(), w.run_expert()
+    w.queue.cancel(middle)
+    assert middle not in w.tree.jobs and {first, last} <= set(w.tree.jobs)
+    w.queue.cancel(last)
+    w.queue.cancel(first)
+    assert finished(w)
+
+
+def test_a_file_that_is_no_library_is_not_saved(make, tmp_path):
+    w = make(library=None)
+    fake = tmp_path / "NoSpherA2.dll"
+    fake.write_text("not a library")
+    w.set_library(fake)
+    assert w.dll is None and not w.settings.value("dll") and "not a NoSpherA2 library" in w.banner.text.text()
+
+
+def test_a_cube_of_another_molecule_opened_over_a_structure_says_so(make, tmp_path):
+    from test_viewer import gauss, write_grid_cube
+    w = make()
+    w.open_path(REPO / "tests/ccsd_water/water.xyz")
+    assert wait(lambda: w.scene.structure is not None, 10000)
+    same = write_grid_cube(tmp_path / "w_rho.cube", 0.3 * gauss(n=16, h=0.6), z=(8, 1, 1), xyz=((0, 0, 0),) * 3)
+    w.open_path(same)
+    assert not (w.banner.isVisibleTo(w) and "line up" in w.banner.text.text())
+    other = write_grid_cube(tmp_path / "o_rho.cube", 0.3 * gauss(n=16, h=0.6))  # one atom
+    w.open_path(other)
+    assert w.banner.isVisibleTo(w) and "o_rho.cube" in w.banner.text.text() and "line up" in w.banner.text.text()
+
+
+@needs_dll
+def test_closing_during_a_job_records_it_as_cancelled(make, tmp_path):
+    w = make()
+    shutil.copy(REPO / "tests/epoxide_gbw/epoxide.gbw", tmp_path)
+    w.folder_edit.setText(str(tmp_path))
+    w.extra.setText("-wfn epoxide.gbw -rho -resolution 0.01 -radius 8")
+    w.run_expert()
+    assert wait(lambda: w.queue.jobs[0]["status"] == "running")
+    wait(lambda: False, 800)
+    w.close()
+    assert finished(w, 1) and w.queue.jobs[0]["status"] == "cancelled"
+    assert not json.loads(w.settings.value("recent_jobs", "[]"))
+
+
+
+def test_a_new_contacts_table_deletes_the_old_one(make, tmp_path):
+    import shiboken6
+    w = make()
+    open_cif(w, cif(tmp_path))
+    w.scene.set_hbonds(True)
+    first = w.contacts_table()
+    w.contacts_table()
+    QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+    assert not shiboken6.isValid(first) and w.results.count() == 1
+
+
+
+def test_critical_points_restored_in_a_new_session_are_ticked(make, tmp_path):
+    shutil.copy(REPO / "tests/ccsd_water/water.xyz", tmp_path)
+    shutil.copy(DATA / "topology.log", tmp_path)
+    w = make(ini="cp.ini")
+    w.open_path(tmp_path / "water.xyz")
+    assert wait(lambda: w.scene.structure is not None, 10000)
+    w.open_path(tmp_path / "topology.log")
+    key = w.keys[str(tmp_path / "topology.log") + "#cp"]
+    assert key in w.scene.keys()
+    w.close()
+    w2 = make(ini="cp.ini")
+    assert wait(lambda: key in w2.scene.keys(), 20000)
+    items = w2.tree.items_for(tmp_path / "topology.log")
+    assert items and items[0].checkState(0) == QtCore.Qt.Checked
+    items[0].setCheckState(0, QtCore.Qt.Unchecked)  # and the tick works both ways
+    assert not w2.scene.objs[key]["visible"]
+
+

@@ -21,10 +21,16 @@ HARTREE_EV, HARTREE_KJ = 27.211386245988, 2625.4996394799
 OCC_LOG = "NoSpherA2_OCC.log"
 
 
-def share_dir() -> Path:
-    """OCC_DATA_PATH when it holds occ's data (a stale one from another install is common), else the clone's."""
-    env = os.environ.get("OCC_DATA_PATH")
-    return Path(env) if env and Path(env, "basis").is_dir() else DEFAULT_SHARE
+def share_dir(chosen="") -> Path | None:
+    """OCC's data folder for the panel and for the jobs: the one chosen in the window > OCC_DATA_PATH > the bundle's
+    (beside NOSGUI_LIB) > the development clone's; the first that holds basis/ and methods/. A stale OCC_DATA_PATH
+    left by another install is common: it is passed over, not handed to the jobs. None when none is valid."""
+    lib, repo = os.environ.get("NOSGUI_LIB"), os.environ.get("NOS_REPO")
+    for p in (chosen, os.environ.get("OCC_DATA_PATH"), lib and Path(lib).parent / "occ",
+              repo and Path(repo, "occ", "share"), DEFAULT_SHARE):
+        if p and Path(p, "basis").is_dir() and Path(p, "methods").is_dir():
+            return Path(p)
+    return None
 
 
 # -- methods and basis sets
@@ -194,8 +200,15 @@ def read_input(path) -> dict:
 
 
 # -- checks and estimates
-def electrons(structure, charge=0) -> int:
-    return int(np.sum(structure.z)) - int(charge)
+def electrons(structure, charge=0, basis=None, share=None) -> int:
+    """Electrons in the calculation: nuclear charges minus `charge`, minus the core electrons an ECP of `basis`
+    replaces (def2 sets carry 28 to 60 for the elements after Kr)."""
+    n = int(np.sum(structure.z)) - int(charge)
+    root = share or share_dir()
+    if basis and root and (p := Path(root, "basis", f"{basis.lower()}.json")).is_file():
+        els = _json(p)["elements"]
+        n -= sum(int(els.get(str(int(z)), {}).get("ecp_electrons", 0)) for z in structure.z)
+    return n
 
 
 def spin_text(n, mult) -> str:
@@ -217,7 +230,7 @@ def validate(settings: dict, structure) -> list[str]:
     mult, charge = int(settings.get("multiplicity", 1)), int(settings.get("charge", 0))
     unres = bool(settings.get("unrestricted", False)) or method == "uhf"
     if structure is not None:
-        n = electrons(structure, charge)
+        n = electrons(structure, charge, basis, share)
         if n <= 0:
             out.append(f"A charge of {charge} leaves {n} electrons.")
         elif mult < 1 or (n + mult - 1) % 2 or mult - 1 > n:
@@ -695,8 +708,9 @@ class OccPanel(QtWidgets.QWidget):
     def __init__(self, share=None, parent=None):
         super().__init__(parent)
         self.share = Path(share or share_dir())
-        self.mol, self.xyz, self.toml, self.extra = None, None, None, {}
+        self.mol, self.xyz, self.toml, self.extra, self.unsaved = None, None, None, {}, None
         self.started, self.outlog, self.files, self.ran = None, "", [], False
+        self.occ_text, self.occ_read = "", 0  # NoSpherA2_OCC.log as far as read
         scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self.body = QtWidgets.QWidget(objectName="occPanel")
@@ -1117,10 +1131,13 @@ class OccPanel(QtWidgets.QWidget):
         return out
 
     def jobs(self, write=True) -> list[dict]:
-        """[{"title", "argv", "cwd"}] in order; writes the input file the first one reads (unless write is False)."""
+        """[{"title", "argv", "cwd"}] in order, the follow-ups with "needs": the wavefunction the first one writes;
+        writes the input file the first one reads (unless write is False)."""
         s, toml = self.settings(), self.toml_path()
         cwd, stem = toml.parent, self.xyz.stem
         if write:
+            if self.unsaved is not None:
+                self._write_xyz()
             write_input(toml, s)
         tag = f"{method_name(s['method'])}/{s['basis']}"
         rel = lambda p: Path(p).name if Path(p).parent.resolve() == cwd.resolve() else str(p)
@@ -1133,29 +1150,32 @@ class OccPanel(QtWidgets.QWidget):
         out = [{"title": f"OCC {tag}: {self.xyz.name}", "argv": argv + ["-out", f"{stem}_occ.log"], "cwd": cwd}]
         wfn = self.wavefunction()
         if wfn is not None and self.do_maps.isChecked():
-            out.append({"title": f"Density and ESP maps: {wfn.name}", "cwd": cwd,
+            out.append({"title": f"Density and ESP maps: {wfn.name}", "cwd": cwd, "needs": wfn,
                         "argv": ["-wfn", rel(wfn), "-rho", "-esp", "-resolution", f"{self.res.value():g}",
                                  "-radius", f"{self.radius.value():g}", "-out", f"{stem}_maps.log"]})
         if wfn is not None and self.do_basins.isChecked():
-            out.append({"title": f"Bonding analysis: {wfn.name}", "cwd": cwd,
+            out.append({"title": f"Bonding analysis: {wfn.name}", "cwd": cwd, "needs": wfn,
                         "argv": ["-eli_analysis", rel(wfn), "-acc", "2", "-out", f"{stem}_basins.log"]})
         return out
 
-    def set_structure(self, s, folder=None):
-        """Use a structure the app shows: an .xyz is taken as it is; anything else is written as <stem>_occ.xyz
-        next to its source (or into `folder`)."""
+    def set_structure(self, s, note="", whole=True, folder=None):
+        """Use a structure the app shows (`note`: what it is, for the panel): a whole .xyz is taken as it is; anything
+        else (part of it, a crystal's molecule) becomes <stem>_occ.xyz next to its source (or in `folder`), written
+        when the jobs are."""
         src = Path(s.source)
-        if src.suffix.lower() == ".xyz" and folder is None:
-            self.set_xyz(src, s)
-            return
-        path = Path(folder or src.parent) / f"{src.stem}_occ.xyz"
-        lines = [str(len(s.z)), f"from {src.name}"] + [
-            f"{BY_Z[int(z)][0]:<3}{x / ANGSTROM:14.8f}{y / ANGSTROM:14.8f}{w / ANGSTROM:14.8f}" for z, (x, y, w) in zip(s.z, s.xyz)]
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        self.set_xyz(path, s)
+        if src.suffix.lower() == ".xyz" and folder is None and whole:
+            return self.set_xyz(src, s, note)
+        self.set_xyz(Path(folder or src.parent) / f"{src.stem}_occ.xyz", s, note)
+        self.unsaved = s
 
-    def set_xyz(self, path, structure=None):
-        self.xyz, self.toml = Path(path), None
+    def _write_xyz(self):
+        s, self.unsaved = self.unsaved, None
+        lines = [str(len(s.z)), f"from {Path(s.source).name}"] + [
+            f"{BY_Z[int(z)][0]:<3}{x / ANGSTROM:14.8f}{y / ANGSTROM:14.8f}{w / ANGSTROM:14.8f}" for z, (x, y, w) in zip(s.z, s.xyz)]
+        self.xyz.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def set_xyz(self, path, structure=None, note=""):
+        self.xyz, self.toml, self.unsaved = Path(path), None, None
         try:
             self.mol = structure or load_structure(path)
             msg = None
@@ -1163,7 +1183,7 @@ class OccPanel(QtWidgets.QWidget):
             self.mol, msg = None, str(e)
         n = len(self.mol.z) if self.mol is not None else 0
         crystal = self.mol is not None and self.mol.cell is not None
-        self.slot_label.setText(msg or f"{self.xyz.name} · {n} atoms" + (" (atoms as in the crystal file: complete the molecule first)" if crystal else ""))
+        self.slot_label.setText(msg or (f"{self.xyz.name} · {note}" if note else f"{self.xyz.name} · {n} atoms") + (" (atoms as in the crystal file: complete the molecule first)" if crystal else ""))
         self.slot_label.setToolTip(str(self.xyz))
         self._changed()
         self.structureChanged.emit(self.mol)
@@ -1223,10 +1243,15 @@ class OccPanel(QtWidgets.QWidget):
     def update_from_log(self, text=""):
         """While a run goes: `text` is new -out log output; the iterations come from NoSpherA2_OCC.log beside the job."""
         self.outlog += text
-        occ = ""
         if self.started and (p := self.toml_path()) and (f := p.parent / OCC_LOG).is_file() and f.stat().st_mtime >= self.started - 1:
-            occ = f.read_text(errors="replace")
-        r = self.parsed = parse_occ_log(occ + "\n" + self.outlog)
+            with open(f, "rb") as h:
+                if h.seek(0, 2) < self.occ_read:  # rewritten by a new run
+                    self.occ_text, self.occ_read = "", 0
+                h.seek(self.occ_read)
+                data = h.read()
+            self.occ_read += len(data)
+            self.occ_text += data.decode(errors="replace").replace("\r\n", "\n")
+        r = self.parsed = parse_occ_log(self.occ_text + "\n" + self.outlog)
         self.plot.set_data(r["iterations"], r["converged"])
         self.plot.show()
         if r["iterations"] and not r["error"]:
@@ -1385,6 +1410,7 @@ class OccPanel(QtWidgets.QWidget):
             return
         jobs = self.jobs()
         self.started, self.outlog, self.files = time.time(), "", []
+        self.occ_text, self.occ_read = "", 0
         self.parsed = parse_occ_log("")
         self.plot.set_data([], False)
         self.levels.set_data(None)
@@ -1403,7 +1429,7 @@ class OccPanel(QtWidgets.QWidget):
         self.df.rename(0, f"automatic ({aux_default(b, 'hf', self.share)})")
         self.ri.rename(0, f"automatic ({aux_default(b, m, self.share, zs)})")
         if self.mol is not None:
-            n = electrons(self.mol, self.charge.value())
+            n = electrons(self.mol, self.charge.value(), b, self.share)
             self.electrons.setText(spin_text(n, self.mult.value()))
         else:
             self.electrons.setText("")

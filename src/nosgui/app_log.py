@@ -38,6 +38,7 @@ class LogPane:
         v = QtWidgets.QVBoxLayout(jobs)
         v.setContentsMargins(6, 6, 6, 6)
         self.jobs = QtWidgets.QTreeWidget(rootIsDecorated=False, uniformRowHeights=True)
+        self.jobs.setAccessibleName("Jobs")
         self.jobs.setHeaderLabels(["Job", "Status", "Started", "Duration"])
         self.jobs.header().setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
         row = QtWidgets.QHBoxLayout()
@@ -82,7 +83,7 @@ class LogPane:
         self.banner.clear("job")
         self.tick.start()
         self._tick()
-        if self.meta.get(j["id"], {}).get("occ"):
+        if j["argv"][:1] == ["-occ"]:
             self.occ_timer.start()
 
     def _append(self, text):
@@ -123,6 +124,7 @@ class LogPane:
             it.setIcon(1, theme.icon(STATUS_ICON.get(j["status"], "queue")))
             if sel and j["id"] == sel["id"]:
                 self.jobs.setCurrentItem(it)
+        self.tree.drop_unstarted({j["id"] for j in self.queue.jobs})
         self._tick()
         running = sum(j["status"] == "running" for j in self.queue.jobs)
         queued = sum(j["status"] == "queued" for j in self.queue.jobs)

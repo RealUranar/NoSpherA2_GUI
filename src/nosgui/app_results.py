@@ -44,11 +44,20 @@ class ResultsHost:
         """Shows (or hides) one output in the 3D view; returns its scene key. An output belongs to the structure its
         job ran on (o["structure"]; else the one shown when it is first drawn): drawn over another one, it says so."""
         key, path, cur = self.key(o), Path(o["path"]), self.shown_structure()
+        opened = cur and not o.get("structure")  # an opened file: compared with the atoms once drawn
         o["structure"] = o.get("structure") or cur
+        if on and self.reading and o["structure"] == str(Path(self.reading).resolve()):  # drawn once its atoms are there
+            self._pending.append(o)
+            self.tree.set_checked(o["path"], True)
+            return key
         if on and cur and o["structure"] != cur:
             other = Path(o["structure"])
             self.banner.say(f"{path.name} was made for {other.name}, not for {Path(cur).name} shown now: it may not line "
                             "up with these atoms.", "info", f"Show {other.name}", lambda: self.open_path(other), "foreign")
+        if on and key in self.scene.keys() and self.scene.stale(key):  # a rerun rewrote the file: draw it anew
+            o = {**o, "colour_by": o.get("colour_by") or self.scene.objs[key]["colour_by"]}
+            self.scene.remove(key)
+            self.statusBar().showMessage(f"{path.name} was rewritten by the last run: the 3D view shows the new one.", 15000)
         if key in self.scene.keys():
             self.scene.set_visible(key, on)
         elif on:
@@ -66,11 +75,14 @@ class ResultsHost:
                         self.scene.add_surface(key, path, mesh=m)
                 elif o["kind"] == "log":
                     cps = [c for c in parse_critical_points(read_log(path)) if c.get("xyz")]
-                    self.scene.add_points(key, [c["xyz"] for c in cps], [c["kind"] for c in cps])
+                    self.scene.add_points(key, [c["xyz"] for c in cps], [c["kind"] for c in cps], path=path)
             except Exception as e:  # unreadable file: say so, keep the window
                 self.tree.set_checked(o["path"], False)
                 return self.banner.say(f"Could not show {path.name}: {e}", "error")
             self._show_scene()
+            if opened and key in self.scene.keys() and not self.scene.fits(key):
+                self.banner.say(f"{path.name} holds {self.scene.objs[key]['natoms']} atoms, {Path(cur).name} shown now "
+                                f"{len(self.scene.structure.z)}: it may not line up with these atoms.", "info", tag="foreign")
         self.owner[key] = o["structure"] or self.shown_structure()  # a cube opened alone brings its own atoms
         self.tree.set_checked(o["path"], on)
         return key
@@ -82,6 +94,23 @@ class ResultsHost:
             self.scene.select(key)
         self.side.setCurrentIndex(1)
         self.display_scroll.verticalScrollBar().setValue(0)
+
+    def replace_earlier(self, j, outs):
+        """A finished run: what earlier runs of the same task in the same folder show leaves the view, files this run
+        rewrote are redrawn."""
+        meta, new = self.meta.get(j["id"], {}), {str(o["path"]) for o in outs}
+        for e in self.queue.jobs:
+            if e is j or e["cwd"] != j["cwd"] or self.meta.get(e["id"], {}).get("workflow") != meta.get("workflow"):
+                continue
+            for o in e.get("outputs", []):
+                key = self.keys.get(str(o["path"]) + ("#cp" if o["kind"] == "log" else ""))
+                if key in self.scene.keys() and str(o["path"]) not in new:
+                    self.scene.remove(key)
+                    self.tree.set_checked(o["path"], False)
+        for o in outs:
+            key = self.keys.get(str(o["path"]))
+            if key in self.scene.keys() and self.scene.objs[key]["visible"] and self.scene.stale(key):
+                self.display(o)
 
     def auto_show(self, outs):
         """The first thing worth seeing: the density (coloured by the ESP when both were made), else the first map,
@@ -107,7 +136,7 @@ class ResultsHost:
     def open_view(self, o, quiet=False):
         """Opens a table or plot of the output in the Results tab; quiet: no message when there is none."""
         try:
-            w = self.view_for(o) if self.view_for else None
+            w = self.view_for(o)
         except Exception as e:  # a result file the parser cannot read: say so, keep the window
             if not quiet:
                 self.banner.say(f"Could not read {Path(o['path']).name}: {e}", "error")
@@ -121,9 +150,11 @@ class ResultsHost:
             if not quiet:
                 self.banner.say(f"There is no table or plot for {Path(o['path']).name}.", "info")
             return None
-        for name, slot in (("atomsSelected", self.scene.highlight_atoms), ("colourAtomsRequested", self.scene.colour_atoms),
-                           ("pointSelected", getattr(self.scene, "centre_on", None))):
-            if slot and hasattr(w, name):
+        # views send 0-based atoms of the file: a crystal shows each of them (as copies) at several displayed indices
+        for name, slot in (("atomsSelected", lambda idx: self.scene.highlight_atoms(self.scene.displayed(idx))),
+                           ("colourAtomsRequested", self.scene.colour_atoms),
+                           ("pointSelected", self.scene.centre_on)):
+            if hasattr(w, name):  # each view has the signals it needs
                 getattr(w, name).connect(slot)
         self.results.setCurrentIndex(self.results.addTab(w, o["label"]))
         self.results.setTabToolTip(self.results.currentIndex(), str(o["path"]))

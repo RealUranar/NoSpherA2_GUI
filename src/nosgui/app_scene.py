@@ -5,12 +5,13 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from nosgui.app_results import face_values
+from nosgui.crystal import complete_molecules
 from nosgui.project import Call
 from nosgui.scene_crystal import read_cif_crystal
 from nosgui.scene_io import read_obj
 from nosgui.structure import Structure, load_structure
 
-ASYNC_BYTES = 16_000_000  # bigger cubes and surfaces are read in a thread (3 MB: 0.2 s; a 150^3 text cube, 45 MB: seconds)
+ASYNC_BYTES = 3_000_000  # bigger cubes and surfaces are read in a thread (a 60 MB 162^3 text cube: 0.7 s)
 SCENES = 12  # structures whose scene (camera, objects, display) is remembered
 
 
@@ -24,13 +25,14 @@ class SceneGlue:
 
     def _init_glue(self):
         self.file_labels, self._picked, self._made, self._meshes, self._contacts_tab = [], [], set(), {}, None
+        self._calls, self._handing = [], False
         self.owner = {}  # scene key -> the structure file its output belongs to
+        self.reading, self._pending = None, []  # the structure file being read; outputs of it waiting to be drawn
         sc = self.scene
-        for name, slot in (("notice", self._notice),
-                           ("atomClicked", self._atom_clicked), ("crystalChanged", self._task_hints),
-                           ("atomSelectionChanged", self._selection_changed)):
-            if hasattr(sc, name):
-                getattr(sc, name).connect(slot)
+        sc.notice.connect(self._notice)
+        sc.atomClicked.connect(self._atom_clicked)
+        sc.crystalChanged.connect(self._task_hints)
+        sc.atomSelectionChanged.connect(self._selection_changed)
 
     def _notice(self, kind, text):
         """The 3D view's messages: problems in the banner, information quietly in the status bar."""
@@ -43,15 +45,17 @@ class SceneGlue:
         """Reads the structure (and a CIF's crystal) in a thread (a .gbw goes through the library) and shows it."""
         path = Path(path)
         self.statusBar().showMessage(f"Reading {path.name}…")
-        self._loading = path
+        self._loading = self.reading = path
         self._call = Call(lambda: read_with_crystal(path, self.dll), lambda r, e: self._structure_read(path, r, e), self)
 
     def _structure_read(self, path, r, e):
         self.statusBar().clearMessage()
-        if e is not None:
-            return self.banner.say(f"Could not read {path.name}: {e}", "error")
         if path != self._loading:  # a later file was asked for meanwhile
             return
+        self.reading, pending, self._pending = None, self._pending, []
+        if e is not None:
+            self.banner.say(f"Could not read {path.name}: {e}", "error")
+            return [self.display(o) for o in pending]
         s, crystal = r
         if not len(s.z):
             return self.banner.say(f"{path.name} holds no atoms, so the 3D view keeps what it shows.", "warning")
@@ -68,6 +72,8 @@ class SceneGlue:
         self._occ_offer()
         self._task_hints()
         self.restore_scene(path)
+        for o in pending:
+            self.display(o)
         self.structureLoaded.emit(str(path))
 
     def _drop_foreign(self):
@@ -85,7 +91,7 @@ class SceneGlue:
                                          "with their structure, or tick them in the Project tree.", 15000)
 
     def _atom_labels(self, p):
-        if hasattr(p, "set_atom_labels") and self.file_labels:
+        if self.file_labels:
             p.set_atom_labels(self.file_labels)
 
     def _atom_clicked(self, info):
@@ -120,7 +126,7 @@ class SceneGlue:
         st = self._scenes().get(str(Path(path).resolve()))
         if not st or self.scene.keys():
             return
-        objs = [o for o in st["objects"] if o["kind"] == "points" or Path(o["path"]).is_file()]
+        objs = [o for o in st["objects"] if o["kind"] == "points" and not o.get("path") or Path(o["path"]).is_file()]
         cubes = [p for o in objs if o["kind"] == "cube" for p in (o["path"], o.get("colour_by")) if p and Path(p).is_file()]
         for o in objs:
             if o["kind"] == "surface":
@@ -135,20 +141,19 @@ class SceneGlue:
         self.scene.restore(st)
         for o in st["objects"]:
             self.owner[o["key"]] = self.shown_structure()
-            if o["kind"] in ("cube", "surface") and o["key"] in self.scene.keys():
-                self.keys[str(o["path"])] = o["key"]
-                out = {"kind": o["kind"], "path": Path(o["path"]), "label": Path(o["path"]).name,
+            if o.get("path") and o["key"] in self.scene.keys():  # cubes, surfaces, the log critical points came from
+                kind = "log" if o["kind"] == "points" else o["kind"]
+                self.keys[str(o["path"]) + ("#cp" if kind == "log" else "")] = o["key"]
+                out = {"kind": kind, "path": Path(o["path"]), "label": Path(o["path"]).name,
                        "structure": self.shown_structure()}
                 if not self.tree.items_for(o["path"]):
                     self.tree.add_opened(out, True)
                 self.tree.set_checked(o["path"], o["visible"])
-            elif log := next((p for p, k in self.keys.items() if k == o["key"] and p.endswith("#cp")), None):
-                self.tree.set_checked(log.removesuffix("#cp"), o["visible"])  # critical points shown earlier this session
 
     # ---- cubes and surfaces off the GUI thread ---------------------------------------------------------------
     def _big(self, o):
         paths = [o["path"]] + ([o["colour_by"]] if o.get("colour_by") else [])
-        return sum(Path(p).stat().st_size for p in paths if Path(p).is_file() and str(p) not in self.scene._grids) > ASYNC_BYTES
+        return sum(Path(p).stat().st_size for p in paths if Path(p).is_file() and not self.scene.cached(p)) > ASYNC_BYTES
 
     def _load_async(self, o):
         """Read a big cube (and the cube that colours it) or surface in a thread, then show it."""
@@ -159,7 +164,6 @@ class SceneGlue:
             fn = lambda: [self.scene.preload(p) for p in (o["path"], o.get("colour_by")) if p]
         else:
             fn = lambda: (read_obj(path), *face_values(path))
-        self._calls = getattr(self, "_calls", [])
         self._calls.append(Call(fn, lambda r, e: self._loaded(o, r, e), self))
 
     def _loaded(self, o, r, e):
@@ -168,6 +172,9 @@ class SceneGlue:
         if e is not None:
             self.tree.set_checked(o["path"], False)
             return self.banner.say(f"Could not show {Path(o['path']).name}: {e}", "error")
+        items = self.tree.items_for(o["path"])
+        if items and all(it.checkState(0) != QtCore.Qt.Checked for it in items):
+            return  # unticked while it was read
         if o["kind"] == "surface":
             self._meshes[str(o["path"])] = r
         self.display(o)
@@ -209,7 +216,7 @@ class SceneGlue:
     def _task_hints(self):
         """The banner above a task panel: for a Hirshfeld surface with a crystal open, make its inputs from it."""
         p = self.current_panel()
-        if p is not None and p.wf["id"] == "hirshfeld_surface" and getattr(self.scene, "crystal", None) is not None:
+        if p is not None and p.wf["id"] == "hirshfeld_surface" and self.scene.crystal is not None:
             self.task_banner.say(f"The crystal {Path(self.scene.crystal.source).name} is open: its molecule and the "
                                  "molecules around it can be the inputs.", "info", "Make asu.xyz and pack.xyz",
                                  lambda: self.hirshfeld_from_crystal(p), "hirshfeld")
@@ -265,33 +272,39 @@ class SceneGlue:
 
     # ---- OCC's molecule --------------------------------------------------------------------------------------
     def _occ_wire(self, occ):
-        if hasattr(occ, "structureChanged"):
-            occ.structureChanged.connect(self._occ_structure)
-        if hasattr(occ, "slot"):
-            self.occ_use = QtWidgets.QPushButton("Use the molecule shown in the 3D view", visible=False)
-            self.occ_use.setToolTip("Writes the atoms the 3D view shows as an .xyz file next to their source and uses it.")
-            self.occ_use.clicked.connect(self._occ_use_view)
-            lay = occ.slot.parentWidget().layout()
-            lay.insertWidget(lay.indexOf(occ.slot) + 1, self.occ_use, 0, QtCore.Qt.AlignLeft)
+        occ.structureChanged.connect(self._occ_structure)
+        self.occ_use = QtWidgets.QPushButton("Use the molecule shown in the 3D view", visible=False)
+        self.occ_use.setToolTip("Uses the selected atoms, or the whole molecule of the structure shown; written as an "
+                                ".xyz file next to its source when you press Run.")
+        self.occ_use.clicked.connect(self._occ_use_view)
+        lay = occ.slot.parentWidget().layout()
+        lay.insertWidget(lay.indexOf(occ.slot) + 1, self.occ_use, 0, QtCore.Qt.AlignLeft)
 
     def _view_molecule(self):
-        """The atoms on screen for OCC; a crystal's grown molecules are whole, so they no longer carry the cell
-        (which makes OCC warn about an incomplete asymmetric unit)."""
+        """OCC's molecule from the view and how it was chosen: the selected atoms; else for a crystal the complete
+        molecule(s) of its asymmetric unit (never a cell, packing or cluster); else the structure shown. Whole
+        molecules no longer carry the cell (which makes OCC warn about an incomplete asymmetric unit)."""
         s, sc = self.scene.structure, self.scene
-        if getattr(sc, "crystal", None) is not None and sc.show_mode != "asu":
-            s = Structure(s.z, s.xyz, None, s.source)
-        return s
+        name, sel = Path(s.source).name, sc.selected_atoms()
+        if sel:
+            return Structure(s.z[sel], s.xyz[sel], None, s.source), f"{len(sel)} selected atoms from {name}"
+        if sc.crystal is not None:
+            m, o = complete_molecules(sc.crystal, sc.part)
+            k = len(set(o.mol.tolist()))
+            return (Structure(m.z, m.xyz, None, s.source),
+                    f"{len(m.z)} atoms from {name}, {'one molecule' if k == 1 else f'{k} molecules'}")
+        return s, f"{len(s.z)} atoms from {name}"
 
     def _occ_offer(self):
-        if self.occ is not None and hasattr(self, "occ_use"):
-            s, mine = self.scene.structure, occ_structure(self.occ)
+        if self.occ is not None:
+            s, mine, sel = self.scene.structure, self.occ.structure(), self.scene.selected_atoms()
             self.occ_use.setVisible(s is not None and (mine is None or Path(mine.source) != Path(s.source)
-                                                       or len(mine.z) != len(s.z)))
+                                                       or bool(sel) and len(sel) != len(mine.z)))
 
     def _occ_use_view(self):
         try:
             self._handing = True
-            self.occ.set_structure(self._view_molecule())
+            self.occ.set_structure(*self._view_molecule(), whole=not self.scene.selected_atoms())
         except OSError as e:
             self.banner.say(f"Could not hand the structure to OCC: {e}", "warning")
         finally:
@@ -300,7 +313,7 @@ class SceneGlue:
 
     def _occ_structure(self, s):
         """OCC's molecule changed (an .xyz chosen there): the 3D view shows it."""
-        if s is not None and not getattr(self, "_handing", False) and s is not self.scene.structure and len(s.z):
+        if s is not None and not self._handing and s is not self.scene.structure and len(s.z):
             self.save_scene()
             self.scene.set_structure(s)
             self._drop_foreign()
@@ -308,9 +321,3 @@ class SceneGlue:
             self.tree.set_structure(s.source, len(s.z))
             self.file_labels = s.labels
         self._occ_offer()
-
-
-def occ_structure(occ):
-    """OCC panel's molecule (structure() of newer panels, the attribute of older ones)."""
-    s = getattr(occ, "structure", None)
-    return s() if callable(s) else s

@@ -12,7 +12,29 @@ from nosgui.cube import ANGSTROM
 SCENE_FORMATS = {".gltf": "glTF", ".glb": "glTF", ".obj": "Wavefront OBJ", ".wrl": "VRML", ".vrml": "VRML", ".pov": "POV-Ray"}
 
 
+def _check_obj(path):
+    """Faces that name vertices the file does not have crash VTK's reader (the whole program): refuse them first."""
+    nv, top = 0, 0
+    with open(path, "rb") as f:
+        for line in f:
+            if line.startswith(b"v "):
+                nv += 1
+            elif line.startswith(b"f "):
+                for t in line.split()[1:]:
+                    try:
+                        i = int(t.split(b"/")[0])
+                    except ValueError:
+                        i = 0
+                    if i == 0 or -i > nv:
+                        top = max(top, nv + 1)
+                    top = max(top, i)
+    if not nv or top > nv:
+        raise ValueError(f"{Path(path).name} is not a complete surface (.obj) file" + (
+            f": a face names vertex {top} of {nv}" if nv else ": it has no vertices"))
+
+
 def read_obj(path):
+    _check_obj(path)
     m = pv.read(path)
     kd = {}
     mtl = Path(path).with_suffix(".mtl")
@@ -140,7 +162,8 @@ class Export:
                 d |= dict(path=o["path"], title=o["title"],
                           values=o["mesh"]["values"].tolist() if o["has_values"] else None)
             else:
-                d |= dict(xyz=o["mesh"].points.tolist(), kinds=o["kinds"], labels=o["labels"], nuclear=o["nuclear"])
+                d |= dict(xyz=o["mesh"].points.tolist(), kinds=o["kinds"], labels=o["labels"], nuclear=o["nuclear"],
+                          path=o.get("path"))
             objs.append(d)
         s = self.structure
         return dict(
@@ -188,7 +211,7 @@ class Export:
                     self.add_surface(k, o["path"], values=o["values"], title=o["title"])
                     self._edit(k, opacity=o["opacity"])
                 else:
-                    self.add_points(k, o["xyz"], o["kinds"], o["labels"], o.get("nuclear", False))
+                    self.add_points(k, o["xyz"], o["kinds"], o["labels"], o.get("nuclear", False), o.get("path"))
             except (OSError, ValueError):
                 missing.append(o.get("path", k))
                 continue

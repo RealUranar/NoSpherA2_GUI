@@ -116,7 +116,7 @@ def _example(m):
 
 
 def _crystal(m):
-    if getattr(m.scene, "crystal", None) is None:
+    if m.scene.crystal is None:
         m.open_path(example_root("epoxide", m.data_dir) / "epoxide" / "epoxide.cif", remember=False)
 
 
@@ -148,22 +148,22 @@ def anchor(m, name):
     if kind == "dock":
         return getattr(m, arg, None)
     if kind == "tool":
-        a = m.scene.actions().get(arg) if isinstance(m.scene.actions(), dict) else None
+        a = m.scene.actions().get(arg)
         return m.toolbar.widgetForAction(a) if a is not None else None
     if name == "scene":
         return m.centre
     if name == "isovalue":
-        ws = [w for w in (getattr(m.scene, "c_iso", None), getattr(m.scene, "c_iso_box", None)) if w is not None]
-        if not ws or not ws[0].isVisible():
+        ws = [m.scene.c_iso, m.scene.c_iso_box]
+        if not ws[0].isVisible():
             return None
         r = QtCore.QRect()
         for w in ws:
             r |= QtCore.QRect(w.mapTo(m, QtCore.QPoint()), w.size())
         return r
     if name == "molecule":
-        return getattr(m.scene, "mol_controls", None)
+        return m.scene.mol_controls
     if name == "crystal":
-        return getattr(m.scene, "crystal_box", None)
+        return m.scene.crystal_box
     return m.findChild(QtWidgets.QWidget, name)
 
 
@@ -409,15 +409,6 @@ class Tour(QtCore.QObject):
         b.show()
         b.raise_()
 
-    def grab(self):
-        """The window with the overlay and the bubble painted on, as the user sees it (for screenshots)."""
-        img = self.m.grab()
-        p = QtGui.QPainter(img)
-        g = self.m.geometry()
-        p.drawPixmap(0, 0, self.dim.grab())
-        p.drawPixmap(self.bubble.pos() - g.topLeft(), self.bubble.grab())
-        p.end()
-        return img
 
 
 def bubble_pos(area, target, size, gap=14):
@@ -450,14 +441,11 @@ class Tours(QtCore.QObject):
         m.queue.jobFinished.connect(lambda j: self.fire("job_done" if j["status"] == "done" else "job_failed"))
         m.side.currentChanged.connect(lambda i: self.fire("tab:" + m.side.tabText(i).lower()))
         sc = m.scene
-        if hasattr(sc, "c_iso"):
-            sc.c_iso.valueChanged.connect(lambda _: self.fire("iso"))
-            sc.c_iso_box.editingFinished.connect(lambda: self.fire("iso"))
-        if hasattr(sc, "modeChanged"):
-            sc.modeChanged.connect(lambda mode: self.fire(f"mode:{mode}"))
-        if hasattr(sc, "atomSelectionChanged"):
-            sc.atomSelectionChanged.connect(lambda sel: sel and self.fire("selected"))
-        for k, a in (sc.actions() if isinstance(sc.actions(), dict) else {}).items():
+        sc.c_iso.valueChanged.connect(lambda _: self.fire("iso"))
+        sc.c_iso_box.editingFinished.connect(lambda: self.fire("iso"))
+        sc.modeChanged.connect(lambda mode: self.fire(f"mode:{mode}"))
+        sc.atomSelectionChanged.connect(lambda sel: sel and self.fire("selected"))
+        for k, a in sc.actions().items():
             if k.startswith("style_"):
                 a.toggled.connect(lambda on: on and self.fire("style"))
 

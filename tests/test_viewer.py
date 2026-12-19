@@ -631,7 +631,7 @@ def test_add_cube_takes_a_read_cube_and_surfaces_a_read_mesh(w, tmp_path):
     assert w.objs["x_rho.cube"]["preset"] == "rho" and "x_rho.cube:+" in names(w) and w.structure is not None
     g = w.preload(path)  # also from a thread: add_cube then only draws
     w.add_cube("by path", path)
-    assert w._grids[str(path)] is g and ds(w, "by path:+").n_points == ds(w, "x_rho.cube:+").n_points
+    assert w.cached(path) and ds(w, "by path:+").n_points == ds(w, "x_rho.cube:+").n_points
     obj = tmp_path / "t.obj"
     obj.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
     from nosgui.scene_io import read_obj
@@ -645,3 +645,136 @@ def test_structure_is_framed_with_room_around_it(w):
     h = 2 * c.GetDistance() * np.tan(np.radians(c.GetViewAngle() / 2))  # view height at the focal plane
     span = np.ptp(w.structure.xyz[:, 1]) + 2 * w.atom_r.max()
     assert span / h < 0.8  # the molecule does not fill the view
+
+
+# ---- review 2: C1 (cube cache), M5 (per-atom values) ------------------------------------------------------------
+def test_a_cube_rewritten_under_the_same_name_is_drawn_from_the_new_file(w, tmp_path):
+    p = write_grid_cube(tmp_path / "a_rho.cube", 0.3 * gauss(n=16, h=0.6))
+    w.add_cube("a", p)
+    assert w.objs["a"]["grid"].dimensions == (16, 16, 16)
+    write_grid_cube(p, 3.0 * gauss(n=20, h=0.5))  # cube B at the same path
+    w.add_cube("a", p)
+    assert w.objs["a"]["grid"].dimensions == (20, 20, 20) and w.objs["a"]["grid"]["values"].max() > 2.0
+    write_grid_cube(p, 0.03 * gauss(n=20, h=0.5))  # same size, other values
+    w.remove("a")
+    w.add_cube("a", p)
+    assert w.objs["a"]["grid"]["values"].max() < 0.031
+    assert w.stale("a") is False
+    write_grid_cube(p, 0.3 * gauss(n=12, h=0.6))
+    assert w.stale("a") is True  # the window re-adds it instead of only ticking it visible
+
+
+def test_removed_cubes_free_their_grids(w, tmp_path):
+    import gc, tracemalloc
+    paths = [write_grid_cube(tmp_path / f"c{i}_rho.cube", 0.3 * gauss(n=14, h=0.6)) for i in range(31)]
+    w.add_cube("k0", paths[0])
+    w.remove("k0")
+    gc.collect()
+    tracemalloc.start()
+    base = tracemalloc.get_traced_memory()[0]
+    one = 0
+    for i, p in enumerate(paths[1:]):
+        w.add_cube(f"k{i}", p)
+        one = max(one, tracemalloc.get_traced_memory()[0] - base)
+        w.remove(f"k{i}")
+    gc.collect()
+    held = tracemalloc.get_traced_memory()[0] - base
+    tracemalloc.stop()
+    assert not w._grids and one > 300_000  # a refined cube is ~0.7 MB while shown ...
+    assert held < one / 4  # ... and not kept once removed (30 kept would be 30x one)
+
+
+CENTRO = REPO / "tests/xcw_chemspace/cases/031_centro_00/model.cif"
+
+
+@pytest.mark.skipif(not CENTRO.is_file(), reason="NoSpherA2 repo not found")
+def test_per_atom_values_of_the_file_colour_every_symmetry_copy(w):
+    from nosgui.structure import load_structure
+    w.set_structure(load_structure(CENTRO))
+    assert len(w.crystal.labels) == 3 and len(w.structure.z) == 6
+    w.colour_atoms(np.arange(3.0), "q")
+    assert "atoms" in w.bars and list(w.atom_values[np.argsort(w.origin.atom, kind="stable")]) == [0, 0, 1, 1, 2, 2]
+    w.highlight_atoms(w.displayed([2]))
+    assert len(w.halo) == 2
+
+
+def test_values_or_highlights_of_another_structure_leave_the_view_working(w):
+    told = []
+    w.notice.connect(lambda kind, text: told.append(text))
+    w.set_structure(water())
+    w.colour_atoms(np.arange(7.0))
+    assert w.atom_values is None and "another structure" in told[-1]
+    w.highlight_atoms([5])
+    assert w.halo == []
+    w.set_style("sticks")  # later redraws work
+    assert "atoms" in names(w)
+
+
+def test_a_failing_atom_colouring_leaves_element_colours_not_half_an_atom_set(w, monkeypatch):
+    import nosgui.viewer
+    told = []
+    w.notice.connect(lambda kind, text: told.append(kind))
+    w.set_structure(water())
+    monkeypatch.setattr(nosgui.viewer, "DIVERGING", "no such colour map")
+    w.colour_atoms(np.array([0.1, -0.2, 0.1]), "q")
+    assert {"atoms", "bonds"} <= names(w) and w.atom_values is None and "atoms" not in w.bars and told == ["error"]
+    monkeypatch.undo()
+    w.colour_atoms(np.array([0.1, -0.2, 0.1]), "q")
+    assert "atoms" in w.bars
+
+
+def test_display_controls_have_accessible_names(w):
+    for c in (w.c_iso, w.c_iso_box, w.c_axis, w.c_interval, w.c_opacity, w.m_meas):
+        assert c.accessibleName(), c
+
+
+
+def test_removing_one_set_of_critical_points_keeps_the_legend_of_another(w):
+    w.set_structure(water())
+    w.add_points("a", [[0, 0, 1.0]], ["bond"])
+    w.add_points("b", [[0, 1.0, 0]], ["ring"])
+    w.remove("a")
+    assert w.pl.legend is not None and "b:pts" in names(w)
+    w.remove("b")
+    assert w.pl.legend is None
+
+
+
+def test_surfaces_turn_see_through_while_critical_points_are_shown(w, tmp_path):
+    w.add_cube("rho", write_grid_cube(tmp_path / "p_rho.cube", 0.3 * gauss(n=16, h=0.6)))
+    before = w.pl.actors["rho:+"].prop.opacity
+    w.add_points("cp", [[0, 0, 0.5]], ["bond"])
+    assert w.pl.actors["rho:+"].prop.opacity < 0.4 < before  # the points inside stay visible
+    w.set_visible("cp", False)
+    assert w.pl.actors["rho:+"].prop.opacity == before
+    w.set_visible("cp", True)
+    w.remove("cp")
+    assert w.pl.actors["rho:+"].prop.opacity == before and w.objs["rho"]["opacity"] == before
+
+
+
+
+def outside_view(w, pts):
+    """Points outside the camera's view at the widget's own aspect (the offscreen render window has no size)."""
+    c = w.pl.camera
+    m = np.array([[c.GetCompositeProjectionTransformMatrix(w.width() / w.height(), -1, 1).GetElement(i, j)
+                   for j in range(4)] for i in range(4)])
+    v = np.c_[pts, np.ones(len(pts))] @ m.T
+    ndc = v[:, :2] / v[:, 3:]
+    return pts[(np.abs(ndc) > 1).any(1)]
+
+
+@pytest.mark.parametrize("size", [(800, 600), (420, 900)])
+def test_the_crystal_frame_holds_the_cell_and_its_axis_labels_after_a_resize(w, size):
+    from nosgui.structure import load_structure
+    w.resize(1200, 600)
+    w.show()  # resize events reach a shown widget only
+    w.set_structure(load_structure(REPO / "tests/sucrose_fchk_SF/sucrose.cif"))
+    w.resize(*size)  # the window's docks appear after the structure: the view gets narrower
+    cell = np.asarray(w.structure.cell, float)
+    pts = np.array([i * cell[0] + j * cell[1] + k * cell[2] for i in (0, 1) for j in (0, 1) for k in (0, 1)])
+    assert not len(outside_view(w, np.vstack([pts, cell * 1.06])))  # the a, b, c labels sit 6 % beyond the axes
+    w.rotate(30)  # the user's own camera is left alone
+    cam = w.camera_state()
+    w.resize(size[0] + 50, size[1])
+    assert w.camera_state() == cam

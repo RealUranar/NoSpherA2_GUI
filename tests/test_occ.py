@@ -261,7 +261,8 @@ def test_set_structure_writes_an_xyz(app, tmp_path):
     s.source = tmp_path / "alanine.fchk"
     p = occ.OccPanel(SHARE)
     p.set_structure(s)
-    assert p.xyz == tmp_path / "alanine_occ.xyz"
+    assert p.xyz == tmp_path / "alanine_occ.xyz" and not p.xyz.exists()  # written with the jobs, on Run
+    p.jobs()
     back = load_structure(p.xyz)
     assert np.allclose(back.xyz, s.xyz, atol=1e-6) and list(back.z) == list(s.z)
     assert p.electrons.text() == "48 electrons, closed shell"
@@ -306,3 +307,53 @@ def test_panel_jobs_run_end_to_end(app, tmp_path):
     p.nextRequested.connect(lambda wf, carry: got.append((wf, carry)))
     next(b for b in p.findChildren(QtWidgets.QPushButton, "nextButton") if "form factors" in b.text()).click()
     assert got == [("tsc_hkl", {"wfn": str(tmp_path / "water.owf.fchk")})]
+
+
+# ---- review 2: M1 (one rule for OCC's data folder) -------------------------------------------------------------
+def test_one_rule_for_the_data_folder_and_a_stale_variable_is_passed_over(monkeypatch, tmp_path):
+    from nosgui.project import job_env
+    stale = tmp_path / "gone" / "share" / "occ"
+    monkeypatch.setenv("OCC_DATA_PATH", str(stale))  # the owner's PC: a variable left by another install
+    assert occ.share_dir() is not None and occ.share_dir() != stale
+    assert job_env()["OCC_DATA_PATH"] == occ.share_dir()  # the job gets what the panel checked against
+    bundle = tmp_path / "bundle" / "nosphera2"
+    for d in ("occ/basis", "occ/methods"):
+        (bundle / d).mkdir(parents=True)
+    monkeypatch.setenv("NOSGUI_LIB", str(bundle / "NoSpherA2.dll"))
+    assert occ.share_dir() == bundle / "occ"  # the bundle's own data beats the stale variable
+    monkeypatch.setenv("OCC_DATA_PATH", str(SHARE))
+    assert occ.share_dir() == SHARE  # a valid variable is the user's choice
+    assert occ.share_dir(str(bundle / "occ")) == bundle / "occ"  # a folder chosen in the window comes first
+    assert occ.share_dir(str(tmp_path)) == SHARE  # ... when it holds basis/ and methods/
+    monkeypatch.setenv("OCC_DATA_PATH", str(stale))
+    monkeypatch.delenv("NOSGUI_LIB")
+    monkeypatch.setenv("NOS_REPO", str(tmp_path / "no clone"))
+    monkeypatch.setattr(occ, "DEFAULT_SHARE", tmp_path / "no share")
+    assert occ.share_dir() is None and job_env() == {}
+
+
+
+def test_iterations_log_is_read_from_where_the_last_poll_stopped(app, tmp_path):
+    p = panel(tmp_path)
+    p.started = 1
+    text = log("alanine_pbe0").encode()
+    f = tmp_path / occ.OCC_LOG
+    f.write_bytes(text[:2000])
+    for _ in range(30):
+        p.update_from_log()
+    assert p.occ_read == 2000  # nothing read twice
+    with open(f, "ab") as h:
+        h.write(text[2000:])
+    p.update_from_log()
+    assert p.occ_read == len(text) and p.occ_text == text.decode()
+    assert p.parsed["iterations"] == occ.parse_occ_log(text.decode())["iterations"]
+
+
+def test_electron_count_leaves_out_the_ecp_core(app):
+    hi = Structure(np.array([1, 53]), np.array([[0, 0, 0], [0, 0, 3.0]]), None, Path("hi.xyz"))
+    assert occ.electrons(hi) == 54 and occ.electrons(hi, basis="def2-svp", share=SHARE) == 26  # I: 28-electron ECP
+    assert occ.electrons(water(), basis="def2-svp", share=SHARE) == 10
+    assert not occ.validate({"method": "hf", "basis": "def2-svp", "spherical": True, "_share": SHARE}, hi)
+    p = occ.OccPanel(SHARE)
+    p.set_structure(hi)
+    assert p.electrons.text().startswith("26 electrons")
