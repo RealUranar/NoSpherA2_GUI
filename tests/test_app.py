@@ -76,7 +76,7 @@ def test_example_run_fills_project_scene_and_panel(make, wid):
     assert {str(o["path"]) for o in j["outputs"]} <= names
     assert p.result_box is not None and p.ran
     if wid == "maps":
-        assert any(k.endswith("epoxide_rho.cube") for k in w.scene.keys())
+        assert wait(lambda: any(k.endswith("epoxide_rho.cube") for k in w.scene.keys()), 30000)  # big cubes: read in a thread
         assert w.centre.currentWidget() is w.scene
     else:  # a table or plot of the result
         assert w.results.count() >= 1 or w.scene.keys()
@@ -89,6 +89,7 @@ def test_density_is_coloured_by_the_esp(make):
     p.set_option("maps", ["rho", "esp"])
     p.run_btn.click()
     assert finished(w) and w.queue.jobs[0]["status"] == "done"
+    assert wait(lambda: any(k.endswith("_rho.cube") for k in w.scene.keys()), 30000)  # big cubes: read in a thread
     key = next(k for k in w.scene.keys() if k.endswith("_rho.cube"))
     assert w.scene.objs[key]["colour_by"].endswith("_esp.cube")
     sc = w.scene  # the Display tab shows the object as drawn: mapped isovalue, ESP, translucent over visible atoms
