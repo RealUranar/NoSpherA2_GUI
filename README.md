@@ -19,32 +19,35 @@ From a checkout, the GUI looks for it at `build/release-windows/Src/dll/NoSpherA
 
 ## Building the zips
 
-Each zip is self-contained, so recipients need neither uv nor Python. It holds:
-- a relocatable CPython 3.12 with the locked dependencies;
-- the NoSpherA2 library and its TBB/OpenMP runtimes;
-- occ's data directory and NoSpherA2's licence;
-- a launcher: `NoSpherA2-GUI.cmd` on Windows, `nosphera2-gui` on Linux.
+Each zip is self-contained, so recipients need neither uv nor Python: a relocatable CPython 3.12 (python-build-standalone) with the locked dependencies and this project's wheel, NoSpherA2's library and OpenMP runtime, occ's data, NoSpherA2's licence, a launcher (`NoSpherA2-GUI.cmd`, `nosphera2-gui`, `NoSpherA2-GUI.command`) and a `README.txt` with both commit hashes. All zips can be built on this Windows machine; only uv is needed.
 
-Building them needs uv. It also needs the `NOSPHERA2_BUILD_DLL` fixes on NoSpherA2's `gui-shared-lib` branch: `DllMain` only on Windows, and PIC dependencies.
+1. Download the library from NoSpherA2 master's CI (run id from `gh run list --repo AK-Kleemiss/NoSpherA2 --branch master --workflow c-cpp_all.yml --status success`), and keep a clone of the same commit for `occ/share` and `LICENSE`:
 
-**Windows.** Build the DLL as above, then run from this repository:
+   ```
+   gh run download <run id> --repo AK-Kleemiss/NoSpherA2 -n NoSpherA2-windows-x64 -D .nos-bin/win
+   gh run download <run id> --repo AK-Kleemiss/NoSpherA2 -n NoSpherA2-linux-x86_64 -D .nos-bin/linux
+   gh run download <run id> --repo AK-Kleemiss/NoSpherA2 -n NoSpherA2-macos-universal -D .nos-bin/macos
+   ```
 
-```
-uv run python tools/make_bundle.py --lib <dll dir>/NoSpherA2.dll <dll dir>/tbb12.dll <dll dir>/libiomp5md.dll --occ <NoSpherA2>/occ/share --license <NoSpherA2>/LICENSE
-```
+2. One command per target (`--lib-dir` and `--nos-repo` default to `.nos-bin/<win|linux|macos>` and `.nosphera2`):
 
-**Linux.** Build in the `manylinux_2_28` container so the library needs only glibc 2.28. This is also why PySide6 is pinned to 6.9: it is the last Qt with `manylinux_2_28` wheels. Run from a NoSpherA2 checkout with its submodules, on a Linux host or WSL with Docker:
+   ```
+   uv run python tools/make_bundle.py --target windows
+   uv run python tools/make_bundle.py --target linux
+   uv run python tools/make_bundle.py --target macos
+   ```
 
-```
-docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:$PWD -v <this repo>:/gui -w $PWD quay.io/pypa/manylinux_2_28_x86_64 bash /gui/tools/linux/build_lib.sh
-docker run --rm -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) -v $PWD:$PWD -v <this repo>:/gui -w $PWD quay.io/pypa/manylinux_2_28_x86_64 bash /gui/tools/linux/bundle.sh
-```
+   The zips land in `dist/`; `macos` writes two (`arm64`, `x86_64`), each with the universal dylib. The Python tarball is streamed into the zip and the wheels are installed with `uv pip install --target --python-platform` (Linux: `x86_64-manylinux_2_28`, which is why PySide6 is pinned to 6.9), so symlinks, executable bits and names differing only in case survive a Windows build host. The build stops if a file in `src/nosgui` is missing from the wheel.
 
-If the checkout is a git worktree, mount the directory that holds it and the main checkout instead of `$PWD`, so the `.git` pointers resolve.
+3. Test from a fresh unzip with no uv or Python reachable:
 
-Both zips land in `dist/`. Tested from a fresh unzip with no uv or Python on the system:
-- Windows 11 (the launcher and a job).
-- Rocky Linux 8, Ubuntu 20.04 and Ubuntu 24.04: a job on the X11 platform, with only the packages the zip's `README.txt` lists.
+   ```
+   powershell -File tools\test_bundle\win.ps1
+   sh tools/test_bundle/linux.sh ubuntu:24.04 "<install command>"
+   python -I tools/test_bundle/macos_check.py dist/nosgui-macos-arm64.zip
+   ```
+
+   `win.ps1` unzips into a path with a space, imports the GUI, runs a cube job through `nosgui.worker` and starts the launcher until a window titled `NoSpherA2` has lived 5 s. `linux.sh` does the same in a clean Docker container (Linux engine) under Xvfb with only the packages from the zip's `README.txt` (plus `unzip` and Xvfb), and lists unresolved libraries; the install command is `apt-get update && apt-get install -y unzip xvfb xauth <packages>` or `dnf install -y epel-release && dnf install -y unzip xorg-x11-server-Xvfb xorg-x11-xauth <packages>`. `macos_check.py` only inspects the zip (dylibs, modes, Mach-O architecture, no Windows/Linux binaries): the macOS zips are untested, there is no Mac here.
 
 ## How it works
 

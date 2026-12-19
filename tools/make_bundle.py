@@ -1,29 +1,50 @@
-"""Build a self-contained zip of the GUI for the OS this runs on: a relocatable CPython
-(python-build-standalone via uv) with the locked dependencies installed into it, the
-NoSpherA2 library, occ's data directory and a launcher. Users unpack it and start the
-launcher; they need neither uv nor Python. uv is needed only here, at build time.
+"""Build self-contained zips of the GUI for Windows, Linux or macOS from any host: a relocatable
+CPython (python-build-standalone) with the locked dependencies installed, the NoSpherA2 library
+from NoSpherA2's CI, occ's data directory, a launcher and a README.txt. Users unpack the zip and
+start the launcher; they need neither uv nor Python. uv is needed only here.
 
-usage: python tools/make_bundle.py --lib <library and its runtime libs ...> --occ <occ/share> [--out dist]
+Nothing is unpacked onto the build host's disk except the wheels (installed with
+`uv pip install --target --python-platform`); the Python tarball is streamed into the zip, so
+Linux/macOS symlinks, executable bits and case-sensitive names survive a Windows host.
+
+usage: python tools/make_bundle.py [--target windows|linux|macos] [--lib-dir .nos-bin/<target>]
+                                   [--nos-repo .nosphera2] [--out dist]
+macos writes two zips (arm64, x86_64), each with the universal dylib.
 """
-import argparse, os, shutil, subprocess, sys, tempfile
+import argparse, io, json, re, shutil, stat, subprocess, sys, tarfile, tempfile, urllib.request, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-WIN = os.name == "nt"
-NAME = f"nosgui-{'windows' if WIN else 'linux'}-x86_64"
-LAUNCHER_WIN = r"""@echo off
+HOST = {"win32": "windows", "linux": "linux", "darwin": "macos"}[sys.platform]
+TRIPLE = {"windows-x86_64": "x86_64-pc-windows-msvc", "linux-x86_64": "x86_64-unknown-linux-gnu",
+          "macos-arm64": "aarch64-apple-darwin", "macos-x86_64": "x86_64-apple-darwin"}
+UV_PLATFORM = {"windows-x86_64": "x86_64-pc-windows-msvc", "linux-x86_64": "x86_64-manylinux_2_28",
+               "macos-arm64": "aarch64-apple-darwin", "macos-x86_64": "x86_64-apple-darwin"}
+VARIANTS = {"windows": ["windows-x86_64"], "linux": ["linux-x86_64"], "macos": ["macos-arm64", "macos-x86_64"]}
+LIBS = {"windows": ["NoSpherA2.dll", "libiomp5md.dll"], "linux": ["libNoSpherA2.so", "libiomp5.so"],
+        "macos": ["libNoSpherA2.dylib", "libomp.dylib"]}
+LAUNCHERS = {
+    "windows": ("NoSpherA2-GUI.cmd", """@echo off
 rem NoSpherA2 GUI: everything it needs is in this folder
-set "NOSGUI_LIB=%~dp0nosphera2\NoSpherA2.dll"
-if not defined OCC_DATA_PATH set "OCC_DATA_PATH=%~dp0nosphera2\occ"
-start "" "%~dp0python\pythonw.exe" -m nosgui %*
-"""
-LAUNCHER_LINUX = """#!/bin/sh
+set "NOSGUI_LIB=%~dp0nosphera2\\NoSpherA2.dll"
+if not defined OCC_DATA_PATH set "OCC_DATA_PATH=%~dp0nosphera2\\occ"
+start "" "%~dp0python\\pythonw.exe" -m nosgui %*
+""".replace("\n", "\r\n")),
+    "linux": ("nosphera2-gui", """#!/bin/sh
 # NoSpherA2 GUI: everything it needs is in this folder
 D=$(dirname "$(readlink -f "$0")")
 export NOSGUI_LIB="$D/nosphera2/libNoSpherA2.so"
 export OCC_DATA_PATH="${OCC_DATA_PATH:-$D/nosphera2/occ}"
 exec "$D/python/bin/python3" -m nosgui "$@"
-"""
+"""),
+    "macos": ("NoSpherA2-GUI.command", """#!/bin/sh
+# NoSpherA2 GUI: everything it needs is in this folder
+D=$(cd "$(dirname "$0")" && pwd)
+export NOSGUI_LIB="$D/nosphera2/libNoSpherA2.dylib"
+export OCC_DATA_PATH="${OCC_DATA_PATH:-$D/nosphera2/occ}"
+exec "$D/python/bin/python3" -m nosgui "$@"
+"""),
+}
 README = """NoSpherA2 GUI
 =============
 
@@ -31,12 +52,16 @@ Start: {launcher}
 Nothing needs to be installed; the folder can live anywhere and be moved.
 
   python/      a private Python {pyver} with the GUI and its packages (PySide6, PyVista, VTK, numpy)
-  nosphera2/   the NoSpherA2 library the GUI runs, its runtime libraries, occ's data and NoSpherA2's licence
+  nosphera2/   the NoSpherA2 library the GUI runs, its runtime library, occ's data and NoSpherA2's licence
 
 Jobs run in a separate process that loads the library, so a crash or Cancel never takes
 the window down. The library can be changed in the window (DLL field).
+
+Built from: GUI {gui}, NoSpherA2 {nos} (CI binaries of that commit)
 {extra}"""
-EXTRA_LINUX = """
+EXTRA = {
+    "windows": "",
+    "linux": """
 Linux needs glibc 2.28 or newer (RHEL/Rocky 8+, Ubuntu 20.04+) and the usual desktop
 libraries Qt and VTK load. A desktop install has them; on a minimal system:
 Ubuntu/Debian
@@ -45,59 +70,175 @@ Ubuntu/Debian
 RHEL/Rocky (xcb-util-cursor is in EPEL on 8: sudo dnf install epel-release)
   sudo dnf install mesa-libGL mesa-libEGL mesa-dri-drivers libxkbcommon-x11 xcb-util-cursor \\
                    xcb-util-wm xcb-util-keysyms fontconfig dbus-libs
-"""
+""",
+    "macos": """
+macOS: this zip is UNTESTED (the build host has no Mac). It is {arch}; the NoSpherA2 library
+is universal. The app is not signed or notarised, so Gatekeeper blocks the first start. After
+unzipping, once:
+  xattr -dr com.apple.quarantine <this folder>
+then double-click NoSpherA2-GUI.command (or run it in Terminal). If the .command file does not
+start, run: chmod +x NoSpherA2-GUI.command
+""",
+}
 
 
-def run(*cmd, **kw):
+def sh(*cmd, **kw):
     print("+", " ".join(map(str, cmd)), flush=True)
     return subprocess.run(list(map(str, cmd)), check=True, **kw)
 
 
+def out(*cmd, cwd=ROOT):
+    return subprocess.run(list(map(str, cmd)), check=True, capture_output=True, text=True, cwd=cwd).stdout.strip()
+
+
+def python_tarball(variant, version, cache):
+    """URL scheme from uv's own list of python-build-standalone assets, with the target triple swapped."""
+    listing = json.loads(out("uv", "python", "list", version, "--all-platforms", "--output-format", "json"))
+    url = next(d["url"] for d in listing if d["implementation"] == "cpython" and d["variant"] == "default"
+               and d["url"] and "x86_64-unknown-linux-gnu" in d["url"])
+    url = url.replace("x86_64-unknown-linux-gnu", TRIPLE[variant])
+    dest = cache / url.rsplit("/", 1)[1].replace("%2B", "+")
+    if not dest.exists():
+        print("downloading", url, flush=True)
+        cache.mkdir(parents=True, exist_ok=True)
+        req = urllib.request.Request(url, headers={"User-Agent": "nosgui-make-bundle"})  # the default urllib agent gets a 403
+        with urllib.request.urlopen(req) as r, open(dest.with_suffix(".part"), "wb") as f:
+            shutil.copyfileobj(r, f)
+        dest.with_suffix(".part").rename(dest)
+    return dest, re.search(r"cpython-([\d.]+)", dest.name).group(1)
+
+
+class Zip:
+    """zipfile with Unix modes and symlinks; refuses names that clash on case-insensitive disks."""
+
+    def __init__(self, path, case_insensitive):
+        self.z = zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=6)
+        self.names, self.ci, self.skipped = set(), case_insensitive, []
+
+    def _info(self, arc, mode):
+        key = arc.lower() if self.ci else arc
+        if key in self.names:
+            self.skipped.append(arc)
+            return None
+        self.names.add(key)
+        zi = zipfile.ZipInfo(arc, (2026, 1, 1, 0, 0, 0))
+        zi.create_system = 3
+        zi.external_attr = mode << 16
+        zi.compress_type = zipfile.ZIP_DEFLATED
+        return zi
+
+    def file(self, arc, data, mode=0o644):
+        if zi := self._info(arc, stat.S_IFREG | mode):
+            self.z.writestr(zi, data)
+
+    def link(self, arc, target):
+        if zi := self._info(arc, stat.S_IFLNK | 0o777):
+            self.z.writestr(zi, target)
+
+
+def add_tarball(z, tarpath, prefix):
+    with tarfile.open(tarpath) as tf:
+        for m in tf:
+            arc = prefix + "/" + m.name
+            if m.isdir():
+                continue
+            if m.issym():
+                z.link(arc, m.linkname)
+            elif m.isfile() or m.islnk():
+                z.file(arc, tf.extractfile(m).read(), 0o755 if m.mode & 0o111 else 0o644)
+            else:
+                sys.exit(f"unhandled tar member {m.name} ({m.type!r})")
+
+
+def is_binary_exec(path):
+    with open(path, "rb") as f:
+        h = f.read(4)
+    return h[:2] == b"#!" or h in (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+
+
+def add_tree(z, root, prefix, skip_dirs=(), exec_magic=False):
+    for p in sorted(root.rglob("*")):
+        if p.is_dir() or "__pycache__" in p.parts or p.relative_to(root).parts[0] in skip_dirs:
+            continue
+        z.file(prefix + "/" + p.relative_to(root).as_posix(), p.read_bytes(),
+               0o755 if exec_magic and is_binary_exec(p) else 0o644)
+
+
+def check_record_clashes(site):
+    """A wheel with names differing only by case would have merged on NTFS: compare each RECORD with the disk."""
+    for rec in site.glob("*.dist-info/RECORD"):
+        files = [l.split(",")[0] for l in rec.read_text(encoding="utf-8").splitlines() if l]
+        files = [f for f in files if not f.endswith(".pyc") and not f.startswith("../")]
+        if len({f.lower() for f in files}) != len(set(files)):
+            sys.exit(f"{rec.parent.name}: file names differing only in case; build in WSL/Linux instead")
+
+
+def build(variant, a, wheel, req, cache):
+    target = variant.split("-")[0]
+    arch = variant.split("-", 1)[1]
+    name = f"nosgui-{variant}"
+    lib_dir = Path(a.lib_dir) if a.lib_dir else ROOT / ".nos-bin" / {"windows": "win"}.get(target, target)
+    occ = a.nos_repo / "occ" / "share"
+    for f in LIBS[target]:
+        assert (lib_dir / f).is_file(), f"{lib_dir / f} missing (download the CI artifact, see README)"
+    assert (occ / "basis").is_dir() and (occ / "methods").is_dir(), f"{occ} is not occ's data directory"
+
+    tar, pyver = python_tarball(variant, a.python, cache)
+    gui = out("git", "rev-parse", "--short", "HEAD")
+    if out("git", "status", "--porcelain", "--untracked-files=no"):
+        gui += "+uncommitted changes"
+    nos = out("git", "rev-parse", "HEAD", cwd=a.nos_repo)
+    site_rel = "python/Lib/site-packages" if target == "windows" else f"python/lib/python{a.python}/site-packages"
+    launcher, text = LAUNCHERS[target]
+
+    a.out.mkdir(parents=True, exist_ok=True)
+    archive = a.out / f"{name}.zip"
+    with tempfile.TemporaryDirectory() as tmp:
+        site = Path(tmp) / "site"
+        sh("uv", "pip", "install", "--target", site, "--python-platform", UV_PLATFORM[variant],
+           "--python-version", a.python, "--only-binary", ":all:", "--link-mode", "copy",
+           "-r", req, *wheel.glob("*.whl"))
+        check_record_clashes(site)
+        z = Zip(archive, case_insensitive=target != "linux")
+        # tarball members are rooted at python/: prefix with the zip's top folder
+        add_tarball(z, tar, name)
+        add_tree(z, site, f"{name}/{site_rel}", skip_dirs=("bin", "Scripts"), exec_magic=target != "windows")
+        for f in LIBS[target]:
+            z.file(f"{name}/nosphera2/{f}", (lib_dir / f).read_bytes(), 0o755)
+        add_tree(z, occ, f"{name}/nosphera2/occ")
+        z.file(f"{name}/nosphera2/LICENSE", (a.nos_repo / "LICENSE").read_bytes())
+        z.file(f"{name}/{launcher}", text.encode(), 0o755)
+        z.file(f"{name}/README.txt", README.format(launcher=launcher, pyver=pyver, gui=gui, nos=nos,
+                                                    extra=EXTRA[target].format(arch=arch)).encode())
+        z.z.close()
+        if z.skipped:
+            print(f"left out {len(z.skipped)} names that clash by case on {target}, e.g. {z.skipped[:3]}")
+    print(f"{archive}: {archive.stat().st_size / 2**20:.0f} MB", flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--lib", nargs="+", required=True, type=Path, help="NoSpherA2 library plus tbb/iomp runtime libraries")
-    ap.add_argument("--occ", required=True, type=Path, help="occ's share directory (contains basis/ and methods/)")
-    ap.add_argument("--license", type=Path, help="NoSpherA2's LICENSE, copied beside the library")
+    ap.add_argument("--target", choices=VARIANTS, default=HOST)
+    ap.add_argument("--lib-dir", help="folder with the target's NoSpherA2 library and OpenMP runtime (default .nos-bin/win, linux or macos)")
+    ap.add_argument("--nos-repo", default=ROOT / ".nosphera2", type=Path, help="NoSpherA2 clone: occ/share, LICENSE, commit hash")
     ap.add_argument("--out", default=ROOT / "dist", type=Path)
     ap.add_argument("--python", default="3.12")
     a = ap.parse_args()
-    lib_name = "NoSpherA2.dll" if WIN else "libNoSpherA2.so"
-    assert any(p.name == lib_name for p in a.lib), f"--lib must include {lib_name}"
-    assert (a.occ / "basis").is_dir() and (a.occ / "methods").is_dir(), f"{a.occ} is not occ's data directory"
-
-    stage = a.out / NAME
-    shutil.rmtree(stage, ignore_errors=True)
-    stage.mkdir(parents=True)
+    cache = a.out / ".cache"
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        run("uv", "python", "install", a.python, "--install-dir", tmp / "py")
-        src = next(p for p in (tmp / "py").iterdir() if p.is_dir() and p.name.startswith("cpython-"))
-        shutil.copytree(src, stage / "python", symlinks=True)
-        py = stage / "python" / ("python.exe" if WIN else "bin/python3")
-        run("uv", "build", "--wheel", "-o", tmp / "wheel", cwd=ROOT)
-        run("uv", "export", "--no-dev", "--no-hashes", "--no-emit-project", "--frozen", "-o", tmp / "req.txt", cwd=ROOT)
-        run("uv", "pip", "install", "--python", py, "--break-system-packages", "--link-mode", "copy",
-            "-r", tmp / "req.txt", *(tmp / "wheel").glob("*.whl"))
-    pyver = subprocess.run([py, "-c", "import sys; print(sys.version.split()[0])"], capture_output=True, text=True).stdout.strip()
-
-    lib = stage / "nosphera2"
-    lib.mkdir()
-    for p in a.lib:
-        shutil.copy2(p, lib)
-    shutil.copytree(a.occ, lib / "occ")
-    if a.license:
-        shutil.copy2(a.license, lib / "LICENSE")
-    launcher = stage / ("NoSpherA2-GUI.cmd" if WIN else "nosphera2-gui")
-    launcher.write_text(LAUNCHER_WIN if WIN else LAUNCHER_LINUX, newline="\r\n" if WIN else "\n")
-    if not WIN:
-        launcher.chmod(0o755)
-    (stage / "README.txt").write_text(README.format(launcher=launcher.name, pyver=pyver, extra="" if WIN else EXTRA_LINUX))
-
-    # import check with the bundled interpreter alone, no uv or system Python on PATH
-    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV")}
-    run(py, "-I", "-c", "import nosgui.main, nosgui.worker, vtk, pyvista, PySide6.QtWidgets; print('imports ok')", env=env)
-    archive = shutil.make_archive(str(a.out / NAME), "zip", a.out, NAME)
-    print(f"{archive}: {Path(archive).stat().st_size / 2**20:.0f} MB")
+        sh("uv", "build", "--wheel", "-o", tmp / "wheel", cwd=ROOT)
+        wheel = tmp / "wheel"
+        names = set(zipfile.ZipFile(next(wheel.glob("*.whl"))).namelist())
+        pkg = ROOT / "src" / "nosgui"
+        missing = [p.relative_to(ROOT / "src").as_posix() for p in pkg.rglob("*")
+                   if p.is_file() and p.suffix != ".pyc" and "__pycache__" not in p.parts
+                   and p.relative_to(ROOT / "src").as_posix() not in names]
+        if missing:
+            sys.exit(f"files in src/nosgui missing from the wheel (fix package data in pyproject.toml): {missing}")
+        sh("uv", "export", "--no-dev", "--no-hashes", "--no-emit-project", "--frozen", "-o", tmp / "req.txt", cwd=ROOT)
+        for v in VARIANTS[a.target]:
+            build(v, a, wheel, tmp / "req.txt", cache)
 
 
 if __name__ == "__main__":
