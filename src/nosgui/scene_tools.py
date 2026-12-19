@@ -15,7 +15,7 @@ ANNOT = "#e8590c"  # measurement annotations: readable on light and dark backgro
 SELECT = "#1d8bff"
 PALETTE = ["#4e79a7", "#f28e2b", "#59a14f", "#e15759", "#76b7b2", "#edc948", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac"]
 MODES = {"select": 0, "distance": 2, "angle": 3, "dihedral": 4, "probe": 0}  # atoms one measurement consumes
-STYLES = ("ball-stick", "sticks", "spacefill", "wireframe")
+STYLES = ("ball-stick", "sticks", "spacefill", "wireframe", "ellipsoids")
 LABEL_MODES = ("all", "heavy", "selected")
 AXES = {"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}
 
@@ -101,14 +101,20 @@ class Tools:
         i = self._atom_at(hit) if hit is not None else -1
         if i >= 0:
             self.click_atom(i, ctrl=bool(mods & QtCore.Qt.ControlModifier), shift=bool(mods & QtCore.Qt.ShiftModifier))
+        elif self.mode == "select" and (k := self._pick_contact(x, y)) >= 0:
+            self.pick_contact(k)
         elif self.mode == "select" and not mods:
             self.select_atoms([])
 
     def _on_move(self, *_):
-        if self.mode == "probe" and self._press is None:
+        if self._press is not None:
+            return
+        if self.mode == "probe":
             hit = self._pick(*self.pl.iren.get_event_position(), atoms=False)
             if hit is not None:
                 self.probe(hit)
+        elif self.contacts:
+            self.hover_contact(self._pick_contact(*self.pl.iren.get_event_position()))
 
     def _pick(self, x, y, atoms):
         picker = vtk.vtkCellPicker()
@@ -137,7 +143,8 @@ class Tools:
 
     def click_atom(self, i, ctrl=False, shift=False):
         """What a click on atom i does in the current mode (Ctrl adds/removes, Shift takes its whole molecule)."""
-        self.atomPicked.emit(i)
+        self.atomPicked.emit(self.asu_index(i))
+        self.atomClicked.emit(self.atom_info(i))
         n = MODES[self.mode]
         if n:
             self.pending.append(i)
@@ -291,7 +298,7 @@ class Tools:
         idx = np.flatnonzero(m)
         if not len(idx):
             return
-        lab = s.labels
+        lab = self.atom_labels()
         # labels that would collide are left out by VTK's label placer; size follows the view height
         a = self.pl.add_point_labels(np.asarray(s.xyz, float)[idx], [lab[i] for i in idx], name="labels",
                                  font_size=int(np.clip(self.height() / 42, 11, 20)) * self._px, bold=True,
@@ -329,7 +336,7 @@ class Tools:
         atoms = [int(i) for i in indices]
         v = self.measure(atoms)
         kind = {2: "distance", 3: "angle", 4: "dihedral"}[len(atoms)]
-        lab = self.structure.labels
+        lab = self.atom_labels()
         m = dict(atoms=atoms, kind=kind, value=v, text=f"{v:.3f} Å" if kind == "distance" else f"{v:.1f}°",
                  label="–".join(lab[i] for i in atoms))
         self.meas.append(m)
@@ -381,8 +388,8 @@ class Tools:
 
     # ---- camera ----------------------------------------------------------------------------------------------
     def reset_view(self):
-        """Frame the visible atoms and scene objects, keeping the viewing direction."""
-        self.frame(self._scene_points())
+        """Frame the visible atoms and scene objects, keeping the viewing direction, with room around them."""
+        self.frame(self._scene_points(), margin=1.35)
 
     def _scene_points(self):
         pts = []
@@ -710,10 +717,17 @@ class Tools:
             "save_image": ("Save image…", "save-image", "Ctrl+Shift+S", False, lambda _: self._ask_save_image()),
             "copy_image": ("Copy image", None, "Ctrl+Shift+C", False, lambda _: self.copy_image()),
             "export_scene": ("Export 3D scene…", None, "", False, lambda _: self._ask_export()),
+            "crystal_hbonds": ("Hydrogen bonds", None, "", True, self.set_hbonds),
+            "crystal_contacts": ("Short contacts", None, "", True, self.set_contacts),
+            "crystal_codes": ("Symmetry codes in labels", None, "", True, self.set_symmetry_codes),
         }
+        from nosgui.scene_crystal import SHOW
+        for mode, text in SHOW.items():
+            t[f"crystal_show_{mode}"] = (f"Show: {text.lower()}", None, "", True,
+                                         lambda on, mode=mode: on and self.set_crystal_view(mode))
         for k, st in enumerate(STYLES, 1):
             t[f"style_{st}"] = ({"ball-stick": "Ball and stick", "sticks": "Sticks", "spacefill": "Space filling",
-                                 "wireframe": "Wireframe"}[st], "style" if k == 1 else None, str(k), True,
+                                 "wireframe": "Wireframe", "ellipsoids": "Displacement ellipsoids"}[st], "style" if k == 1 else None, str(k), True,
                                 lambda on, st=st: on and self.set_style(st))
         for a in ("x", "y", "z", "a", "b", "c", "a*", "b*", "c*"):
             key = a.upper() if len(a) == 1 else "Shift+" + a[0].upper()
@@ -729,7 +743,7 @@ class Tools:
     def actions(self):
         """QActions for a toolbar or menu: checkable where they are modes, shortcuts active while the view has focus."""
         if not self._actions:
-            styles, modes = QtGui.QActionGroup(self), QtGui.QActionGroup(self)
+            styles, modes, shows = QtGui.QActionGroup(self), QtGui.QActionGroup(self), QtGui.QActionGroup(self)
             modes.setExclusionPolicy(QtGui.QActionGroup.ExclusionPolicy.ExclusiveOptional)
             for name, (text, icon, key, check, slot) in self._action_table().items():
                 a = QtGui.QAction(text, self)
@@ -743,6 +757,8 @@ class Tools:
                 (a.toggled if check else a.triggered).connect(slot)
                 if name.startswith("style_"):
                     styles.addAction(a)
+                if name.startswith("crystal_show_"):
+                    shows.addAction(a)
                 if name in ("distance", "angle", "dihedral", "probe"):
                     modes.addAction(a)
                 self.addAction(a)
@@ -763,13 +779,19 @@ class Tools:
                      hydrogens=self.hydrogens, distance=self.mode == "distance", angle=self.mode == "angle",
                      dihedral=self.mode == "dihedral", probe=self.mode == "probe", axes=self.axes_on,
                      scale_bar=self.scale_bar_on, depth_cue=self.depth_cue, ssao=self.ssao, clip=self.clip is not None,
-                     **{f"style_{s}": self.style == s for s in STYLES})
+                     crystal_hbonds=self.hbonds_on, crystal_contacts=self.contacts_on, crystal_codes=self.sym_codes,
+                     **{f"style_{s}": self.style == s for s in STYLES},
+                     **{f"crystal_show_{m}": self.crystal is not None and self.show_mode == m
+                        for m in ("asu", "molecules", "cell", "packing", "cluster")})
         for k, on in state.items():
             a = self._actions.get(k)
             if a is not None and a.isChecked() != on:
                 a.blockSignals(True)
                 a.setChecked(on)
                 a.blockSignals(False)
+        for k, a in self._actions.items():
+            if k.startswith(("crystal_show_", "crystal_codes")):
+                a.setEnabled(self.crystal is not None)
         if hasattr(self, "m_style"):
             self._sync_mol()
 
@@ -778,7 +800,8 @@ class Tools:
         c = self.mol_controls = QtWidgets.QWidget()
         f = QtWidgets.QFormLayout(c)
         self.m_style = QtWidgets.QComboBox()
-        self.m_style.addItems(["Ball and stick", "Sticks", "Space filling", "Wireframe"])
+        self.m_style.addItems(["Ball and stick", "Sticks", "Space filling", "Wireframe", "Displacement ellipsoids"])
+        self.m_style.setItemData(4, "ADPs of a CIF; other structures are drawn as ball and stick", QtCore.Qt.ToolTipRole)
         self.m_atom = QtWidgets.QSlider(QtCore.Qt.Horizontal, minimum=40, maximum=200)
         self.m_bond = QtWidgets.QSlider(QtCore.Qt.Horizontal, minimum=40, maximum=250)
         self.m_labels = QtWidgets.QComboBox()
@@ -826,3 +849,5 @@ class Tools:
         self.m_h.setChecked(self.hydrogens)
         for w in ws:
             w.blockSignals(False)
+        if hasattr(self, "crystal_box"):
+            self._sync_crystal()

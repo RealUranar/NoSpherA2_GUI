@@ -690,11 +690,12 @@ class OccPanel(QtWidgets.QWidget):
     runRequested = QtCore.Signal(list)
     showRequested = QtCore.Signal(dict)
     nextRequested = QtCore.Signal(str, dict)
+    structureChanged = QtCore.Signal(object)  # the molecule (Structure or None) after an .xyz was picked or set
 
     def __init__(self, share=None, parent=None):
         super().__init__(parent)
         self.share = Path(share or share_dir())
-        self.structure, self.xyz, self.toml, self.extra = None, None, None, {}
+        self.mol, self.xyz, self.toml, self.extra = None, None, None, {}
         self.started, self.outlog, self.files, self.ran = None, "", [], False
         scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
@@ -1086,7 +1087,7 @@ class OccPanel(QtWidgets.QWidget):
         return s
 
     def _zs(self):
-        return sorted(set(int(z) for z in self.structure.z)) if self.structure is not None else None
+        return sorted(set(int(z) for z in self.mol.z)) if self.mol is not None else None
 
     def _xyz_ref(self):
         if self.xyz is None:
@@ -1105,7 +1106,7 @@ class OccPanel(QtWidgets.QWidget):
 
     def problems(self) -> list[str]:
         s = self.settings()
-        out = validate({**s, "_share": self.share}, self.structure)
+        out = validate({**s, "_share": self.share}, self.mol)
         if self.do_ff.isChecked():
             if not self.cif.text().strip():
                 out.append("Form factors need the crystal structure (.cif).")
@@ -1156,15 +1157,20 @@ class OccPanel(QtWidgets.QWidget):
     def set_xyz(self, path, structure=None):
         self.xyz, self.toml = Path(path), None
         try:
-            self.structure = structure or load_structure(path)
+            self.mol = structure or load_structure(path)
             msg = None
         except (OSError, ValueError) as e:
-            self.structure, msg = None, str(e)
-        n = len(self.structure.z) if self.structure is not None else 0
-        crystal = self.structure is not None and self.structure.cell is not None
+            self.mol, msg = None, str(e)
+        n = len(self.mol.z) if self.mol is not None else 0
+        crystal = self.mol is not None and self.mol.cell is not None
         self.slot_label.setText(msg or f"{self.xyz.name} · {n} atoms" + (" (atoms as in the crystal file: complete the molecule first)" if crystal else ""))
         self.slot_label.setToolTip(str(self.xyz))
         self._changed()
+        self.structureChanged.emit(self.mol)
+
+    def structure(self):
+        """The molecule the calculation is for, or None."""
+        return self.mol
 
     def load_input(self, path):
         s = read_input(path)
@@ -1396,8 +1402,8 @@ class OccPanel(QtWidgets.QWidget):
         zs = self._zs()
         self.df.rename(0, f"automatic ({aux_default(b, 'hf', self.share)})")
         self.ri.rename(0, f"automatic ({aux_default(b, m, self.share, zs)})")
-        if self.structure is not None:
-            n = electrons(self.structure, self.charge.value())
+        if self.mol is not None:
+            n = electrons(self.mol, self.charge.value())
             self.electrons.setText(spin_text(n, self.mult.value()))
         else:
             self.electrons.setText("")
@@ -1406,7 +1412,7 @@ class OccPanel(QtWidgets.QWidget):
                                 "Unrestricted, as ticked under Advanced." if unres else "Restricted: closed shell.")
                                if k in ("hf", "dft") else "Closed-shell reference (restricted).")
         try:
-            self.estimate.setText(estimate(self.structure, b, m, self.share)["text"] if self.structure is not None
+            self.estimate.setText(estimate(self.mol, b, m, self.share)["text"] if self.mol is not None
                                   and basis_elements(b, self.share) is not None else "")
         except (KeyError, ValueError):
             self.estimate.setText("")
@@ -1416,7 +1422,7 @@ class OccPanel(QtWidgets.QWidget):
                                               and "reflection file" not in p))
         self.problem.setText("\n".join(problems))
         self.run_btn.setEnabled(not problems)
-        _set_prop(self.slot, "state", "empty" if self.xyz is None else "problem" if self.structure is None or mol else "ok")
+        _set_prop(self.slot, "state", "empty" if self.xyz is None else "problem" if self.mol is None or mol else "ok")
         wfn = self.wavefunction()
         for cb in (self.do_maps, self.do_basins):
             cb.setEnabled(k != "correlated")
@@ -1443,7 +1449,7 @@ class OccPanel(QtWidgets.QWidget):
                 pass
         else:
             self.produce.setText("Choose a molecule first.")
-        states = ["done" if self.structure is not None and not mol else "current"]
+        states = ["done" if self.mol is not None and not mol else "current"]
         states.append("todo" if states[0] != "done" else "done" if not problems else "current")
         states.append("current" if states[1] == "done" and not self.ran else "done" if self.ran else "todo")
         states.append("current" if self.ran else "todo")

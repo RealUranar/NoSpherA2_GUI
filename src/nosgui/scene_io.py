@@ -149,7 +149,11 @@ class Export:
                          atom_scale=self.atom_scale, bond_scale=self.bond_scale, colouring=self.colouring,
                          element_colours=dict(self.elem_colours), hydrogens=self.hydrogens, hidden=sorted(self.hidden),
                          selection=list(self.selected), measurements=[m["atoms"] for m in self.meas], clip=self.clip,
-                         axes=self.axes_on, scale_bar=self.scale_bar_on, depth_cue=self.depth_cue, ssao=self.ssao),
+                         axes=self.axes_on, scale_bar=self.scale_bar_on, depth_cue=self.depth_cue, ssao=self.ssao,
+                         hbonds=self.hbonds_on, contacts=self.contacts_on),
+            crystal=None if self.crystal is None else dict(
+                mode=self.show_mode, part=self.part, n=list(self.pack_n), whole=self.whole, radius=self.cluster_radius,
+                probability=self.probability, h_spheres=self.h_spheres, codes=self.sym_codes),
             camera=self.camera_state(), views=dict(self.views))
 
     def restore(self, d):
@@ -165,6 +169,13 @@ class Export:
                 self.set_structure(load_structure(src))
             except (OSError, ValueError, KeyError):
                 missing.append(src)
+        v = d.get("display", {})
+        self.hbonds_on, self.contacts_on = v.get("hbonds", False), v.get("contacts", False)
+        if (x := d.get("crystal")) and self.crystal is not None:  # before anything that counts atoms
+            self.probability, self.h_spheres, self.sym_codes = x["probability"], x["h_spheres"], x["codes"]
+            self.set_crystal_view(x["mode"], x["part"], x["n"], x["whole"], x["radius"], wait=True)
+        else:
+            self._update_contacts(draw=False)
         for o in d.get("objects", []):
             k = o["key"]
             try:
@@ -183,7 +194,6 @@ class Export:
                 continue
             if not o["visible"]:
                 self.set_visible(k, False)
-        v = d.get("display", {})
         self.style, self.labels_on = v.get("style", self.style), v.get("labels", self.labels_on)
         self.label_mode, self.colouring = v.get("label_mode", "all"), v.get("colouring", "element")
         self.atom_scale, self.bond_scale = v.get("atom_scale", 1.0), v.get("bond_scale", 1.0)

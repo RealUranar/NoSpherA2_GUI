@@ -1,4 +1,5 @@
 import os, shutil
+import numpy as np
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 import pyvista as pv
@@ -90,6 +91,9 @@ def test_density_is_coloured_by_the_esp(make):
     assert finished(w) and w.queue.jobs[0]["status"] == "done"
     key = next(k for k in w.scene.keys() if k.endswith("_rho.cube"))
     assert w.scene.objs[key]["colour_by"].endswith("_esp.cube")
+    sc = w.scene  # the Display tab shows the object as drawn: mapped isovalue, ESP, translucent over visible atoms
+    assert sc.sel == key and sc.c_iso_box.text() == "0.002" and sc.c_cb.currentText().endswith("_esp.cube")
+    assert sc.c_opacity.value() == round(sc.objs[key]["opacity"] * 100) < 100 and "atoms" in sc.pl.actors
 
 
 @needs_dll
@@ -197,4 +201,132 @@ def test_occ_and_xcw_are_wired_when_present(make, tmp_path):
         assert w.pages.currentWidget() is w.occ and "OCC" in w.crumb.text()
     if "xcw" in w.workflows:
         p = w.show_workflow("xcw")
-        assert [b for b in p.findChildren(QtWidgets.QPushButton) if b.text() == "Edit settings…"]
+        edit = p.findChild(QtWidgets.QPushButton, "editButton")  # the panel's own button once the window listens
+        assert (edit and edit.isVisibleTo(p)) or [b for b in p.findChildren(QtWidgets.QPushButton) if b.text() == "Edit settings…"]
+
+
+# ---- crystal, scene state and the glue between the scene and the tasks ---------------------------------------
+SUCROSE = REPO / "tests/sucrose_fchk_SF/sucrose.cif"
+PICK_WF = {"id": "pick", "title": "Pick", "summary": "s", "when": "w", "group": "Tools", "order": 1,
+           "inputs": [{"key": "wfn", "label": "Wavefunction", "ext": [".gbw"]}],
+           "options": [{"key": "atoms", "label": "Atoms", "type": "atoms", "flag": "-atoms"}], "outputs": []}
+
+
+def cif(tmp_path):
+    """A copy of sucrose.cif: the window writes next to it, and the clone is read-only."""
+    p = tmp_path / "cif" / "sucrose.cif"
+    p.parent.mkdir(exist_ok=True)
+    shutil.copy(SUCROSE, p)
+    return p
+
+
+def open_cif(w, path):
+    w.open_path(path)
+    assert wait(lambda: w.scene.crystal is not None, 20000)
+
+
+def test_cif_crystal_view_and_atoms_picked_for_a_task(make, tmp_path):
+    w = make()
+    open_cif(w, cif(tmp_path))
+    sc = w.scene
+    assert w.tree.structure.child(0).text(1) == "45 atoms" and len(sc.structure.z) == 45
+    assert sc.crystal_box.isVisibleTo(w.side.widget(1)) and "H11" in w.banner.text.text()  # NPD hydrogens of the HAR
+    assert [a.text() for a in w.menuBar().actions()].count("&3D view") == 1 and w.a_contacts.text() == "Table of contacts"
+    w.workflows["pick"] = PICK_WF
+    p = w.show_workflow("pick")
+    if hasattr(p, "labels"):
+        assert p.labels[:2] == ["O1", "O2"]  # the file's atoms
+    sc.set_crystal_view("cell")
+    i = int(np.flatnonzero(sc.origin.op == 1)[0])
+    parent = int(sc.origin.atom[i])
+    p.pickRequested.emit("atoms")
+    p.picking = "atoms"
+    assert w.banner.extra.text() == "Use selection" and not w.banner.extra.isEnabled()
+    sc.click_atom(i)  # a symmetry copy: the task gets the file's atom, the view rings every copy of it
+    assert p.values["atoms"] == [parent] and sorted(sc.halo) == sorted(sc.displayed([parent])) and len(sc.halo) == 2
+    assert "by symmetry 2_" in w.statusBar().currentMessage()
+    sc.select_atoms([int(np.flatnonzero(sc.origin.atom == 5)[0]), int(np.flatnonzero(sc.origin.atom == 7)[-1])])
+    assert w.banner.extra.isEnabled()
+    w.banner.extra.click()
+    assert p.values["atoms"] == [parent, 5, 7]
+    w.stop_pick()
+    assert sc.halo == []
+    sc.set_hbonds(True)
+    t = w.contacts_table()
+    assert t.rowCount() == len(sc.contacts) > 0 and w.results.tabText(w.results.currentIndex()) == "Contacts"
+    t.selectRow(0)
+    assert sorted(sc.selected_atoms()) == sorted(t.item(0, 0).data(QtCore.Qt.UserRole))
+
+
+def test_scene_kept_between_sessions(make, tmp_path):
+    from test_viewer import gauss, write_grid_cube
+    path = cif(tmp_path)
+    cube = write_grid_cube(tmp_path / "cif" / "s_rho.cube", 0.3 * gauss(n=16, h=0.6))
+    w = make(ini="r.ini")
+    open_cif(w, path)
+    w.scene.set_crystal_view("packing", n=(1, 1, 2))
+    w.scene.set_style("ellipsoids")
+    w.open_path(cube)
+    w.scene._edit("s_rho.cube", iso=0.07)
+    w.scene.rotate(30, 10)
+    cam = w.scene.camera_state()
+    w.close()
+    w2 = make(ini="r.ini")  # a new session: the last structure comes back with its scene
+    assert wait(lambda: "s_rho.cube" in w2.scene.keys(), 20000)
+    sc = w2.scene
+    assert (sc.show_mode, sc.pack_n, sc.style, len(sc.structure.z)) == ("packing", [1, 1, 2], "ellipsoids", 180)
+    assert sc.objs["s_rho.cube"]["iso"] == pytest.approx(0.07) and np.allclose(sc.camera_state()["position"], cam["position"])
+    assert w2.tree.items_for(cube) and w2.tree.items_for(cube)[0].checkState(0) == QtCore.Qt.Checked
+    w2.close()
+    cube.unlink()  # gone: the structure and its view still come back, without it
+    w3 = make(ini="r.ini")
+    assert wait(lambda: w3.scene.show_mode == "packing", 20000)
+    assert not w3.scene.keys() and len(w3.scene.structure.z) == 180
+
+
+def test_big_cubes_load_in_a_thread(make, tmp_path, monkeypatch):
+    import nosgui.app_scene
+    from test_viewer import gauss, write_grid_cube
+    monkeypatch.setattr(nosgui.app_scene, "ASYNC_BYTES", 0)
+    w = make()
+    cube = write_grid_cube(tmp_path / "t_rho.cube", 0.3 * gauss(n=16, h=0.6))
+    w.open_path(cube)
+    assert "Loading t_rho.cube" in w.banner.text.text() and "t_rho.cube" not in w.scene.keys()
+    assert wait(lambda: "t_rho.cube" in w.scene.keys())
+    assert not w.banner.isVisibleTo(w) and w.tree.items_for(cube)[0].checkState(0) == QtCore.Qt.Checked
+
+
+def test_occ_and_the_3d_view_share_the_molecule(make, tmp_path):
+    w = make()
+    if not w.OccPanel:
+        pytest.skip("no OCC panel")
+    open_cif(w, cif(tmp_path))
+    o = w.show_workflow("occ")
+    assert len(o.structure().z) == 45 and o.structure().cell is None  # the grown molecule, whole
+    assert not w.occ_use.isVisibleTo(o)
+    o.set_xyz(REPO / "tests/ccsd_water/water.xyz")  # chosen in the panel: the view shows it
+    assert len(w.scene.structure.z) == 3 and w.tree.structure.child(0).text(0) == "water.xyz"
+    open_cif(w, cif(tmp_path))
+    w.show_workflow("occ")
+    assert w.occ_use.isVisibleTo(o)
+    w.occ_use.click()
+    assert len(o.structure().z) == 45 and not w.occ_use.isVisibleTo(o) and w.scene.crystal is not None
+
+
+def test_hirshfeld_inputs_made_from_the_crystal(make, tmp_path):
+    w = make()
+    open_cif(w, cif(tmp_path))
+    p = w.show_workflow("hirshfeld_surface")
+    assert w.task_banner.isVisibleTo(w) and w.task_banner.button.text() == "Make asu.xyz and pack.xyz"
+    w.task_banner.button.click()
+    assert Path(p.files["asu"]).name == "asu.xyz" and Path(p.files["pack"]).parent == tmp_path / "cif/sucrose_hirshfeld"
+    assert w.scene.crystal is not None  # the view keeps the crystal
+    p.set_option("res", 0.8)
+    assert not p.problems(), p.problems()
+    if not DLL.exists():
+        return
+    p.run_btn.click()
+    assert finished(w)
+    j = w.queue.jobs[0]
+    assert j["status"] == "done", w.log.toPlainText()[-2000:]
+    assert any(Path(o["path"]).name == "Hirshfeld_surface_norm.obj" for o in j["outputs"])

@@ -1,22 +1,26 @@
 """The main window: a 3D scene in the middle, the task on the right (start page -> guided workflow -> all options),
-the project tree on the left, log / jobs / result tables at the bottom."""
-import json, os, re, shlex, subprocess, sys, time
+the project tree on the left, log / jobs / result tables at the bottom.
+
+The bottom dock is app_log.LogPane, showing results app_results.ResultsHost, the glue around the 3D scene
+app_scene.SceneGlue; all three are mixins of Main."""
+import json, sys, time
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui import theme
+from nosgui.app_log import LogPane
+from nosgui.app_results import VIEWABLE, ResultsHost, face_values, show_in_folder  # noqa: F401 (kept importable here)
+from nosgui.app_scene import SceneGlue
 from nosgui.forms import SCHEMA, FlagForm, build_argv
-from nosgui.project import (REPO, STATUS_ICON, STRUCTURE_EXT, Call, ProjectTree, duration, example_root, find_library,
-                            job_env)
-from nosgui.results import _classify, parse_critical_points, read_face_values
+from nosgui.project import (REPO, STRUCTURE_EXT, ProjectTree, duration, example_root, find_library, job_env,
+                            settings_for)
+from nosgui.results import _classify
 from nosgui.runner import JobQueue
 from nosgui.start import StartPage
-from nosgui.structure import load_structure
 from nosgui.viewer import SceneView
 from nosgui.workflow import WorkflowPanel, command_line, load_workflows
 
 ONE_SHOT = {f["flag"] for f in SCHEMA if f["one_shot"]}
-VIEWABLE = {"nbo", "fingerprint", "tsc", "table", "log"}
 OCC_CARD = {"id": "occ", "title": "Run a quantum-chemical calculation (OCC)", "group": "Tools", "order": 5,
             "icon": "wavefunction", "inputs": [],
             "summary": "Compute a wavefunction for a molecule with the bundled OCC program; the other tasks take it from there."}
@@ -48,13 +52,15 @@ def _git_hash():
 
 
 class Banner(QtWidgets.QFrame):
-    """One message above the 3D view in plain words, with an optional button."""
+    """One message in plain words, with up to two buttons."""
 
     def __init__(self):
         super().__init__(objectName="banner", visible=False, minimumWidth=200)
         self.text = QtWidgets.QLabel(wordWrap=True, textInteractionFlags=QtCore.Qt.TextSelectableByMouse)
         self.button = QtWidgets.QPushButton(visible=False)
         self.button.clicked.connect(lambda: self.action and self.action())
+        self.extra = QtWidgets.QPushButton(visible=False)
+        self.extra.clicked.connect(lambda: self.extra_action and self.extra_action())
         close = QtWidgets.QToolButton(autoRaise=True, icon=self.style().standardIcon(QtWidgets.QStyle.SP_TitleBarCloseButton))
         close.setAccessibleName("Close the message")
         close.clicked.connect(self.hide)
@@ -62,15 +68,21 @@ class Banner(QtWidgets.QFrame):
         lay.setContentsMargins(10, 6, 6, 6)
         self.text.setMinimumWidth(120)
         lay.addWidget(self.text, 1)
+        lay.addWidget(self.extra)
         lay.addWidget(self.button)
         lay.addWidget(close)
-        self.action, self.tag = None, ""
+        self.action, self.extra_action, self.tag = None, None, ""
 
-    def say(self, text, kind="info", button="", action=None, tag=""):
+    def say(self, text, kind="info", button="", action=None, tag="", extra=None):
+        """extra: (text, action) of a second button."""
         self.text.setText(text)
         self.action, self.tag = action, tag
         self.button.setText(button)
         self.button.setVisible(bool(button))
+        self.extra_action = extra and extra[1]
+        self.extra.setText(extra[0] if extra else "")
+        self.extra.setVisible(bool(extra))
+        self.extra.setEnabled(True)
         theme.set_prop(self, "kind", kind)
         self.show()
 
@@ -79,7 +91,7 @@ class Banner(QtWidgets.QFrame):
             self.hide()
 
 
-class Main(QtWidgets.QMainWindow):
+class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
     structureLoaded = QtCore.Signal(str)
 
     def __init__(self, settings=None, data_dir=None, library=""):
@@ -87,7 +99,7 @@ class Main(QtWidgets.QMainWindow):
         super().__init__()
         self.setWindowTitle("NoSpherA2")
         self.setAcceptDrops(True)
-        self.settings = settings or QtCore.QSettings("AKL", "nosgui")
+        self.settings = settings or settings_for()[0]
         self.data_dir = Path(data_dir or QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.AppDataLocation))
         self.dll = find_library(self.settings.value("dll", "")) if library == "" else library and Path(library)
         self.workflows = {w["id"]: w for w in load_workflows()}
@@ -103,6 +115,7 @@ class Main(QtWidgets.QMainWindow):
         self._bottom_dock()
         self._actions()
         self._wire()
+        self._init_glue()
         self.default_state = self.saveState(1)
         if self.settings.value("geometry"):
             self.restoreGeometry(self.settings.value("geometry"))
@@ -180,6 +193,8 @@ class Main(QtWidgets.QMainWindow):
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
         v.addWidget(self.crumbs)
+        self.task_banner = Banner()
+        v.addWidget(self.task_banner)
         v.addWidget(self.pages, 1)
         body = QtWidgets.QWidget()
         v = QtWidgets.QVBoxLayout(body)
@@ -239,65 +254,6 @@ class Main(QtWidgets.QMainWindow):
     def _project_dock(self):
         self.tree = ProjectTree()
         self.project_dock = self._dock("Project", "projectDock", self.tree, QtCore.Qt.LeftDockWidgetArea)
-
-    def _bottom_dock(self):
-        log = QtWidgets.QWidget()
-        v = QtWidgets.QVBoxLayout(log)
-        v.setContentsMargins(6, 6, 6, 6)
-        row = QtWidgets.QHBoxLayout()
-        self.step = QtWidgets.QLabel("No job running.", minimumWidth=80)
-        self.step.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
-        self.bar = QtWidgets.QProgressBar(textVisible=False, visible=False, maximumWidth=260)
-        self.elapsed = QtWidgets.QLabel(objectName="hintLabel")
-        self.cancel_btn = QtWidgets.QPushButton("Cancel", enabled=False)
-        row.addWidget(self.step, 2)
-        row.addWidget(self.bar, 1)
-        row.addWidget(self.elapsed)
-        row.addWidget(self.cancel_btn)
-        self.last_line = QtWidgets.QLabel(objectName="hintLabel")
-        self.last_line.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
-        self.log = QtWidgets.QPlainTextEdit(readOnly=True, objectName="commandPreview")
-        self.log.setMaximumBlockCount(50000)
-        self.log.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont))
-        self.log.setPlaceholderText("The output of the running job appears here.")
-        v.addLayout(row)
-        v.addWidget(self.last_line)
-        v.addWidget(self.log, 1)
-
-        jobs = QtWidgets.QWidget()
-        v = QtWidgets.QVBoxLayout(jobs)
-        v.setContentsMargins(6, 6, 6, 6)
-        self.jobs = QtWidgets.QTreeWidget(rootIsDecorated=False, uniformRowHeights=True)
-        self.jobs.setHeaderLabels(["Job", "Status", "Started", "Duration"])
-        self.jobs.header().setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
-        row = QtWidgets.QHBoxLayout()
-        self.job_buttons = {}
-        for name, fn in (("Cancel", self._job_cancel), ("Remove", self._job_remove), ("Rerun", self._job_rerun),
-                         ("Clear finished", self.queue.clear_finished)):
-            b = self.job_buttons[name] = QtWidgets.QPushButton(name)
-            b.clicked.connect(fn)
-            row.addWidget(b)
-        row.addStretch()
-        v.addWidget(self.jobs, 1)
-        v.addLayout(row)
-
-        self.results = QtWidgets.QTabWidget(tabsClosable=True, documentMode=True)
-        self.results.tabCloseRequested.connect(lambda i: self.results.widget(i).deleteLater() or self.results.removeTab(i)
-                                               or self._results_empty())
-        self.results_stack = QtWidgets.QStackedWidget()
-        self.results_stack.addWidget(QtWidgets.QLabel("Tables and plots of a result open here: double-click a charge, "
-                                                      "NBO, basin, fingerprint or form-factor result in the Project tree.",
-                                                      wordWrap=True, alignment=QtCore.Qt.AlignCenter, objectName="hintLabel"))
-        self.results_stack.addWidget(self.results)
-        self.bottom = QtWidgets.QTabWidget(documentMode=True)
-        self.bottom.addTab(log, "Log")
-        self.bottom.addTab(jobs, "Jobs")
-        self.bottom.addTab(self.results_stack, "Results")
-        self.bottom_dock = self._dock("Output", "bottomDock", self.bottom, QtCore.Qt.BottomDockWidgetArea)
-        self.bottom_dock.setTitleBarWidget(QtWidgets.QWidget())
-        self.setCorner(QtCore.Qt.BottomRightCorner, QtCore.Qt.RightDockWidgetArea)
-        self.setCorner(QtCore.Qt.BottomLeftCorner, QtCore.Qt.LeftDockWidgetArea)
-        self.tick = QtCore.QTimer(self, interval=1000, timeout=self._tick)
 
     def _act(self, text, fn, icon=None, key=None, tip=None, checkable=False):
         a = QtGui.QAction(text, self, checkable=checkable)
@@ -412,6 +368,7 @@ class Main(QtWidgets.QMainWindow):
             groups = [("Camera", ("reset_view", "fit_selection", "parallel", "spin", "rock", "zoom_", "rotate_", "view_")),
                       ("Atoms", ("select_", "invert_", "hide_", "show_", "hydrogens")),
                       ("Measure", ("distance", "angle", "dihedral", "probe", "clear_measurements")),
+                      ("Crystal", ("crystal_",)),
                       ("Look", ("axes", "scale_bar", "depth_cue", "ssao", "clip"))]
             used = set()
             m.addMenu(self.style_menu)
@@ -422,6 +379,8 @@ class Main(QtWidgets.QMainWindow):
                     if k.startswith(prefixes) and k not in used:
                         sub.addAction(a)
                         used.add(k)
+                if title == "Crystal":
+                    self.a_contacts = sub.addAction("Table of contacts", self.contacts_table)
             m.addSeparator()
             for k in ("save_image", "copy_image", "export_scene"):
                 if k in sa:
@@ -504,6 +463,7 @@ class Main(QtWidgets.QMainWindow):
             self.open_path(last, remember=False)
 
     def closeEvent(self, e):
+        self.save_scene()
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("state", self.saveState(1))
         if self.queue.runner.running():
@@ -579,8 +539,16 @@ class Main(QtWidgets.QMainWindow):
             self.banner.say("The NoSpherA2 library was not found, so tasks cannot run yet. You can still open and look "
                             "at files.", "warning", "Locate NoSpherA2 library…", self._pick_library, "library")
         for p in self.panels.values():
-            p._changed()
+            self._block(p)
         self._update_expert()
+
+    def _block(self, p):
+        why = None if self.dll else "Run needs the NoSpherA2 library: use “Locate NoSpherA2 library…” in the File menu."
+        if hasattr(p, "set_blocked"):
+            p.set_blocked(why)
+        else:
+            p.blocked = lambda: why
+            p._changed()
 
     def _pick_library(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "NoSpherA2 library", str(self.dll or REPO),
@@ -627,6 +595,7 @@ class Main(QtWidgets.QMainWindow):
         if example:
             self.load_example(p)
         self._show_inputs(p)
+        self._task_hints()
         return p
 
     def _make_panel(self, wf):
@@ -634,19 +603,28 @@ class Main(QtWidgets.QMainWindow):
         self.pages.addWidget(p)
         if back := p.findChild(QtWidgets.QToolButton, "backButton"):
             back.hide()  # the breadcrumb above does it
-        if ex := p.findChild(QtWidgets.QPushButton, "exampleButton"):
-            ex.clicked.disconnect()  # the panel's own copies into a temp folder; ours keeps one per-user working copy
+        ex = p.findChild(QtWidgets.QPushButton, "exampleButton")
+        if hasattr(p, "exampleRequested") and hasattr(p, "set_examples_root") and "example" in wf:
+            # the panel's own copies into a temp folder; ours keeps one per-user working copy
+            p.exampleRequested.connect(lambda: p.set_examples_root(example_root(wf["example"]["folder"], self.data_dir)))
+        elif ex:
+            ex.clicked.disconnect()
             ex.clicked.connect(lambda: self.load_example(p))
+        if ex:
             ex.setToolTip("Fills in a small bundled example (a working copy in your user folder).")
-        p.blocked = lambda: None if self.dll else \
-            "Run needs the NoSpherA2 library: use “Locate NoSpherA2 library…” in the File menu."
+        for name, slot in (("editRequested", lambda key, editor: editor == "xcw" and self.edit_xcw(p, key)),
+                           ("logRequested", lambda: self.show_bottom(0, True))):
+            if hasattr(p, name):
+                getattr(p, name).connect(slot)
+        self._block(p)
+        self._atom_labels(p)
         p.runRequested.connect(lambda job: self._run_panel(p, job))
         p.inputChanged.connect(lambda key, path: self._input_changed(p, key, path))
         p.pickRequested.connect(lambda key: self.start_pick(p))
         p.nextRequested.connect(lambda wid, carry: self.show_workflow(wid, carry))
         p.backRequested.connect(self.go_home)
         p.showRequested.connect(self.show_output)
-        if wf["id"] == "xcw":
+        if wf["id"] == "xcw" and not hasattr(p, "editRequested"):
             self._xcw_button(p)
         p._changed()
         return p
@@ -664,7 +642,7 @@ class Main(QtWidgets.QMainWindow):
         if p is self.current_panel():
             self._show_inputs(p)
         spec = next(i for i in p.wf["inputs"] if i["key"] == key)
-        if spec.get("structure") and path and Path(path).is_file():
+        if spec.get("structure") and path and Path(path).is_file() and path not in self._made:
             self.load_structure(path)
 
     # ---- XCW and OCC (modules of their own) ---------------------------------------------------------------
@@ -709,11 +687,10 @@ class Main(QtWidgets.QMainWindow):
                 if hasattr(self.occ, name):
                     getattr(self.occ, name).connect(fn)
             self.occ_timer = QtCore.QTimer(self, interval=1000, timeout=self._poll_occ)
+            self._occ_wire(self.occ)
         if self.scene.structure is not None and getattr(self.occ, "xyz", True) is None and hasattr(self.occ, "set_structure"):
-            try:
-                self.occ.set_structure(self.scene.structure)  # the molecule on screen is the one to compute
-            except OSError as e:
-                self.banner.say(f"Could not hand the structure to OCC: {e}", "warning")
+            self._occ_use_view()  # the molecule on screen is the one to compute
+        self._occ_offer()
         self.pages.setCurrentWidget(self.occ)
         self._crumb(OCC_CARD["title"])
         return self.occ
@@ -778,50 +755,6 @@ class Main(QtWidgets.QMainWindow):
             self.meta[id] = {"workflow": None, "inputs": {}}
         return id
 
-    def _job_started(self, j):
-        self.log.clear()
-        self.started = time.time()
-        self.step.setText(f"Running: {j['title']}")
-        self.bar.setRange(0, 0)
-        self.bar.show()
-        self.cancel_btn.setEnabled(True)
-        self.last_line.setText("")
-        self._reveal(self.bottom_dock)
-        self._reveal(self.project_dock)
-        self.show_bottom(0)
-        self.banner.clear("job")
-        self.tick.start()
-        self._tick()
-        if self.meta.get(j["id"], {}).get("occ"):
-            self.occ_timer.start()
-
-    def _append(self, text):
-        self.log.moveCursor(QtGui.QTextCursor.End)
-        self.log.insertPlainText(text)
-        self.log.ensureCursorVisible()
-        if m := re.search(r"This Executable was built on: (.*)", text):
-            self.build_line = m.group(0).strip()
-        if lines := [l.strip() for l in text.splitlines() if l.strip() and not l.lstrip().startswith(("[#", "[=", "[-"))]:
-            self.last_line.setText(lines[-1][:200])
-
-    def _progress(self, title, frac):
-        self.step.setText(title or self.step.text())
-        self.bar.setRange(0, 1000)
-        self.bar.setValue(int(frac * 1000))
-
-    def _tick(self):
-        if self.queue.current:
-            self.elapsed.setText(duration(time.time() - self.started))
-        for i in range(self.jobs.topLevelItemCount()):
-            it = self.jobs.topLevelItem(i)
-            j = it.data(0, QtCore.Qt.UserRole)
-            if j.get("started"):
-                it.setText(3, duration((j.get("ended") or time.time()) - j["started"]))
-
-    def _cancel_current(self):
-        if self.queue.current:
-            self.queue.cancel(self.queue.current["id"])
-
     def _job_finished(self, j):
         self.tick.stop()
         if self.meta.get(j["id"], {}).get("occ"):
@@ -858,212 +791,6 @@ class Main(QtWidgets.QMainWindow):
             self._remember("recent_jobs", {"title": j["title"], "path": first, "time": time.time(),
                                            "workflow": meta["workflow"], "inputs": meta["inputs"]})
 
-    def _jobs_changed(self):
-        sel = self._selected_job()
-        self.jobs.clear()
-        for j in self.queue.jobs:
-            self.tree.update_job(j)
-            started = time.strftime("%H:%M:%S", time.localtime(j["started"])) if j.get("started") else ""
-            it = QtWidgets.QTreeWidgetItem(self.jobs, [j["title"], j["status"], started, ""])
-            it.setData(0, QtCore.Qt.UserRole, j)
-            it.setIcon(1, theme.icon(STATUS_ICON.get(j["status"], "queue")))
-            if sel and j["id"] == sel["id"]:
-                self.jobs.setCurrentItem(it)
-        self._tick()
-        running = sum(j["status"] == "running" for j in self.queue.jobs)
-        queued = sum(j["status"] == "queued" for j in self.queue.jobs)
-        self.queue_btn.setText("No jobs running" if not running else f"1 running" + (f", {queued} queued" if queued else ""))
-
-    def _selected_job(self):
-        it = self.jobs.currentItem()
-        return it.data(0, QtCore.Qt.UserRole) if it else None
-
-    def _job_cancel(self):
-        if j := self._selected_job():
-            self.queue.cancel(j["id"])
-
-    def _job_remove(self):
-        j = self._selected_job()
-        if j and j["status"] == "queued":
-            self.queue.cancel(j["id"])
-        elif j and j["status"] != "running":
-            self.queue.jobs.remove(next(x for x in self.queue.jobs if x["id"] == j["id"]))
-            self.queue.changed.emit()
-
-    def _job_rerun(self, j=None):
-        j = j or self._selected_job()
-        id = j and self._queue(j["cwd"], j["argv"], j["title"])
-        if id:
-            self.meta[id] = dict(self.meta.get(j["id"], {"workflow": None, "inputs": {}}))
-        return id
-
-    # ---- showing results ---------------------------------------------------------------------------------
-    def can_show(self, o):
-        """True for what the 3D view draws: cubes, surfaces, logs with critical points."""
-        if o["kind"] in ("cube", "surface"):
-            return True
-        if o["kind"] == "log":
-            try:
-                return any(c.get("xyz") for c in parse_critical_points(Path(o["path"]).read_text(errors="replace")))
-            except OSError:
-                return False
-        return False
-
-    def key(self, o):
-        """The scene name of an output: its file name (the Display panel shows it), with the folder when taken."""
-        path = str(o["path"]) + ("#cp" if o["kind"] == "log" else "")
-        if path not in self.keys:
-            p, name = Path(o["path"]), Path(o["path"]).name + (" critical points" if o["kind"] == "log" else "")
-            taken, k, n = set(self.keys.values()), name, 1
-            while k in taken:
-                k, n = f"{name} ({p.parent.name}{f' {n}' if n > 1 else ''})", n + 1
-            self.keys[path] = k
-        return self.keys[path]
-
-    def display(self, o, on=True):
-        """Shows (or hides) one output in the 3D view; returns its scene key."""
-        key, path = self.key(o), Path(o["path"])
-        if key in self.scene.keys():
-            self.scene.set_visible(key, on)
-        elif on:
-            try:
-                if o["kind"] == "cube":
-                    self.scene.add_cube(key, path, colour_by=o.get("colour_by"))
-                elif o["kind"] == "surface":
-                    values, title = face_values(path)
-                    try:
-                        self.scene.add_surface(key, path, values, title)
-                    except (ValueError, IndexError):  # values that do not fit the mesh: draw it plain
-                        self.scene.add_surface(key, path)
-                elif o["kind"] == "log":
-                    cps = [c for c in parse_critical_points(path.read_text(errors="replace")) if c.get("xyz")]
-                    self.scene.add_points(key, [c["xyz"] for c in cps], [c["kind"] for c in cps])
-            except Exception as e:  # unreadable file: say so, keep the window
-                self.tree.set_checked(o["path"], False)
-                return self.banner.say(f"Could not show {path.name}: {e}", "error")
-            self._show_scene()
-        self.tree.set_checked(o["path"], on)
-        return key
-
-    def auto_show(self, outs):
-        """The first thing worth seeing: the density (coloured by the ESP when both were made), else the first map,
-        surface or critical points; and the first table or plot in Results."""
-        cubes = [o for o in outs if o["kind"] == "cube"]
-        rho = next((o for o in cubes if re.search(r"_rho(_WFN)?\.cubeb?$", str(o["path"]))), None)
-        esp = next((o for o in cubes if re.search(r"_esp\.cubeb?$", str(o["path"]))), None)
-        if rho and esp:
-            self.display({**rho, "colour_by": str(esp["path"])})
-        elif first := rho or next((o for o in outs if self.can_show(o)), None):
-            self.display(first)
-        for o in outs:
-            if o["kind"] in VIEWABLE - {"table"} and self.open_view(o, quiet=True):
-                break
-
-    def show_output(self, o):
-        if self.can_show(o):
-            self.display(o)
-            self.tree.setCurrentItem((self.tree.items_for(o["path"]) or [None])[0])
-        if o["kind"] in VIEWABLE:
-            self.open_view(o, quiet=self.can_show(o))
-
-    def open_view(self, o, quiet=False):
-        """Opens a table or plot of the output in the Results tab; quiet: no message when there is none."""
-        try:
-            w = self.view_for(o) if self.view_for else None
-        except Exception as e:  # a result file the parser cannot read: say so, keep the window
-            if not quiet:
-                self.banner.say(f"Could not read {Path(o['path']).name}: {e}", "error")
-            return None
-        if w is None and o["kind"] in ("table", "log") and not quiet:
-            w = QtWidgets.QPlainTextEdit(readOnly=True, objectName="commandPreview")
-            w.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont))
-            with open(o["path"], errors="replace") as f:
-                w.setPlainText(f.read(400_000))
-        if w is None:
-            if not quiet:
-                self.banner.say(f"There is no table or plot for {Path(o['path']).name}.", "info")
-            return None
-        for name, slot in (("atomsSelected", self.scene.highlight_atoms), ("colourAtomsRequested", self.scene.colour_atoms),
-                           ("pointSelected", getattr(self.scene, "centre_on", None))):
-            if slot and hasattr(w, name):
-                getattr(w, name).connect(slot)
-        self.results.setCurrentIndex(self.results.addTab(w, o["label"]))
-        self.results.setTabToolTip(self.results.currentIndex(), str(o["path"]))
-        self._results_empty()
-        self._reveal(self.bottom_dock)
-        self.show_bottom(2)
-        return w
-
-    def _results_empty(self):
-        self.results_stack.setCurrentIndex(1 if self.results.count() else 0)
-
-    def show_bottom(self, tab, end=False):
-        self.bottom_dock.show()
-        self.bottom.setCurrentIndex(tab)
-        if end:
-            self.log.moveCursor(QtGui.QTextCursor.End)
-
-    def _tree_clicked(self, it, col):
-        d = it.data(0, QtCore.Qt.UserRole)
-        if d and d[0] == "output":
-            key = self.key(d[1])
-            if key in self.scene.keys():
-                self.scene.select(key)
-                self.side.setCurrentIndex(1)
-
-    def _tree_double(self, it, col):
-        d = it.data(0, QtCore.Qt.UserRole)
-        if d and d[0] == "output":
-            self.show_output(d[1])
-        elif d and d[0] == "file":
-            self.open_path(d[1], remember=False)
-        elif d and d[0] == "job":
-            self.show_bottom(1)
-
-    def _tree_menu(self, pos):
-        it = self.tree.itemAt(pos)
-        d = it and it.data(0, QtCore.Qt.UserRole)
-        if not d:
-            return
-        m = QtWidgets.QMenu(self)
-        if d[0] == "job":
-            j = next((x for x in self.queue.jobs if x["id"] == d[1]), None)
-            if j is None:
-                return
-            m.addAction("Show in folder", lambda: show_in_folder(j["cwd"]))
-            m.addAction("Open log", lambda: self.open_view({"kind": "log", "path": j["log"], "label": "Log"}) if j.get("log") else None)
-            m.addAction("Rerun with these settings", lambda: self._job_rerun(j))
-            m.addAction("Copy command", lambda: QtWidgets.QApplication.clipboard().setText(command_line(j["argv"])))
-            if j["status"] in ("queued", "running"):
-                m.addAction("Cancel", lambda: self.queue.cancel(j["id"]))
-        else:
-            o = d[1] if d[0] == "output" else {"path": d[1]}
-            m.addAction("Show in folder", lambda: show_in_folder(o["path"]))
-            if d[0] == "output":
-                key = self.key(o)
-                if key in self.scene.keys():
-                    m.addAction("Remove from view", lambda: (self.scene.remove(key), self.tree.set_checked(o["path"], False)))
-                if o["kind"] in VIEWABLE:
-                    m.addAction("Open table or text", lambda: self.open_view(o))
-        m.exec(self.tree.viewport().mapToGlobal(pos))
-
-    # ---- picking -----------------------------------------------------------------------------------------
-    def start_pick(self, p):
-        self.picking = p
-        self._show_scene()
-        self.banner.say("Click atoms in the 3D view; press Esc when done.", "info", "Done", self.stop_pick, "pick")
-
-    def stop_pick(self):
-        if self.picking:
-            self.picking = None
-            self.scene.highlight_atoms([])
-            self.banner.clear("pick")
-
-    def _atom_picked(self, i):
-        if self.picking:
-            self.picking.add_picked_atom(i)
-            self.scene.highlight_atoms([*self.scene.halo, i] if i not in self.scene.halo else self.scene.halo)
-
     # ---- files -------------------------------------------------------------------------------------------
     def open_dialog(self):
         paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
@@ -1096,28 +823,6 @@ class Main(QtWidgets.QMainWindow):
             return self.load_structure(p)
         self.banner.say(f"{p.name}: NoSpherA2's window cannot open {p.suffix or 'this kind of'} files. It reads "
                         "structures (.xyz .cif .gbw .fchk .wfn .wfx .molden), cubes, surfaces (.obj) and result files.", "warning")
-
-    def load_structure(self, path):
-        """Reads the structure in a thread (a .gbw goes through the library) and shows it."""
-        path = Path(path)
-        self.statusBar().showMessage(f"Reading {path.name}…")
-        self._loading = path
-        self._call = Call(lambda: load_structure(path, self.dll), lambda s, e: self._structure_read(path, s, e), self)
-
-    def _structure_read(self, path, s, e):
-        self.statusBar().clearMessage()
-        if e is not None:
-            return self.banner.say(f"Could not read {path.name}: {e}", "error")
-        if path != self._loading:  # a later file was asked for meanwhile
-            return
-        if not len(s.z):
-            return self.banner.say(f"{path.name} holds no atoms, so the 3D view keeps what it shows.", "warning")
-        self.scene.set_structure(s)
-        self._show_scene()
-        self.tree.set_structure(path, len(s.z))
-        self._reveal(self.project_dock)
-        self.settings.setValue("last_structure", str(path))
-        self.structureLoaded.emit(str(path))
 
     def save_image(self):
         path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save image", self.settings.value("last_dir", str(Path.home())) +
@@ -1191,41 +896,14 @@ def _html(s):
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def face_values(obj):
-    """Per-face values for a surface from the .dat NoSpherA2 writes beside it: (values, title) or (None, "")."""
-    obj = Path(obj)
-    if obj.stem.startswith("Hirshfeld_surface"):
-        col = {"norm": "d_norm", "i": "d_i", "e": "d_e"}.get(obj.stem.rsplit("_", 1)[-1])
-        if col is None:  # e.g. the ESP surface carries its own colours
-            return None, ""
-        dat = obj.with_name("Hirshfeld_surface.dat")
-    else:
-        col, dat = None, obj.with_suffix(".dat")
-    if not dat.is_file():
-        return None, ""
-    try:
-        cols = read_face_values(dat)
-    except (OSError, ValueError):
-        return None, ""
-    name = col if col in cols else next(iter(cols), None)
-    return (cols[name], name.replace("_", " ")) if name else (None, "")
-
-
-def show_in_folder(path):
-    p = Path(path)
-    if os.name == "nt" and p.is_file():
-        subprocess.Popen(["explorer", "/select,", str(p)])
-    else:
-        QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(p if p.is_dir() else p.parent)))
-
 
 def run():
     app = QtWidgets.QApplication(sys.argv)
     app.setOrganizationName("AKL")
     app.setApplicationName("nosgui")
-    settings = QtCore.QSettings("AKL", "nosgui")
+    settings, data_dir = settings_for()
     theme.apply(app, settings.value("theme", "auto"))
-    w = Main(settings)
+    w = Main(settings, data_dir)
     w.show()
     for a in sys.argv[1:]:
         w.open_path(a)

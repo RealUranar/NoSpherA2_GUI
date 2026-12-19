@@ -24,6 +24,16 @@ def find_library(saved=""):
     return None
 
 
+def settings_for(scope=None):
+    """(QSettings, data folder) of the app. NOSGUI_SETTINGS (or `scope`) keeps a test run off the owner's settings:
+    an .ini path (data next to it) or an application name under the AKL organisation."""
+    scope = scope or os.environ.get("NOSGUI_SETTINGS", "")
+    if scope.lower().endswith(".ini"):
+        return QtCore.QSettings(scope, QtCore.QSettings.IniFormat), Path(scope).parent / "data"
+    s = QtCore.QSettings("AKL", scope or "nosgui")
+    return s, None if not scope else Path(QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.GenericDataLocation)) / "AKL" / scope
+
+
 def job_env():
     """OCC's data files for jobs: inherited when OCC_DATA_PATH is set, else the clone's share folder if there."""
     share = REPO / ".nosphera2" / "occ" / "share"

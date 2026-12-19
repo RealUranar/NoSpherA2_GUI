@@ -573,3 +573,27 @@ def test_coarse_preview_while_dragging_then_refined(w, tmp_path):
     coarse = ds(w, "rho:+").n_points
     w.c_iso.sliderReleased.emit()
     assert coarse < fine / 3 and ds(w, "rho:+").n_points > 3 * coarse
+
+
+def test_add_cube_takes_a_read_cube_and_surfaces_a_read_mesh(w, tmp_path):
+    from nosgui.cube import read_cube
+    path = write_grid_cube(tmp_path / "x_rho.cube", 0.3 * gauss(n=16, h=0.6))
+    c = read_cube(path)  # what a worker thread hands over
+    w.add_cube("x_rho.cube", c)
+    assert w.objs["x_rho.cube"]["preset"] == "rho" and "x_rho.cube:+" in names(w) and w.structure is not None
+    g = w.preload(path)  # also from a thread: add_cube then only draws
+    w.add_cube("by path", path)
+    assert w._grids[str(path)] is g and ds(w, "by path:+").n_points == ds(w, "x_rho.cube:+").n_points
+    obj = tmp_path / "t.obj"
+    obj.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+    from nosgui.scene_io import read_obj
+    w.add_surface("t", obj, mesh=read_obj(obj))
+    assert "t:surf" in names(w) and w.state()["objects"][-1]["path"] == str(obj)
+
+
+def test_structure_is_framed_with_room_around_it(w):
+    w.set_structure(water())
+    c = w.pl.camera
+    h = 2 * c.GetDistance() * np.tan(np.radians(c.GetViewAngle() / 2))  # view height at the focal plane
+    span = np.ptp(w.structure.xyz[:, 1]) + 2 * w.atom_r.max()
+    assert span / h < 0.8  # the molecule does not fill the view

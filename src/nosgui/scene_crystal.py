@@ -1,0 +1,435 @@
+"""SceneView crystal tools: what of a CIF is shown (asymmetric unit, molecules, cell, packing, cluster), disorder
+parts, displacement ellipsoids, hydrogen bonds and short contacts, symmetry codes, Hirshfeld-surface inputs.
+
+A mixin of viewer.SceneView; the crystallography itself is crystal.py's. Picked atoms map back to the asymmetric
+unit through crystal.Origin, so workflows always get file indices.
+"""
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pyvista as pv
+import vtk
+from PySide6 import QtCore, QtWidgets
+
+from nosgui import crystal as X
+from nosgui.cube import ANGSTROM
+from nosgui.scene_tools import lines_mesh, segments
+from nosgui.structure import Structure
+
+SHOW = {"asu": "Asymmetric unit", "molecules": "Complete molecules", "cell": "Unit cell contents",
+        "packing": "Packing", "cluster": "Cluster around the molecule"}
+PROBABILITIES = (0.3, 0.5, 0.7, 0.9)
+H_RADIUS = 0.12 * ANGSTROM  # riding hydrogens: small fixed spheres (ORTEP convention)
+CUBE_HALF = 0.22 * ANGSTROM  # marker of a non-positive-definite ADP
+NO_ADP = 0.25 * ANGSTROM
+HBOND, CONTACT = "#1c7ed6", "#e64980"
+THREADED = ("cell", "packing", "cluster")  # modes that can be big: built off the GUI thread on screen
+
+
+def read_cif_crystal(s):
+    """The Crystal behind a structure read from a CIF, else None."""
+    if s is None or s.source is None or Path(s.source).suffix.lower() != ".cif":
+        return None
+    try:
+        return X.read_crystal(s.source)
+    except (OSError, ValueError):
+        return None
+
+
+def build(c, mode="molecules", part=None, n=(1, 1, 1), whole=True, radius=4.0):
+    """(Structure, Origin) of what `mode` shows."""
+    if mode == "asu":
+        return X.asymmetric_unit(c, part)
+    if mode == "molecules":
+        return X.complete_molecules(c, part)
+    if mode == "cell":
+        return X.unit_cell(c, whole, part)
+    if mode == "packing":
+        return X.packing(c, *n, whole_molecules=whole, part=part)
+    if mode == "cluster":
+        return X.cluster(c, radius, part=part)
+    raise ValueError(f"unknown crystal view '{mode}'")
+
+
+def ellipsoid_frames(U, z, probability=0.5, h_spheres=True):
+    """(n,3,3) maps from the unit sphere onto each atom's ellipsoid (columns: principal axes times radii, bohr), and
+    each atom's kind: 0 ellipsoid (or sphere for U_iso), 1 small fixed hydrogen, 2 non-positive-definite, 3 no ADP."""
+    U = np.asarray(U, float)
+    r, R = X.ellipsoid_axes(U, probability)
+    R[np.linalg.det(R) < 0, :, 2] *= -1  # a proper rotation keeps the sphere's faces outward
+    M = R * np.nan_to_num(r)[:, None, :]
+    kind = np.zeros(len(U), int)
+    kind[np.isnan(r).any(1)] = 3
+    kind[X.non_positive_definite(U)] = 2
+    kind[(np.asarray(z) == 1) & (kind != 2) & (h_spheres | (kind == 3))] = 1
+    M[kind == 1] = np.eye(3) * H_RADIUS
+    M[kind == 2] = np.eye(3) * CUBE_HALF
+    M[kind == 3] = np.eye(3) * NO_ADP
+    return M, kind
+
+
+def _instances(geom, centres, M):
+    """geom (triangles) copied onto each centre through each 3x3 map; point data 'n' = which copy."""
+    p = centres[:, None, :] + np.einsum("nij,kj->nki", M, geom.points)
+    f = np.tile(geom.faces.reshape(-1, 4), (len(centres), 1, 1))
+    f[:, :, 1:] += (np.arange(len(centres)) * geom.n_points)[:, None, None]
+    m = pv.PolyData(p.reshape(-1, 3), f.ravel())
+    m["n"] = np.repeat(np.arange(len(centres)), geom.n_points)
+    return m
+
+
+def ellipsoid_mesh(xyz, M, kind, fine=True):
+    """(surfaces, rings): one mesh of every atom's ellipsoid, sphere or cube (point data 'atom' = its index in xyz)
+    and the three principal ellipses of each true ellipsoid as lines."""
+    xyz = np.asarray(xyz, float)
+    res = 24 if fine else 12
+    shapes = ((pv.Sphere(radius=1, theta_resolution=res, phi_resolution=res), kind != 2),
+              (pv.Cube(x_length=2, y_length=2, z_length=2).triangulate(), kind == 2))
+    parts = []
+    for geom, sel in shapes:
+        idx = np.flatnonzero(sel)
+        if len(idx):
+            m = _instances(geom, xyz[idx], M[idx])
+            m["atom"] = idx[m["n"]]
+            parts.append(m)
+    surf = pv.merge(parts, merge_points=False) if len(parts) > 1 else parts[0]
+    t = np.linspace(0, 2 * np.pi, 49)
+    c, s, o = np.cos(t), np.sin(t), np.zeros_like(t)
+    ring = np.concatenate([np.c_[c, s, o], np.c_[o, c, s], np.c_[c, o, s]]) * 1.01  # just above the surface
+    idx = np.flatnonzero(kind == 0)
+    pts = (xyz[idx, None, :] + np.einsum("nij,kj->nki", M[idx], ring)).reshape(-1, 3)
+    starts = np.arange(len(idx) * 3) * len(t)
+    lines = np.column_stack([np.full(len(starts), len(t)), starts[:, None] + np.arange(len(t))]).ravel()
+    return surf, pv.PolyData(pts, lines=lines) if len(idx) else None
+
+
+class CrystalTools:
+    def _init_crystal(self):
+        self.crystal, self.origin, self._U, self.show_mode, self.part = None, None, None, "molecules", None
+        self.pack_n, self.whole, self.cluster_radius = [1, 1, 1], True, 4.0
+        self.probability, self.h_spheres, self.sym_codes = 0.5, True, False
+        self.hbonds_on, self.contacts_on, self.contacts, self._contact_cells, self._hover = False, False, [], None, -1
+        self.npd = []
+        self._build_id, self.threaded_builds = 0, self.pl.iren is not None
+        self._built.connect(self._apply_build, QtCore.Qt.QueuedConnection)
+
+    # ---- what is shown ---------------------------------------------------------------------------------------
+    def set_crystal_view(self, mode=None, part=..., n=None, whole=None, radius=None, wait=False):
+        """Change what of the crystal is shown (see SHOW); part None = every part; n = (na, nb, nc) for packing."""
+        if mode is not None:
+            self.show_mode = mode
+        if part is not ...:
+            self.part = part
+        if n is not None:
+            self.pack_n = [max(1, int(k)) for k in n]
+        if whole is not None:
+            self.whole = bool(whole)
+        if radius is not None:
+            self.cluster_radius = float(radius)
+        if self.crystal is not None:
+            self.rebuild(wait)
+        self._check_actions()
+
+    def rebuild(self, wait=False):
+        """Build what show_mode asks for; big modes on screen in a thread (the last request wins)."""
+        c = self.crystal
+        args = (c, self.show_mode, self.part, tuple(self.pack_n), self.whole, self.cluster_radius)
+        self._build_id += 1
+        bid = self._build_id
+        if self.threaded_builds and not wait and self.show_mode in THREADED:
+            self.pl.add_text("Building…", position="upper_left", font_size=11, color=self._fg(), name="building")
+            self.pl.render()
+            threading.Thread(target=lambda: self._built.emit(bid, *self._try_build(args)), daemon=True).start()
+        else:
+            self._apply_build(bid, *self._try_build(args))
+
+    @staticmethod
+    def _try_build(args):
+        try:
+            return build(*args), None
+        except Exception as e:  # a CIF the builders cannot handle: say so, keep the view
+            return None, e
+
+    def _apply_build(self, bid, res, err):
+        if bid != self._build_id:  # a later request is on its way
+            return
+        self.pl.remove_actor("building", reset_camera=False, render=False)
+        if err is not None:
+            self.notice.emit("error", f"Could not build the {SHOW[self.show_mode].lower()}: {err}")
+            return self.pl.render()
+        s, o = res
+        self.origin, self._U = o, X.adp_cartesian(self.crystal, o)
+        npd = sorted({self.crystal.labels[a] for a in o.atom[X.non_positive_definite(self._U)]})
+        if npd and npd != self.npd:
+            self.notice.emit("warning", "Non-positive-definite displacement parameters (drawn as cubes): " + ", ".join(npd))
+        self.npd = npd
+        self._show(s)
+        self.crystalChanged.emit()
+
+    # ---- picking back to the asymmetric unit ----------------------------------------------------------------
+    def asu_index(self, i):
+        """The asymmetric-unit (file) index of displayed atom i."""
+        return int(self.origin.atom[i]) if self.origin is not None else int(i)
+
+    def displayed(self, asu):
+        """Displayed atoms that are copies of the given asymmetric-unit atoms."""
+        if self.origin is None:
+            return [int(i) for i in asu]
+        return [int(i) for i in np.flatnonzero(np.isin(self.origin.atom, list(asu)))]
+
+    def atom_info(self, i):
+        """{'index', 'label', 'atom' (asymmetric-unit index), 'parent' (its label), 'code'} of displayed atom i."""
+        lab = self.atom_labels()
+        if self.origin is None:
+            return dict(index=i, label=lab[i], atom=i, parent=lab[i], code="")
+        a, code = int(self.origin.atom[i]), X.symmetry_code(self.origin.op[i], self.origin.cell[i])
+        return dict(index=i, label=lab[i], atom=a, parent=self.crystal.labels[a], code=code)
+
+    def atom_labels(self):
+        s = self.structure
+        if self.origin is None or len(self.origin.atom) != len(s.z):
+            return s.labels
+        return X.site_labels(self.crystal, self.origin) if self.sym_codes else [self.crystal.labels[a] for a in self.origin.atom]
+
+    def set_symmetry_codes(self, on):
+        self.sym_codes = bool(on)
+        self._draw_labels()
+        self._check_actions()
+        self.pl.render()
+
+    # ---- ellipsoids ------------------------------------------------------------------------------------------
+    def set_probability(self, p):
+        self.probability = float(p)
+        self._redraw_atoms()
+
+    def set_h_spheres(self, on):
+        self.h_spheres = bool(on)
+        self._redraw_atoms()
+
+    def _frames(self):
+        s = self.structure
+        if self._U is None or s is None or len(self._U) != len(s.z):
+            return None
+        return ellipsoid_frames(self._U, s.z, self.probability, self.h_spheres)
+
+    def _adp_radii(self):
+        f = self._frames()
+        if f is None:
+            return None
+        M, kind = f
+        r = np.linalg.norm(M, axis=1).max(1)
+        r[kind == 2] *= np.sqrt(3)
+        return r
+
+    def _draw_ellipsoids(self, vis, rgb, look):
+        f = self._frames()
+        if f is None:
+            return None
+        M, kind = f
+        idx = np.flatnonzero(vis)
+        surf, rings = ellipsoid_mesh(np.asarray(self.structure.xyz, float)[idx], M[idx], kind[idx], len(idx) < 500)
+        surf["atom"] = idx[surf["atom"]]
+        surf["rgb"] = rgb[surf["atom"]]
+        a = self.pl.add_mesh(surf, scalars="rgb", rgb=True, name="atoms", **look)
+        if rings is not None:
+            self.pl.add_mesh(rings, color="#262626", line_width=1.2 * self._px, name="rings", pickable=False,
+                             lighting=False, reset_camera=False, render=False)
+        return a
+
+    # ---- contacts --------------------------------------------------------------------------------------------
+    def set_hbonds(self, on):
+        self.hbonds_on = bool(on)
+        self._update_contacts()
+
+    def set_contacts(self, on):
+        self.contacts_on = bool(on)
+        self._update_contacts()
+
+    def _update_contacts(self, draw=True):
+        s, rows = self.structure, []
+        if s is not None and len(s.z):
+            lab = X.site_labels(self.crystal, self.origin) if self.origin is not None else s.labels
+            if self.hbonds_on:
+                for d, h, a, dha, ang in X.hbonds(s):
+                    rows.append(dict(kind="H-bond", atoms=[d, h, a], ends=(h, a), distance=dha, angle=ang,
+                                     label=f"{lab[d]}–{lab[h]}···{lab[a]}"))
+            if self.contacts_on:
+                mol = self.origin.mol if self.origin is not None else self.fragments()
+                # shortcut: n x n distances; fine to a few thousand atoms, bin like structure.bonds beyond that
+                for i, j, d in X.short_contacts(s, SimpleNamespace(mol=mol)):
+                    rows.append(dict(kind="contact", atoms=[i, j], ends=(i, j), distance=d, angle=None,
+                                     label=f"{lab[i]}···{lab[j]}"))
+        self.contacts, self._hover = rows, -1
+        if draw:
+            self._draw_contacts()
+            self._check_actions()
+            self.pl.render()
+
+    def contacts_table(self):
+        """Rows for a table: kind, label, distance (Å), angle (°, H-bonds), atoms (displayed indices)."""
+        return [dict(r) for r in self.contacts]
+
+    def _draw_contacts(self):
+        for n in ("contacts", "contact-hover-labels"):
+            self.pl.remove_actor(n, reset_camera=False, render=False)
+        self._contact_cells = None
+        if not self.contacts or self.structure is None:
+            return
+        x, vis = np.asarray(self.structure.xyz, float), self.visible_mask()
+        seg, ids, rgb = [], [], []
+        for k, r in enumerate(self.contacts):
+            i, j = r["ends"]
+            if vis[i] and vis[j]:
+                sg = segments(x[[i, j]], 0.12 * ANGSTROM)
+                seg.append(sg)
+                ids += [k] * len(sg)
+                rgb += [pv.Color(HBOND if r["kind"] == "H-bond" else CONTACT).int_rgb] * len(sg)
+        if not seg:
+            return
+        m = lines_mesh(np.concatenate(seg))
+        m.cell_data["rgb"] = np.array(rgb, np.uint8)
+        self._contact_cells = np.array(ids)
+        self.pl.add_mesh(m, scalars="rgb", rgb=True, line_width=2.5 * self._px, render_lines_as_tubes=True, name="contacts",
+                         reset_camera=False, render=False)
+
+    def _pick_contact(self, x, y):
+        a = self.pl.actors.get("contacts")
+        if a is None or self._contact_cells is None:
+            return -1
+        p = vtk.vtkCellPicker()
+        p.SetTolerance(0.004)
+        p.PickFromListOn()
+        p.AddPickList(a)
+        return int(self._contact_cells[p.GetCellId()]) if p.Pick(x, y, 0, self.pl.renderer) else -1
+
+    def hover_contact(self, k):
+        """Show contact k's distance at its middle (-1 hides it)."""
+        if k == self._hover:
+            return
+        self._hover = k
+        self.pl.remove_actor("contact-hover-labels", reset_camera=False, render=False)
+        if k >= 0:
+            r, x = self.contacts[k], np.asarray(self.structure.xyz, float)
+            text = f"{r['distance']:.2f} Å" + (f"  {r['angle']:.0f}°" if r["angle"] else "")
+            a = self.pl.add_point_labels(x[list(r["ends"])].mean(0, keepdims=True), [text], name="contact-hover",
+                                         font_size=int(np.clip(self.height() / 36, 12, 22)) * self._px, bold=True,
+                                         text_color=HBOND if r["kind"] == "H-bond" else CONTACT, shape=None,
+                                         show_points=False, always_visible=True, reset_camera=False, render=False,
+                                         pickable=False)
+            a.GetMapper().PlaceAllLabelsOn()
+        self.pl.render()
+
+    def pick_contact(self, k):
+        """A click on contact k: its atoms are selected and contactPicked carries its row."""
+        r = self.contacts[k]
+        self.select_atoms(r["atoms"])
+        self.hover_contact(k)
+        self.contactPicked.emit(dict(r))
+
+    # ---- Hirshfeld-surface inputs ----------------------------------------------------------------------------
+    def hirshfeld_inputs(self, folder, radius=4.0):
+        """Write asu.xyz (the whole molecule) and pack.xyz (the molecules with an atom within `radius` Å of it,
+        without the molecule itself) into folder; returns (asu, pack). Disorder: the selected part, else part 1."""
+        c = self.crystal
+        if c is None:
+            raise ValueError("No crystal structure is shown.")
+        part = self.part if self.part is not None else next(iter(X.parts(c)), None)
+        n = len(X.complete_molecules(c, part)[0].z)
+        s, _ = X.cluster(c, radius, part=part)
+        folder = Path(folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        out = folder / "asu.xyz", folder / "pack.xyz"
+        X.write_xyz(Structure(s.z[:n], s.xyz[:n], None, c.source), out[0])
+        X.write_xyz(Structure(s.z[n:], s.xyz[n:], None, c.source), out[1])
+        return out
+
+    # ---- panel -----------------------------------------------------------------------------------------------
+    def _build_crystal_controls(self):
+        box = self.crystal_box = QtWidgets.QGroupBox("Crystal", visible=False)
+        f = QtWidgets.QFormLayout(box)
+        self.x_info = QtWidgets.QLabel(wordWrap=True, objectName="hintLabel")
+        self.x_show = QtWidgets.QComboBox()
+        for k, text in SHOW.items():
+            self.x_show.addItem(text, k)
+        self.x_n = [QtWidgets.QSpinBox(minimum=1, maximum=6, prefix=f"{a} × ") for a in "abc"]
+        self.x_whole = QtWidgets.QCheckBox("whole molecules")
+        n = QtWidgets.QHBoxLayout()
+        for w in self.x_n:
+            n.addWidget(w)
+        self.x_pack = QtWidgets.QWidget()
+        v = QtWidgets.QVBoxLayout(self.x_pack)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.addLayout(n)
+        v.addWidget(self.x_whole)
+        self.x_radius = QtWidgets.QDoubleSpinBox(minimum=1.0, maximum=20.0, singleStep=0.5, decimals=1, suffix=" Å")
+        self.x_radius.setToolTip("Molecules with an atom closer than this to the central molecule")
+        self.x_part = QtWidgets.QComboBox()
+        self.x_part.setToolTip("Disorder: which PART is shown with the ordered atoms")
+        self.x_prob = QtWidgets.QComboBox()
+        for p in PROBABILITIES:
+            self.x_prob.addItem(f"{p:.0%} probability", p)
+        self.x_prob.setToolTip("Ellipsoid size (style “Displacement ellipsoids”)")
+        self.x_h = QtWidgets.QCheckBox("hydrogens as small spheres")
+        self.x_hb, self.x_sc = QtWidgets.QCheckBox("hydrogen bonds"), QtWidgets.QCheckBox("short contacts")
+        self.x_hb.setToolTip("D–H···A with H···A ≤ 2.7 Å and angle ≥ 110°, dashed blue")
+        self.x_sc.setToolTip("Atoms of different molecules closer than the sum of their van der Waals radii, dashed red")
+        self.x_codes = QtWidgets.QCheckBox("symmetry codes in labels")
+        contacts = QtWidgets.QHBoxLayout()
+        contacts.addWidget(self.x_hb)
+        contacts.addWidget(self.x_sc)
+        f.addRow(self.x_info)
+        self.x_rows = {}
+        for key, label, w in (("show", "Show", self.x_show), ("pack", "Cells", self.x_pack), ("radius", "Radius", self.x_radius),
+                              ("part", "Disorder", self.x_part), ("prob", "Ellipsoids", self.x_prob), ("h", "", self.x_h),
+                              ("contacts", "Contacts", contacts), ("codes", "", self.x_codes)):
+            f.addRow(label, w)
+            self.x_rows[key] = w
+        self.mol_controls.layout().addRow(box)
+        self.x_show.currentIndexChanged.connect(lambda i: self.set_crystal_view(self.x_show.itemData(i)))
+        for w in self.x_n:
+            w.valueChanged.connect(lambda _: self.set_crystal_view(n=[s.value() for s in self.x_n]))
+        self.x_whole.toggled.connect(lambda on: self.set_crystal_view(whole=on))
+        self.x_radius.editingFinished.connect(lambda: self.set_crystal_view(radius=self.x_radius.value()))
+        self.x_part.currentIndexChanged.connect(lambda i: self.set_crystal_view(part=self.x_part.itemData(i)))
+        self.x_prob.currentIndexChanged.connect(lambda i: self.set_probability(self.x_prob.itemData(i)))
+        self.x_h.toggled.connect(self.set_h_spheres)
+        self.x_hb.toggled.connect(self.set_hbonds)
+        self.x_sc.toggled.connect(self.set_contacts)
+        self.x_codes.toggled.connect(self.set_symmetry_codes)
+
+    def _sync_crystal(self):
+        c = self.crystal
+        self.crystal_box.setVisible(c is not None)
+        ws = (self.x_show, *self.x_n, self.x_whole, self.x_radius, self.x_part, self.x_prob, self.x_h, self.x_hb,
+              self.x_sc, self.x_codes)
+        for w in ws:
+            w.blockSignals(True)
+        self.x_hb.setChecked(self.hbonds_on)
+        self.x_sc.setChecked(self.contacts_on)
+        if c is not None:
+            self.x_info.setText(" · ".join(x for x in (c.spacegroup, f"Z = {c.formula_z}" if c.formula_z else "",
+                                                       f"{len(c.z)} atoms in the asymmetric unit") if x))
+            self.x_show.setCurrentIndex(list(SHOW).index(self.show_mode))
+            for w, k in zip(self.x_n, self.pack_n):
+                w.setValue(k)
+            self.x_whole.setChecked(self.whole)
+            self.x_radius.setValue(self.cluster_radius)
+            self.x_part.clear()
+            self.x_part.addItem("all parts", None)
+            for p in X.parts(c):
+                self.x_part.addItem(f"PART {p}", p)
+            self.x_part.setCurrentIndex(max(self.x_part.findData(self.part), 0))
+            self.x_prob.setCurrentIndex(min(range(len(PROBABILITIES)), key=lambda i: abs(PROBABILITIES[i] - self.probability)))
+            self.x_h.setChecked(self.h_spheres)
+            self.x_codes.setChecked(self.sym_codes)
+            for key, on in (("pack", self.show_mode in ("cell", "packing")), ("radius", self.show_mode == "cluster"),
+                            ("part", bool(X.parts(c)))):
+                w = self.x_rows[key]
+                w.setVisible(on)
+                self.crystal_box.layout().labelForField(w).setVisible(on)
+            for w in self.x_n:
+                w.setVisible(self.show_mode == "packing")
+        for w in ws:
+            w.blockSignals(False)

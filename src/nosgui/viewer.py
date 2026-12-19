@@ -1,7 +1,8 @@
 """SceneView: the always-visible 3D centre. Contract in docs/design.md. Scene units are bohr.
 
-Tools (selection, measurements, camera, display, clipping, probe, actions) live in scene_tools.py,
-export and session state in scene_io.py; both are mixins of SceneView.
+Tools (selection, measurements, camera, display, clipping, probe, actions) live in scene_tools.py, crystal views
+(packing, ellipsoids, contacts, disorder) in scene_crystal.py, export and session state in scene_io.py; all are mixins
+of SceneView.
 """
 import re
 import sys
@@ -14,7 +15,8 @@ from matplotlib.colors import LinearSegmentedColormap
 from pyvistaqt import QtInteractor
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from nosgui.cube import ANGSTROM, read_cube
+from nosgui.cube import ANGSTROM, Cube, read_cube
+from nosgui.scene_crystal import CrystalTools, read_cif_crystal
 from nosgui.scene_io import Export, read_obj
 from nosgui.scene_tools import Tools, lines_mesh, polylines, segments
 from nosgui.structure import BY_Z, UNKNOWN, Structure, bonds
@@ -117,8 +119,9 @@ def make_grid(values, origin, axes):
 
 
 def load_grids(path):
-    """(cube, grid, fine): the cube, its grid and the grid refined to ~FINE bohr (the same object when fine enough)."""
-    c = read_cube(path)
+    """(cube, grid, fine): the cube (a path or an already-read Cube), its grid and the grid refined to ~FINE bohr
+    (the same object when fine enough)."""
+    c = path if isinstance(path, Cube) else read_cube(path)
     c.values = np.nan_to_num(c.values)
     g = make_grid(c.values, c.origin, c.axes)
     f = int(np.ceil(np.linalg.norm(c.axes, axis=1).max() / FINE - 1e-6))
@@ -134,13 +137,18 @@ def _same_frame(a, b):
     return a.dimensions == b.dimensions and np.allclose(a.points[[0, -1]], b.points[[0, -1]])
 
 
-class SceneView(Tools, Export, QtWidgets.QWidget):
-    atomPicked = QtCore.Signal(int)  # every click on an atom, whatever the mode
+class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
+    atomPicked = QtCore.Signal(int)  # every click on an atom, whatever the mode; asymmetric-unit index for a crystal
+    atomClicked = QtCore.Signal(dict)  # the same click described: atom_info() (label, parent atom, symmetry code)
     selectionChanged = QtCore.Signal(str)  # key of the scene object whose controls are shown
     atomSelectionChanged = QtCore.Signal(list)  # selected atoms (0-based) after any change
     measurementsChanged = QtCore.Signal()
     probed = QtCore.Signal(dict)
     modeChanged = QtCore.Signal(str)
+    crystalChanged = QtCore.Signal()  # a new crystal view was built
+    contactPicked = QtCore.Signal(dict)  # a row of contacts_table()
+    notice = QtCore.Signal(str, str)  # (kind, text) for the window's message bar: "warning", "error"
+    _built = QtCore.Signal(int, object, object)  # a crystal build from its thread
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -156,6 +164,8 @@ class SceneView(Tools, Export, QtWidgets.QWidget):
         self._px = 1  # pixel sizes (fonts, lines) are multiplied by this while an image is rendered larger
         self.bg = "light"
         self._init_tools()
+        self._init_crystal()
+        self._build_crystal_controls()
         self._build_controls()
         self.set_background("light")
 
@@ -169,12 +179,28 @@ class SceneView(Tools, Export, QtWidgets.QWidget):
             pass
 
     # ---- structure -------------------------------------------------------------------------------------------
-    def set_structure(self, s):
+    def set_structure(self, s, crystal=None):
+        """Show s. A structure read from a CIF brings its crystal (read here unless given): then the view shows what
+        show_mode asks for (complete molecules first) and picked atoms map back to the asymmetric unit."""
+        self.crystal = crystal if crystal is not None else read_cif_crystal(s)
+        self.origin = self._U = None
+        self.npd = []
+        if self.crystal is not None:
+            self.show_mode, self.part = "molecules", None
+            self.rebuild(wait=True)
+            if self.origin is not None:
+                return
+            self.crystal = None  # the builders failed (said so): show the file's atoms as they are
+        self._show(s)
+
+    def _show(self, s):
         first = self.structure is None
         self.structure, self.halo, self.atom_values = s, [], None
         self._bonds = bonds(s) if s is not None and len(s.z) else np.zeros((0, 2), int)
         self._reset_atoms_state()
+        self._update_contacts(draw=False)
         self._draw_structure()
+        self._check_actions()
         if s is not None and (first or not self.objs):
             self.reset_view()
         self.pl.render()
@@ -202,14 +228,17 @@ class SceneView(Tools, Export, QtWidgets.QWidget):
         self.pl.render()
 
     def _radii(self, s):
+        if self.style == "ellipsoids" and (r := self._adp_radii()) is not None:
+            return r
         rc = np.array([BY_Z.get(int(z), UNKNOWN)[2] for z in s.z]) * ANGSTROM
-        r = {"ball-stick": 0.15 * ANGSTROM + 0.35 * rc, "sticks": np.full(len(rc), 0.2 * ANGSTROM),
-             "spacefill": rc + 0.8 * ANGSTROM,  # rcov + 0.8 A is close to the vdW radius
-             "wireframe": np.full(len(rc), 0.1 * ANGSTROM)}[self.style]
-        return r * (self.atom_scale if self.style == "ball-stick" else 1.0)
+        ball = self.style in ("ball-stick", "ellipsoids")  # ellipsoids without ADPs (not a crystal): ball and stick
+        r = 0.15 * ANGSTROM + 0.35 * rc if ball else {
+            "sticks": np.full(len(rc), 0.2 * ANGSTROM), "spacefill": rc + 0.8 * ANGSTROM,  # rcov + 0.8 A ~ vdW radius
+            "wireframe": np.full(len(rc), 0.1 * ANGSTROM)}[self.style]
+        return r * (self.atom_scale if ball else 1.0)
 
     def _draw_structure(self):
-        for n in ("atoms", "bonds", "halo", "cell", "cellaxes", "cellaxes-labels"):
+        for n in ("atoms", "rings", "bonds", "halo", "cell", "cellaxes", "cellaxes-labels"):
             self.pl.remove_actor(n, reset_camera=False, render=False)
         self._bar("atoms", None)
         s = self.structure
@@ -230,6 +259,8 @@ class SceneView(Tools, Export, QtWidgets.QWidget):
         look = dict(SURF, specular=0.35, reset_camera=False, render=False)
         if not vis.any():
             self.atoms_actor = None
+        elif self.style == "ellipsoids" and (a := self._draw_ellipsoids(vis, rgb, look)) is not None:
+            self.atoms_actor = a
         elif self.atom_values is None:
             pts["rgb"] = rgb[vis]
             self.atoms_actor = self.pl.add_mesh(pts.glyph(scale="r", orient=False, geom=sphere), scalars="rgb", rgb=True,
@@ -253,7 +284,7 @@ class SceneView(Tools, Export, QtWidgets.QWidget):
                 self.pl.add_mesh(seg, scalars="rgb", rgb=True, line_width=3 * self._px, name="bonds", pickable=False, lighting=False,
                                  reset_camera=False, render=False)
             else:
-                br = (0.2 if self.style == "sticks" else 0.12) * ANGSTROM * self.bond_scale
+                br = {"sticks": 0.2, "ellipsoids": 0.07}.get(self.style, 0.12) * ANGSTROM * self.bond_scale
                 self.pl.add_mesh(seg.tube(radius=br, n_sides=20 if fine else 8, capping=False), scalars="rgb", rgb=True,
                                  name="bonds", pickable=False, **look)
         if self.halo:
@@ -275,6 +306,7 @@ class SceneView(Tools, Export, QtWidgets.QWidget):
         self._draw_selection()
         self._draw_labels()
         self._draw_measurements()
+        self._draw_contacts()
 
     # ---- scene objects ---------------------------------------------------------------------------------------
     def keys(self):
@@ -300,7 +332,15 @@ class SceneView(Tools, Export, QtWidgets.QWidget):
             self._grids[p] = load_grids(path)
         return self._grids[p]
 
+    def preload(self, path):
+        """Read and grid a cube file ahead of add_cube; safe to call from a worker thread (numpy and VTK data only)."""
+        return self._load(path)
+
     def add_cube(self, key, path, colour_by=None, iso=None):
+        """Isosurfaces of a cube: a file path, or an already-read Cube (then `key` stands for the file name)."""
+        if isinstance(path, Cube):
+            self._grids[key] = load_grids(path)
+            path = key
         c, g, fine = self._load(path)
         v = c.values
         fit = not self.objs
@@ -338,8 +378,9 @@ class SceneView(Tools, Export, QtWidgets.QWidget):
         lo, hi = p.min(0) - 0.5, p.max(0) + 0.5
         return tuple(np.ravel([lo, hi], order="F"))
 
-    def add_surface(self, key, obj_path, values=None, title=""):
-        m = read_obj(obj_path)  # NoSpherA2 writes .obj vertices in bohr (marching cubes on the bohr grid): no scaling
+    def add_surface(self, key, obj_path, values=None, title="", mesh=None):
+        """An .obj mesh (`mesh`: the file already read with scene_io.read_obj, e.g. in a worker thread)."""
+        m = read_obj(obj_path) if mesh is None else mesh.copy()  # NoSpherA2 writes .obj in bohr: no scaling
         if values is not None:
             m.cell_data["values"] = np.asarray(values, float)[: m.n_cells]
         self._new(key, kind="surface", path=str(obj_path), mesh=m, title=title or _prop(obj_path),

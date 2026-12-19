@@ -267,6 +267,19 @@ def test_set_structure_writes_an_xyz(app, tmp_path):
     assert p.electrons.text() == "48 electrons, closed shell"
 
 
+def test_structure_signal_and_accessor(app, tmp_path):
+    p = occ.OccPanel(SHARE)
+    got = []
+    p.structureChanged.connect(got.append)
+    assert p.structure() is None
+    p.set_xyz(WATER_XYZ)
+    assert got and got[-1] is p.structure() and len(p.structure().z) == 3
+    bad = tmp_path / "bad.xyz"
+    bad.write_text("not a molecule\n")
+    p.set_xyz(bad)
+    assert got[-1] is None and p.structure() is None
+
+
 @live
 def test_panel_jobs_run_end_to_end(app, tmp_path):
     from nosgui.results import classify_outputs
