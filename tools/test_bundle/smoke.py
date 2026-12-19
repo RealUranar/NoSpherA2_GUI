@@ -25,6 +25,11 @@ pages = help_.pages(wfs)
 empty = [k for k, v in pages.items() if not v.strip()]
 assert not empty, f"empty help pages: {empty}"
 assert len(pages["user-guide"]) > 500 and help_.glossary() and help_.files(), "guide, glossary or files page missing"
+import re
+pics = re.findall(r"!\[[^\]]*\]\(([^)\s]+)\)", pages["user-guide"])
+gone = [p for p in pics if not (help_.GUIDE_DIR / p).is_file()]
+assert pics and not gone, f"user guide pictures: {len(pics)} referenced, missing: {gone}"
+print(f"user guide pictures: {len(pics)} referenced, all shipped")
 print(f"{len(pages)} help pages, glossary {len(help_.glossary())} terms, user guide {len(pages['user-guide'])} chars")
 
 settings = QtCore.QSettings(str(scratch / "s.ini"), QtCore.QSettings.IniFormat)

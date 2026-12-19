@@ -16,6 +16,7 @@ foreach ($v in "PYTHONPATH","PYTHONHOME","VIRTUAL_ENV") { Remove-Item "env:$v" -
 if (Get-Command python, uv -ErrorAction SilentlyContinue) { throw "a python or uv is still on PATH" }
 $py = "$B\python\python.exe"
 $fail = $false
+$env:NOSGUI_SETTINGS = "$Dir\settings.ini"       # never touch the owner's real settings
 
 & $py -I -c "import nosgui.main, nosgui.worker, vtk, pyvista, PySide6.QtWidgets; print('imports ok')"
 if ($LASTEXITCODE) { Write-Host "IMPORT FAILED"; $fail = $true }
