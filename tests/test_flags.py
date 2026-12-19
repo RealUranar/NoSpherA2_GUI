@@ -1,7 +1,8 @@
-import sys
+import re, shutil, sys
 from pathlib import Path
 import pytest
 from nosgui.forms import SCHEMA, build_argv
+from test_worker import DLL, REPO, run_worker
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import gen_flags  # noqa: E402
@@ -29,8 +30,42 @@ def test_one_shot_goes_last_and_globals_first():
 
 
 def test_nbo_sub_options_follow_their_parent_and_plain_options_precede_it():
-    argv = build_argv({"-nrt": "", "-nbo_native": "x.gbw", "-cpus": "4", "-nbo_cube": "1"})
-    assert argv == ["-nbo_cube", "1", "-cpus", "4", "-nbo_native", "x.gbw", "-nrt"]
+    argv = build_argv({"-nrt": "", "-nbo": "x.gbw", "-cpus": "4", "-nrt_max": "5"})
+    assert argv == ["-cpus", "4", "-nbo", "x.gbw", "-nrt", "-nrt_max", "5"]
+
+
+def test_grid_presets_go_before_resolution_and_radius():
+    argv = build_argv({"-resolution": "0.4", "-radius": "1", "-qtaim": "", "-wfn": "a.gbw"})
+    assert argv[0] == "-qtaim" and argv.index("-resolution") > 0
+
+
+needs_dll = pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+
+
+def run(tmp_path, chosen):
+    shutil.copy(REPO / "tests/epoxide_gbw/epoxide.gbw", tmp_path)
+    r = run_worker(tmp_path, build_argv(chosen) + ["-out", "job.log"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    return r.stderr, (tmp_path / "job.log").read_text(errors="replace")
+
+
+@needs_dll
+def test_library_reads_nbo_sub_option_where_build_argv_puts_it(tmp_path):
+    err, _ = run(tmp_path, {"-nbo_json": "mine.json", "-nbo": "epoxide.gbw", "-cpus": "2"})
+    assert (tmp_path / "mine.json").exists() and "WARNING" not in err
+
+
+@needs_dll
+def test_library_reads_grid_where_build_argv_puts_it(tmp_path):
+    # before -qtaim the 0.05/3.0 preset wins: a grid of about 166^3 points
+    _, log = run(tmp_path, {"-wfn": "epoxide.gbw", "-resolution": "0.4", "-radius": "1.0", "-qtaim": "", "-basin_cube": ""})
+    assert max(map(int, re.search(r"grid of size (\d+) x (\d+) x (\d+)", log).groups())) < 20
+
+
+@needs_dll
+def test_library_reads_options_before_a_one_shot(tmp_path):
+    err, _ = run(tmp_path, {"-rho_cube": "epoxide.gbw", "-resolution": "0.5", "-radius": "1.0"})
+    assert int((tmp_path / "epoxide_rho.cube").read_text().splitlines()[3].split()[0]) < 20 and "ignored" not in err
 
 
 def test_split_reps_handles_quotes_backslashes_and_trailing_separator():

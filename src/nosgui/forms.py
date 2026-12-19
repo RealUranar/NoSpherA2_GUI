@@ -32,16 +32,17 @@ def build_argv(chosen, extra=""):
     """chosen: {flag: value text}, in any order. A ';' in the value repeats the flag (-MO 3;5).
     The parser stops at a one-shot flag (Troubleshooting.md "flag order matters"), and the NBO
     parents are one-shot flags that read their -nbo_*/-nrt* sub-options from the tokens after them.
-    So: plain options, -mtc_* after the -mtc list, the extra text, one-shot flags, NBO sub-options."""
-    head, mtc, shots, subs = [], [], [], []
+    -eli_analysis/-qtaim/-fba reset -resolution/-radius written before them.
+    So: grid presets, plain options, -mtc_* after the -mtc list, the extra text, one-shot flags, NBO sub-options."""
+    grid, head, mtc, shots, subs = [], [], [], [], []
     for f in SCHEMA:
         if f["flag"] not in chosen:
             continue
-        group = shots if f["one_shot"] else subs if f["nbo_sub"] else \
-            mtc if f["flag"].startswith(("-mtc_", "-cmtc_")) else head
+        group = shots if f["one_shot"] else subs if f["nbo_sub"] else grid if f["sets_grid"] else \
+            mtc if f["flag"].startswith("-mtc_") else head
         for rep in split_reps(chosen[f["flag"]]):
             group += [f["flag"], *rep]
-    return head + mtc + split_args(extra) + shots + subs
+    return grid + head + mtc + split_args(extra) + shots + subs
 
 
 class FlagForm(QtWidgets.QTabWidget):

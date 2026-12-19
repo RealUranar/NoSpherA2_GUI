@@ -5,10 +5,11 @@
   "syntax": "<file>",
   "nargs": "1",
   "default": "",
-  "desc": "The wavefunction. `.gbw`, `.fchk`, `.molden`, `.wfn`, `.wfx`, `.xtb` (pTB), `.ffn`, `.xyz`; ORCA's natural orbitals `base.mdci.nat` (CCSD) and `base.mp2nat` (relaxed MP2), and an `orca_2json` export `base.json` of an AutoCI density (CCSD(T), MP2-MP4). See [Correlated densities](#correlated-densities-mp2-ccsd-ccsdt).",
+  "desc": "The wavefunction. `.gbw`, `.fchk`, `.molden`, `.wfn`, `.wfx`, `.xtb` (pTB), `.ffn`, `.xyz`; ORCA's natural orbitals `base.mdci.nat` (CCSD) and `base.mp2nat` (relaxed MP2), and an `orca_2json` export `base.json` of an AutoCI density (CCSD(T), MP2-MP4). See [Correlated densities](#correlated-densities-mp2-ccsd-ccsdt) and, for analysis of correlated input, [Correlated wavefunctions](Correlated-Wavefunctions.md).",
   "section": "1. Input, readers and format conversion",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-xyz",
@@ -19,7 +20,8 @@
   "desc": "Geometry only. With `-SALTED` this doubles as the wavefunction source.",
   "section": "1. Input, readers and format conversion",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-cif",
@@ -30,7 +32,8 @@
   "desc": "Crystal structure: cell, symmetry, atom labels. Switches cube evaluation onto the periodic path.",
   "section": "1. Input, readers and format conversion",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-hkl",
@@ -41,7 +44,8 @@
   "desc": "Reflection list to compute form factors for.",
   "section": "1. Input, readers and format conversion",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-b",
@@ -52,7 +56,8 @@
   "desc": "Basis set name, needed when the input file does not carry one (`.ffn`, some `.fchk` paths).",
   "section": "1. Input, readers and format conversion",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-d",
@@ -63,18 +68,20 @@
   "desc": "Directory the basis-set files are looked up in.",
   "section": "1. Input, readers and format conversion",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-coef",
   "aliases": [],
-  "syntax": "<file>",
-  "nargs": "1",
+  "syntax": "<file> [aux basis...]",
+  "nargs": "1+",
   "default": "",
-  "desc": "Pre-computed density-fitting coefficient file.",
+  "desc": "Pre-computed density-fitting coefficient file (`.npy`) and the auxiliary basis set(s) it was fitted in, read as `-ri_fit` reads them (`auto_aux` when none is given). With `-ECP N`, or a wavefunction whose reader found ECPs, the coefficients are taken as the fit of the valence density: the table, the charge table and the `.tshb` add the mode-N core alike.",
   "section": "1. Input, readers and format conversion",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-fchk",
@@ -85,29 +92,32 @@
   "desc": "Write a Gaussian-format checkpoint file.",
   "section": "1. Input, readers and format conversion",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-wfn_cif",
   "aliases": [],
-  "syntax": "<file>",
-  "nargs": "1",
+  "syntax": "",
+  "nargs": "0",
   "default": "",
-  "desc": "Write the wavefunction geometry and basis into a CIF.",
+  "desc": "Write the basis set and the wavefunction as CIF loops. With `-gbw2wfn` or `-fchk` into `<wfn stem>.cif` beside the input; in a table run into `test.wfn_cif`, which also carries the form-factor table. `-tshb` then writes the table instead (log: `-tshb: the table is written instead, -cif needs the table`).",
   "section": "1. Input, readers and format conversion",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-gbw2wfn",
   "aliases": [],
-  "syntax": "<file>",
-  "nargs": "1",
+  "syntax": "",
+  "nargs": "0",
   "default": "",
-  "desc": "Convert an ORCA `.gbw` into a `.wfn`.",
+  "desc": "Convert the `-wfn` wavefunction into `converted.wfn`, `occupied.wfn` and `converted.wfx`.",
   "section": "1. Input, readers and format conversion",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-convert_to_47",
@@ -115,10 +125,11 @@
   "syntax": "<wfn>",
   "nargs": "1 + sub-options",
   "default": "",
-  "desc": "Write an NBO `.47` archive from a contracted-basis wavefunction. One-shot.",
+  "desc": "Write an NBO `.47` archive from a contracted-basis wavefunction.",
   "section": "1. Input, readers and format conversion",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-cube_convert",
@@ -129,7 +140,8 @@
   "desc": "Text `.cube` <-> binary `.cubeb`. The output format follows the extension of `<out>`. One-shot.",
   "section": "1. Input, readers and format conversion",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-combine_mos",
@@ -140,7 +152,8 @@
   "desc": "Combine the MO sets of two wavefunctions; select with `-cmos1`/`-cmos2`. One-shot.",
   "section": "1. Input, readers and format conversion",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-cmos1",
@@ -151,7 +164,8 @@
   "desc": "MO indices taken from the first wavefunction.",
   "section": "1. Input, readers and format conversion",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-cmos2",
@@ -162,7 +176,8 @@
   "desc": "MO indices taken from the second.",
   "section": "1. Input, readers and format conversion",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-acc",
@@ -173,7 +188,8 @@
   "desc": "Integration-grid accuracy. Higher is denser and slower.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-mult",
@@ -184,7 +200,8 @@
   "desc": "Spin multiplicity of the wavefunction.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-charge",
@@ -195,7 +212,8 @@
   "desc": "Total charge.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-dmin",
@@ -206,7 +224,8 @@
   "desc": "Generate a full reflection sphere down to this resolution instead of reading `-hkl`.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-hkl_min_max",
@@ -217,7 +236,8 @@
   "desc": "Bound the generated index range.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-old_tsc",
@@ -228,7 +248,20 @@
   "desc": "Write text `.tsc` instead of binary `.tscb`.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-tshb",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "off",
+  "desc": "With `-ri_fit` or `-SALTED`, write the fitted densities as `experimental.tshb` (Gaussians times real spherical harmonics, keyed like the table's scatterers, version 4) instead of the table; olex2.refine evaluates them analytically. One file per run: every `-mtc`/`-cmtc` part goes into it (an atom from the first part that has it, as in the table) Thakkar-filled atoms and the atoms of a part without orbitals (an `.xyz`) as Slater records in their fill charge, with the relativistic (heavier than Kr) or beyond-+1 ion differences as fitted Gaussians. With `-do_XCW` each lambda step writes `NA2_<lambda>.tshb` instead of its table: an RI fit of the converged density in the `-ri_fit` basis (AutoAux without it), restrained by `-multipole_moments` if given; it is another partition than the XCW table, R1 1.6e-3 to 3.4e-3 between the two on the P1 test. The table is written instead, with a `-tshb:` line giving the reason, for `-IAM`, a grid partition and `-cif`.",
+  "section": "2. Scattering factors and .tsc/.tscb tables",
+  "one_shot": false,
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-tsc_block",
@@ -239,7 +272,8 @@
   "desc": "Reflections per streamed block. `0` means hold the whole table in memory.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-mem",
@@ -247,10 +281,11 @@
   "syntax": "<MB>",
   "nargs": "1",
   "default": "`1000.0`",
-  "desc": "Memory budget the block size is derived from.",
+  "desc": "Memory budget the block size is derived from. When given, half of it also bounds occ's stored density-fitting integrals for `-occ` (see below).",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-tsc_labels",
@@ -261,7 +296,8 @@
   "desc": "Key the table rows by atom label instead of atom ID.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-merge",
@@ -269,10 +305,11 @@
   "syntax": "<a.tsc> <b.tsc> ...",
   "nargs": "2+",
   "default": "",
-  "desc": "Merge tables, checking that the reflection sets agree. One-shot.",
+  "desc": "Merge tables, checking that the reflection sets agree. Given `.tshb` files instead, merges them into `combined.tshb`, the first file winning for an atom in several, as the table merge does; `-merge a.tshb b.tshb -cif x.cif [y.cif ...]` checks the result against every atom of the CIFs, and the header says `COVERAGE: complete` only when every input does and no CIF atom is missing, `partial` otherwise (always without `-cif`). One-shot.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-merge_nocheck",
@@ -283,7 +320,8 @@
   "desc": "Merge without the consistency check. One-shot.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-tscb",
@@ -294,7 +332,8 @@
   "desc": "Convert between `.tsc` and `.tscb` (the direction follows the input extension). Rejects any other extension with \"Wrong file ending!\". One-shot.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-IAM",
@@ -305,7 +344,8 @@
   "desc": "Write spherical (independent-atom-model) form factors — the reference case.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-ED",
@@ -316,7 +356,8 @@
   "desc": "Electron-diffraction scattering factors. Changes `-dmin` to `dmin/2 - 0.001` and ignores the index box.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-twin",
@@ -327,7 +368,8 @@
   "desc": "A twin law as a 3x3 matrix, row-major. Repeat the flag for several laws.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-pbc",
@@ -338,7 +380,8 @@
   "desc": "Number of periodic images included in the density.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-group",
@@ -349,7 +392,8 @@
   "desc": "Atom group for the current fragment; `+n` marks a negated index. Olex2 emits this.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-all_charges",
@@ -360,7 +404,8 @@
   "desc": "Print every atomic charge, not just a summary.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-Anion",
@@ -371,7 +416,8 @@
   "desc": "Elements to treat as anions when picking spherical references.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-Cation",
@@ -382,21 +428,20 @@
   "desc": "Elements to treat as cations.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-ECP",
-  "aliases": [
-   "-ecp",
-   "-Ecp"
-  ],
+  "aliases": [],
   "syntax": "[0..3]",
   "nargs": "0-1",
   "default": "`0`",
-  "desc": "ECP treatment. `1` = ORCA-style def2-ECP, `2` = xTB, `3` = pTB. Bare, it switches ECPs on and keeps mode `0`. Also `-ecp`, `-Ecp`.",
+  "desc": "ECP treatment. `1` = ORCA-style def2-ECP, `2` = xTB, `3` = pTB; `0` (also a bare `-ECP`) adds a Gaussian core shape. Also spelled `-ecp`, `-Ecp`. A pTB file (`.xtb`, `.stda`) declares its mode-3 cores without it; `-ECP 0` there would replace them with the Gaussian shape.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-method",
@@ -407,7 +452,8 @@
   "desc": "Record the QM method used (goes into the table header).",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-refine",
@@ -415,10 +461,11 @@
   "syntax": "[acc]",
   "nargs": "0-1",
   "default": "`0.1`",
-  "desc": "Numerical integral accuracy for the refinement path. `acc` can be left out only when `-refine` is the last token: otherwise the next token is read as the number, and `-refine -cpus 4` stops with an error.",
+  "desc": "Numerical integral accuracy for the refinement path.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-occ",
@@ -426,10 +473,23 @@
   "syntax": "<file>",
   "nargs": "1",
   "default": "",
-  "desc": "An occ input (`.toml`) that occ runs, or an occ wavefunction file. With `method = \"mp2\"`, `\"mp3\"`, `\"mp4(sdq)\"`, `\"mp4\"`, `\"ccsd\"` or `\"ccsd(t)\"` the density is the correlated one (relaxed MP2, unrelaxed MP3 / MP4 / CCSD / CCSD(T)), not the SCF one; see [Correlated densities](#correlated-densities-mp2-ccsd-ccsdt) for methods, backends and keys.",
+  "desc": "An occ input (`.toml`) that occ runs, or an occ wavefunction file. With `method = \"mp2\"`, `\"mp3\"`, `\"mp4(sdq)\"`, `\"mp4\"`, `\"ccsd\"` or `\"ccsd(t)\"` the density is the correlated one (relaxed MP2, unrelaxed MP3 / MP4 / CCSD / CCSD(T)), not the SCF one; see [Correlated densities](#correlated-densities-mp2-ccsd-ccsdt) for methods, backends and keys. `method = \"casci\"` / `\"fci\"` runs occ's determinant CI and writes `<stem>.molden` and `<stem>.ci_rdm2` (see below); `\"cis\"`, `\"tda\"`, `\"tdhf\"`, `\"tddft\"` write `<stem>.molden` and `<stem>.td_dens`.",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-hirsh",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "",
+  "desc": "Hirshfeld partitioning (the default; the flag is for being explicit).",
+  "section": "3. Partitioning, grids and basis",
+  "one_shot": false,
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-becke",
@@ -443,7 +503,8 @@
   "desc": "Becke fuzzy-cell partitioning. Also `-Becke`, `-BECKE`.",
   "section": "3. Partitioning, grids and basis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-tfvc",
@@ -456,7 +517,8 @@
   "desc": "Topological fuzzy Voronoi cells. Also `-TFVC`.",
   "section": "3. Partitioning, grids and basis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-mbis",
@@ -469,7 +531,8 @@
   "desc": "Minimal-basis iterative stockholder. Also `-MBIS`.",
   "section": "3. Partitioning, grids and basis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-embis",
@@ -479,10 +542,11 @@
   "syntax": "",
   "nargs": "0",
   "default": "",
-  "desc": "Extended MBIS. Also `-EMBIS`.",
+  "desc": "Extended MBIS. Also `-EMBIS`. MBIS and EMBIS take their exponentials four at a time (`exp_kernel`, within 1 ulp of the CRT; sucrose charges and tsc identical to print precision); `-tune NOS_EXP_CRT` uses the CRT `exp` instead.",
   "section": "3. Partitioning, grids and basis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-ri_fit",
@@ -496,7 +560,8 @@
   "desc": "RI partitioning: fit the density in an auxiliary basis and partition the fit. See [section 8](#8-ri-density-fitting-salted-and-interaction-energies). Also `-RI_FIT`.",
   "section": "3. Partitioning, grids and basis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-sfac_diffuse",
@@ -507,7 +572,8 @@
   "desc": "Diffuse-scattering form factors. One-shot.",
   "section": "3. Partitioning, grids and basis",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-atom_sfac",
@@ -515,10 +581,11 @@
   "syntax": "<wfn1> <wfn2>",
   "nargs": "2",
   "default": "",
-  "desc": "Compare the form factors of one atom between two wavefunctions. One-shot.",
+  "desc": "Compare the form factors of one atom between two wavefunctions.",
   "section": "3. Partitioning, grids and basis",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-spherical_atoms",
@@ -529,7 +596,8 @@
   "desc": "Write the tabulated spherical atomic densities. One-shot.",
   "section": "3. Partitioning, grids and basis",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-mtc",
@@ -540,7 +608,8 @@
   "desc": "Multi-tsc mode: several wavefunctions, each with the parts it covers.",
   "section": "4. Multi-fragment and disorder workflows",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-cmtc",
@@ -551,7 +620,8 @@
   "desc": "As `-mtc`, each fragment bringing its own CIF.",
   "section": "4. Multi-fragment and disorder workflows",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-mtc_mult",
@@ -562,7 +632,8 @@
   "desc": "Per-fragment multiplicities, in `-mtc` order.",
   "section": "4. Multi-fragment and disorder workflows",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-mtc_charge",
@@ -573,7 +644,8 @@
   "desc": "Per-fragment charges.",
   "section": "4. Multi-fragment and disorder workflows",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-mtc_ECP",
@@ -584,7 +656,8 @@
   "desc": "Per-fragment ECP modes.",
   "section": "4. Multi-fragment and disorder workflows",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-resolution",
@@ -595,7 +668,8 @@
   "desc": "Grid spacing.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-radius",
@@ -606,110 +680,120 @@
   "desc": "Grid extent past the atoms; also the hard cut-off radius.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-rho",
   "aliases": [],
-  "syntax": "",
-  "nargs": "0",
+  "syntax": "[wfn]",
+  "nargs": "0-1",
   "default": "off",
-  "desc": "Electron density cube.",
+  "desc": "Electron density cube. `<wfn>` or `-wfn`, as for every cube flag below.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-lap",
   "aliases": [],
-  "syntax": "",
-  "nargs": "0",
+  "syntax": "[wfn]",
+  "nargs": "0-1",
   "default": "off",
   "desc": "Laplacian of the density.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-eli",
   "aliases": [],
-  "syntax": "",
-  "nargs": "0",
+  "syntax": "[wfn]",
+  "nargs": "0-1",
   "default": "off",
   "desc": "ELI-D cube.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-eli_spin",
+  "aliases": [],
+  "syntax": "[wfn]",
+  "nargs": "0-1",
+  "default": "off",
+  "desc": "Spin-resolved ELI-D cubes from one pass: `<stem>_eli_aa.cube`, `_eli_bb.cube`, `_eli_triplet.cube` (aa only for a closed shell, which equals `-eli`); 0 where a spin channel has no density. `scripts/vmd/eli_spin.py` turns them into a VMD scene.",
+  "section": "5. Density, properties and cubes",
+  "one_shot": false,
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-elf",
   "aliases": [],
-  "syntax": "",
-  "nargs": "0",
+  "syntax": "[wfn]",
+  "nargs": "0-1",
   "default": "off",
   "desc": "Electron localisation function.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-esp",
   "aliases": [],
-  "syntax": "",
-  "nargs": "0",
+  "syntax": "[wfn]",
+  "nargs": "0-1",
   "default": "off",
   "desc": "Electrostatic potential.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-rdg",
   "aliases": [],
-  "syntax": "",
-  "nargs": "0",
+  "syntax": "[wfn]",
+  "nargs": "0-1",
   "default": "off",
   "desc": "Reduced density gradient (NCI).",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-def",
   "aliases": [
    "-DEF"
   ],
-  "syntax": "",
-  "nargs": "0",
+  "syntax": "[wfn]",
+  "nargs": "0-1",
   "default": "off",
   "desc": "Static deformation density. Also `-DEF`.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-HDEF",
   "aliases": [
    "-hdef"
   ],
-  "syntax": "",
-  "nargs": "0",
+  "syntax": "[wfn]",
+  "nargs": "0-1",
   "default": "off",
   "desc": "Hirshfeld deformation density. Also `-hdef`.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-hirsh",
-  "aliases": [],
-  "syntax": "<atom>",
-  "nargs": "1",
-  "default": "",
-  "desc": "Hirshfeld density of one atom (0-based index) on the cube grid, written as `<wfn>_hirsh.cube`.",
-  "section": "5. Density, properties and cubes",
-  "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-MO",
@@ -720,7 +804,8 @@
   "desc": "One molecular orbital, or every one. Repeat for several.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-ibo_cube",
@@ -731,64 +816,34 @@
   "desc": "Runs `-ibo` and writes `<wfn>_IBO_<n>.cube` for the IBOs in `<list>`: the numbers `-ibo` prints, `all`, or `C2:C3` (every bond-like IBO between atoms 2 and 3, labels 1-based, element optional), comma-separated, e.g. `6,C2:C3`. Same grid as `-MO`.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-nbo_cube",
-  "aliases": [],
-  "syntax": "<list>",
-  "nargs": "1",
-  "default": "",
-  "desc": "In-house NBO of `-wfn`, then `<wfn>_NBO_<n>.cube` for the NBOs in `<list>`: the numbers the NBO table in `NoSpherA2_cube.log` prints, `lewis`, or labels with `:` for the blank (`LP:Pd1`, `BD*:Pd1-P6`, `LV:Zn2`), comma-separated. Closed shell, `.gbw`/`.molden` with all MOs.",
-  "section": "5. Density, properties and cubes",
-  "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-nlmo_cube",
-  "aliases": [],
-  "syntax": "<list>",
-  "nargs": "1",
-  "default": "",
-  "desc": "The same for the NLMOs of Lewis NBOs, `<wfn>_NLMO_<n>.cube`; the log gives each one's parent-NBO % and atom weights.",
-  "section": "5. Density, properties and cubes",
-  "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-nbo_lewis",
-  "aliases": [],
-  "syntax": "<file.json>",
-  "nargs": "1",
-  "default": "search's own",
-  "desc": "NBOs of this Lewis structure for `-nbo_cube`/`-nlmo_cube`, in the format of `-nrt_parent`; a `.native.nbo.json` gives its NRT leader.",
-  "section": "5. Density, properties and cubes",
-  "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-s_rho",
   "aliases": [],
-  "syntax": "",
-  "nargs": "0",
+  "syntax": "[wfn]",
+  "nargs": "0-1",
   "default": "off",
   "desc": "Spin density.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-fukui",
   "aliases": [
    "-Fukui"
   ],
-  "syntax": "",
-  "nargs": "0",
+  "syntax": "[wfn]",
+  "nargs": "0-1",
   "default": "off",
   "desc": "Fukui function. Also `-Fukui`. Needs the virtual orbitals.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-esp_isosurface",
@@ -799,7 +854,20 @@
   "desc": "ESP mapped onto a density isosurface at value `v`.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-esp_farfield",
+  "aliases": [],
+  "syntax": "<r>",
+  "nargs": "1",
+  "default": "`0` (exact)",
+  "desc": "ESP of a fitted density (`-SALTED`/`-ri_fit`), on the `-esp` cube and the `-esp_isosurface` faces: exact shells within `r` bohr of each point, every farther atom as its net point charge. Makes both affordable for macromolecules; the error is the excluded atoms' dipole tails.",
+  "section": "5. Density, properties and cubes",
+  "one_shot": false,
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-hirshfeld_surface",
@@ -810,7 +878,8 @@
   "desc": "Hirshfeld surface of the asymmetric unit against its packing environment. Writes `.obj` and `Hirshfeld_surface.dat`.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-cubeb",
@@ -821,7 +890,8 @@
   "desc": "Write cubes in the binary `.cubeb` format.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-cube",
@@ -834,18 +904,20 @@
   "desc": "Read a density cube instead of computing one. Also `-cube_density`.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-rho_cube",
   "aliases": [],
-  "syntax": "<wfn>",
-  "nargs": "1",
+  "syntax": "[wfn]",
+  "nargs": "0-1",
   "default": "",
-  "desc": "Density cube for a wavefunction and nothing else. Set `-radius`/`-resolution` **before** this flag. One-shot.",
+  "desc": "Density cube for `<wfn>` or `-wfn` and nothing else. Set `-radius`/`-resolution` **before** this flag. One-shot.",
   "section": "5. Density, properties and cubes",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-density_difference",
@@ -856,7 +928,8 @@
   "desc": "Subtract the density of a second wavefunction from the first.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-atom_dens",
@@ -867,7 +940,8 @@
   "desc": "Spherically averaged atomic density; MO lists are comma-separated. One-shot.",
   "section": "5. Density, properties and cubes",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-atom_dens_diff",
@@ -878,7 +952,8 @@
   "desc": "Difference of two spherically averaged densities. One-shot.",
   "section": "5. Density, properties and cubes",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-spherical_aver_fukui",
@@ -886,21 +961,23 @@
   "syntax": "<wfn1> <wfn2>",
   "nargs": "2",
   "default": "",
-  "desc": "Radial Fukui profile to `fukui_averaged_density_wfn.dat`. One-shot.",
+  "desc": "Radial Fukui profile to `fukui_averaged_density_wfn.dat`.",
   "section": "5. Density, properties and cubes",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-spherical_aver_hirsh",
   "aliases": [],
-  "syntax": "<wfn>",
-  "nargs": "1",
+  "syntax": "<...>",
+  "nargs": "",
   "default": "",
-  "desc": "Radial Hirshfeld-weight profile of every atom to `hirsh_averaged_density_<atom>.dat`. One-shot.",
+  "desc": "Radial Hirshfeld-weight profile.",
   "section": "5. Density, properties and cubes",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-rho_at_points",
@@ -911,7 +988,8 @@
   "desc": "Density at explicit points; the file holds a count then `x y z` per line **in bohr**, output goes to `<points>.rho`. Needs `-wfn` first. One-shot.",
   "section": "5. Density, properties and cubes",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-calc_dens_1D",
@@ -922,7 +1000,8 @@
   "desc": "Density along the line between two atoms. Needs `-wfn` and `-ri_fit` first. One-shot.",
   "section": "5. Density, properties and cubes",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-dipole_moments",
@@ -933,7 +1012,8 @@
   "desc": "Dipole moments of the wavefunction. One-shot, output goes to the log.",
   "section": "5. Density, properties and cubes",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-polarizabilities",
@@ -944,7 +1024,8 @@
   "desc": "Polarisability from seven finite-field wavefunctions.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-e_field",
@@ -955,18 +1036,32 @@
   "desc": "Field strength used by the finite-field jobs.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-laplacian_bonds",
   "aliases": [],
-  "syntax": "<wfn>",
-  "nargs": "1",
+  "syntax": "[wfn]",
+  "nargs": "0-1",
   "default": "",
-  "desc": "Laplacian profiles along each bond. One-shot.",
+  "desc": "Laplacian profiles along each bond of `<wfn>` or `-wfn`. One-shot.",
   "section": "5. Density, properties and cubes",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-laplacian_bond_paths",
+  "aliases": [],
+  "syntax": "[wfn]",
+  "nargs": "0-1",
+  "default": "",
+  "desc": "`<wfn>` or `-wfn`. rho and Laplacian along the traced QTAIM bond paths (bond critical point uphill to both nuclei), one `<wfn>_bond_path_<a>_<b>.dat` per bond point; logs BPL and GPL. One-shot.",
+  "section": "5. Density, properties and cubes",
+  "one_shot": true,
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-fukui_analysis",
@@ -974,10 +1069,11 @@
   "syntax": "[wfn]",
   "nargs": "0-1",
   "default": "",
-  "desc": "Condensed Fukui indices, printed to the console.",
+  "desc": "Condensed Fukui indices of `<wfn>` or `-wfn`, printed to the console.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-promol_nci",
@@ -988,7 +1084,8 @@
   "desc": "Intermolecular NCI from promolecular densities of two or more fragments.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-promol_nci_single_thread",
@@ -999,7 +1096,8 @@
   "desc": "Serialise the promolecular NCI loop.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-fractal",
@@ -1010,7 +1108,8 @@
   "desc": "Fractal-dimension analysis of a cube.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-get_g",
@@ -1021,7 +1120,8 @@
   "desc": "Also write the kinetic-energy density G.",
   "section": "5. Density, properties and cubes",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-ewal_sum",
@@ -1032,7 +1132,8 @@
   "desc": "Ewald sum over a residual-density cube. One-shot.",
   "section": "5. Density, properties and cubes",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-draw_orbits",
@@ -1043,7 +1144,8 @@
   "desc": "Cube of a single real spherical harmonic. One-shot.",
   "section": "5. Density, properties and cubes",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-spherical_harmonic",
@@ -1054,40 +1156,68 @@
   "desc": "Self-test of the spherical-harmonic code. One-shot.",
   "section": "5. Density, properties and cubes",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-topology",
   "aliases": [],
-  "syntax": "<wfn>",
-  "nargs": "1",
+  "syntax": "[wfn]",
+  "nargs": "0-1",
   "default": "",
-  "desc": "Every critical point of rho — nuclear, bond, ring, cage — with the Poincare-Hopf check. Console output. One-shot.",
+  "desc": "`<wfn>` or `-wfn`. Every critical point of rho — nuclear, bond, ring, cage — with the Poincare-Hopf check. Console output. One-shot.",
   "section": "6. Topology and basin analysis",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-eli_analysis",
   "aliases": [],
-  "syntax": "<wfn> <resolution> <radius>",
-  "nargs": "3",
-  "default": "",
-  "desc": "QTAIM + ELI-D basins, populations, LI/DI.",
+  "syntax": "[wfn] [<resolution> <radius>]",
+  "nargs": "0-3",
+  "default": "`0.05` / `3.0`",
+  "desc": "QTAIM + ELI-D basins of `<wfn>` or `-wfn`, populations, LI/DI. Without `<wfn>` a number that names no file is the resolution. Sets `-resolution` and `-radius`, overwriting ones written before it.",
   "section": "6. Topology and basin analysis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": true
+ },
+ {
+  "flag": "-eli_contributions",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "off (on in `-fba`)",
+  "desc": "With `-eli_analysis`, always in `-fba`: split every ELI-D basin population into its contributors, as a table with one column each for QTAIM atoms (Raub-Jansen: each ELI-D integration point goes to the QTAIM basin it lies in), Pipek-Mezey IBOs, Boys IBOs and NLMOs. For a single determinant an orbital's share is n_i ∫_Ω |φ_i|², so each column sums to the basin population. The orbital columns need a closed-shell wavefunction with occupations 0/2 (an open shell prints QTAIM only); the IBO columns need ORCA phases and MINAO for every element, the NLMO column a spherical basis on every atom. A skipped column says why. All columns number atoms from 0, as the QTAIM and ELI-D tables do; repeated LP/BD labels carry (1), (2), ...",
+  "section": "6. Topology and basin analysis",
+  "one_shot": false,
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-eli_family",
   "aliases": [],
-  "syntax": "<wfn> [points]",
-  "nargs": "1-2",
+  "syntax": "[wfn] [points]",
+  "nargs": "0-2",
   "default": "",
-  "desc": "ELI-D alpha/beta/triplet and ELI-q as point values. Console output. One-shot.",
+  "desc": "ELI-D alpha/beta/triplet and ELI-q of `<wfn>` or `-wfn` as point values; with `-wfn` the points file must not carry a wavefunction extension. Console output. One-shot. ELIA and ELI-q_s,2 need the 2-RDM: an ORCA CAS/CI `.gbw` with its `PrintWF det` output as `<stem>.out` beside it; see [Correlated wavefunctions](Correlated-Wavefunctions.md#6-what-is-exact-what-is-approximate-what-is-refused).",
   "section": "6. Topology and basin analysis",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-fba",
+  "aliases": [],
+  "syntax": "[wfn]",
+  "nargs": "0-1",
+  "default": "",
+  "desc": "Full bonding analysis of `<wfn>` or `-wfn` in one run: RGBI, Laplacian along every bond, the QTAIM and ELI-D basins of `-eli_analysis`, and native NBO with NPA, E2 and NRT, plus the `-eli_contributions` table. On natural-orbital input the DI is the Mueller one and E2 becomes E2(D) against the sibling `<base>.gbw`; the exact DI/λ needs an ORCA CAS/CI `PrintWF det` output as `<stem>.out` beside the `.gbw`. See [Correlated wavefunctions](Correlated-Wavefunctions.md).",
+  "section": "6. Topology and basin analysis",
+  "one_shot": false,
+  "nbo_sub": false,
+  "sets_grid": true
  },
  {
   "flag": "-qtaim_eli",
@@ -1098,7 +1228,8 @@
   "desc": "Mask an ELI-D cube to the QTAIM basins of the listed atoms. `<atoms>` is comma-separated, **0-based**. One-shot.",
   "section": "6. Topology and basin analysis",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-basin_grid",
@@ -1109,7 +1240,8 @@
   "desc": "Basin-integration grid level.",
   "section": "6. Topology and basin analysis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-basin_cube",
@@ -1120,117 +1252,8 @@
   "desc": "Integrate basins on a cube instead of walking the analytic gradient.",
   "section": "6. Topology and basin analysis",
   "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-basin_analytic",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "",
-  "desc": "Accepted and ignored: walking the analytic gradient is the default.",
-  "section": "6. Topology and basin analysis",
-  "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-basin_step",
-  "aliases": [],
-  "syntax": "<f>",
-  "nargs": "1",
-  "default": "",
-  "desc": "Scale the trajectory step of the streaming basin quadrature by `f`. The step is a fraction of the cube's voxel; same basins, `f` times fewer steps.",
-  "section": "6. Topology and basin analysis",
-  "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-basin_timing",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "off",
-  "desc": "Print the wall clock of every stage of the basin analysis: the cube, the critical points, the beta spheres, the quadrature.",
-  "section": "6. Topology and basin analysis",
-  "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-basin_gpu",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "automatic",
-  "desc": "Always / never evaluate the streaming QTAIM and ELI-D trajectories' field and the ELI-D maxima climbs on the GPU. By default the GPU runs them when one is found, a host evaluation costs at least 15 us (`-tune NOS_BASIN_GPU_MIN_US`) and the device outruns all host threads; the log says which ran and why.",
-  "section": "6. Topology and basin analysis",
-  "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-no_basin_gpu",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "automatic",
-  "desc": "Always / never evaluate the streaming QTAIM and ELI-D trajectories' field and the ELI-D maxima climbs on the GPU. By default the GPU runs them when one is found, a host evaluation costs at least 15 us (`-tune NOS_BASIN_GPU_MIN_US`) and the device outruns all host threads; the log says which ran and why.",
-  "section": "6. Topology and basin analysis",
-  "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-adaptive_step",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "off",
-  "desc": "Let a straight run of field earn a longer ascent step than the validated one (sucrose 363 -> 296 s, UH6 26 -> 13 s, at up to 8e-4 electrons per basin). `-no_adaptive_step` is the default and the reference the equivalence check compares against.",
-  "section": "6. Topology and basin analysis",
-  "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-no_adaptive_step",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "off",
-  "desc": "Let a straight run of field earn a longer ascent step than the validated one (sucrose 363 -> 296 s, UH6 26 -> 13 s, at up to 8e-4 electrons per basin). `-no_adaptive_step` is the default and the reference the equivalence check compares against.",
-  "section": "6. Topology and basin analysis",
-  "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-beta_spheres",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "on",
-  "desc": "`-no_beta_spheres` climbs every quadrature point the whole way instead of stopping it at the radius around an attractor that no ascent path can leave: same basins, many times the time, there to check that they are the same.",
-  "section": "6. Topology and basin analysis",
-  "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-no_beta_spheres",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "on",
-  "desc": "`-no_beta_spheres` climbs every quadrature point the whole way instead of stopping it at the radius around an attractor that no ascent path can leave: same basins, many times the time, there to check that they are the same.",
-  "section": "6. Topology and basin analysis",
-  "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-no_spin_eli",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "off",
-  "desc": "Skip the spin-resolved ELI-D basins (alpha-alpha, beta-beta, triplet) that `-fba` and `-eli_analysis` add for an unrestricted, spin-polarised wavefunction.",
-  "section": "6. Topology and basin analysis",
-  "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-qct",
@@ -1243,29 +1266,32 @@
   "desc": "Interactive QCT (quantum chemical topology) menu. Also `-QCT`.",
   "section": "6. Topology and basin analysis",
   "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-nbo_native",
-  "aliases": [],
-  "syntax": "<wfn>",
-  "nargs": "1",
-  "default": "",
-  "desc": "NBO search, hybrids, E2 and NRT in house. One-shot: options other than its sub-options (and `-cpus`, which it reads itself) go before it.",
-  "section": "7. Bonding analysis",
-  "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-nbo",
   "aliases": [],
-  "syntax": "<wfn>",
-  "nargs": "1",
+  "syntax": "[wfn]",
+  "nargs": "0-1",
   "default": "",
-  "desc": "Write a `.47`, run external `gennbo`, parse the output. One-shot.",
+  "desc": "NBO search, hybrids, E2 and NRT in house, on `<wfn>` or `-wfn`.",
   "section": "7. Bonding analysis",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-nbo_external",
+  "aliases": [],
+  "syntax": "[wfn]",
+  "nargs": "0-1",
+  "default": "",
+  "desc": "For `<wfn>` or `-wfn`: write a `.47`, run external `gennbo`, parse the output.",
+  "section": "7. Bonding analysis",
+  "one_shot": true,
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-nbo_parse",
@@ -1273,21 +1299,11 @@
   "syntax": "<file>",
   "nargs": "1",
   "default": "",
-  "desc": "Parse an existing `gennbo` output. One-shot.",
+  "desc": "Parse an existing `gennbo` output.",
   "section": "7. Bonding analysis",
   "one_shot": true,
-  "nbo_sub": false
- },
- {
-  "flag": "-fba",
-  "aliases": [],
-  "syntax": "<wfn>",
-  "nargs": "1",
-  "default": "",
-  "desc": "Full bonding analysis in one run: RGBI, the Laplacian along every bond (`-laplacian_bonds`), the QTAIM and ELI-D basins of `-eli_analysis`, and beside them, on a thread of its own, native NBO with NPA, E2 and NRT (JSON as `-nbo_native` writes it, log block printed last). Sets resolution 0.05 and radius 3.0.",
-  "section": "7. Bonding analysis",
-  "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-nbo_keywords",
@@ -1298,7 +1314,8 @@
   "desc": "Extra `$NBO` keylist entries.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nbo_exe",
@@ -1309,7 +1326,8 @@
   "desc": "The `gennbo` executable. On Windows, `wsl:<path>` names a binary inside WSL.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nbo_dir",
@@ -1320,7 +1338,8 @@
   "desc": "Working directory for the external run.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nbo_json",
@@ -1331,7 +1350,8 @@
   "desc": "Write the analysis as JSON.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nbo_47",
@@ -1342,7 +1362,8 @@
   "desc": "Name for the written `.47`.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nbo_e2min",
@@ -1353,7 +1374,8 @@
   "desc": "Drop E2 interactions below this threshold.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nbo_threads",
@@ -1364,7 +1386,8 @@
   "desc": "Threads for the native NBO/NRT search.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nbo_keep47",
@@ -1375,7 +1398,20 @@
   "desc": "Do not delete the `.47` afterwards.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
+ },
+ {
+  "flag": "-nbo_ref",
+  "aliases": [],
+  "syntax": "<scf>",
+  "nargs": "1",
+  "default": "`<base>.gbw` beside the input",
+  "desc": "Natural-orbital (correlated) input: the SCF wavefunction whose Fock prices the donor → acceptor transfers, E2(D) = q (F_jj − F_kk). E2 itself stays refused.",
+  "section": "7. Bonding analysis",
+  "one_shot": false,
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nrt",
@@ -1386,7 +1422,8 @@
   "desc": "Run NRT (native) / request it in the keylist (external).",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nrt_e2",
@@ -1397,29 +1434,8 @@
   "desc": "NRT E2 threshold.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
- },
- {
-  "flag": "-nrt_e2_avg",
-  "aliases": [],
-  "syntax": "<percent>",
-  "nargs": "1",
-  "default": "off",
-  "desc": "Native, closed shell, implies `-nrt`: E(2) per NRT structure whose weight is within `<percent>` of the leading one, each placed under `$CHOOSE`, averaged with the NRT weights renormalised over that set. Channels sum orbitals of one type on the same centres; a channel a structure lacks counts 0.",
-  "section": "7. Bonding analysis",
-  "one_shot": false,
-  "nbo_sub": true
- },
- {
-  "flag": "-nrt_e2_avg_min",
-  "aliases": [],
-  "syntax": "<percent>",
-  "nargs": "1",
-  "default": "off",
-  "desc": "As `-nrt_e2_avg`, but over every NRT structure of at least this weight: reaches structures that change a metal core when the near-degenerate ones differ only far away. Check rho(NL) per structure: a high one gives E(2) that means little.",
-  "section": "7. Bonding analysis",
-  "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nrt_arrows",
@@ -1430,7 +1446,8 @@
   "desc": "Report NRT arrow (charge-transfer) contributions.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nrt_bond_scale",
@@ -1441,7 +1458,8 @@
   "desc": "Scale factor on the NRT bond orders.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nrt_max",
@@ -1452,7 +1470,8 @@
   "desc": "Maximum number of resonance structures kept.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nrt_atoms",
@@ -1463,7 +1482,8 @@
   "desc": "Restrict the resonance search to these atoms.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nrt_exhaustive",
@@ -1474,7 +1494,8 @@
   "desc": "Enumerate candidates exhaustively.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nrt_no_symmetry",
@@ -1485,7 +1506,8 @@
   "desc": "Skip symmetry detection.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nrt_no_components",
@@ -1496,7 +1518,8 @@
   "desc": "Do not split into components.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nrt_no_ion",
@@ -1507,7 +1530,8 @@
   "desc": "Exclude ionic structures.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nrt_rotate",
@@ -1518,7 +1542,8 @@
   "desc": "Native: a structure that is a symmetry image of one whose orbital sweeps converged starts its own sweeps from that structure's orbitals, rotated into place in the NAO basis, instead of the greedy fill. Sweeps on single runs: SF6 59124 -> 31900, TiCl4 9355 -> 2921, benzene 6157 -> 3424; bond orders over the 41 v2 molecules move by up to 2.2e-4.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nrt_target",
@@ -1529,7 +1554,8 @@
   "desc": "Native only, implies `-nrt`: walk arrows again from every structure the fit weights and refit, until D(w) reaches the value, no new structure takes weight or the `-nrt_max` pool is full; `0` = until one of the latter.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nrt_screen",
@@ -1540,7 +1566,8 @@
   "desc": "Native, with `-nrt_target`: a walk that yields 200 or more new structures builds in full only those whose reduced cost, from orbitals taken from the walk root's untouched slots plus three sweeps, is below `r` - 16 at a time with their symmetry images, refitting in between. At `r` = 0.2 grown benzene, thiophene and PF5 run 2.4-2.9 times faster, but a structure whose orbitals settle late is missed: SF6 builds none of its walk and ends with D(w) 0.23 % above the unscreened fit, while thiophene, pyridine and Ni(CO)4 end below it through a different walk.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nrt_no_mirror",
@@ -1551,40 +1578,8 @@
   "desc": "Native: switches off what is otherwise default since 2026-10-14 (formerly opt-in `-nrt_mirror`, still accepted): a single move that adds no formal-charge separation (sum over atoms of |valence electrons - Lewis electron count|), such as the allyl cation's bond shift, counts as a whole resonance arrow instead of a dropped intermediate; symmetry images complete the candidate set even where the walk passed them as intermediates; the walk from a symmetry reference of the parent explores the structures the parent's walk already reached. With it allyl's and the allyl cation's mirror bonds are equal (without: 0.744/0.721 in the minority spin, 1.463/1.445 in the cation; NBO 7 weighs the two mirror structures equally), a cation distorted by 0.006 A stays within the symmetric fit's 0.1 % range, and grown Ni(CO)4 keeps Td. Mean |dBO| against NBO 7 over the 41 v2 molecules: 0.0356 with, 0.0384 without (LiF 0.997 against 0.000, NaCl 0.000 against 1.000, CF3 beta 0.031 against 0.167); r2SCAN 0.0451 against 0.0477. Grown thiophene finds 50 % more structures with it.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
- },
- {
-  "flag": "-nrt_mirror",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "on",
-  "desc": "Native: the default above, accepted so older command lines still run.",
-  "section": "7. Bonding analysis",
-  "one_shot": false,
-  "nbo_sub": true
- },
- {
-  "flag": "-nrt_tie",
-  "aliases": [],
-  "syntax": "<fraction>",
-  "nargs": "1",
-  "default": "`1e-6`",
-  "desc": "The fit fixes the residual, not the weights (parent + double change = two singles). Among weights within this fraction of the best D(w)^2, take the most parent weight, then single changes, then doubles, ... `0` = off.",
-  "section": "7. Bonding analysis",
-  "one_shot": false,
-  "nbo_sub": true
- },
- {
-  "flag": "-nrt_ref",
-  "aliases": [],
-  "syntax": "<fraction>",
-  "nargs": "1",
-  "default": "`0.5`",
-  "desc": "Multi-reference NRT: every structure of at least this fraction of the leading weight walks its own arrows into the pool and the fit repeats (at most 8 cycles); `-nrt_tie` ranks by moves to the nearest reference. The structure nearest the resonance hybrid re-anchors the walk each cycle; the leading structure is reported as the parent. `0` = off.",
-  "section": "7. Bonding analysis",
-  "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nrt_stall",
@@ -1595,7 +1590,8 @@
   "desc": "Native: a structure's orbital sweeps stop once Anderson mixing has not lowered the largest vector change by 0.1 % for `n` sweeps, instead of running to the cap of 200; the log counts the structures stopped this way. With `n` = 20, CPU time of single runs: Ni(CO)4 -41 %, SF6 -23 %, PF5 -20 %; 29 of the 41 v2 molecules give identical output, ten move by at most 1.6e-6 in D(w), BF4- by 5.5e-5, and Ni(CO)4 ends 0.05 % higher with bond orders moved by up to 0.0017; agreement with NBO 7 (mean |dBO| 0.0384 -> 0.0383) unchanged. Grown Ni(CO)4 (`-nrt_target 0`) ends 0.12 % higher with bond orders moved by up to 0.006.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-nrt_parent",
@@ -1606,51 +1602,56 @@
   "desc": "Native only, closed shell, implies `-nrt`: the NBO search places this Lewis structure (NBO's `$CHOOSE`) and NRT starts from it. JSON `{\"format\": \"NoSpherA2 Lewis structure\", \"version\": 1, \"atoms\": N, \"lone_pairs\": {\"O1\": 2}, \"bonds\": [[\"O1\", \"H2\", 1]]}`: atoms as element + 1-based index or a bare index, valence lone pairs only, bond orders 1-3; a `.native.nbo.json` is read through its `\"parent_lewis\"`. Refused with a one-line reason on an unknown label, wrong element, duplicate bond, order outside 1-3, an electron count that does not add up, `three_centre` or `alpha`/`beta` entries, or a bond beyond `-nrt_bond_scale`. The log compares its rho(NL) with the search's own best structure.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": true
+  "nbo_sub": true,
+  "sets_grid": false
  },
  {
   "flag": "-npa",
   "aliases": [],
-  "syntax": "",
-  "nargs": "0",
+  "syntax": "[wfn]",
+  "nargs": "0-1",
   "default": "off",
   "desc": "Natural population analysis with the per-orbital table.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-npa_summary",
   "aliases": [],
-  "syntax": "",
-  "nargs": "0",
+  "syntax": "[wfn]",
+  "nargs": "0-1",
   "default": "off",
   "desc": "NPA, totals only.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-ibo",
   "aliases": [],
-  "syntax": "",
-  "nargs": "0",
+  "syntax": "[wfn]",
+  "nargs": "0-1",
   "default": "off",
   "desc": "IAO charges and IBOs (Pipek-Mezey-like, exponent 4, 2x2 Jacobi), listed as core / lone pair / bond-like / delocalised with IAO and Mulliken populations per atom. Closed-shell `.gbw` or spherical `.molden`; refuses unrestricted. `-ibo_cube` writes them as cubes.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-rgbi",
   "aliases": [],
-  "syntax": "",
-  "nargs": "0",
+  "syntax": "[wfn]",
+  "nargs": "0-1",
   "default": "off",
-  "desc": "Resonance-group bond indices.",
+  "desc": "Resonance-group bond indices of `<wfn>` or `-wfn`.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-rgbi_groups",
@@ -1661,7 +1662,8 @@
   "desc": "Explicit atom groups (comma-separated, per group).",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-rgbi_basis",
@@ -1672,7 +1674,8 @@
   "desc": "Orbital basis used for RGBI.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-rgbi_no_sym",
@@ -1683,7 +1686,8 @@
   "desc": "Disable symmetry use in RGBI.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-rgbi_theta",
@@ -1694,7 +1698,8 @@
   "desc": "Report the RGBI mixing angles.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-rgbi_EVs",
@@ -1705,18 +1710,8 @@
   "desc": "Report the RGBI eigenvalues.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-rgbi_legacy_cutoff",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "off",
-  "desc": "RGBI (implies `-rgbi`) with atomic subspaces from occupation-number thresholds, the pre-fix behaviour that jumps with geometry.",
-  "section": "7. Bonding analysis",
-  "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-eqc",
@@ -1727,7 +1722,8 @@
   "desc": "Mode 1 on this ORCA gbw (or `-wfn`).",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-eqc_frag",
@@ -1738,7 +1734,8 @@
   "desc": "One fragment per triple, atoms 0-based as `0,2-4`; every atom in exactly one fragment.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-eqc_method",
@@ -1749,7 +1746,8 @@
   "desc": "occ method for Mode 1; must be the gbw's.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-eqc_basis",
@@ -1760,7 +1758,8 @@
   "desc": "Load the basis by name (needed with ECPs); checked against the gbw.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-eqc_cold",
@@ -1771,7 +1770,8 @@
   "desc": "Also converge every SCF from occ's own guess and report its iteration count.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-eqc_wfn",
@@ -1782,7 +1782,8 @@
   "desc": "Mode 2: parent first, then the fragments.",
   "section": "7. Bonding analysis",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-multipole_moments",
@@ -1793,7 +1794,8 @@
   "desc": "Restrain atomic moments up to `lmax` (0-8). The fit restrains atom-centred auxiliary coefficients for charges and dipoles; orders 2 and above use grid-partitioned rows for stability. It does not constrain the total electron count exactly. `Hirshfeld`, `TFVC`, `MBIS` and `EMBIS` supply the targets. `Nuclear`, `Mulliken` and `Sanderson` use atom-centred charge-only order 0; any supplied order is ignored.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-multipole_strength",
@@ -1804,7 +1806,8 @@
   "desc": "Weight of the multipole restraints. Must be positive.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-write_ri_coefs",
@@ -1815,20 +1818,22 @@
   "desc": "Fit and write `RI_COEFS.npy`. One-shot.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-ri_cube",
   "aliases": [
    "-RI_CUBE"
   ],
-  "syntax": "<coefs.npy>",
-  "nargs": "1",
+  "syntax": "<...>",
+  "nargs": "",
   "default": "",
-  "desc": "Cube of the RI density from a coefficient file. Needs `-wfn` and `-ri_fit` first. One-shot. Also `-RI_CUBE`.",
+  "desc": "Cube of the fitted density. Also `-RI_CUBE`.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-SALTED",
@@ -1841,7 +1846,20 @@
   "desc": "Predict the density with a SALTED model — a directory or a `.salted` file. Also `-salted`.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-no_salted_charge_correction",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "correction on",
+  "desc": "Keep the predicted coefficients as the model gives them. By default every SALTED prediction (not a `-coef` file) is shifted to hold exactly N = sum over the predicted atoms of (Z - core electrons of the model's ECP block) - `-charge` (or the `-mtc` part's charge) + the charge the spherical fill took on, so the total with the filled atoms is exact. In a table run with a CIF the count is that of the asymmetric unit (each atom weighted by 1 / its site multiplicity, filled atoms with their fill charge; with `-mtc` the part's own asymmetric unit, earlier parts' atoms included), because the displayed cluster around it is cut anywhere and has no known charge; every atom of the cluster moves by the same fraction of its population. Only the l = 0 coefficients move: atom A takes dN max(pop_A, 0) / sum_B max(pop_B, 0) along S_AA^-1 q_A (q: integrals of its l = 0 functions, S_AA: their overlap), the smallest change of its own l = 0 block in the overlap norm, so population ratios and atomic dipoles stay as predicted. The log prints the count before and after, with the part that the spherically filled atoms' charge moved, and warns when the model itself misses by more than 0.5 e (the fill's part not counted). A merged prediction is corrected once, after stitching. The molecules of `-interaction_energy` and `-interaction_energies` are corrected to the charge given after each structure (0 if none). The same correction as SALTED's `prediction.charge_correction: population`, except that an atom with a negative l = 0 population is left alone here, where SALTED shifts it the wrong way. The total charge is not read from an xyz comment line: give it with `-charge`. Must come before `-SALTED_COEFS`.",
+  "section": "8. RI density fitting, SALTED and interaction energies",
+  "one_shot": false,
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-SALTED_COEFS",
@@ -1854,7 +1872,20 @@
   "desc": "Predict and write the coefficients only. Needs `-wfn` (or `-xyz`) first. One-shot. Also `-salted_coefs`.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-SALTED_distance",
+  "aliases": [],
+  "syntax": "<model> <xyz> [eigcut]",
+  "nargs": "2-3",
+  "default": "",
+  "desc": "How far each atom of `<xyz>` lies outside the training span of `<model>` (a `.salted` file or a folder, models chosen per atom as `-SALTED` does): the lambda = 0 kernel novelty `nov0` = 1 - |k0^zeta V|^2 / (p0.p0)^zeta, 0 inside the span of the model's reference environments and towards 1 outside it, with V V^T the pseudo-inverse of (F0 F0^T)^zeta over eigenvalues above `eigcut` (default `1e-10`, SALTED's; not stored in the file). Also the largest kernel `kmax0` and the cosine to the closest reference environment. One row per atom (1-based) and model: `assigned` is the model `-SALTED` predicts the atom with; for an atom predicted as a first-shell mean of several models it is the first of them and the others are listed as `shared`; a subgroup's model for the same element is an `alternative`. An atom of an element no model has is `filled`, an atom of a model's element with nothing within the cutoff `empty environment` (both go to the spherical fill, `nov0` is printed as `-`). Prints the table and the per-element median and maximum, and writes `<xyz stem>_salted_distance.csv` in the working directory (the model path quoted, with forward slashes; adding the reference row of `kmax0` and p0.p0). For an integer zeta nov0 is also split exactly over the neighbour-pair channels of the lambda = 0 features (the unordered pair of neighbour elements a feature multiplies; the atom's own element is one of its neighbours, since the centre counts in its own density): channel c gets h_c(r, r) / (p0.p0)^zeta of the atom's residual r outside the span of the references, with h_c(x, y) = (x_c.y_c)(x.y)^(zeta-1). The shares are never negative and sum to nov0; at zeta = 1 they are the channel blocks of the linear residual. Under each `ok` row two lines say where the novelty lies, every number a percentage of nov0 unless marked otherwise. `from:` names the (at most two) channels the atom has whose fraction of nov0 most exceeds their share of the atom's own descriptor, its `environment` |p0_c|^2 / p0.p0: the excess, fraction - environment, sums to 0 over the channels, and a positive one marks a channel that carries more of the novelty than of the descriptor. Each comes with its fraction, its environment and the ratio of the two, and with `absent` when the references are zero on it (below). The channels are not ranked by their raw fraction because the atom itself counts in its own element's neighbour density: the self channel (C-C for a C) holds most of the descriptor (64-99 % on the phosphazene demo) and so a large fraction of nov0 even where the references cover it (P-P is 48 % of P1's nov0 there, against 88 % of its descriptor; the self channel has the largest fraction in 28 of the 45 atoms and a negative excess in all of them). Nor by the ratio, which a channel with almost no weight in the descriptor would top. The atom's remaining channels follow as `its other channels`. `missing neighbours` are channels on which the atom's features are exactly zero while their share is positive: the combination of reference environments closest to the atom has those neighbours and the atom does not. The two largest are named, the rest given as `others`; all percentages on the line add up to 100 up to rounding. `elements:` does the same for elements (channel (e, e) counts fully to e, (e, f) half to each, for the fraction and the environment alike), with the elements the atom has nothing of as `missing`. Numbers below 10 are printed with two significant digits, values under 0.01 as `<0.01`. On the phosphazene demo with comboV9_4, N8 reads `from: N-P 26 % of nov0 (5.5 % of the descriptor, 4.8x), Cl-Cl 5.7 % (0.77 %, 7.4x, absent), its other channels 56 %; missing neighbours: N-C 4 %, C-C 3.1 %, others 4.9 %`. A closing line names the channels an atom has on which every reference environment of its element is zero among the features the model kept (`Channels absent from the kept features of the model's references: Cl: H-N (atoms 4, 6), N-N (atoms 4, 5, 6, 7), ...` on the same demo); a reference with that element barely inside its cutoff counts as having the channel. A channel the model's FPS kept no feature of cannot be absent this way and is reported apart, from the geometry: an atom has channel (a, b) when a and b both lie within rcut of it (the atom itself counts for its own element; with both neighbour lists where they differ), and a further line, printed only when there are any, names those channels per element (`Channels the model keeps no features for: Cl: N-Cl (atoms 4, 5, 6, 7); H: N-Cl (atom 33); N: N-Cl (atoms 8, 9, 10); P: N-Cl (atoms 1, 2)`). They add nothing to the shares and do not change nov0. For a non-integer zeta there is no split (its shares are no sums of squares). Also writes `<xyz stem>_salted_distance.json`: every row of the CSV, the channel shares per pair (`share` of nov0, `fraction` of nov0, `environment` = |p0_c|^2 / p0.p0, `excess` = fraction - environment, `enrichment` = fraction / environment or null where the environment is 0, `absent`) and per element (`share`, `fraction`, `environment`, `excess`, `enrichment`), the absent channels, the atom's channels the model keeps no features for (`unrepresented`), and per model its zeta, every channel it keeps no features for (`unrepresented`) and per species whether K_MM took the Cholesky or the eigendecomposition path. An `eigcut` that is not a number stops. Needs the model's features: a model folded at zeta = 1 (`ENVW`) stops. `-no_gpu_salted` must come before it. One-shot.",
+  "section": "8. RI density fitting, SALTED and interaction energies",
+  "one_shot": true,
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-SALTED_Training",
@@ -1865,40 +1896,20 @@
   "desc": "Generate SALTED training data. Needs `-wfn` and `-ri_fit` first. One-shot.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": true,
-  "nbo_sub": false
- },
- {
-  "flag": "-salted_fold",
-  "aliases": [],
-  "syntax": "<in.salted> <out.salted>",
-  "nargs": "2",
-  "default": "",
-  "desc": "Store the model with its weights and features folded together: smaller and faster to predict, same prediction to rounding. Older builds refuse the file. One-shot.",
-  "section": "8. RI density fitting, SALTED and interaction energies",
-  "one_shot": true,
-  "nbo_sub": false
- },
- {
-  "flag": "-salted_ecp",
-  "aliases": [],
-  "syntax": "<in.salted> <out.salted> <mode>",
-  "nargs": "3",
-  "default": "",
-  "desc": "Mark a model trained on ECP densities (`mode` as `-ECP`: 1 def2, 2 xTB, 3 pTB); its atoms get the core back at prediction. One-shot.",
-  "section": "8. RI density fitting, SALTED and interaction energies",
-  "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-interaction_energy",
   "aliases": [],
-  "syntax": "<A> <B>",
-  "nargs": "2",
-  "default": "",
-  "desc": "Electrostatic interaction between two fitted densities. With `-SALTED` both are predicted, otherwise both are RI-fitted. One-shot.",
+  "syntax": "<A> [<qA>] <B> [<qB>]",
+  "nargs": "2-4",
+  "default": "charge 0",
+  "desc": "Electrostatic interaction between two fitted densities. With `-SALTED` both are predicted, otherwise both are RI-fitted. An integer after a structure is its net charge; a SALTED prediction is corrected to it (see `-no_salted_charge_correction`). An .xyz without one is neutral, a wavefunction keeps its own charge. One-shot.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-interaction_energies",
@@ -1906,10 +1917,11 @@
   "syntax": "<job>",
   "nargs": "1",
   "default": "",
-  "desc": "Every contacting molecule pair in the crystal, from a job file.",
+  "desc": "Every contacting molecule pair in the crystal, from a job file with one `molecule <structure> [<charge>] [<coef.npy>]` line per unique molecule; the charge works as for `-interaction_energy`.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-repulsion_overlap",
@@ -1920,7 +1932,8 @@
   "desc": "Overlap-repulsion weight in the interaction energy. Must be >= 0.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-repulsion_exchange",
@@ -1931,7 +1944,8 @@
   "desc": "Exchange functional for the repulsion term.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-classify_atoms",
@@ -1942,7 +1956,8 @@
   "desc": "Geometry-based atom-type classification.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-classify_atoms_list",
@@ -1953,7 +1968,8 @@
   "desc": "The same over a list of structures.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-calc_featomic_descriptor",
@@ -1964,7 +1980,8 @@
   "desc": "featomic descriptor for one structure.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-calc_featomic_descriptors",
@@ -1975,7 +1992,8 @@
   "desc": "One descriptor `.npy` per structure named in the list file.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-geometry_aid_cutoff",
@@ -1986,7 +2004,8 @@
   "desc": "Neighbour cut-off for the geometry-aid model.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-geometry_aid_center_weight",
@@ -1997,7 +2016,8 @@
   "desc": "Weight of the central atom in the descriptor.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-geometry_aid_metals",
@@ -2008,7 +2028,8 @@
   "desc": "Include metals in the classification.",
   "section": "8. RI density fitting, SALTED and interaction energies",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-do_XCW",
@@ -2019,7 +2040,8 @@
   "desc": "Run the XCW lambda scan. Needs `-cif`, `-hkl` and `-XCW_settings`.",
   "section": "9. X-ray constrained wavefunction fitting",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-XCW_settings",
@@ -2030,7 +2052,44 @@
   "desc": "Settings file; see [settings-file keywords](#settings-file-keywords).",
   "section": "9. X-ray constrained wavefunction fitting",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-xcw_partition",
+  "aliases": [],
+  "syntax": "grid|ri",
+  "nargs": "1",
+  "default": "`grid`",
+  "desc": "How XCW shares the density among the atoms for F_calc. `grid`: the grid weights (`-hirsh` default). `ri`: an RI fit of the density in the `-ri_fit` basis (AutoAux without one), (mu nu|P) from occ held in memory over mu <= nu only (half the square; `-tune NOSPHERA2_XCW_RI_FULL` keeps the square, `NOSPHERA2_XCW_RI_PACK_CHECK` compares the two); with `-tshb` each step's `.tshb` is that same fit (`NOSPHERA2_XCW_TSHB_FIT` fits the density anew, `NOSPHERA2_XCW_TSHB_TABLE` writes the `.tscb` beside it); with `-multipole_moments` its atomic moments are restrained to the grid partition of that scheme (`hirshfeld`, `tfvc`, `mbis`, `embis`, exact derivative at fixed shares), to Mulliken charges (linear in D, exact) or to fixed Nuclear / Sanderson charges. `-tfvc`, `-mbis` and `-embis` work on the `grid` route too: their shares are refit to XCW's own density (stand-alone `make_chi` / MBIS / EMBIS fits on the XCW grid, MBIS and EMBIS to 1e-6) inside an SCF solve while the density moves by more than 1e-3 (MBIS/EMBIS loose there, 1e-2 of that move), held once it moves less, and between solves of a step until the refit moves F by less than 1e-5 of max |F|.",
+  "section": "9. X-ray constrained wavefunction fitting",
+  "one_shot": false,
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-xcw_casci",
+  "aliases": [],
+  "syntax": "<orbitals> <electrons>",
+  "nargs": "2",
+  "default": "off",
+  "desc": "Fit the CI weights of that active space instead of the orbitals (closed-shell RHF only). The RHF at lambda 0 is converged once and its orbitals stay fixed; the active space sits above the doubly occupied ones and the internal ones stay doubly occupied. Each lambda of the settings file minimises E + lambda x Criterion over the CI vector (Newton on the unit sphere, from the last step's vector), prints the table row and a line with the four largest determinant weights |c|^2 and the active natural occupations, and writes `NA2_<lambda>.*` from the natural orbitals. Not with `-tfvc`, `-mbis`, `-embis` or `gaussian_halt`. Example: `-xcw_casci 2 2`.",
+  "section": "9. X-ray constrained wavefunction fitting",
+  "one_shot": false,
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-xcw_excited",
+  "aliases": [],
+  "syntax": "<root>",
+  "nargs": "1",
+  "default": "off",
+  "desc": "Fit the population p of one excited state (closed-shell RHF only). The RHF at lambda 0 is converged once, its CIS (TDA) root `<root>` (0 the lowest singlet) gives the unrelaxed excited density D_exc, and p in [0, 1] of D(p) = (1 - p) D_0 + p D_exc is fitted to the data by regula falsi on d Criterion / dp; orbitals, both densities and the atoms' shares stay fixed. Prints the root's excitation energy and oscillator strength, then p, E(p) = E_0 + p omega and the fit, and writes `NA2_0000000.*` from the natural orbitals of D(p). The lambdas of the settings file are not used. Not with `-xcw_casci`, `-tfvc`, `-mbis`, `-embis` or `gaussian_halt`. Example: `-xcw_excited 0`.",
+  "section": "9. X-ray constrained wavefunction fitting",
+  "one_shot": false,
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-xcw_int_precision",
@@ -2041,7 +2100,8 @@
   "desc": "Integral screening threshold of the Fock build.",
   "section": "9. X-ray constrained wavefunction fitting",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-xcw_extrapolate",
@@ -2052,7 +2112,8 @@
   "desc": "Seed each lambda step from the density extrapolated through the two previous steps (RHF only).",
   "section": "9. X-ray constrained wavefunction fitting",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-no_xcw_extrapolate",
@@ -2063,7 +2124,8 @@
   "desc": "Seed each lambda step from the density extrapolated through the two previous steps (RHF only).",
   "section": "9. X-ray constrained wavefunction fitting",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-xcw_incremental",
@@ -2074,7 +2136,8 @@
   "desc": "Build the two-electron Fock part from the change of the density each iteration.",
   "section": "9. X-ray constrained wavefunction fitting",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-no_xcw_incremental",
@@ -2085,7 +2148,20 @@
   "desc": "Build the two-electron Fock part from the change of the density each iteration.",
   "section": "9. X-ray constrained wavefunction fitting",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-print_F",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "0",
+  "default": "off",
+  "desc": "Write the F_calc table of every converged lambda step, `NA2_<lambda>_Fcalc.txt`.",
+  "section": "9. X-ray constrained wavefunction fitting",
+  "one_shot": false,
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-convert_XCW",
@@ -2096,7 +2172,8 @@
   "desc": "Import lambda steps from a Tonto XCW log. One-shot.",
   "section": "9. X-ray constrained wavefunction fitting",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-cpus",
@@ -2107,7 +2184,8 @@
   "desc": "OpenMP threads. **Does not reach the native NBO/NRT search** — that reads `-nbo_threads` only, and without it takes every core regardless of `-cpus`.",
   "section": "10. Performance and hardware",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-no_gpu",
@@ -2118,7 +2196,8 @@
   "desc": "Disable every GPU path.",
   "section": "10. Performance and hardware",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-gpu_fp64",
@@ -2129,7 +2208,8 @@
   "desc": "Double precision on the GPU throughout.",
   "section": "10. Performance and hardware",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-gpu_fp32",
@@ -2140,7 +2220,8 @@
   "desc": "Force single precision.",
   "section": "10. Performance and hardware",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-gpu_grid",
@@ -2151,7 +2232,8 @@
   "desc": "Grid weights on the GPU.",
   "section": "10. Performance and hardware",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-no_gpu_grid",
@@ -2162,7 +2244,8 @@
   "desc": "Grid weights on the GPU.",
   "section": "10. Performance and hardware",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-gpu_density",
@@ -2173,7 +2256,8 @@
   "desc": "Fitted-density evaluation on the GPU.",
   "section": "10. Performance and hardware",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-no_gpu_density",
@@ -2184,7 +2268,8 @@
   "desc": "Fitted-density evaluation on the GPU.",
   "section": "10. Performance and hardware",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-gpu_salted",
@@ -2195,7 +2280,8 @@
   "desc": "SALTED equicomb on the GPU.",
   "section": "10. Performance and hardware",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-no_gpu_salted",
@@ -2206,7 +2292,8 @@
   "desc": "SALTED equicomb on the GPU.",
   "section": "10. Performance and hardware",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-gpu_itensor",
@@ -2214,10 +2301,11 @@
   "syntax": "",
   "nargs": "0",
   "default": "on",
-  "desc": "XCW I tensor on the GPU.",
+  "desc": "XCW grid products and stored-integral Fock build on the GPU.",
   "section": "10. Performance and hardware",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-no_gpu_itensor",
@@ -2225,32 +2313,11 @@
   "syntax": "",
   "nargs": "0",
   "default": "on",
-  "desc": "XCW I tensor on the GPU.",
+  "desc": "XCW grid products and stored-integral Fock build on the GPU.",
   "section": "10. Performance and hardware",
   "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-gpu_itensor_tensor",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "off",
-  "desc": "Tensor-core path for the I tensor.",
-  "section": "10. Performance and hardware",
-  "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-no_gpu_itensor_tensor",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "off",
-  "desc": "Tensor-core path for the I tensor.",
-  "section": "10. Performance and hardware",
-  "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-gpu_cublas",
@@ -2261,7 +2328,8 @@
   "desc": "Use cuBLAS when the runtime is present.",
   "section": "10. Performance and hardware",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-no_gpu_cublas",
@@ -2272,7 +2340,8 @@
   "desc": "Use cuBLAS when the runtime is present.",
   "section": "10. Performance and hardware",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-gpu_blas",
@@ -2283,7 +2352,8 @@
   "desc": "Route the dense linear algebra through the GPU BLAS.",
   "section": "10. Performance and hardware",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-cpu_itensor_fp32",
@@ -2291,10 +2361,11 @@
   "syntax": "",
   "nargs": "0",
   "default": "on",
-  "desc": "Single precision for the CPU I tensor.",
+  "desc": "Single precision for XCW's grid products on the CPU.",
   "section": "10. Performance and hardware",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-no_cpu_itensor_fp32",
@@ -2302,32 +2373,11 @@
   "syntax": "",
   "nargs": "0",
   "default": "on",
-  "desc": "Single precision for the CPU I tensor.",
+  "desc": "Single precision for XCW's grid products on the CPU.",
   "section": "10. Performance and hardware",
   "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-itensor_hybrid",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "off",
-  "desc": "Split the I tensor between CPU and GPU.",
-  "section": "10. Performance and hardware",
-  "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-no_itensor_hybrid",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "off",
-  "desc": "Split the I tensor between CPU and GPU.",
-  "section": "10. Performance and hardware",
-  "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-gflops",
@@ -2338,7 +2388,8 @@
   "desc": "Report achieved GFLOP/s.",
   "section": "10. Performance and hardware",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-test",
@@ -2349,7 +2400,8 @@
   "desc": "Run the built-in test suite.",
   "section": "11. Diagnostics, testing and developer flags",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-profiling",
@@ -2362,7 +2414,20 @@
   "desc": "Profiling run; `root` defaults to `tests`. Also `-profile`.",
   "section": "11. Diagnostics, testing and developer flags",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-tune",
+  "aliases": [],
+  "syntax": "NAME[=VALUE]",
+  "nargs": "?",
+  "default": "",
+  "desc": "Set a developer knob for this run; a bare `NAME` means `1`. Every knob is listed in [Tuning knobs](Tuning-Knobs.md); `-tune list` prints them with their defaults and stops.",
+  "section": "11. Diagnostics, testing and developer flags",
+  "one_shot": false,
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-partitioning_test",
@@ -2372,8 +2437,9 @@
   "default": "",
   "desc": "Partitioning regression test.",
   "section": "11. Diagnostics, testing and developer flags",
-  "one_shot": false,
-  "nbo_sub": false
+  "one_shot": true,
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-test_RI",
@@ -2381,10 +2447,11 @@
   "syntax": "",
   "nargs": "0",
   "default": "",
-  "desc": "RI-fitting regression test. Needs `-wfn` and `-ri_fit` first. One-shot.",
+  "desc": "RI-fitting regression test.",
   "section": "11. Diagnostics, testing and developer flags",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-RI_WFN_DIFF",
@@ -2392,10 +2459,11 @@
   "syntax": "",
   "nargs": "0",
   "default": "",
-  "desc": "Compare a fitted density against the wavefunction it came from. Needs `-wfn` and `-ri_fit` first. One-shot.",
+  "desc": "Compare a fitted density against the wavefunction it came from.",
   "section": "11. Diagnostics, testing and developer flags",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-NNLS_TEST",
@@ -2403,10 +2471,11 @@
   "syntax": "",
   "nargs": "0",
   "default": "",
-  "desc": "Non-negative-least-squares self-test. One-shot.",
+  "desc": "Non-negative-least-squares self-test.",
   "section": "11. Diagnostics, testing and developer flags",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-lahvatest",
@@ -2414,10 +2483,11 @@
   "syntax": "",
   "nargs": "0",
   "default": "",
-  "desc": "Ad-hoc development tests. `-lahvatest` is one-shot.",
+  "desc": "Ad-hoc development tests.",
   "section": "11. Diagnostics, testing and developer flags",
   "one_shot": true,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-lukas_test",
@@ -2425,10 +2495,11 @@
   "syntax": "",
   "nargs": "0",
   "default": "",
-  "desc": "Ad-hoc development tests. `-lahvatest` is one-shot.",
+  "desc": "Ad-hoc development tests.",
   "section": "11. Diagnostics, testing and developer flags",
-  "one_shot": false,
-  "nbo_sub": false
+  "one_shot": true,
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-rkpts",
@@ -2439,7 +2510,8 @@
   "desc": "Read / save the k-point set.",
   "section": "11. Diagnostics, testing and developer flags",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-skpts",
@@ -2450,7 +2522,8 @@
   "desc": "Read / save the k-point set.",
   "section": "11. Diagnostics, testing and developer flags",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-out",
@@ -2461,116 +2534,547 @@
   "desc": "Rename the log file (read before the parser, so position-independent).",
   "section": "11. Diagnostics, testing and developer flags",
   "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-tune",
-  "aliases": [],
-  "syntax": "NAME[=VALUE]",
-  "nargs": "?",
-  "default": "",
-  "desc": "Set a developer knob, repeatable; a bare `NAME` is 1. Diagnostics and cut-offs such as `NOSPHERA2_GPU_BACKEND=hip` or `NOS_RGBI_DEBUG`, formerly environment variables. Position-independent.",
-  "section": "11. Diagnostics, testing and developer flags",
-  "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-no_date",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "",
-  "desc": "Suppress date information and the GPU notes, so output does not depend on the machine it ran on.",
-  "section": "11. Diagnostics, testing and developer flags",
-  "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-no_date_but_gpu",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "",
-  "desc": "As `-no_date`, but keeps the GPU notes: for the tests whose reference has to show that the device did the work.",
-  "section": "11. Diagnostics, testing and developer flags",
-  "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-v",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "",
-  "desc": "Verbose output and progress counts. Position-independent.",
-  "section": "11. Diagnostics, testing and developer flags",
-  "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-v2",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "",
-  "desc": "Verbose output and progress counts. Position-independent.",
-  "section": "11. Diagnostics, testing and developer flags",
-  "one_shot": false,
-  "nbo_sub": false
- },
- {
-  "flag": "-debug",
-  "aliases": [],
-  "syntax": "",
-  "nargs": "0",
-  "default": "",
-  "desc": "Verbose output and progress counts. Position-independent.",
-  "section": "11. Diagnostics, testing and developer flags",
-  "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "-h",
   "aliases": [],
-  "syntax": "",
-  "nargs": "0",
+  "syntax": "[word]",
+  "nargs": "?",
   "default": "",
-  "desc": "Print the option summary to the console and exit.",
+  "desc": "The help, or only its sections whose title contains `word` (`-h gpu`, `-h bonding`); also `--h`, `-help`, `--help`. Printed to the console.",
   "section": "11. Diagnostics, testing and developer flags",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
-  "flag": "-help",
+  "flag": "-mask",
+  "aliases": [],
+  "syntax": "<file.fab>",
+  "nargs": "?",
+  "default": "",
+  "desc": "Solvent-mask contribution read when the XCW settings file has the `mask` keyword.",
+  "section": "11. Diagnostics, testing and developer flags",
+  "one_shot": false,
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-beta_spheres",
   "aliases": [],
   "syntax": "",
   "nargs": "0",
   "default": "",
-  "desc": "Print the option summary to the console and exit.",
+  "desc": "The default; undoes `-no_beta_spheres`.",
   "section": "11. Diagnostics, testing and developer flags",
   "one_shot": false,
-  "nbo_sub": false
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "--h",
   "aliases": [],
   "syntax": "",
-  "nargs": "0",
+  "nargs": "?",
   "default": "",
-  "desc": "Print the option summary to the console and exit.",
-  "section": "11. Diagnostics, testing and developer flags",
   "one_shot": false,
-  "nbo_sub": false
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
  },
  {
   "flag": "--help",
   "aliases": [],
   "syntax": "",
-  "nargs": "0",
+  "nargs": "?",
   "default": "",
-  "desc": "Print the option summary to the console and exit.",
-  "section": "11. Diagnostics, testing and developer flags",
   "one_shot": false,
-  "nbo_sub": false
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-Ecp",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-adaptive_step",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-basin_analytic",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-basin_gpu",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-basin_step",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-basin_timing",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-debug",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-ecp",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-eli_basin_cube",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-eli_mask_cube",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-eli_only",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-help",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-hkl_scale",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-nbo_centres",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": true,
+  "sets_grid": false
+ },
+ {
+  "flag": "-nbo_cube",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-nbo_lewis",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-nbo_native",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": true,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-nbo_tm_pairs",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": true,
+  "sets_grid": false
+ },
+ {
+  "flag": "-nlmo_cube",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-no_adaptive_step",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-no_basin_gpu",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-no_beta_spheres",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-no_date",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-no_date_but_gpu",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-no_spin_eli",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-nrt_e2_avg",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": true,
+  "sets_grid": false
+ },
+ {
+  "flag": "-nrt_e2_avg_min",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": true,
+  "sets_grid": false
+ },
+ {
+  "flag": "-nrt_mirror",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": true,
+  "sets_grid": false
+ },
+ {
+  "flag": "-nrt_ref",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": true,
+  "sets_grid": false
+ },
+ {
+  "flag": "-nrt_tie",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": true,
+  "sets_grid": false
+ },
+ {
+  "flag": "-partition",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-qtaim",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": true
+ },
+ {
+  "flag": "-rgbi_legacy_cutoff",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-salted_ecp",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": true,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-salted_fold",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": true,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-v",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-v2",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-xcw_strong_cutoff",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-xcw_weight",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-xcw_weight_rescale",
+  "aliases": [],
+  "syntax": "",
+  "nargs": "?",
+  "default": "",
+  "one_shot": false,
+  "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.",
+  "section": "12. Undocumented",
+  "nbo_sub": false,
+  "sets_grid": false
  }
 ]

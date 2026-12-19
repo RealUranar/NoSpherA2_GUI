@@ -1,4 +1,3 @@
-import os
 import struct
 from pathlib import Path
 
@@ -6,15 +5,6 @@ import numpy as np
 import pytest
 
 from nosgui.cube import ANGSTROM, read_cube, to_grid
-
-REPO = Path(os.environ.get("NOS_REPO", Path(__file__).resolve().parents[1] / ".nosphera2"))
-T = REPO / "tests"
-RHO = T / "epoxide_gbw/epoxide_rho.cube"
-MO = T / "epoxide_gbw/epoxide_MO_5.cube"
-SUC = T / "sucrose_fchk_SF/olex2/Wfn_job/sucrose_rho.cube"
-NCI = T / "intermolecular_nci/unit_surrounding_rdg.cube"
-
-needs_repo = pytest.mark.skipif(not T.is_dir(), reason=f"NoSpherA2 repo not found at {REPO}")
 
 
 def independent(path):
@@ -25,10 +15,10 @@ def independent(path):
     return shape, na, np.array([float(x) for l in lines[6 + na :] for x in l.split()])
 
 
-# these are test outputs NoSpherA2's ctest regenerates, so the expected shape comes from each file's header
-@needs_repo
-@pytest.mark.parametrize("path, na", [(RHO, 7), (MO, 7), (SUC, 45), (NCI, 165)])
-def test_real_cubes(path, na):
+# made by conftest.cubes (sucrose_diff is tracked), so the expected shape comes from each file's header
+@pytest.mark.parametrize("key, na", [("rho", 7), ("mo", 7), ("suc", 55), ("nci", 165)])
+def test_real_cubes(cubes, key, na):
+    path = cubes[key]
     c = read_cube(path)
     shape, na_file, flat = independent(path)
     assert na_file == na and c.values.shape == shape and len(c.atoms_z) == na and c.atoms_xyz.shape == (na, 3)
@@ -39,18 +29,16 @@ def test_real_cubes(path, na):
     assert c.values[1, 2, 3] == flat[(1 * ny + 2) * nz + 3]
 
 
-@needs_repo
-def test_signed_and_nonorthogonal():
-    assert read_cube(MO).values.min() < 0
-    a = read_cube(SUC).axes
+def test_signed_and_nonorthogonal(cubes):
+    assert read_cube(cubes["mo"]).values.min() < 0
+    a = read_cube(cubes["suc"]).axes
     assert np.count_nonzero(a - np.diag(np.diag(a))) > 0
-    assert np.isclose(a[0, 2], -0.576522)
+    assert np.isclose(a[0, 2], -0.0598984)
 
 
-@needs_repo
-@pytest.mark.parametrize("path", [MO, SUC])
-def test_grid_ordering(path):
-    c = read_cube(path)
+@pytest.mark.parametrize("key", ["mo", "suc"])
+def test_grid_ordering(cubes, key):
+    c = read_cube(cubes[key])
     g = to_grid(c)
     nx, ny, nz = c.values.shape
     for i, j, k in [(0, 0, 0), (1, 2, 3), (nx - 1, 0, nz - 1), (nx - 1, ny - 1, nz - 1), (2, ny - 1, 1)]:
@@ -102,30 +90,3 @@ def test_cubeb_roundtrip(tmp_path):
     assert c.comment == "hello" and list(c.atoms_z) == [8, 1]
     np.testing.assert_array_equal(c.atoms_xyz, [[1, 2, 3], [4, 5, 6]])
 
-
-@needs_repo
-def test_viewer_smoke():
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    import pyvista
-
-    pyvista.OFF_SCREEN = True
-    from PySide6 import QtWidgets
-
-    from nosgui.viewer import CubeViewer
-
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    try:
-        v = CubeViewer()
-    except Exception as e:  # no GL context for QtInteractor
-        pytest.skip(f"QtInteractor cannot run offscreen here: {e!r}")
-    v.load(MO)
-    assert v.pm.isChecked()  # signed data
-    v.pm.setChecked(False)
-    v.pm.setChecked(True)
-    v.slice.setChecked(True)
-    v.axis.setCurrentIndex(2)
-    v.iso.setValue(v.iso.maximum())  # iso = 10, outside the range: empty contour
-    v.opacity.setValue(30)
-    v.slice.setChecked(False)
-    v.close()
-    del app

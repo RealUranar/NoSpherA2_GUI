@@ -8,9 +8,10 @@ from pathlib import Path
 REPO = Path(os.environ.get("NOS_REPO", Path(__file__).resolve().parents[1] / ".nosphera2"))
 OUT = Path(__file__).resolve().parents[1] / "src" / "nosgui" / "flags.json"
 
-NBO_PARENTS = {"-nbo", "-nbo_native", "-nbo_parse", "-convert_to_47"}
+NBO_PARENTS = {"-nbo", "-nbo_external", "-nbo_native", "-nbo_parse", "-convert_to_47"}
+PARSER = "Src/core/options_parse.cpp"
 BLANK = {"aliases": [], "syntax": "", "nargs": "?", "default": "", "one_shot": False,
-         "desc": "Not in the wiki; see the digest_* functions in Src/core/convenience.cpp.", "section": "12. Undocumented"}
+         "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.", "section": "12. Undocumented"}
 
 
 def norm(flag):
@@ -50,8 +51,8 @@ def wiki_flags():
 
 def parser_branches():
     """{flag: branch source} for every `temp == "-x"` test in the digest_* functions."""
-    src = (REPO / "Src/core/convenience.cpp").read_text(encoding="utf-8")
-    body = src[src.index("bool options::digest_io_options"):src.index("void options::digest_options")]
+    src = (REPO / PARSER).read_text(encoding="utf-8")
+    body = src[src.index("bool options::digest_io_options"):src.index("const char *owning_analysis")]
     parts = re.split(r"\n\s*(?:else\s+)?if\s*\(\s*temp\s*==", body)
     # each part starts right after its first `temp ==`; aliases follow as `|| temp == "-y"`
     return {norm(s): p for p in parts for s in re.findall(r'\A\s*"(-[A-Za-z]\w*)"|temp == "(-[A-Za-z]\w*)"', p)
@@ -60,13 +61,23 @@ def parser_branches():
 
 def nbo_suboptions():
     """The tokens the NBO handlers read after their parent flag (nbo_family_suboptions())."""
-    src = (REPO / "Src/core/convenience.cpp").read_text(encoding="utf-8")
+    src = (REPO / PARSER).read_text(encoding="utf-8")
     body = src[src.index("&nbo_family_suboptions()"):]
     return set(re.findall(r'"(-\w+)"', body[:body.index("};")])) - NBO_PARENTS
 
 
 def parser_literals():
-    return set(parser_branches()) | nbo_suboptions()
+    # digest_options itself names the flags look_for_debug() reads (-v, -debug, -h, ...)
+    src = (REPO / PARSER).read_text(encoding="utf-8")
+    loop = src[src.index("void options::digest_options"):src.index("void options::loadXCWsettings")]
+    return set(parser_branches()) | nbo_suboptions() | set(re.findall(r'temp == "(-+[A-Za-z]\w*)"', loop))
+
+
+def grid_presets():
+    """Analyses that set resolution/radius to their own numbers where they are read: a -resolution or
+    -radius must come after them (Troubleshooting.md, under the "Flag order matters" table)."""
+    return {f for f, p in parser_branches().items()
+            if re.search(r"properties\.resolution\s*=\s*[\d.]+;", p) and not re.search(r"finished\s*=\s*true", p)}
 
 
 def one_shot():
@@ -85,9 +96,10 @@ def build():
         flags[name] = {"flag": name, **BLANK}
     for name in one_shot():
         flags[next(k for k, f in flags.items() if name == k or name in map(norm, f["aliases"]))]["one_shot"] = True
-    subs = nbo_suboptions()
+    subs, grid = nbo_suboptions(), grid_presets()
     for k, f in flags.items():
         f["nbo_sub"] = k in subs
+        f["sets_grid"] = k in grid
     return list(flags.values())
 
 

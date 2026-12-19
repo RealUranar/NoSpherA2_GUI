@@ -23,8 +23,21 @@ def test_rho_cube_from_dll(tmp_path):
 @pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
 def test_bad_input_is_an_error_exit_not_a_crash(tmp_path):
     r = run_worker(tmp_path, ["-wfn", "does_not_exist.gbw", "-rho", "-out", "job.log"])
-    assert r.returncode == 0xFFFFFFFF  # run_app's -1
-    assert "Wavefunction does not exist" in (tmp_path / "job.log").read_text(errors="replace")
+    assert r.returncode == 0xFFFFFFFF  # err_checkf's exit(-1), returned by run_app in the library
+    assert "-wfn: wavefunction does not exist: does_not_exist.gbw" in (tmp_path / "job.log").read_text(errors="replace")
+
+
+def test_missing_instruction_set_is_one_clear_line(monkeypatch, capsys):
+    import ctypes, io
+    from nosgui import worker
+    fake = type("Lib", (), {"nosphera2_run": staticmethod(lambda argc, argv: 86)})()
+    monkeypatch.setattr(ctypes, "CDLL", lambda path: fake)
+    monkeypatch.setattr(worker.os, "add_dll_directory", lambda d: None, raising=False)
+    monkeypatch.setattr(worker.os, "chdir", lambda d: None)
+    monkeypatch.setattr(sys, "stdin", io.StringIO('{"dll": "x", "cwd": ".", "argv": []}'))
+    with pytest.raises(SystemExit) as e:
+        worker.main()
+    assert "instruction set" in str(e.value.code)
 
 
 @pytest.mark.skipif(not DLL.exists() or os.name != "nt", reason="Windows ANSI code page only")

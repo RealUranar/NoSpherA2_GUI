@@ -19,7 +19,10 @@ def main():
                 for a in ["NoSpherA2", *job["argv"]]]
     except UnicodeEncodeError as e:
         sys.exit(f"NoSpherA2 cannot take this argument (characters outside the ANSI code page): {e.object!r}")
-    sys.exit(run(len(args), (ctypes.c_char_p * len(args))(*args)))
+    code = run(len(args), (ctypes.c_char_p * len(args))(*args))
+    if code == 86:  # nos_isa_refused in Src/dll/api.cpp
+        sys.exit("NoSpherA2 cannot run on this computer: the processor lacks the instruction set (AVX/AVX2) this build was compiled for.")
+    sys.exit(code)
 
 
 if __name__ == "__main__":
