@@ -1,0 +1,74 @@
+{
+  "id": "maps",
+  "title": "Maps of the density and related fields",
+  "summary": "Cube files of the density, its Laplacian, ELI-D, ELF, the electrostatic potential, deformation density, RDG or single orbitals.",
+  "when": "Use this to see where the electrons are: bonds, lone pairs, charge concentrations, the electrostatic potential, or one orbital at a time. Every map you tick becomes one grid file (a cube) on a box around the molecule, shown as a surface in the 3D view.",
+  "group": "Maps and surfaces",
+  "order": 20,
+  "icon": "cube",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],
+     "missing": "Choose a wavefunction file first.",
+     "needs": "From ORCA (.gbw), Gaussian (.fchk) or another program (.wfx, .wfn, .molden).",
+     "help": "The calculation whose density is drawn. The maps are written next to it."},
+    {"key": "cif", "label": "Crystal structure (CIF)", "flag": "-cif",
+     "ext": [".cif"],
+     "needs": "Only for maps in the crystal instead of the isolated molecule. About 30 times slower.",
+     "help": "With a CIF the maps are computed with the crystal's periodicity, as Olex2 does it. Leave it empty for the molecule on its own."}
+  ],
+  "options": [
+    {"key": "maps", "label": "Which maps", "type": "checks", "default": ["rho"],
+     "help": "Tick every map you want: they share one grid, so several cost little more than one.",
+     "items": [
+       {"value": "rho", "label": "Electron density", "flags": {"-rho": ""}, "help": "Where the electrons are; the basic picture of the molecule."},
+       {"value": "lap", "label": "Laplacian of the density", "flags": {"-lap": ""}, "help": "Negative where charge is concentrated: bonds and lone pairs show up as lobes."},
+       {"value": "eli", "label": "ELI-D (electron localizability)", "flags": {"-eli": ""}, "help": "Maxima mark cores, bonds and lone pairs; the basis of the ELI-D basins."},
+       {"value": "elf", "label": "ELF (electron localization function)", "flags": {"-elf": ""}, "help": "Between 0 and 1; high where electron pairs are localised."},
+       {"value": "esp", "label": "Electrostatic potential", "flags": {"-esp": ""}, "help": "Where a positive charge would be attracted (negative) or repelled (positive). Slower than the others."},
+       {"value": "def", "label": "Deformation density", "flags": {"-def": ""}, "help": "Molecule minus spherical free atoms: what bonding moved."},
+       {"value": "rdg", "label": "Reduced density gradient (NCI)", "flags": {"-rdg": ""}, "help": "Shows weak interactions such as hydrogen bonds; comes with a signed density to colour it."}
+     ]},
+    {"key": "mo", "label": "Molecular orbitals", "type": "repeat", "flag": "-MO", "match": "\\d+|all",
+     "placeholder": "e.g. 11 12, or all",
+     "help": "Orbital numbers, counted from 0 in energy order. For a closed shell with N electrons the HOMO is N/2 - 1 and the LUMO N/2. 'all' writes every orbital, which can be many files."},
+    {"key": "res", "label": "Grid spacing", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.01, "max": 1.0, "step": 0.05, "unit": "Å",
+     "help": "Distance between grid points. 0.1 Å gives smooth pictures; 0.2-0.5 Å is quick for a first look. Halving it makes the files 8 times larger."},
+    {"key": "radius", "label": "Margin around the molecule", "type": "float", "flag": "-radius", "default": 2.0, "min": 0.5, "max": 30.0, "step": 0.5, "unit": "Å",
+     "help": "How far the box reaches beyond the outermost atoms. Points further than this from every atom are set to zero, so raise it for diffuse densities (anions, heavy atoms)."},
+    {"key": "format", "label": "File format", "type": "choice", "default": "cube", "advanced": true,
+     "help": "Text cubes can be read by every program; binary cubes are about a third smaller and faster to load here.",
+     "choices": [
+       {"value": "cube", "label": "Text (.cube)"},
+       {"value": "cubeb", "label": "Binary (.cubeb)", "flags": {"-cubeb": ""}}
+     ]},
+    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+     "min_text": "All",
+     "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
+  ],
+  "requires": [
+    {"any": ["maps", "mo"], "message": "Tick at least one map, or give an orbital number."}
+  ],
+  "outputs": [
+    {"pattern": "{wfn.stem}_rho.{format}", "kind": "cube", "label": "Electron density", "show_if": {"maps": "rho"}},
+    {"pattern": "{wfn.stem}_lap.{format}", "kind": "cube", "label": "Laplacian", "show_if": {"maps": "lap"}},
+    {"pattern": "{wfn.stem}_eli.{format}", "kind": "cube", "label": "ELI-D", "show_if": {"maps": "eli"}},
+    {"pattern": "{wfn.stem}_elf.{format}", "kind": "cube", "label": "ELF", "show_if": {"maps": "elf"}},
+    {"pattern": "{wfn.stem}_esp.{format}", "kind": "cube", "label": "Electrostatic potential", "show_if": {"maps": "esp"}},
+    {"pattern": "{wfn.stem}_def.{format}", "kind": "cube", "label": "Deformation density", "show_if": {"maps": "def"}},
+    {"pattern": "{wfn.stem}_rdg.{format}", "kind": "cube", "label": "Reduced density gradient", "show_if": {"maps": "rdg"}},
+    {"pattern": "{wfn.stem}_signed_rho.{format}", "kind": "cube", "label": "Signed density (colours the RDG)", "show_if": {"maps": "rdg"}},
+    {"pattern": "{wfn.stem}_MO_*.{format}", "kind": "cube", "label": "Orbitals", "show_if": {"mo": true}}
+  ],
+  "next": [
+    {"text": "Put numbers on the bonds: critical points and basins", "workflow": "basins", "carry": {"wfn": "wfn"}},
+    {"text": "Make form factors for a refinement from this wavefunction", "workflow": "tsc_hkl", "carry": {"wfn": "wfn", "cif": "cif"}}
+  ],
+  "example": {
+    "folder": "epoxide",
+    "inputs": {"wfn": "epoxide.gbw"},
+    "options": {"res": 0.5},
+    "test": "cube_rho",
+    "differs": {"-radius": "2.0 is NoSpherA2's default, and the panel leaves defaults out of the command"}
+  }
+}

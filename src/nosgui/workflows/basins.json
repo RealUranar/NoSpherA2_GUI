@@ -1,0 +1,62 @@
+{
+  "id": "basins",
+  "title": "Critical points and basins (QTAIM, ELI-D)",
+  "summary": "Find the bond and ring critical points of the density, or integrate atomic charges and ELI-D bond and lone-pair populations.",
+  "when": "Use this to put numbers on bonding: where the density's critical points are (one per bond, ring and cage), atomic charges and volumes from the QTAIM basins, and how many electrons sit in each bond, lone pair and core from the ELI-D basins. The tables go into the log and into text files next to the wavefunction.",
+  "group": "Analysis",
+  "order": 30,
+  "icon": "basins",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "required": true, "structure": true,
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn"],
+     "missing": "Choose a wavefunction file first.",
+     "needs": "With orbitals: .gbw, .fchk, .wfx, .wfn or .molden. A fitted density (.npy) has none.",
+     "help": "The calculation whose density is analysed."}
+  ],
+  "options": [
+    {"key": "analysis", "label": "What to compute", "type": "choice", "default": "basins", "emit_default": true,
+     "help": "Critical points take seconds and need no settings. The basin integrations take longer and give charges and populations.",
+     "choices": [
+       {"value": "basins", "label": "QTAIM and ELI-D basins", "flags": {"-eli_analysis": "{wfn} [{res} {radius}]"},
+        "help": "Atomic charges, volumes and delocalisation indices, plus the electron count of every bond, lone pair and core."},
+       {"value": "qtaim", "label": "QTAIM basins only", "flags": {"-qtaim": "{wfn} [{res} {radius}]"},
+        "help": "Atomic charges, volumes and delocalisation indices, without the ELI-D part."},
+       {"value": "topology", "label": "Critical points only", "flags": {"-topology": "{wfn}"},
+        "help": "Every nuclear, bond, ring and cage critical point with its density and Laplacian, and a check that none is missing."}
+     ]},
+    {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2", "show_if": {"analysis": ["basins", "qtaim"]},
+     "help": "How fine the integration grid is. Use Very high for numbers you publish; Normal is fine for a first look.",
+     "choices": [
+       {"value": "1", "label": "Low (quick test)", "flags": {"-acc": "1"}},
+       {"value": "2", "label": "Normal", "flags": {"-acc": "2"}},
+       {"value": "3", "label": "High", "flags": {"-acc": "3"}},
+       {"value": "4", "label": "Very high (slow)", "flags": {"-acc": "4"}}
+     ]},
+    {"key": "contributions", "label": "Split each ELI-D basin into atoms and orbitals", "type": "bool", "flag": "-eli_contributions",
+     "show_if": {"analysis": "basins"},
+     "help": "Adds a table saying which atoms and which localised orbitals fill each bond and lone-pair basin. Needs a closed-shell wavefunction for the orbital columns."},
+    {"key": "no_spin_eli", "label": "Skip the spin-resolved ELI-D basins", "type": "bool", "flag": "-no_spin_eli", "advanced": true,
+     "show_if": {"analysis": "basins"},
+     "help": "For an open-shell wavefunction the analysis adds alpha-alpha, beta-beta and triplet ELI-D basins. Tick this to leave them out and save time."},
+    {"key": "res", "label": "Grid spacing", "type": "float", "default": 0.05, "min": 0.01, "max": 0.5, "step": 0.01, "unit": "Å", "advanced": true,
+     "show_if": {"analysis": ["basins", "qtaim"]},
+     "help": "Spacing of the grid used along the way. Keep 0.05 Å: coarser grids can invent attractors in the middle of C-C bonds."},
+    {"key": "radius", "label": "Margin around the molecule", "type": "float", "default": 3.0, "min": 1.0, "max": 30.0, "step": 0.5, "unit": "Å", "advanced": true,
+     "show_if": {"analysis": ["basins", "qtaim"]},
+     "help": "How far the grid reaches beyond the atoms. Raise it for anions or heavy atoms, and check that the electron count in the log is right."}
+  ],
+  "outputs": [
+    {"pattern": "{wfn.stem}.qtaim_log", "kind": "table", "label": "QTAIM table: charges, volumes, delocalisation indices", "show_if": {"analysis": ["basins", "qtaim"]}},
+    {"pattern": "{wfn.stem}.eli_log", "kind": "table", "label": "ELI-D table: bond, lone-pair and core populations", "show_if": {"analysis": "basins"}},
+    {"pattern": "NoSpherA2.log", "kind": "log", "label": "Critical points, in the run log", "show_if": {"analysis": "topology"}}
+  ],
+  "next": [
+    {"text": "Draw the density, Laplacian or ELI-D as maps", "workflow": "maps", "carry": {"wfn": "wfn"}}
+  ],
+  "example": {
+    "folder": "epoxide",
+    "inputs": {"wfn": "epoxide.gbw"},
+    "options": {"contributions": true, "no_spin_eli": true},
+    "test": "ELI_contributions_epoxide"
+  }
+}

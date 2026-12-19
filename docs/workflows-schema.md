@@ -1,0 +1,233 @@
+# Workflow definitions
+
+A workflow is one task in plain words ("Maps of the density and related fields"). The panel leads the user
+through **1 Inputs → 2 Settings → 3 Run → 4 Results** and builds the NoSpherA2 command from the definition;
+the user never sees a flag unless they open "Show command".
+
+One JSON file per workflow in `src/nosgui/workflows/<id>.json`. `workflow.load_workflows()` validates every
+file (unknown fields are refused, so a typo is an error, not a silently ignored setting) and sorts them by
+`order`. Run `uv run pytest -q -p no:cacheprovider tests/test_workflow.py` after adding one: it checks the
+schema, that the example reproduces its `tests.toml` case, and runs the example through the library.
+
+## Writing a new workflow
+
+1. Find the working command lines in `.nosphera2/tests/tests.toml` and `.nosphera2/docs/wiki/Use-Cases.md`;
+   check each flag, its arguments and its default in `.nosphera2/Src/core/options_parse.cpp`
+   (the wiki's Command-Reference.md has the defaults).
+2. Copy the closest existing definition (`maps.json` for "flags that switch outputs on",
+   `basins.json` for positional commands such as `-topology <wfn>`, `tsc_hkl.json` for many settings).
+3. Write the texts for a new PhD student: what it is for, when to change a setting and why. No flags in texts.
+4. Pick a small `tests.toml` case for `example`; copy its input files into `src/nosgui/examples/<folder>/`
+   (keep them small; prefer `tests/epoxide_gbw`).
+5. Run the tests; then look at the panel (see `tests/test_workflow.py` for how it is built offscreen).
+
+## Fields
+
+### Workflow (top level)
+
+| Field | Req. | Meaning |
+| --- | --- | --- |
+| `id` | yes | Lower-case name, the same as the file name. |
+| `title` | yes | Plain words, shown as the panel heading and on the start card. |
+| `summary` | yes | One sentence for the start card. |
+| `when` | yes | 2-3 sentences: when to use this and what you get. |
+| `group` | yes | `"Refinement"`, `"Maps and surfaces"`, `"Analysis"` or `"Tools"`. |
+| `order` | yes | Number; cards and lists sort by it. |
+| `icon` | no | Generic icon name for the start card. |
+| `inputs` | yes | List of file slots (below). |
+| `options` | no | List of settings (below). |
+| `fixed` | no | Flag dict always emitted, e.g. `{"-all_charges": ""}`. |
+| `requires` | no | `[{"any": [keys], "message": "..."}]`: at least one of these inputs/options must be non-empty. |
+| `outputs` | yes | What the run will produce, shown before it runs (below). |
+| `next` | no | "What next?" buttons after a successful run (below). |
+| `example` | no | Bundled example; gives the "Try with example data" button (below). |
+
+### Input slot (`inputs[]`)
+
+| Field | Req. | Meaning |
+| --- | --- | --- |
+| `key` | yes | Lower-case name; unique among inputs and options; used in templates as `{key}`. |
+| `label` | yes | Plain words ("Wavefunction"). |
+| `ext` | yes | Accepted extensions with the dot, e.g. `[".gbw", ".fchk"]`. Dropped files go to the first empty slot that takes them. |
+| `flag` | no | Emitted as `flag path`. Without a flag the file is only used where a template names it. |
+| `required` | no | Run is disabled until it is given. |
+| `missing` | no | The sentence shown when it is missing ("Choose a wavefunction file first."). |
+| `needs` | no | Plain-language requirement, always shown under the slot ("needs a contracted basis: .gbw, .fchk or .molden"). |
+| `help` | no | Tooltip: what the file is for. |
+| `structure` | no | `true`: the 3D view shows this file when it is set (main window listens to `inputChanged`). |
+
+Paths are written relative to the working folder when they are inside it, else absolute; a path with a space is quoted.
+
+### Option (`options[]`)
+
+Common fields: `key`, `label`, `type` (required); `help` (plain language: why and when you would change it),
+`default`, `advanced` (`true`: in the collapsed "Advanced settings"), `show_if`, `required`, `placeholder`.
+
+| `type` | Value | Turns into |
+| --- | --- | --- |
+| `bool` | true/false | `flag` (or the `flags` dict) when ticked. |
+| `int`, `float` | number; `min`, `max`, `step`, `unit`, `decimals`, `min_text` (shown instead of the minimum, e.g. "All") | `flag value` when it differs from `default`. |
+| `text` | string; optional `match` (regex) | `flag text` when not empty and not `default`. |
+| `choice` | one of `choices[].value` (`default`: the first) | the chosen entry's `flags` dict, when it differs from `default`. |
+| `checks` | list of `items[].value` | each ticked item's `flags` dict. |
+| `file` | path; `ext` | `flag path`, or `{key}` in a template. |
+| `atoms` | list of 0-based indices; `base` (0 or 1 on the command line), `sep` (default `,`) | `flag 1,5`. A "Pick in 3D" button emits `pickRequested(key)`; `add_picked_atom(i)` appends. |
+| `repeat` | list of strings; `match` validates each | the flag once per value: `-MO 3 -MO 5`. |
+| `rows` | list of `{column key: text}`; `columns: [{key, label, type?: "file", flag?, ext?}]` | columns without `flag` go, row after row, after the option's `flag` (`-mtc a.gbw 0.1 b.gbw 0.2`); a column with its own `flag` collects its cells there (`-mtc_mult 1 1`). |
+
+`choices[]` and `items[]` entries: `value`, `label`, optional `flags`, optional `help` (listed under the option's "?").
+
+**Defaults and `emit_default`.** For `int`, `float`, `text` and `choice`, `default` should be NoSpherA2's own
+default; the value is then left out of the command while it equals it, which keeps the command short. Set
+`"emit_default": true` when the default has to be written anyway, e.g. a choice between commands where the
+default choice *is* the command (`basins.json`: "QTAIM and ELI-D basins" → `-eli_analysis`). The other types
+emit only when ticked / non-empty.
+
+**`show_if`** `{"other_key": wanted}`: the option is shown, and emitted, only while every condition holds.
+`wanted` is a value, a list of values (any of them), or `true` (any non-empty value). For a `checks` option
+it means "this item is ticked". It may name inputs too (`{"cif": true}`). Hidden options emit nothing.
+
+### Flag dicts and templates
+
+`fixed`, `flags` of bool/choice/check entries are `{"-flag": "value template"}`; `""` means a flag with no value.
+In a template `{key}` is an input's path or an option's value (`{key.stem}`, `{key.name}` for files), and a
+`[...]` group is left out when every option in it is at its default (and every input in it empty) — for trailing
+optional positionals:
+
+```
+"-eli_analysis": "{wfn} [{res} {radius}]"   ->  -eli_analysis e.gbw         (res, radius at defaults)
+                                            ->  -eli_analysis e.gbw 0.05 4  (radius changed)
+"-topology": "{wfn}"                        ->  -topology e.gbw
+"-hirshfeld_surface": "{asu} {pack}"        ->  -hirshfeld_surface asu.xyz pack.xyz
+"-density_difference": "{wfn2}"             ->  with a "file" option or an input called wfn2
+```
+
+The panel gives the result to `forms.build_argv`, which orders the arguments (one-shot flags last, `-mtc_*`
+after `-mtc`, NBO sub-options after their parent) — a definition never has to care about order. A flag that is
+missing from `flags.json` is dropped by `build_argv`; `workflow.workflow_flags(defn)` lists every flag a
+definition can emit so a test can check them.
+
+### Outputs (`outputs[]`)
+
+`{"pattern", "kind", "label", "show_if"?}`. `pattern` is a file name relative to the working folder with
+`{key}`/`{key.stem}` placeholders and `*` for "a number" (`{wfn.stem}_MO_*.{format}`); an option's value can
+choose the extension (`format` is `"cube"` or `"cubeb"`). `kind` is one of `results.classify_outputs`' kinds:
+cube, surface, tsc, nbo, fingerprint, table, wavefunction, log, other. Step 3 shows
+"This will produce: • label (file name)" for every output whose `show_if` holds; the end-to-end test checks
+that the example run makes each of them. The runner's log is `NoSpherA2.log`.
+
+### What next (`next[]`)
+
+`{"text": "Draw the density as maps", "workflow": "maps", "carry": {"wfn": "wfn", "tsc": "output:tsc"}}`.
+`carry` maps an input key **of the target** to an input key of this workflow, or to `output:<kind>` (the first
+produced output of that kind). The button emits `nextRequested(workflow, {target_key: path})`.
+
+### Example (`example`)
+
+`{"folder", "inputs": {key: file name}, "options"?: {key: value}, "test": "<tests.toml case>", "differs"?: {flag: why}}`.
+Files live in `src/nosgui/examples/<folder>/`. "Try with example data" copies that folder to a new temporary
+folder and fills the panel. The test compares the panel's command with the case's `args` as flag → value
+mappings (numbers compared as numbers, `[defaults]` not included); every deliberate difference is listed in
+`differs` with the reason, and each listed flag must really differ.
+
+## A complete example, commented
+
+`basins.json`, shortened to one option of each kind it uses. JSON has no comments; strip the `//` lines.
+
+```jsonc
+{
+  "id": "basins",                                   // = file name
+  "title": "Critical points and basins (QTAIM, ELI-D)",
+  "summary": "Find the bond and ring critical points of the density, or integrate atomic charges and ELI-D bond and lone-pair populations.",
+  "when": "Use this to put numbers on bonding: ... The tables go into the log and into text files next to the wavefunction.",
+  "group": "Analysis",
+  "order": 30,
+  "icon": "basins",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "required": true, "structure": true,   // shown in the 3D view
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn"],
+     "missing": "Choose a wavefunction file first.",                               // Run's first problem
+     "needs": "With orbitals: .gbw, .fchk, .wfx, .wfn or .molden. A fitted density (.npy) has none.",
+     "help": "The calculation whose density is analysed."}                         // no "flag": positional
+  ],
+  "options": [
+    {"key": "analysis", "label": "What to compute", "type": "choice", "default": "basins",
+     "emit_default": true,                         // the default choice is itself a command: always write it
+     "help": "Critical points take seconds and need no settings. The basin integrations take longer ...",
+     "choices": [
+       {"value": "basins", "label": "QTAIM and ELI-D basins",
+        "flags": {"-eli_analysis": "{wfn} [{res} {radius}]"},   // trailing pair only when changed
+        "help": "Atomic charges, volumes and delocalisation indices, plus ..."},
+       {"value": "topology", "label": "Critical points only", "flags": {"-topology": "{wfn}"}}
+     ]},
+    {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2",        // NoSpherA2's -acc default
+     "show_if": {"analysis": ["basins", "qtaim"]},                              // not for critical points
+     "help": "How fine the integration grid is. Use Very high for numbers you publish ...",
+     "choices": [
+       {"value": "1", "label": "Low (quick test)", "flags": {"-acc": "1"}},
+       {"value": "2", "label": "Normal", "flags": {"-acc": "2"}},              // at default: not written
+       {"value": "4", "label": "Very high (slow)", "flags": {"-acc": "4"}}
+     ]},
+    {"key": "contributions", "label": "Split each ELI-D basin into atoms and orbitals",
+     "type": "bool", "flag": "-eli_contributions", "show_if": {"analysis": "basins"},
+     "help": "Adds a table saying which atoms and which localised orbitals fill each basin ..."},
+    {"key": "res", "label": "Grid spacing", "type": "float", "default": 0.05,   // no flag: used in the template
+     "min": 0.01, "max": 0.5, "step": 0.01, "unit": "Å", "advanced": true,
+     "show_if": {"analysis": ["basins", "qtaim"]},
+     "help": "Keep 0.05 Å: coarser grids can invent attractors in the middle of C-C bonds."},
+    {"key": "radius", "label": "Margin around the molecule", "type": "float", "default": 3.0,
+     "min": 1.0, "max": 30.0, "step": 0.5, "unit": "Å", "advanced": true,
+     "show_if": {"analysis": ["basins", "qtaim"]}, "help": "..."}
+  ],
+  "outputs": [
+    {"pattern": "{wfn.stem}.qtaim_log", "kind": "table",
+     "label": "QTAIM table: charges, volumes, delocalisation indices", "show_if": {"analysis": ["basins", "qtaim"]}},
+    {"pattern": "{wfn.stem}.eli_log", "kind": "table",
+     "label": "ELI-D table: bond, lone-pair and core populations", "show_if": {"analysis": "basins"}},
+    {"pattern": "NoSpherA2.log", "kind": "log", "label": "Critical points, in the run log",
+     "show_if": {"analysis": "topology"}}
+  ],
+  "next": [
+    {"text": "Draw the density, Laplacian or ELI-D as maps", "workflow": "maps", "carry": {"wfn": "wfn"}}
+  ],
+  "example": {
+    "folder": "epoxide",                                   // src/nosgui/examples/epoxide/epoxide.gbw
+    "inputs": {"wfn": "epoxide.gbw"},
+    "options": {"contributions": true, "no_spin_eli": true},
+    "test": "ELI_contributions_epoxide"     // -no_spin_eli -eli_contributions -eli_analysis epoxide.gbw
+  }
+}
+```
+
+## The panel (`workflow.WorkflowPanel`)
+
+Signals: `runRequested(dict)` (`{"workflow", "argv", "cwd", "title"}`), `inputChanged(key, path)`,
+`pickRequested(option key)`, `nextRequested(workflow id, carry dict)`, `backRequested()`, `showRequested(output dict)`.
+Methods: `set_input`, `set_option`, `add_picked_atom`, `chosen`, `argv`, `problems`, `load_example(root)`,
+`show_results(outputs, ok, message)`, `drop_files(paths)`, `cwd()`. Pure helpers for tests and other modules:
+`validate`, `chosen_for(defn, state, cwd)`, `problems_for`, `expected_outputs`, `output_name`, `workflow_flags`.
+
+The working folder is the folder of the first input that is set; "Working folder" under Advanced overrides it.
+
+## Styling hooks
+
+Object names (all plain Qt widgets; colours come from the palette, so light and dark both work).
+Dynamic property `state` is `"done" | "current" | "todo"` on `stepHeader`, `"ok" | "problem" | "empty"` on
+`inputSlot`, `"ok" | "problem"` on `problemLabel` and `resultStatus`.
+
+| objectName | Widget |
+| --- | --- |
+| `workflowPanel` | the scrolled body |
+| `backButton` | "‹ All tasks" |
+| `workflowTitle`, `workflowWhen` | heading and the "when" text |
+| `exampleButton` | "Try with example data" |
+| `stepHeader`, `stepBadge`, `stepTitle`, `stepStatus`, `stepBody` | one per step; the badge shows the number or ✓ (it sets its own small stylesheet per state — override with `#stepBadge` and the header's `state`) |
+| `inputSlot`, `slotTitle`, `slotFile`, `slotIcon`, `slotState`, `slotNeeds`, `browseButton` | an input slot |
+| `dropNote` | "Not used: …" after a drop |
+| `optionLabel`, `optionField`, `optionError`, `helpButton`, `option_<key>` | a settings row; the control is `option_<key>` |
+| `pickButton`, `addRowButton`, `removeRowButton` | atoms and rows controls |
+| `advancedToggle`, `advancedBox`, `folderEdit` | Advanced settings |
+| `produceLabel` | "This will produce: …" |
+| `runButton`, `problemLabel` | Run and the first problem / "Ready to run." |
+| `commandToggle`, `commandBox`, `commandText`, `copyButton` | Show command |
+| `resultsPlaceholder`, `resultBox`, `resultStatus`, `outputLabel`, `showButton`, `nextTitle`, `nextButton` | Results |

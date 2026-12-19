@@ -1,0 +1,86 @@
+{
+  "id": "tsc_hkl",
+  "title": "Form factors for a refinement",
+  "summary": "Turn a wavefunction and your structure into the aspherical form-factor table that Olex2 refines against.",
+  "when": "Use this for a Hirshfeld atom refinement (HAR) or any refinement with non-spherical atoms. You give the wavefunction of your molecule, the CIF of the current model and the reflection file; you get a table with the form factor of every atom for every reflection. Load that table in Olex2's NoSpherA2 tab or in olex2.refine.",
+  "group": "Refinement",
+  "order": 10,
+  "icon": "table",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
+     "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],
+     "missing": "Choose a wavefunction file first.",
+     "needs": "From ORCA (.gbw), Gaussian (.fchk) or another program (.wfx, .wfn, .molden), computed at the geometry of the CIF.",
+     "help": "The quantum-chemical calculation of your molecule. Its electron density is cut into atoms, and each atom's piece gives that atom's form factor."},
+    {"key": "cif", "label": "Structure (CIF)", "flag": "-cif", "required": true,
+     "ext": [".cif"],
+     "missing": "Choose the CIF of your structure.",
+     "needs": "The CIF of the current model: cell, symmetry and atom positions.",
+     "help": "Tells NoSpherA2 which atoms are in the asymmetric unit and how the crystal symmetry maps them, so the table matches your model atom for atom."},
+    {"key": "hkl", "label": "Reflections", "flag": "-hkl", "required": true,
+     "ext": [".hkl"],
+     "missing": "Choose the reflection file (.hkl).",
+     "needs": "The .hkl file your refinement uses.",
+     "help": "Form factors are computed exactly for these reflections (and their symmetry equivalents)."}
+  ],
+  "options": [
+    {"key": "partition", "label": "Partitioning", "type": "choice", "default": "hirshfeld",
+     "help": "How the molecule's density is shared out among the atoms. Hirshfeld is what HAR means and what most papers use; change it only to compare schemes.",
+     "choices": [
+       {"value": "hirshfeld", "label": "Hirshfeld (standard)", "help": "Each atom gets the share its free, spherical atom would have at that point."},
+       {"value": "becke", "label": "Becke", "flags": {"-becke": ""}, "help": "Smooth cell-like division; fast, less physical."},
+       {"value": "tfvc", "label": "TFVC", "flags": {"-tfvc": ""}, "help": "Topological fuzzy Voronoi cells: close to the QTAIM atoms, but smooth."},
+       {"value": "mbis", "label": "MBIS", "flags": {"-mbis": ""}, "help": "Minimal basis iterative stockholder: the atoms adapt to the molecule."},
+       {"value": "embis", "label": "EMBIS", "flags": {"-embis": ""}, "help": "Extended MBIS with more flexible atomic shells."}
+     ]},
+    {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2",
+     "help": "How fine the integration grid is. Normal is right for refinements; Low is for a quick test that everything runs.",
+     "choices": [
+       {"value": "0", "label": "Rough (only to see that it runs)", "flags": {"-acc": "0"}},
+       {"value": "1", "label": "Low (quick test)", "flags": {"-acc": "1"}},
+       {"value": "2", "label": "Normal", "flags": {"-acc": "2"}},
+       {"value": "3", "label": "High", "flags": {"-acc": "3"}},
+       {"value": "4", "label": "Very high (slow)", "flags": {"-acc": "4"}}
+     ]},
+    {"key": "charge", "label": "Charge", "type": "int", "flag": "-charge", "default": 0, "min": -20, "max": 20,
+     "help": "Total charge of the molecule in the wavefunction, e.g. -1 for an anion. It must match the calculation."},
+    {"key": "mult", "label": "Spin multiplicity", "type": "int", "flag": "-mult", "default": 0, "min": 0, "max": 20,
+     "min_text": "From the wavefunction",
+     "help": "1 for a closed shell, 2 for one unpaired electron, and so on. Leave it at 'From the wavefunction' unless the file does not say."},
+    {"key": "table", "label": "Table format", "type": "choice", "default": "tscb",
+     "help": "Binary is smaller and faster to read; text can be opened in an editor and is what older Olex2 versions expect.",
+     "choices": [
+       {"value": "tscb", "label": "Binary (.tscb)"},
+       {"value": "tsc", "label": "Text (.tsc)", "flags": {"-old_tsc": ""}}
+     ]},
+    {"key": "ecp", "label": "Core potentials (ECP)", "type": "choice", "default": "auto", "advanced": true,
+     "help": "Only for heavy atoms computed with effective core potentials. For an ORCA .gbw the ECPs are found automatically; set this when they are not, or for xTB/pTB wavefunctions.",
+     "choices": [
+       {"value": "auto", "label": "Automatic / none"},
+       {"value": "1", "label": "def2 ECPs (ORCA)", "flags": {"-ECP": "1"}},
+       {"value": "2", "label": "xTB", "flags": {"-ECP": "2"}},
+       {"value": "3", "label": "pTB", "flags": {"-ECP": "3"}},
+       {"value": "0", "label": "Gaussian core shape", "flags": {"-ECP": "0"}}
+     ]},
+    {"key": "cpus", "label": "Processor cores", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+     "min_text": "All",
+     "help": "How many cores to use. Lower it to keep the computer usable while the job runs."},
+    {"key": "mem", "label": "Memory", "type": "int", "flag": "-mem", "default": 1000, "min": 100, "max": 1000000, "step": 500, "unit": "MB", "advanced": true,
+     "help": "How much memory the table may hold at once. More only lets bigger blocks of reflections be done together; it does not make the result different."}
+  ],
+  "fixed": {"-all_charges": ""},
+  "outputs": [
+    {"pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table"}
+  ],
+  "next": [
+    {"text": "Look at the density and the deformation density as maps", "workflow": "maps", "carry": {"wfn": "wfn"}},
+    {"text": "Find bond critical points and atomic charges", "workflow": "basins", "carry": {"wfn": "wfn"}}
+  ],
+  "example": {
+    "folder": "copper_complex",
+    "inputs": {"wfn": "test.wfn", "cif": "test.cif", "hkl": "test.hkl"},
+    "options": {"acc": "1"},
+    "test": "wfn_reading",
+    "differs": {"-all_charges": "always on here so the log lists the charges of all partitionings; tests.toml adds it through [defaults]"}
+  }
+}
