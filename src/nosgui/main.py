@@ -7,11 +7,12 @@ import json, sys, time
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from nosgui import theme
+from nosgui import theme, tour
 from nosgui.app_log import LogPane
 from nosgui.app_results import VIEWABLE, ResultsHost, face_values, show_in_folder  # noqa: F401 (kept importable here)
 from nosgui.app_scene import SceneGlue
 from nosgui.forms import SCHEMA, FlagForm, build_argv
+from nosgui.help import HelpPane, context as help_context, for_error, shortcut_table
 from nosgui.project import (REPO, STRUCTURE_EXT, ProjectTree, duration, example_root, find_library, job_env,
                             settings_for)
 from nosgui.results import _classify
@@ -26,7 +27,7 @@ OCC_CARD = {"id": "occ", "title": "Run a quantum-chemical calculation (OCC)", "g
             "summary": "Compute a wavefunction for a molecule with the bundled OCC program; the other tasks take it from there."}
 SHORTCUTS = [("Ctrl+O", "Open a file"), ("Alt+Home", "Back to all tasks"), ("Ctrl+E", "All options (expert page)"),
              ("Alt+R", "Run the task (in the panel)"), ("Esc", "Stop picking atoms"), ("Ctrl+Shift+S", "Save an image of the 3D view"),
-             ("Ctrl+L", "Show the log"), ("F1", "Getting started")]
+             ("Ctrl+L", "Show the log"), ("F1", "Help for what you are doing")]
 
 
 def _optional(name, attr):
@@ -113,6 +114,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self._task_dock()
         self._project_dock()
         self._bottom_dock()
+        self._help_dock()
         self._actions()
         self._wire()
         self._init_glue()
@@ -125,6 +127,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self.project_dock.hide()  # first start: only what a new user needs; both appear once there is something in them
             self.bottom_dock.hide()
         self.set_library(self.dll)
+        tour.install(self, self.help_menu)
         self._session_start()
 
     # ---- layout ------------------------------------------------------------------------------------------
@@ -278,7 +281,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.a_bg = A("Dark 3D background", lambda on: self.scene.set_background("dark" if on else "light"), checkable=True)
         self.a_dark = A("Dark mode", self._set_dark, "background", tip="Dark mode for the whole window", checkable=True)
         self.a_dark.setChecked(theme.tokens()["bg"] == theme.TOKENS["dark"]["bg"])
-        self.a_help = A("Getting started", self.getting_started, "help", "F1")
+        self.a_help = A("Help", self.context_help, "help", "F1", "Help for what you are doing (F1)")
+        self.a_guide = A("User guide", lambda: self.show_help("user-guide"))
         self.a_keys = A("Keyboard shortcuts", self.show_shortcuts)
         self.a_about = A("About", self.about)
         self.a_reset = A("Reset layout", self.reset_layout)
@@ -385,8 +389,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             for k in ("save_image", "copy_image", "export_scene"):
                 if k in sa:
                     m.addAction(sa[k])
-        m = self.menuBar().addMenu("&Help")
-        for a in (self.a_help, self.a_keys, self.a_about):
+        m = self.help_menu = self.menuBar().addMenu("&Help")
+        for a in (self.a_help, self.a_guide, self.a_keys, self.a_about):
             m.addAction(a)
         self._fill_recent_menu()
 
@@ -399,6 +403,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         s.expertRequested.connect(self.show_expert)
         s.guideRequested.connect(self.getting_started)
         self.home_link.clicked.connect(self.go_home)
+        self.help.taskRequested.connect(lambda wid, ex: self.show_workflow(wid, example=ex))
+        self.pages.currentChanged.connect(self._help_follow)
         self.empty_open.clicked.connect(self.open_dialog)
         self.form.changed.connect(self._update_expert)
         self.extra.textChanged.connect(self._update_expert)
@@ -777,7 +783,9 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         else:
             msg = j.get("error") or f"NoSpherA2 stopped with code {j['code']}; the last lines of the log may say why."
             self.step.setText(f"Failed: {j['title']}")
-            self.banner.say(f"<b>{j['title']} failed.</b> {_html(msg)}", "error", "Show details", lambda: self.show_bottom(0, True), "job")
+            page = for_error(msg)
+            self.banner.say(f"<b>{j['title']} failed.</b> {_html(msg)}", "error", "Show details", lambda: self.show_bottom(0, True), "job",
+                            page and ("What does this mean?", lambda: self.show_help(*page.split("#"))))
         if p := meta.get("panel"):
             p.show_results(outs, ok, msg)
             scroll = p.findChild(QtWidgets.QScrollArea)
@@ -841,17 +849,38 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         e.acceptProposedAction()
 
     # ---- help --------------------------------------------------------------------------------------------
+    def _help_dock(self):
+        self.help = HelpPane(list(self.workflows.values()))
+        if hasattr(self.scene, "shortcuts"):
+            self.help.add_text("viewer", shortcut_table(self.scene.shortcuts()))
+        self.help_dock = self._dock("Help", "helpDock", self.help, QtCore.Qt.RightDockWidgetArea)
+        self.splitDockWidget(self.task_dock, self.help_dock, QtCore.Qt.Horizontal)
+        self.help_dock.hide()
+
+    def show_help(self, page, anchor=None):
+        self.help_dock.show()
+        self.help_dock.raise_()
+        if self.help.width() < 300:
+            self.resizeDocks([self.help_dock], [380], QtCore.Qt.Horizontal)
+        return self.help.show_page(page, anchor)
+
+    def context_help(self):
+        """F1: help for the focused control's task and setting, the 3D view, the results; else for the page shown."""
+        w = QtWidgets.QApplication.focusWidget()
+        if w is None or w is self or self.help.isAncestorOf(w):
+            w = self.pages.currentWidget()
+        self.show_help(*help_context(w))
+
+    def _help_follow(self):
+        w = self.pages.currentWidget()
+        self.help.show_page(*help_context(w))
+
+    def tour_anchor(self, name):
+        """The widget or rectangle (window coordinates) a tour step points at; see tour.anchor."""
+        return tour.anchor(self, name)
+
     def getting_started(self):
-        QtWidgets.QMessageBox.information(self, "Getting started", (
-            "<h3>Four steps</h3><ol>"
-            "<li><b>Pick a task</b> on the right, e.g. <i>Maps of the density</i>. Not sure? "
-            "<b>Try with example data</b> fills everything in.</li>"
-            "<li><b>Give the files</b> the task asks for: Browse, or drop them on the panel.</li>"
-            "<li><b>Check the settings</b>: the defaults are sensible; every setting has a <b>?</b> that says when to change it.</li>"
-            "<li><b>Run.</b> The log at the bottom shows progress. Results appear in the <b>Project</b> tree on the left: "
-            "tick one to draw it in 3D, click it to adjust its look under <b>Display</b>, double-click a table to open it.</li></ol>"
-            "<p>Any structure, cube or result file can also be opened directly (File &gt; Open, or drop it on the window). "
-            "Every NoSpherA2 option is under View &gt; All options.</p>"))
+        self.show_help("user-guide")
 
     def show_shortcuts(self):
         view = self.scene.shortcuts() if hasattr(self.scene, "shortcuts") else []
