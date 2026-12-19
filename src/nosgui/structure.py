@@ -1,18 +1,29 @@
-"""Molecular geometry for the 3D view. Contract in docs/design.md; readers are added below."""
+"""Molecular geometry for the 3D view. Contract in docs/design.md."""
+import json, re, subprocess, sys, tempfile
 from dataclasses import dataclass
 from pathlib import Path
 import numpy as np
 
-from nosgui.cube import ANGSTROM
+from nosgui.cube import ANGSTROM, read_cube
 
+# Jmol colours, Cordero 2008 covalent radii (sp3 C, low-spin Mn/Fe/Co); Cordero ends at Cm, Bk-Lr reuse 1.69
+_TABLE = """
+H FFFFFF .31 He D9FFFF .28 Li CC80FF 1.28 Be C2FF00 .96 B FFB5B5 .84 C 909090 .76 N 3050F8 .71 O FF0D0D .66
+F 90E050 .57 Ne B3E3F5 .58 Na AB5CF2 1.66 Mg 8AFF00 1.41 Al BFA6A6 1.21 Si F0C8A0 1.11 P FF8000 1.07 S FFFF30 1.05
+Cl 1FF01F 1.02 Ar 80D1E3 1.06 K 8F40D4 2.03 Ca 3DFF00 1.76 Sc E6E6E6 1.70 Ti BFC2C7 1.60 V A6A6AB 1.53 Cr 8A99C7 1.39
+Mn 9C7AC7 1.39 Fe E06633 1.32 Co F090A0 1.26 Ni 50D050 1.24 Cu C88033 1.32 Zn 7D80B0 1.22 Ga C28F8F 1.22 Ge 668F8F 1.20
+As BD80E3 1.19 Se FFA100 1.20 Br A62929 1.20 Kr 5CB8D1 1.16 Rb 702EB0 2.20 Sr 00FF00 1.95 Y 94FFFF 1.90 Zr 94E0E0 1.75
+Nb 73C2C9 1.64 Mo 54B5B5 1.54 Tc 3B9E9E 1.47 Ru 248F8F 1.46 Rh 0A7D8C 1.42 Pd 006985 1.39 Ag C0C0C0 1.45 Cd FFD98F 1.44
+In A67573 1.42 Sn 668080 1.39 Sb 9E63B5 1.39 Te D47A00 1.38 I 940094 1.39 Xe 429EB0 1.40 Cs 57178F 2.44 Ba 00C900 2.15
+La 70D4FF 2.07 Ce FFFFC7 2.04 Pr D9FFC7 2.03 Nd C7FFC7 2.01 Pm A3FFC7 1.99 Sm 8FFFC7 1.98 Eu 61FFC7 1.98 Gd 45FFC7 1.96
+Tb 30FFC7 1.94 Dy 1FFFC7 1.92 Ho 00FF9C 1.92 Er 00E675 1.89 Tm 00D452 1.90 Yb 00BF38 1.87 Lu 00AB24 1.87 Hf 4DC2FF 1.75
+Ta 4DA6FF 1.70 W 2194D6 1.62 Re 267DAB 1.51 Os 266696 1.44 Ir 175487 1.41 Pt D0D0E0 1.36 Au FFD123 1.36 Hg B8B8D0 1.32
+Tl A6544D 1.45 Pb 575961 1.46 Bi 9E4FB5 1.48 Po AB5C00 1.40 At 754F45 1.50 Rn 428296 1.50 Fr 420066 2.60 Ra 007D00 2.21
+Ac 70ABFA 2.15 Th 00BAFF 2.06 Pa 00A1FF 2.00 U 008FFF 1.96 Np 0080FF 1.90 Pu 006BFF 1.87 Am 545CF2 1.80 Cm 785CE3 1.69
+Bk 8A4FE3 1.69 Cf A136D4 1.69 Es B31FD4 1.69 Fm B31FBA 1.69 Md B30DA6 1.69 No BD0D87 1.69 Lr C70066 1.69
+""".split()
 # symbol: (Z, colour, covalent radius in Angstrom)
-ELEMENTS = {
-    "H": (1, "white", 0.31), "Li": (3, "violet", 1.28), "B": (5, "salmon", 0.84), "C": (6, "dimgray", 0.76),
-    "N": (7, "royalblue", 0.71), "O": (8, "red", 0.66), "F": (9, "limegreen", 0.57), "Na": (11, "blue", 1.66),
-    "Si": (14, "goldenrod", 1.11), "P": (15, "orange", 1.07), "S": (16, "yellow", 1.05), "Cl": (17, "green", 1.02),
-    "Fe": (26, "darkorange", 1.32), "Cu": (29, "peru", 1.32), "Zn": (30, "slategray", 1.22),
-    "Br": (35, "brown", 1.20), "I": (53, "purple", 1.39),
-}
+ELEMENTS = {s: (i + 1, "#" + c, float(r)) for i, (s, c, r) in enumerate(zip(_TABLE[::3], _TABLE[1::3], _TABLE[2::3]))}
 BY_Z = {z: (sym, col, r) for sym, (z, col, r) in ELEMENTS.items()}
 UNKNOWN = ("X", "gray", 1.5)
 
@@ -33,7 +44,190 @@ class Structure:
         return [f"{s}{i + 1}" for i, s in enumerate(self.symbols)]
 
 
+_DENSE = 2000  # above this many atoms bonds() bins atoms into cells instead of an n x n matrix
+
+
 def bonds(s):
-    r = np.array([BY_Z.get(int(z), UNKNOWN)[2] for z in s.z]) * ANGSTROM
-    d = np.linalg.norm(s.xyz[:, None] - s.xyz[None], axis=-1)
-    return np.argwhere(np.triu(d < 1.2 * (r[:, None] + r[None]), 1))
+    r = np.array([BY_Z.get(int(z), UNKNOWN)[2] for z in s.z]) * ANGSTROM * 1.2
+    if len(r) <= _DENSE:
+        d = np.linalg.norm(s.xyz[:, None] - s.xyz[None], axis=-1)
+        return np.argwhere(np.triu(d < r[:, None] + r[None], 1))
+    key = np.floor((s.xyz - s.xyz.min(0)) / (2 * r.max())).astype(int)
+    cells = {}
+    for i, k in enumerate(map(tuple, key)):
+        cells.setdefault(k, []).append(i)
+    off = [(i, j, k) for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)]
+    out = [np.empty((0, 2), int)]
+    for (x, y, z), a in cells.items():
+        a = np.array(a)
+        b = np.array([j for o in off for j in cells.get((x + o[0], y + o[1], z + o[2]), ())])
+        d = np.linalg.norm(s.xyz[a][:, None] - s.xyz[b][None], axis=-1)
+        i, j = np.nonzero((d < r[a][:, None] + r[b][None]) & (a[:, None] < b[None]))
+        out.append(np.column_stack([a[i], b[j]]))
+    p = np.concatenate(out)
+    return p[np.lexsort((p[:, 1], p[:, 0]))]
+
+
+def _z(symbol):
+    """Element of a label or type symbol such as 'C12', 'H3a', 'Fe3+', 'CL'."""
+    m = re.match(r"([A-Za-z])([a-z]?)", symbol)
+    if m is None:
+        raise ValueError(f"'{symbol}' is not an element")
+    two, one = m[1].upper() + m[2], m[1].upper()
+    return ELEMENTS[two][0] if two in ELEMENTS else ELEMENTS[one][0] if one in ELEMENTS else 0
+
+
+def _xyz(path):
+    lines = path.read_text().splitlines()
+    rows = [l.split()[:4] for l in lines[2 : 2 + int(lines[0])]]
+    z = [int(r[0]) if r[0].isdigit() else _z(r[0]) for r in rows]
+    return z, np.array([r[1:] for r in rows], float) * ANGSTROM, None
+
+
+def _molden(path):
+    lines = path.read_text().splitlines()
+    i = next(i for i, l in enumerate(lines) if l.strip().lower().startswith("[atoms]"))
+    unit = 1.0 if "au" in lines[i].lower().split() else ANGSTROM
+    rows = []
+    for l in lines[i + 1 :]:
+        if l.strip().startswith("["):
+            break
+        if l.strip():
+            rows.append(l.split())
+    return [int(r[2]) for r in rows], np.array([r[3:6] for r in rows], float) * unit, None
+
+
+def _fchk(path):
+    lines = path.read_text().splitlines()
+
+    def block(name, dtype):
+        i = next(i for i, l in enumerate(lines) if l.startswith(name))
+        n = int(lines[i].split()[-1])
+        vals = []
+        while len(vals) < n:
+            i += 1
+            vals += lines[i].split()
+        return np.array(vals, dtype)
+
+    return block("Atomic numbers", int), block("Current cartesian coordinates", float).reshape(-1, 3), None
+
+
+def _wfn(path):
+    z, xyz = [], []
+    for l in path.read_text().splitlines():
+        if "(CENTRE" in l:
+            head, rest = l.split(")", 1)
+            xyz.append(re.findall(r"-?\d+\.\d+", rest.split("CHARGE")[0]))
+            # the label names the element; the charge is reduced by an ECP
+            z.append(_z(head.split()[0]) or round(float(rest.split("=")[1])))
+    return z, np.array(xyz, float), None
+
+
+def _wfx(path):
+    t = path.read_text()
+
+    def block(tag):
+        return re.search(rf"<{tag}>(.*?)</{tag}>", t, re.S)[1].split()
+
+    return np.array(block("Atomic Numbers"), int), np.array(block("Nuclear Cartesian Coordinates"), float).reshape(-1, 3), None
+
+
+def _cif_number(v):
+    return float(v.split("(")[0])
+
+
+def cell_matrix(a, b, c, alpha, beta, gamma):
+    """Rows a, b, c in the units of a b c; a along x, b in the xy plane."""
+    ca, cb, cg = np.cos(np.radians([alpha, beta, gamma]))
+    sg = np.sin(np.radians(gamma))
+    cy = c * (ca - cb * cg) / sg
+    return np.array([[a, 0, 0], [b * cg, b * sg, 0], [c * cb, cy, np.sqrt(c * c - (c * cb) ** 2 - cy * cy)]])
+
+
+def _cif(path):
+    tokens, text = [], False
+    for l in path.read_text().splitlines():
+        if l.startswith(";"):
+            text = not text
+            tokens += [] if text else ["?"]  # a multi-line text field is one value we never need
+            continue
+        if not text:
+            tokens += re.findall(r"'[^']*'(?=\s|$)|\"[^\"]*\"|\S+", l.split(" #")[0] if not l.startswith("#") else "")
+    items, loop = {}, None
+    i = 0
+    while i < len(tokens):
+        t = tokens[i]
+        if t.lower() == "loop_":
+            tags = []
+            i += 1
+            while i < len(tokens) and tokens[i].startswith("_"):
+                tags.append(tokens[i].lower())
+                i += 1
+            vals = []
+            while i < len(tokens) and not tokens[i].startswith("_") and tokens[i].lower() not in ("loop_",) and not tokens[i].lower().startswith("data_"):
+                vals.append(tokens[i])
+                i += 1
+            if "_atom_site_fract_x" in tags:
+                loop = {tag: vals[k :: len(tags)] for k, tag in enumerate(tags)}
+            continue
+        if t.startswith("_") and i + 1 < len(tokens):
+            items[t.lower()] = tokens[i + 1]
+            i += 2
+            continue
+        i += 1
+    if loop is None:
+        raise ValueError(f"{path.name} has no atom list with fractional coordinates.")
+    cell = cell_matrix(*(_cif_number(items[f"_cell_{k}"]) for k in
+                         ("length_a", "length_b", "length_c", "angle_alpha", "angle_beta", "angle_gamma"))) * ANGSTROM
+    frac = np.array([[_cif_number(v) for v in loop[f"_atom_site_fract_{k}"]] for k in "xyz"]).T
+    names = loop.get("_atom_site_type_symbol", loop.get("_atom_site_label"))
+    return [_z(n.strip("'\"")) for n in names], frac @ cell, cell
+
+
+def _cube(path):
+    c = read_cube(path)
+    return c.atoms_z, c.atoms_xyz, None
+
+
+_READERS = {".xyz": _xyz, ".molden": _molden, ".input": _molden, ".fchk": _fchk, ".fch": _fchk, ".wfn": _wfn,
+            ".wfx": _wfx, ".cif": _cif, ".cube": _cube, ".cubeb": _cube}
+
+
+def read_structure(path):
+    path = Path(path)
+    z, xyz, cell = _READERS[path.suffix.lower()](path)
+    return Structure(np.asarray(z, int), np.asarray(xyz, float).reshape(-1, 3), cell, path)
+
+
+_GBW = {}  # (path, mtime) -> Structure
+
+
+def gbw_structure(path, dll):
+    path = Path(path).resolve()
+    key = (path, path.stat().st_mtime)
+    if key not in _GBW:
+        exe = Path(sys.executable)
+        if exe.name.lower() == "pythonw.exe":  # as in runner.py: the worker needs a real stdout
+            exe = exe.with_name("python.exe")
+        with tempfile.TemporaryDirectory() as d:
+            job = json.dumps({"dll": str(Path(dll).resolve()), "cwd": d, "argv": ["-wfn", str(path), "-gbw2wfn"]})
+            r = subprocess.run([str(exe), "-m", "nosgui.worker"], input=job, text=True, capture_output=True,
+                               timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            out = Path(d) / "converted.wfx"
+            if r.returncode != 0 or not out.exists():
+                raise ValueError(f"NoSpherA2 could not read the geometry from {path.name} (code {r.returncode}).")
+            s = read_structure(out)
+        _GBW[key] = Structure(s.z, s.xyz, None, path)
+    return _GBW[key]
+
+
+def load_structure(path, dll=None):
+    path = Path(path)
+    ext = path.suffix.lower()
+    if ext == ".gbw":
+        if dll is None or not Path(dll).exists():
+            raise ValueError("An ORCA .gbw file can only be shown once the NoSpherA2 library is found.")
+        return gbw_structure(path, dll)
+    if ext not in _READERS or (ext == ".input" and not path.name.lower().endswith(".molden.input")):
+        raise ValueError(f"{path.name}: this kind of file has no atoms the viewer can read.")
+    return read_structure(path)
