@@ -28,8 +28,9 @@ For a refinement the molecule must sit exactly where the CIF puts it, hydrogens 
 | **Hybrid DFT** | PBE0 / def2-TZVP | Somewhat slower; often a little better for polar bonds. |
 | **Correlated** | CCSD / cc-pVTZ | Small molecules (about ten atoms); its natural orbitals are used like any wavefunction. |
 
-**Choose method and basis set yourself** offers every method and basis set DUSK can run; type to search, e.g.
-"b3lyp" or "tzvp". A functional DUSK has no name for can be given as libxc names, e.g. `gga_x_pbe,gga_c_pbe`. In plain
+**Choose method and basis set yourself** offers every method DUSK can run and the basis sets that passed a check with
+this NoSpherA2 version (Hartree-Fock on small molecules: a set that stopped with an error or gave a wrong energy is
+left out; the basis box's tooltip names them); type to search, e.g. "b3lyp" or "tzvp". A functional DUSK has no name for can be given as libxc names, e.g. `gga_x_pbe,gga_c_pbe`. In plain
 words: the method decides how electron correlation is treated (Hartree-Fock: not at all; DFT: through a functional;
 MP2, CCSD: explicitly and expensively); the [basis set](term:basis-set) decides how flexible the orbitals are (SVP
 small, TZVP the usual size, larger sets for numbers you publish).
