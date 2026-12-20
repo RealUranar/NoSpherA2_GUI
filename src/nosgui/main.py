@@ -711,6 +711,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         if wid not in self.workflows:
             return self.banner.say(f"There is no task called “{wid}”.", "error")
         p = self.panels.get(wid) or self._make_panel(self.workflows[wid])
+        if p is not self.pages.currentWidget():
+            self.xcw_room(None)  # another task: the Results dock's height from before the XCW monitor
         self.pages.setCurrentWidget(p)
         self._crumb("")
         self.task_banner.clear("rerun")

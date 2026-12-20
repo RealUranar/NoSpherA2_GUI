@@ -194,6 +194,7 @@ class XcwMonitor(QWidget):
     stepRequested = Signal(str, str)
     progress = Signal(str, float)
     stopRequested = Signal(str)
+    roomRequested = Signal(float)  # the share of the window's height the monitor's dock should get
 
     def __init__(self, folder, run_log=None, settings=None, cif=None, since=None, parent=None):
         super().__init__(parent, objectName="xcwMonitor")
@@ -294,6 +295,11 @@ class XcwMonitor(QWidget):
         top.addWidget(self.show_crit)
         top.addStretch(1)
         top.addWidget(self.stop_btn)
+        self.larger = QToolButton(text="Larger", checkable=True, toolTip="Gives the monitor nearly the whole height of the "
+                                  "window; “Smaller” gives it half again.")
+        self.larger.toggled.connect(lambda on: (self.larger.setText("Smaller" if on else "Larger"),
+                                                self.roomRequested.emit(0.85 if on else 0.5)))
+        top.addWidget(self.larger)
         v.addWidget(self.status)
         v.addLayout(top)
         self.fit = Plot("λ (lambda)", "GooF", zoomable=True)

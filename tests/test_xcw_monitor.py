@@ -302,8 +302,15 @@ def test_a_scan_stopped_at_the_target_is_finished_with_the_completed_steps(tmp_p
     s.setValue("xcw/target_goof", 4.2)  # the example's GooF: 5.60, 4.53, 4.11, 3.85, 3.66, 3.52 at λ 0 … 0.05
     s.setValue("xcw/stop_at_target", True)
     w = Main(s, tmp_path / "data", DLL)
+    w.resize(1500, 950)
+    w.show()
     try:
         p = w.show_workflow("xcw", example=True)
+        wait(lambda: False, 500)
+        w.bottom_dock.show()
+        w.resizeDocks([w.bottom_dock], [250], QtCore.Qt.Vertical)  # the short default the monitor was cut off in
+        wait(lambda: False, 300)
+        before = w.bottom_dock.height()
         p.run_btn.click()
         assert wait(lambda: w.queue.current is not None, 30000)
         live = w._xcw_live
@@ -328,5 +335,12 @@ def test_a_scan_stopped_at_the_target_is_finished_with_the_completed_steps(tmp_p
         assert mon is live and len(mon.model.rows) == 3 and mon.model.running() is None and mon.status.text() == j["stopped"]
         mon.select(2)
         assert mon.buttons["density"].isEnabled() and mon.buttons["table"].isEnabled()
+        # room: half the window for the monitor, nearly all with "Larger", the earlier height back for another task
+        assert before < 0.45 * w.height() and w.bottom_dock.height() >= 0.45 * w.height(), (before, w.bottom_dock.height())
+        mon.larger.click()
+        # (all but the 3D view's smallest height, toolbar and status bar: 687 of 950 px)
+        assert wait(lambda: w.bottom_dock.height() >= 0.65 * w.height(), 3000) and mon.larger.text() == "Smaller"
+        w.show_workflow("maps")
+        assert wait(lambda: abs(w.bottom_dock.height() - before) <= 2, 3000), (before, w.bottom_dock.height())
     finally:
         w.close()

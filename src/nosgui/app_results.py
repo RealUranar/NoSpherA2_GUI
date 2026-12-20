@@ -200,6 +200,11 @@ class ResultsHost:
         if hasattr(w, "stepRequested"):  # the XCW monitor
             w.stepRequested.connect(lambda action, path, w=w: self.xcw_step(w, action, path))
             w.use_settings(self.settings)
+            w.roomRequested.connect(self.xcw_room)
+            if not getattr(self, "_xcw_watch", False):  # the last monitor closed: the dock's height goes back
+                self._xcw_watch = True
+                self.results.closed.connect(lambda: not any(hasattr(self.results.widget(i), "stepRequested")
+                                                            for i in range(self.results.count())) and self.xcw_room(None))
         for i in range(self.results.count() - 1, -1, -1):  # the same file again (a rerun): its old view goes
             if self.results.list.item(i).toolTip() == str(o["path"]):
                 self.results.removeTab(i, delete=True)
@@ -224,6 +229,17 @@ class ResultsHost:
             w.progress.connect(lambda text, frac, id=j["id"]: self._xcw_progress(id, text, frac))
             w.stopRequested.connect(lambda reason, id=j["id"]: self.queue.stop(id, reason))
             self._xcw_live = w
+            # after open_view's own sizing (queued as well): half the window, unless the user gave it more already
+            QtCore.QTimer.singleShot(0, lambda: self.bottom_dock.height() < 0.45 * self.height() and self.xcw_room(0.5))
+
+    def xcw_room(self, frac):
+        """The Results dock at frac of the window's height for the XCW monitor; None gives back the height it had."""
+        prev = getattr(self, "_xcw_prev", None)
+        if frac is None:
+            self._xcw_prev = None
+            return prev is not None and self.resizeDocks([self.bottom_dock], [prev], QtCore.Qt.Vertical)
+        self._xcw_prev = self.bottom_dock.height() if prev is None else prev
+        self.resizeDocks([self.bottom_dock], [int(self.height() * frac)], QtCore.Qt.Vertical)
 
     def xcw_groups(self, j, outs):
         """An XCW job's files of one lambda step under one node in the Project tree, with the step's GooF."""
