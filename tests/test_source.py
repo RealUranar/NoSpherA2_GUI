@@ -86,6 +86,8 @@ def test_scf_log_is_read():
     assert d["energy"] == -323.0324752111 and d["iterations"][1] == (2, -323.0324752111, -0.03615, 0.07004)
     assert parse_scf("DUSK SCF of a.toml: hf\n   1  -1.0  -1.0  0.1\n") == \
         {"toml": "a.toml", "settings": "hf", "iterations": [(1, -1.0, -1.0, 0.1)], "converged": None, "energy": -1.0}
+    failed = parse_scf("DUSK SCF of a.toml: hf\n   1  -1.0  -1.0  0.1\nSCF NOT converged in 100 iterations, E = -1.5\n")
+    assert failed["converged"] is None and failed["energy"] == -1.5
 
 
 @pytest.mark.skipif(not DLL.exists() or not WATER.exists(), reason=f"no DLL at {DLL} or no {WATER}")
