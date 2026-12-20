@@ -337,6 +337,13 @@ def test_molecule_slot_takes_the_molecule_of_the_view(make, tmp_path):
     assert w.scene.crystal is not None and not p.problems(), p.problems()  # the view keeps the crystal
     p.set_input("xyz", xyz)
     assert p.slots["xyz"].state.text() == "Ready."
+    b.click()  # the same molecule again: the same file
+    assert Path(p.files["xyz"]) == xyz and not (tmp_path / "cif/sucrose_molecule_2.xyz").exists()
+    xyz.write_text("1\nedited by the user\nH 0 0 0\n")
+    b.click()  # never written over a file with other content
+    assert xyz.read_text() == "1\nedited by the user\nH 0 0 0\n"
+    assert Path(p.files["xyz"]) == tmp_path / "cif/sucrose_molecule_2.xyz" and \
+        Path(p.files["xyz"]).read_text().split("\n")[0] == "45"
 
 
 def test_hirshfeld_inputs_made_from_the_crystal(make, tmp_path):
