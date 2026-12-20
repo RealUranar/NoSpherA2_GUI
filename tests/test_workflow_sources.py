@@ -103,7 +103,7 @@ def test_panel_shows_the_chosen_source_in_step_1(tmp_path):
     shutil.copy(W.EXAMPLES / "alanine/alanine.xyz", tmp_path)
     p.set_input("xyz", tmp_path / "alanine.xyz")
     assert p.problems() == [] and p.cwd() == tmp_path.resolve() and p.structure() == str(tmp_path / "alanine.xyz")
-    assert p.argv()[:2] == ["-wfn", "alanine.owf.fchk"]
+    assert p.argv()[:2] == ["-wfn", "alanine.owf.fchk"] and p.steps[0][0].property("state") == "done"
     elf = p.checks["maps"]["elf"]
     assert elf.isVisible() and p.rows["mo"][1].isVisible()
     radios["salted"].click()

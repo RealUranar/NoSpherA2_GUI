@@ -1127,20 +1127,22 @@ class WorkflowPanel(QtWidgets.QWidget):
         v.addWidget(box)
 
     def _dusk_box(self, v):
-        """DUSK's method, basis set, charge and multiplicity, two to a line, under the molecule."""
+        """DUSK's method and basis set, then charge and multiplicity on one line, under the molecule."""
         box = QtWidgets.QWidget(objectName="duskBox")
         grid = QtWidgets.QGridLayout(box)
         grid.setContentsMargins(8, 0, 0, 4)
-        for n, key in enumerate(("dusk_method", "dusk_basis", "dusk_charge", "dusk_mult")):
+        at = {"dusk_method": (0, 0, 3), "dusk_basis": (1, 0, 3), "dusk_charge": (2, 0, 1), "dusk_mult": (2, 2, 1)}
+        for key, (r, c, span) in at.items():
             o, row = self.opts[key], QtWidgets.QHBoxLayout()
             self.setters[key] = self._control(o, row)
-            row.addWidget(_help_button(o["label"], o["help"]), 0, QtCore.Qt.AlignTop)
-            name = QtWidgets.QLabel(o["label"], objectName="optionLabel", buddy=row.itemAt(0).widget())
-            grid.addWidget(name, n // 2, 2 * (n % 2))
-            grid.addLayout(row, n // 2, 2 * (n % 2) + 1)
+            w = row.itemAt(0).widget()
+            w.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)  # fits the 380 px panel
+            w.setMinimumWidth(50)
+            grid.addWidget(QtWidgets.QLabel(o["label"], objectName="optionLabel", buddy=w), r, c)
+            grid.addLayout(row, r, c + 1, 1, span)
             self.rows[key] = (None, box, QtWidgets.QLabel())
-        grid.setColumnStretch(1, 3)
-        grid.setColumnStretch(3, 2)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(3, 1)
         v.addWidget(box)
 
     def _form(self):
@@ -2255,7 +2257,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         from nosgui import theme  # late: theme pulls in the icon machinery
         theme.set_prop(self.problem, "state", "problem" if (probs or self.job == "failed") and not busy else "ok")
         self.command.setPlainText(command_line(self.argv()))
-        n_in = sum(1 for i in self.wf["inputs"] for p in [self.files[i["key"]]] if visible(self.wf, i, state)
+        n_in = sum(1 for i in self.wf["inputs"] for p in [self.files[i["key"]]] if visible(self.wf, i, state) and not sourced(i, state)
                    and ((not p and required(self.wf, i, state)) or (p and input_problem(i, p))))
         done = [n_in == 0, n_in == 0 and not probs, self.job == "done", self.result_box is not None and self.job == "done"]
         current = done.index(False) if False in done else None

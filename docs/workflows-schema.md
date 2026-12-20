@@ -45,6 +45,7 @@ through the library.
 | `display` | yes in practice | What to draw and open after a run, in order (below). A test requires it in every definition. |
 | `structure_from` | no | For tasks whose inputs have no `"structure": true`: the input whose file is the task's structure (a CIF, an .xyz; a crystal `.job` stands for the CIF it names), or `"none"`. The panel emits `structureRequested(path or None)`; a test checks that every example names a structure. |
 | `example` | no | Bundled example; gives the "Try with example data" button (below). |
+| `source_examples` | no | `{"dusk": {...}, "salted": {...}}`: one example per density source, same fields as `example` (see Density sources). |
 
 ### Input slot (`inputs[]`)
 
@@ -53,7 +54,7 @@ through the library.
 | `key` | yes | Lower-case name; unique among inputs and options; used in templates as `{key}`. |
 | `label` | yes | Plain words ("Wavefunction"). |
 | `ext` | yes (files) | Accepted extensions with the dot, e.g. `[".gbw", ".fchk"]`. Dropped files go to the first empty shown slot that takes them. |
-| `kind` | no | `"file"` (default) or `"folder"`: Browse picks a directory, a dropped folder lands here, no `ext` (`tsc_salted.json`: a folder of SALTED models). |
+| `kind` | no | `"file"` (default) or `"folder"`: Browse picks a directory, a dropped folder lands here, no `ext` (`tsc_salted.json`: a folder of SALTED models). A folder slot with `ext` also takes one file of those extensions, and Browse asks which (a SALTED model: a folder or a `.salted` file). |
 | `flag` | no | Emitted as `flag path`. Without a flag the file is only used where a template names it. |
 | `show_if` | no | Condition (as for options, below): the slot is shown, emitted, checked and used for the working folder only while it holds. |
 | `required` | no | `true`: Run is disabled until it is given (only while the slot is shown). A condition such as `{"mode": "pair"}`: required only while that holds. |
@@ -62,6 +63,7 @@ through the library.
 | `needs` | no | Plain-language requirement, always shown under the slot ("needs a contracted basis: .gbw, .fchk or .molden"). |
 | `help` | no | Tooltip: what the file is for. |
 | `structure` | no | `true`: the 3D view shows this file when it is set (main window listens to `inputChanged`). |
+| `sources` | no | `["dusk", "salted"]` (either or both): the density this wavefunction slot gives can also be calculated now or predicted; see Density sources. One input per task. |
 
 Paths are written relative to the working folder when they are inside it, else absolute; a path with a space is quoted.
 
@@ -176,6 +178,44 @@ nothing to give: hirshfeld without a wavefunction offers no ESP surface). Requir
 named on the button: "… (then add: reflection file (.hkl))". The button emits `nextRequested({"target", "inputs",
 "options"})`; the host opens the target and calls its `apply_carry(carry)`, which clears the panel first.
 
+### Density sources (`"sources"`, `needs`, `source_examples`)
+
+Most tasks read a wavefunction made beforehand with another program. An input with `"sources": ["dusk", "salted"]`
+lets the user get the density in the same run instead. `load_workflows` adds (`workflow._expand`; these keys are
+reserved in such a task):
+
+| Key | What |
+| --- | --- |
+| `source` | choice "Density from": `file` (default, the slot as before), `dusk` "Calculate it now (DUSK)", `salted` "Predict it with a SALTED model" (writes `-SALTED {salted_model}`). Radio buttons at the top of step 1; it takes the slot's `show_if`. |
+| `xyz` | input "Molecule" (.xyz), shown and required for dusk and salted; the task's structure. |
+| `salted_model` | input "SALTED model", a folder or a `.salted` file (salted only). |
+| `dusk_method`, `dusk_basis`, `dusk_charge`, `dusk_mult` | DUSK's settings under the molecule (dusk only); the lists are `source.DUSK_METHODS` / `DUSK_BASES`. |
+
+and, with salted, a first "What next?" entry, after a prediction only: "Check how well the SALTED model knows this
+molecule" (`salted_check.json`, `-SALTED_distance`).
+
+The slot's path, which `{wfn}`, `{wfn.stem}`, its flag, the outputs and the carried files use, is then
+`workflow.effective(d, state, cwd)`: the file; `<working folder>/<xyz stem>.owf.fchk` for dusk; the .xyz for salted.
+The slot itself is hidden and not checked, and the working folder is the molecule's. `source` works in `show_if` like any
+option (`{"source": ["file", "dusk"]}`). For what a prediction cannot give, mark the option, choice, check item, output
+or next entry `"needs": "orbitals"` (only in a task that offers salted; `load_workflows` refuses other values): it is
+hidden while the source is salted, a chosen choice moves to the first one allowed, outputs are not expected.
+
+dusk is a stage before the task: Run writes `<xyz stem>.toml` (first line `source.MARK`; a toml of that name without it
+is the user's and blocks Run) and emits `"before": [{"argv": ["-occ", "<stem>.toml"], "title": "Calculating the
+wavefunction (DUSK)…", "makes": <the .owf.fchk>}]` in `runRequested`; the host runs it first and the task once it ended
+and wrote that file anew (one run to the user: one Cancel, a failed SCF is the task's failure). When the .owf.fchk
+is newer than the molecule and the toml, and the toml is the one Run would write, `before` is empty and step 4 says
+"Using the wavefunction calculated before". After a dusk run step 4 lists the wavefunction with the SCF's
+iterations and energy from `NoSpherA2_OCC.log`.
+
+`source_examples` holds the example per source (`{"folder", "inputs", "options"?, "verified"}`, inputs naming `xyz`
+and the task's other files, without `source`, which is the key); "Try with example data" loads the one of the chosen
+source. A folder slot taking `.salted` that an example leaves out gets the model of NoSpherA2's tests
+(`source.example_model()`: `NOS_REPO/tests/SALTED/Model`, 28 MB, not bundled); without it the button is disabled for
+that source and the tests skip. `tests/test_workflow_sources.py` runs every task's example per source through the
+library and pins what is drawn and opened (`SHOWN`).
+
 ### Example (`example`)
 
 `{"folder", "inputs": {key: file name}, "options"?: {key: value}, "test": "<tests.toml case>", "differs"?: {flag: why}}`,
@@ -262,13 +302,13 @@ to have one (a long `differs` list is the sign): say in `verified` what really w
 
 ## The panel (`workflow.WorkflowPanel`)
 
-Signals: `runRequested(dict)` (`{"workflow", "argv", "cwd", "title"}`), `cancelRequested()` (Run reads "Cancel"
+Signals: `runRequested(dict)` (`{"workflow", "argv", "cwd", "title", "before"}`; `before`: jobs to run first, see Density sources), `cancelRequested()` (Run reads "Cancel"
 while the job is queued or running), `inputChanged(key, path)`, `structureRequested(path or None)` (the task's
 structure changed: show it, or empty the view when None), `pickRequested(option key)`, `nextRequested(dict)`
 (`{"target", "inputs", "options"}`), `backRequested()`, `showRequested(output dict)`, `adjustRequested(output dict)`,
 `editRequested(input key, editor)`, `exampleRequested()` (before the example loads), `logRequested()` ("Show log"
 after a failed run).
-Methods: `WorkflowPanel(workflow, parent=None, examples_root=None)`, `set_input`, `set_option`, `add_picked_atom`,
+Methods: `WorkflowPanel(workflow, parent=None, examples_root=None)`, `set_input`, `set_option`, `source()` ("file", "dusk" or "salted"), `example()` (the one "Try with example data" loads now), `dusk_stage()`, `add_picked_atom`,
 `set_atom_labels(labels)` (the structure's `C1, O3, ...`; call it when a structure loads), `set_blocked(reason)`
 (Run refused for a reason of the host's, shown like a problem; `None` lifts it), `set_examples_root(path)`,
 `chosen`, `argv`, `problems`, `load_example(root)`, `apply_carry(carry)`, `reset()`, `structure()`,
@@ -278,7 +318,7 @@ the previous results are greyed and marked "From the previous run" while a new o
 failure), `show_results(outputs, ok, message)` (done or failed; a failure with the message "Cancelled." is a cancel;
 after success steps 1-2 fold to one line each, "Wavefunction: epoxide.gbw" and "2 settings changed: …", that open on
 a click, and the panel scrolls step 4 to the top itself), `display_plan(outputs)`, `drop_files(paths)`, `cwd()`.
-Pure helpers for tests and other modules: `validate`, `chosen_for(defn, state, cwd)`, `problems_for`,
+Pure helpers for tests and other modules: `validate`, `effective(defn, state, cwd)`, `source_slot`, `sourced`, `lacks`, `chosen_for(defn, state, cwd)`, `problems_for`,
 `expected_outputs`, `output_name`, `declared`, `display_plan_for`, `structure_for`, `carry_problems`, `next_missing`,
 `workflow_flags`, `parse_atoms`, `atoms_text`, `carried`.
 
@@ -326,6 +366,7 @@ Dynamic property `state` is `"done" | "current" | "todo" | "problem"` (a failed 
 | `pickButton`, `addRowButton`, `removeRowButton` | atoms and rows controls |
 | `presetRow`, `presetCombo`, `presetSave`, `presetMenu`, `presetNote` | "Settings: [preset ▾] [Save as…] [⋯]" at the top of step 2; the note under it ("Changed: …", "Using your settings from last time · Reset") |
 | `advancedToggle`, `advancedBox`, `folderEdit` | Advanced settings |
+| `option_source`, `source_<file|dusk|salted>`, `duskBox` | "Density from" and its radio buttons; DUSK's settings under the molecule |
 | `produceLabel` | "This will produce: …" |
 | `stepSummary` | the one-line summary of a folded step 1 or 2 (click: open it) |
 | `runButton`, `problemLabel`, `runProgress` | Run (Cancel while busy) and the first problem / "Ready to run." / "Running: …"; the progress bar |
