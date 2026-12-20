@@ -4,12 +4,12 @@ run log while it runs (only appended text is parsed), and the view of it in the 
 NoSpherA2 has no target GooF and no stop on one: the scan runs the planned lambdas (gaussian_halt may add steps).
 The target line here is the window's own reference; a stop on it (or after a step) ends the worker once the next step
 has started, which is after the finished step's files are written."""
-import re
+import csv, re
 from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QLocale, QTimer, Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QSplitter,
+from PySide6.QtWidgets import (QCheckBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QSplitter,
                                QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 from .views import DataTable, Plot, _note
@@ -38,7 +38,7 @@ class XcwLog:
         self.reset()
 
     def reset(self):
-        self.rows, self.iters, self.scf_end, self.halt, self.casci = {}, {}, {}, {}, {}
+        self.rows, self.iters, self.scf_end, self.halt, self.casci, self.digits = {}, {}, {}, {}, {}, {}
         self.notes, self.extra = [], []
         self.current = self.lam_star = self.final = self.excited = self.fit = self.stopped = self.cif = None
         self.weighted = self.finished = self.ended = False  # ended: the job is over, however it ended
@@ -68,7 +68,9 @@ class XcwLog:
             if self.current is not None:
                 self.scf_end[self.current] = s.strip("* ")
             return
-        if m := re.match(r"XCW: I/sigma.*?: (\d+) of (\d+) reflections", s):
+        if m := re.match(r"XCW lambda ([\d.]+) to all digits: criterion (\S+) GooF2 (\S+) energy (\S+) target (\S+)", s):
+            self.digits[round(float(m[1]), 8)] = dict(zip(("crit", "goof", "energy", "target"), map(float, m.groups()[1:])))
+        elif m := re.match(r"XCW: I/sigma.*?: (\d+) of (\d+) reflections", s):
             self.fit = int(m[1]), int(m[2])
         elif s.startswith("XCW: fitting against the 1/|H|^2-weighted"):
             self.weighted = True
@@ -302,6 +304,17 @@ class XcwMonitor(QWidget):
         self.larger.toggled.connect(lambda on: (self.larger.setText("Smaller" if on else "Larger"),
                                                 self.roomRequested.emit(0.85 if on else 0.5)))
         top.addWidget(self.larger)
+        exp = self.export = QToolButton(text="Export…", popupMode=QToolButton.InstantPopup)
+        exp.setToolTip("Saves the numbers or a picture of the graphs, e.g. for a notebook or a paper draft.")
+        menu = QMenu(exp)
+        menu.addAction("Lambda table as CSV…", lambda: self._save("Lambda table", "xcw_lambda.csv", "CSV (*.csv)", self.export_csv))
+        menu.addAction("GooF graph as PNG…", lambda: self._save("GooF graph", "xcw_goof.png", "PNG image (*.png)",
+                                                                lambda p: self.fit.grab().save(p)))
+        tab = menu.addAction("", lambda: self._save("Graphs", "xcw_tab.png", "PNG image (*.png)",
+                                                    lambda p: self.tabs.currentWidget().grab().save(p)))
+        menu.aboutToShow.connect(lambda: tab.setText(f"“{self.tabs.tabText(self.tabs.currentIndex())}” as PNG…"))
+        exp.setMenu(menu)
+        top.addWidget(exp)
         v.addWidget(self.status)
         v.addLayout(top)
         self.fit = Plot("λ (lambda)", "GooF", zoomable=True)
@@ -384,6 +397,23 @@ class XcwMonitor(QWidget):
         v.addWidget(self.split, 1)
         v.addWidget(self.excited, 1)
         self.excited.hide()
+
+    def _save(self, what, name, kinds, write):
+        path, _ = QFileDialog.getSaveFileName(self, f"Export {what}", str(self.folder / name), kinds)
+        if path:
+            write(path)
+
+    def export_csv(self, path):
+        """The converged steps, all columns; criterion, GooF², energy and target to all digits where the log has them."""
+        cols = [("lam", "lambda"), ("crit", "criterion"), ("goof", "GooF(F^2)"), ("r1", "R1(gt)"), ("energy", "energy/Eh"),
+                ("pert", "perturbation"), ("target", "target quantity"), ("crit_all", "criterion(all)"), ("r1_all", "R1(all)"),
+                ("wr2", "wR2"), ("wr2_all", "wR2(all)"), ("a2", "A^2")]
+        rows = [{**r, **self.model.digits.get(round(r["lam"], 8), {})} for r in self.model.table()]
+        cols = [c for c in cols if any(c[0] in r for r in rows)]
+        with open(path, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow([t for _, t in cols])
+            w.writerows([repr(r[k]) if k in r else "" for k, _ in cols] for r in rows)
 
     def use_settings(self, qsettings):
         """Remembers the target and the stop on it in the window's settings."""

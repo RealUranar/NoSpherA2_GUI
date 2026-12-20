@@ -161,6 +161,22 @@ def test_a_step_without_files_says_why_and_the_mark_label_hides_no_point(tmp_pat
         assert r.contains(box) and not any(box.contains(QtCore.QPointF(*p)) for p in pts), (i, box)
 
 
+def test_export_the_table_to_all_digits_and_the_graphs(tmp_path, monkeypatch):
+    import csv
+    from nosgui import xcw_monitor
+    w = XcwMonitor(folder(tmp_path, "printF"))
+    w.resize(900, 700)
+    acts = {a.text(): a for a in w.export.menu().actions()}
+    for name, text in (("t.csv", "Lambda table as CSV…"), ("g.png", "GooF graph as PNG…")):
+        monkeypatch.setattr(xcw_monitor.QFileDialog, "getSaveFileName", lambda *a, n=name: (str(tmp_path / n), ""))
+        acts[text].trigger()
+    rows = list(csv.DictReader(open(tmp_path / "t.csv", encoding="utf-8")))
+    assert len(rows) == 6 and "A^2" not in rows[0]  # no gaussian_halt in this scan
+    assert float(rows[1]["criterion"]) == 20.23937995235 and float(rows[1]["energy/Eh"]) == -1961.885978726
+    assert float(rows[1]["R1(all)"]) == 0.02386 and float(rows[1]["lambda"]) == 0.01
+    assert (tmp_path / "g.png").stat().st_size > 1000
+
+
 def test_target_is_remembered(tmp_path):
     s = QtCore.QSettings(str(tmp_path / "s.ini"), QtCore.QSettings.IniFormat)
     w = XcwMonitor(folder(tmp_path, "printF"))
