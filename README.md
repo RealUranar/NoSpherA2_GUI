@@ -17,7 +17,7 @@ The user-facing description is [docs/user-guide.md](docs/user-guide.md) (also in
 **From a checkout.** `uv run nosgui` (Python >= 3.12). Running tasks also needs the NoSpherA2 library (with DUSK's basis files in `basis/` beside it); neither is in git (`.nos-bin/` and `.nosphera2*/` are ignored):
 
 - `.nos-bin/<win|linux|macos>/`: the NoSpherA2 library you supply (your own build, or CI binaries of NoSpherA2 master with the `gh run download` lines under "Building the zips" step 1; you only need your platform). NoSpherA2 is not a submodule and is never compiled here.
-- `.nosphera2/`: a NoSpherA2 clone, needed only for development, not for building zips: the tests' fixtures, regenerating `flags.json` and `dusk_data.json`: `git clone --depth 1 https://github.com/AK-Kleemiss/NoSpherA2.git .nosphera2` (to pin the commit of a CI run: `git -C .nosphera2 fetch --depth 1 origin <sha> && git -C .nosphera2 checkout <sha>`).
+- `.nosphera2/`: a NoSpherA2 clone, needed only for development, not for building zips: the tests' fixtures, regenerating `flags.json` and `dusk_data.json`: `git clone --depth 1 --branch dusk-bite --recurse-submodules --shallow-submodules https://github.com/AK-Kleemiss/NoSpherA2.git .nosphera2` (to pin the commit of a CI run: `git -C .nosphera2 fetch --depth 1 origin <sha> && git -C .nosphera2 checkout <sha>`).
 
 Without the library the window still opens and shows files; Run is disabled with a banner.
 
