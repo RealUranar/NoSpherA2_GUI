@@ -7,7 +7,7 @@
   "order": 24,
   "icon": "maps",
   "inputs": [
-    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
+    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk"], "flag": "-wfn", "required": true, "structure": true,
      "ext": [".gbw", ".fchk", ".fch", ".molden", ".wfx", ".wfn"],
      "missing": "Choose a wavefunction file first.",
      "needs": "Must contain the empty (virtual) orbitals: .gbw, .fchk or .molden do. Most .wfx and .wfn files hold only the occupied ones and give no result.",
@@ -53,6 +53,9 @@
     {"text": "Compare with the electrostatic potential on the surface", "workflow": "esp_surface", "carry": {"wfn": "wfn"}},
     {"text": "Draw the frontier orbitals themselves", "workflow": "maps", "carry": {"wfn": "wfn", "cif": "cif"}}
   ],
+  "source_examples": {
+    "dusk": {"folder": "alanine", "inputs": {"xyz": "alanine.xyz"}, "options": {"res": 0.8, "radius": 3.0}, "verified": "DUSK r2SCAN/def2-SVP of alanine, then this task; tests/test_workflow_sources.py runs both steps through the library and checks every declared output and what is drawn."}
+  },
   "example": {
     "folder": "epoxide",
     "inputs": {"wfn": "epoxide.gbw"},

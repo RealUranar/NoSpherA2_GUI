@@ -1,0 +1,35 @@
+{
+  "id": "salted_check",
+  "title": "Check a SALTED model against my molecule",
+  "summary": "See, atom by atom, whether a SALTED model was trained on surroundings like those in your molecule.",
+  "when": "Use this before you trust a density predicted by SALTED. A model is only as good as the molecules it was trained on: for every atom you get a novelty between 0 (the model has seen surroundings like this) and 1 (it has not), as a table and as atom colours in the 3D view. Atoms well above the rest are where the prediction is a guess. It takes a second and computes no density.",
+  "group": "Tools",
+  "order": 93,
+  "icon": "molecule",
+  "inputs": [
+    {"key": "xyz", "label": "Molecule", "required": true, "structure": true, "ext": [".xyz"],
+     "missing": "Choose the molecule (an .xyz file) first.",
+     "needs": "An .xyz file: the atoms and their positions in Å.",
+     "help": "The molecule whose density you want the model to predict."},
+    {"key": "model", "label": "SALTED model", "kind": "folder", "ext": [".salted"], "required": true,
+     "missing": "Choose the SALTED model: a folder of models or one .salted file.",
+     "needs": "A folder of SALTED models or one .salted file.",
+     "help": "The trained model to check. In a folder of several models each atom gets the model that suits it, as in the prediction itself."}
+  ],
+  "fixed": {"-SALTED_distance": "{model} {xyz}"},
+  "outputs": [
+    {"key": "distance", "pattern": "{xyz.stem}_salted_distance.json", "kind": "table", "label": "Novelty of every atom: how far it lies outside the model's training"},
+    {"key": "csv", "pattern": "{xyz.stem}_salted_distance.csv", "kind": "other", "label": "The same table for a spreadsheet"}
+  ],
+  "display": [
+    {"output": "distance", "as": "table"}
+  ],
+  "next": [
+    {"text": "Predict the density and draw it as maps", "workflow": "maps", "carry": {"xyz": "xyz", "salted_model": "model"}, "options": {"source": "salted"}}
+  ],
+  "example": {
+    "folder": "epoxide_xyz",
+    "inputs": {"xyz": "epoxide.xyz"},
+    "verified": "Run with the SALTED model of NoSpherA2's tests/SALTED/Model (filled in by the panel): the ring atoms O1, C2 and C5 score 0.13-0.14, the hydrogens below 0.02; tests/test_workflow_sources.py runs it through the library."
+  }
+}

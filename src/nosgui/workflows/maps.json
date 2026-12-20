@@ -7,7 +7,7 @@
   "order": 20,
   "icon": "cube",
   "inputs": [
-    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
+    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk", "salted"], "flag": "-wfn", "required": true, "structure": true,
      "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],
      "missing": "Choose a wavefunction file first.",
      "needs": "From ORCA (.gbw), Gaussian (.fchk) or another program (.wfx, .wfn, .molden).",
@@ -24,12 +24,12 @@
        {"value": "rho", "label": "Electron density", "flags": {"-rho": ""}, "help": "Where the electrons are; the basic picture of the molecule."},
        {"value": "lap", "label": "Laplacian of the density", "flags": {"-lap": ""}, "help": "Negative where charge is concentrated: bonds and lone pairs show up as lobes."},
        {"value": "eli", "label": "ELI-D (electron localisability)", "flags": {"-eli": ""}, "help": "Maxima mark cores, bonds and lone pairs; the basis of the ELI-D basins."},
-       {"value": "elf", "label": "ELF (electron localisation function)", "flags": {"-elf": ""}, "help": "Between 0 and 1; high where electron pairs are localised."},
+       {"value": "elf", "needs": "orbitals", "label": "ELF (electron localisation function)", "flags": {"-elf": ""}, "help": "Between 0 and 1; high where electron pairs are localised."},
        {"value": "esp", "label": "Electrostatic potential", "flags": {"-esp": ""}, "help": "Where a positive charge would be attracted (negative) or repelled (positive). Slower than the others."},
        {"value": "def", "label": "Deformation density", "flags": {"-def": ""}, "help": "Molecule minus spherical free atoms: what bonding moved."},
        {"value": "rdg", "label": "Reduced density gradient (NCI)", "flags": {"-rdg": ""}, "help": "Shows weak interactions such as hydrogen bonds; comes with a signed density to colour it."}
      ]},
-    {"key": "mo", "label": "Orbital numbers (HOMO = N/2 for N electrons)", "type": "repeat", "flag": "-MO", "base": 0, "match": "[1-9]\\d*|all",
+    {"key": "mo", "needs": "orbitals", "label": "Orbital numbers (HOMO = N/2 for N electrons)", "type": "repeat", "flag": "-MO", "base": 0, "match": "[1-9]\\d*|all",
      "placeholder": "e.g. 11 12, or all",
      "help": "Orbitals counted from 1 in energy order: for a closed shell with N electrons the HOMO is N/2 and the LUMO N/2 + 1. 'all' writes every orbital, which can be many files."},
     {"key": "res", "label": "Grid spacing", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.01, "max": 1.0, "step": 0.05, "unit": "Å",
@@ -53,12 +53,12 @@
     {"key": "rho", "pattern": "{wfn.stem}_rho.{format}", "kind": "cube", "label": "Electron density", "show_if": {"maps": "rho"}},
     {"key": "lap", "pattern": "{wfn.stem}_lap.{format}", "kind": "cube", "label": "Laplacian", "show_if": {"maps": "lap"}},
     {"key": "eli", "pattern": "{wfn.stem}_eli.{format}", "kind": "cube", "label": "ELI-D", "show_if": {"maps": "eli"}},
-    {"key": "elf", "pattern": "{wfn.stem}_elf.{format}", "kind": "cube", "label": "ELF", "show_if": {"maps": "elf"}},
+    {"key": "elf", "needs": "orbitals", "pattern": "{wfn.stem}_elf.{format}", "kind": "cube", "label": "ELF", "show_if": {"maps": "elf"}},
     {"key": "esp", "pattern": "{wfn.stem}_esp.{format}", "kind": "cube", "label": "Electrostatic potential", "show_if": {"maps": "esp"}},
     {"key": "def", "pattern": "{wfn.stem}_def.{format}", "kind": "cube", "label": "Deformation density", "show_if": {"maps": "def"}},
     {"key": "rdg", "pattern": "{wfn.stem}_rdg.{format}", "kind": "cube", "label": "Reduced density gradient", "show_if": {"maps": "rdg"}},
     {"key": "signed_rho", "pattern": "{wfn.stem}_signed_rho.{format}", "kind": "cube", "label": "Signed density (colours the RDG)", "show_if": {"maps": "rdg"}},
-    {"key": "mo", "pattern": "{wfn.stem}_MO_*.{format}", "kind": "cube", "label": "Orbitals", "show_if": {"mo": true}}
+    {"key": "mo", "needs": "orbitals", "pattern": "{wfn.stem}_MO_*.{format}", "kind": "cube", "label": "Orbitals", "show_if": {"mo": true}}
   ],
   "display": [
     {"output": "rho", "as": "isosurface", "colour_by": "esp", "primary": true},
@@ -74,6 +74,10 @@
     {"text": "Put numbers on the bonds: critical points and basins", "workflow": "basins", "carry": {"wfn": "wfn"}},
     {"text": "Make form factors for a refinement from this wavefunction", "workflow": "tsc_hkl", "carry": {"wfn": "wfn", "cif": "cif"}}
   ],
+  "source_examples": {
+    "dusk": {"folder": "alanine", "inputs": {"xyz": "alanine.xyz"}, "options": {"res": 0.5, "maps": ["rho", "esp"]}, "verified": "DUSK r2SCAN/def2-SVP of alanine, then this task; tests/test_workflow_sources.py runs both steps through the library and checks every declared output and what is drawn."},
+    "salted": {"folder": "alanine", "inputs": {"xyz": "alanine.xyz"}, "options": {"res": 0.5, "maps": ["rho", "esp"]}, "verified": "Predicted with the SALTED model of NoSpherA2's tests/SALTED/Model (H C N O S); tests/test_workflow_sources.py runs it through the library and checks every declared output and what is drawn."}
+  },
   "example": {
     "folder": "epoxide",
     "inputs": {"wfn": "epoxide.gbw"},
