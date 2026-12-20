@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QAbstractTableModel, QPointF, QRectF, QSortFilterProxyModel, Qt, Signal
+from PySide6.QtCore import QAbstractTableModel, QPointF, QRectF, QSortFilterProxyModel, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QPainter, QPalette, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QListWidget, QMenu, QPushButton, QSplitter, QStyledItemDelegate,
@@ -21,7 +21,7 @@ from .structure import ELEMENTS
 from .results import (basins_for, bond_elements, critical_points_for, error_summary, json_labels, parse_dipoles, parse_eqc,
                       parse_npa, parse_pair_energy, parse_rgbi, read_basins_json, read_bond_profile, read_face_values,
                       read_fingerprint, read_fractal, read_interaction_energies, read_log, read_nbo, read_partition_log,
-                      read_polarizabilities, read_topology_json, read_xyzq, tensor, tsc_summary)
+                      read_polarizabilities, read_salted_distance, read_topology_json, read_xyzq, tensor, tsc_summary)
 
 BOHR3 = ANGSTROM ** 3  # bohr³ per Å³
 DEBYE = 2.541746473  # D per e bohr
@@ -323,7 +323,7 @@ class AtomValuesView(QWidget):
     colourAtomsRequested = Signal(object, str)
     vectorsRequested = Signal(object, object, str)  # (None, None, "") removes the arrows
 
-    def __init__(self, rows, cols, note, colour=(), vectors=None, bars=(), totals=(), parent=None):
+    def __init__(self, rows, cols, note, colour=(), vectors=None, bars=(), totals=(), parent=None, colour_text="Colour atoms by charge"):
         super().__init__(parent)
         self.table = DataTable(rows, cols, totals=totals)
         for k in bars:
@@ -331,7 +331,7 @@ class AtomValuesView(QWidget):
         self.table.rowsSelected.connect(lambda rs: self.atomsSelected.emit([r["atom"] - 1 for r in rs]))
         ordered = sorted(rows, key=lambda r: r["atom"])
         self.colours = {title: [r[key] for r in ordered] for key, title in colour}
-        self.colour = QCheckBox("Colour atoms by charge", enabled=bool(rows))
+        self.colour = QCheckBox(colour_text, enabled=bool(rows))
         self.scheme = QComboBox()
         self.scheme.addItems(list(self.colours))
         self.colour.toggled.connect(self._colour)
@@ -411,6 +411,24 @@ def partition_view(d):
                           "electron density between atoms; they differ, so compare charges of one scheme only."
                           + (f" Electrons counted: {counted}." if counted else ""),
                           colour=[(k, f"{k} charge / e") for k in s], bars=s, totals=s)
+
+
+def salted_distance_view(rows):
+    """-SALTED_distance: per atom how far its surroundings lie outside what the model was trained on."""
+    cols = [("label", "Atom", "", "", "Element and number, as labelled in the 3D view."),
+            ("nov0", "Novelty", ".3f", "", "0: the model has seen surroundings like this atom's; towards 1: it has not, "
+             "and its predicted density there is a guess."),
+            ("cosine", "Similarity", ".3f", "", "How close the atom's surroundings come to the nearest ones the model was "
+             "trained on (1 = the same)."),
+            ("status", "Status", "", "", "ok, or why the model cannot describe this atom."),
+            ("model", "Model", "", "", "The model file used for this atom.")]
+    worst = max(rows, key=lambda r: r["nov0"])
+    w = AtomValuesView(rows, cols, "How far each atom lies outside what the SALTED model was trained on. Atoms close to "
+                       f"0 are safe; the furthest out is {worst['label']} ({worst['nov0']:.3f}). Atoms well above the "
+                       "rest are where the predicted density is least reliable.",
+                       colour=[("nov0", "SALTED novelty")], bars=["nov0"], colour_text="Colour atoms by novelty")
+    QTimer.singleShot(0, w, lambda: w.colour.setChecked(True))  # the colours are the point; after the host connected
+    return w
 
 
 def dipoles_view(rows):
@@ -1781,6 +1799,8 @@ def view_for(output: dict) -> QWidget | None:
             w.add(ChargesView(d["npa"]), "Charges")
         w.add(NboView(d), "Orbitals")
         return w
+    if kind == "salted_distance":
+        return salted_distance_view(read_salted_distance(path))
     if kind == "fingerprint":
         return FingerprintView(*read_fingerprint(path), read_face_values(path))
     if kind == "tsc":
