@@ -711,6 +711,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         if wid not in self.workflows:
             return self.banner.say(f"There is no task called “{wid}”.", "error")
         p = self.panels.get(wid) or self._make_panel(self.workflows[wid])
+        if p is not self.pages.currentWidget():
+            self.xcw_room(None)  # another task: the Results dock's height from before the XCW monitor
         self.pages.setCurrentWidget(p)
         self._crumb("")
         self.task_banner.clear("rerun")
@@ -952,7 +954,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         if self.meta.get(j["id"], {}).get("dusk"):
             self.dusk_timer.stop()
             self._poll_dusk()
-        ok, secs = j["status"] == "done", (j["ended"] or time.time()) - (self.meta.get(j["id"], {}).get("since") or j["started"])
+        ok, secs = j["status"] in ("done", "stopped"), (j["ended"] or time.time()) - (self.meta.get(j["id"], {}).get("since") or j["started"])
         self.bar.hide()
         self.cancel_btn.setEnabled(False)
         self.cancel_btn.hide()
@@ -969,10 +971,12 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                 o["cif"] = cif  # a table's hashed scatterer ids are shown as this CIF's labels
             if p is not None and (decl := declared(p.wf, p.run_state or p.state(), o["path"])):
                 o["declared"] = decl["label"]  # the task's own words for it, in the Project tree as in step 4
+        self.xcw_groups(j, outs)
         self.tree.set_outputs(j, outs, self.can_show)
         if ok:
             msg = f"Took {duration(secs)}." + (f" Made {len(outs)} file{'s' * (len(outs) != 1)}." if outs else "")
-            self.step.setText(f"Finished: {j['title']}")
+            msg = f"{j['stopped']} {msg}" if j.get("stopped") else msg
+            self.step.setText(f"{'Stopped' if j.get('stopped') else 'Finished'}: {j['title']}")
         elif j["status"] == "cancelled":
             msg = "Cancelled."
             self.step.setText(f"Cancelled: {j['title']}")

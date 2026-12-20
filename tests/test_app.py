@@ -428,6 +428,21 @@ def test_project_tree_elides_in_the_middle_and_follows_its_width():
     t.close()
 
 
+def test_outputs_with_a_group_sit_under_one_folded_node():
+    from nosgui.project import ProjectTree
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    t = ProjectTree()
+    outs = [{"kind": "wavefunction", "path": Path(f"/x/NA2_00{i}0000.wfn"), "label": "Wavefunction (wfn)",
+             "group": f"λ = 0.0{i}", "group_note": f"GooF {5 - i}.00"} for i in (1, 2)]
+    outs.append({"kind": "log", "path": Path("/x/SCF.log"), "label": "Log"})
+    t.set_outputs({"id": 1, "title": "XCW", "status": "done", "started": 0}, outs, lambda o: False)
+    job = t.jobs[1]
+    kids = [job.child(i) for i in range(job.childCount())]
+    assert [(k.text(0), k.text(1), k.childCount(), k.isExpanded()) for k in kids] == [
+        ("λ = 0.01", "GooF 4.00", 1, False), ("λ = 0.02", "GooF 3.00", 1, False), ("SCF.log", "", 0, False)]
+    assert t.items_for(outs[1]["path"]) == [kids[1].child(0)]
+
+
 # ---- review 2 ----------------------------------------------------------------------------------------------------
 @needs_dll
 def test_a_rerun_shows_the_new_cube_and_replaces_the_earlier_run(make):

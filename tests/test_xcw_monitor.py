@@ -142,6 +142,41 @@ def test_monitor_plots_selection_target_and_click(tmp_path):
     assert "λ = 0.03" in w.scf_title.text() and len(w.scf_crit.lines[0]["x"]) == 5
 
 
+def test_a_step_without_files_says_why_and_the_mark_label_hides_no_point(tmp_path):
+    w = XcwMonitor(folder(tmp_path, "retry"), settings=tmp_path / "retry/s.txt")
+    assert [round(x, 8) for x in w.model.planned] == [0, 2.0]
+    w.select(1)  # λ 0.5: a halved step after λ 1 failed
+    assert "halved step" in w.details.text() and not w.buttons["density"].isEnabled()
+    w.select(3)  # λ 2: a step of the settings whose files are gone
+    assert "NA2_2000000.wfn is not there" in w.details.text()
+    w = XcwMonitor(folder(tmp_path, "printF"))
+    w.resize(700, 400)
+    for i in (5, 0):  # the last point (the curve's end) and the first one (the top left)
+        w.select(i)
+        w.fit.grab()
+        r, px, py = w.fit._frame()
+        x, y, text = w.fit.marks[0]
+        box = w.fit._place(QtCore.QPointF(px(x), py(y)), text, w.fit.fontMetrics(), r, w.fit._pixels(px, py))
+        pts = w.fit._pixels(px, py)
+        assert r.contains(box) and not any(box.contains(QtCore.QPointF(*p)) for p in pts), (i, box)
+
+
+def test_export_the_table_to_all_digits_and_the_graphs(tmp_path, monkeypatch):
+    import csv
+    from nosgui import xcw_monitor
+    w = XcwMonitor(folder(tmp_path, "printF"))
+    w.resize(900, 700)
+    acts = {a.text(): a for a in w.export.menu().actions()}
+    for name, text in (("t.csv", "Lambda table as CSV…"), ("g.png", "GooF graph as PNG…")):
+        monkeypatch.setattr(xcw_monitor.QFileDialog, "getSaveFileName", lambda *a, n=name: (str(tmp_path / n), ""))
+        acts[text].trigger()
+    rows = list(csv.DictReader(open(tmp_path / "t.csv", encoding="utf-8")))
+    assert len(rows) == 6 and "A^2" not in rows[0]  # no gaussian_halt in this scan
+    assert float(rows[1]["criterion"]) == 20.23937995235 and float(rows[1]["energy/Eh"]) == -1961.885978726
+    assert float(rows[1]["R1(all)"]) == 0.02386 and float(rows[1]["lambda"]) == 0.01
+    assert (tmp_path / "g.png").stat().st_size > 1000
+
+
 def test_target_is_remembered(tmp_path):
     s = QtCore.QSettings(str(tmp_path / "s.ini"), QtCore.QSettings.IniFormat)
     w = XcwMonitor(folder(tmp_path, "printF"))
@@ -150,6 +185,46 @@ def test_target_is_remembered(tmp_path):
     w2 = XcwMonitor(tmp_path / "printF")
     w2.use_settings(s)
     assert w2.target.value() == 2.5
+
+
+def test_stop_at_the_target_or_after_a_step_waits_for_the_next_step(tmp_path):
+    d = folder(tmp_path, "printF")
+    (d / "NoSpherA2.log").unlink()  # it holds the whole scan
+    lines = (DATA / "printF/SCF.log").read_text().splitlines(keepends=True)
+    upto = lambda n: "".join(lines[:n])  # SCF.log up to line n (1-based, inclusive)
+    (d / "SCF.log").write_text(upto(192))  # λ 0.02 converged (GooF 4.11), the next step not begun
+    w = XcwMonitor(d)
+    got = []
+    w.stopRequested.connect(got.append)
+    w.follow(True)
+    w.target.setValue(4.2)
+    w.stop_at.setChecked(True)
+    assert got == []
+    (d / "SCF.log").write_text(upto(203))  # λ 0.03 has started (its first iteration flushed the head)
+    w.refresh()
+    assert got == ["Stopped at λ = 0.02: GooF 4.11 reached the target 4.2. The step that was running (λ = 0.03) was "
+                   "ended and has no files."]
+    assert w.status.text() == got[0] and not w.stop_btn.isEnabled()
+    w.follow(False)
+    assert w.model.running() is None and not w.fit.rules[-1][2].startswith("running")
+    # "Stop after this step": the chosen step converges, the stop comes when the next one starts
+    d2 = folder(tmp_path / "b", "printF")
+    (d2 / "NoSpherA2.log").unlink()
+    (d2 / "SCF.log").write_text(upto(185))
+    w = XcwMonitor(d2)
+    got = []
+    w.stopRequested.connect(got.append)
+    w.follow(True)
+    assert w.model.running() == 0.02 and w.stop_btn.isEnabled()
+    w.stop_btn.click()
+    assert "stops once λ 0.02 has converged" in w.status.text()
+    (d2 / "SCF.log").write_text(upto(192))
+    w.refresh()
+    assert got == []
+    (d2 / "SCF.log").write_text(upto(203))
+    w.refresh()
+    assert got == ["Stopped after λ = 0.02 as asked (GooF 4.11). The step that was running (λ = 0.03) was ended and has "
+                   "no files."]
 
 
 def test_halt_casci_and_excited_views(tmp_path):
@@ -231,11 +306,15 @@ def test_live_run_in_the_window_then_a_clicked_step_is_drawn(tmp_path):
         live.timer.setInterval(100)
         seen = []  # (rows, job still running, progress text) at every redraw
         live.progress.connect(lambda t, f: seen.append((len(live.model.rows), w.queue.current is not None, t)))
+        assert wait(lambda: len(live.model.rows) >= 2 or w.queue.jobs[0].get("ended"))
+        live.select(1)  # chosen while it runs: still chosen, on the same tab, once it ended
+        live.tabs.setCurrentIndex(1)
         assert wait(lambda: w.queue.jobs[0].get("ended"))
         assert w.queue.jobs[0]["status"] == "done", w.log.toPlainText()[-2000:]
         assert any(n and running for n, running, _ in seen), seen  # rows arrived while the job ran
         assert any(t.startswith("Step ") and t.count(" of 6, λ = ") for *_, t in seen), seen
         mon = next(w.results.widget(i) for i in range(w.results.count()) if isinstance(w.results.widget(i), XcwMonitor))
+        assert mon is live and mon.sel == 1 and mon.tabs.currentIndex() == 1 and "λ 0.01" in mon.details.text()
         assert len(mon.model.rows) == 6 and mon.model.finished
         mon.select(5)
         assert mon.buttons["difference"].isEnabled() and mon.buttons["table"].isEnabled()
@@ -247,5 +326,64 @@ def test_live_run_in_the_window_then_a_clicked_step_is_drawn(tmp_path):
         assert key and w.scene.objs[key]["visible"]
         assert not any(w.scene.objs[k]["visible"] for k in w.scene.keys() if "_rho.cube" in k)
         assert (mon.folder / "NoSpherA2.log").read_text().count("Finished XCW") == 1  # the run log was not overwritten
+        p.run_btn.click()  # a rerun in the same folder: the earlier step drawing goes
+        assert wait(lambda: len(w.queue.jobs) == 3 and w._xcw_live is not mon, 30000)
+        assert key not in w.scene.keys()
+        assert wait(lambda: w.queue.jobs[2].get("ended"))
+    finally:
+        w.close()
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+def test_a_scan_stopped_at_the_target_is_finished_with_the_completed_steps(tmp_path):
+    from nosgui.main import Main
+    s = QtCore.QSettings(str(tmp_path / "s.ini"), QtCore.QSettings.IniFormat)
+    s.setValue("xcw/target_goof", 4.2)  # the example's GooF: 5.60, 4.53, 4.11, 3.85, 3.66, 3.52 at λ 0 … 0.05
+    s.setValue("xcw/stop_at_target", True)
+    w = Main(s, tmp_path / "data", DLL)
+    w.resize(1500, 950)
+    w.show()
+    try:
+        p = w.show_workflow("xcw", example=True)
+        wait(lambda: False, 500)
+        w.bottom_dock.show()
+        w.resizeDocks([w.bottom_dock], [250], QtCore.Qt.Vertical)  # the short default the monitor was cut off in
+        wait(lambda: False, 300)
+        before = w.bottom_dock.height()
+        p.run_btn.click()
+        assert wait(lambda: w.queue.current is not None, 30000)
+        live = w._xcw_live
+        assert live.stop_at.isChecked() and live.target.value() == 4.2
+        assert wait(lambda: w.queue.jobs[0].get("ended"))
+        j = w.queue.jobs[0]
+        assert j["status"] == "stopped", (j["status"], j.get("error"), w.log.toPlainText()[-2000:])
+        assert j["stopped"].startswith("Stopped at λ = 0.02: GooF 4.11 reached the target 4.2. The step that was running "
+                                       "(λ = 0.03) was ended and has no files."), j["stopped"]
+        names = {Path(o["path"]).name for o in j["outputs"]}
+        for lam in (0, 0.01, 0.02):
+            assert {f"{tag(lam)}{e}" for e in (".wfn", ".tscb", ".fchk", "_Fcalc.txt")} <= names, names
+        assert not any(n.startswith(tag(0.03)) for n in names), names
+        node = w.tree.jobs[j["id"]]  # one folded node per step, its GooF beside it
+        steps = [node.child(i) for i in range(node.childCount()) if node.child(i).text(0).startswith("λ")]
+        assert [(s.text(0), s.text(1), s.isExpanded()) for s in steps] == [
+            ("λ = 0", "GooF 5.60", False), ("λ = 0.01", "GooF 4.53", False), ("λ = 0.02", "GooF 4.11", False)]
+        assert all(s.childCount() == 4 for s in steps)
+        scf = next(o["path"] for o in j["outputs"] if Path(o["path"]).name == "SCF.log")
+        log = w.tree.items_for(scf)[0].data(0, QtCore.Qt.UserRole)[1]  # opened from the tree: a new monitor
+        again = w.open_view(log)
+        assert again is not live and len(again.model.planned) == 6, log  # the planned scan from the command line's settings
+        assert p.job == "done" and "Stopped at λ = 0.02" in p.findChild(QtWidgets.QLabel, "resultStatus").text()
+        assert w.step.text().startswith("Stopped: ")
+        mon = next(w.results.widget(i) for i in range(w.results.count()) if isinstance(w.results.widget(i), XcwMonitor))
+        assert mon is live and len(mon.model.rows) == 3 and mon.model.running() is None and mon.status.text() == j["stopped"]
+        mon.select(2)
+        assert mon.buttons["density"].isEnabled() and mon.buttons["table"].isEnabled()
+        # room: half the window for the monitor, nearly all with "Larger", the earlier height back for another task
+        assert before < 0.45 * w.height() and w.bottom_dock.height() >= 0.45 * w.height(), (before, w.bottom_dock.height())
+        mon.larger.click()
+        # (all but the 3D view's smallest height, toolbar and status bar: 687 of 950 px)
+        assert wait(lambda: w.bottom_dock.height() >= 0.65 * w.height(), 3000) and mon.larger.text() == "Smaller"
+        w.show_workflow("maps")
+        assert wait(lambda: abs(w.bottom_dock.height() - before) <= 2, 3000), (before, w.bottom_dock.height())
     finally:
         w.close()

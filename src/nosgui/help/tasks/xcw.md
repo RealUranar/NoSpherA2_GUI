@@ -8,11 +8,14 @@ its own from the basis set named there, for the molecule of the CIF.
 
 The **XCW monitor** opens under **Results** as soon as the fit starts and fills in while it runs: the goodness of fit
 against lambda, the energy each step costs, the R factors, the running step's SCF and, with **Write F_obs and F_calc
-of every step**, each reflection ([how to read it](help:view-xcw)). The target GooF line there is the window's own
-reference: NoSpherA2 has no target and runs every planned step. Each lambda step writes a table
-(`NA2_<lambda>.tscb`) and its wavefunction. Click the step you want to keep: the monitor draws its density, or its
-change against lambda 0, in the 3D view, opens its table for Olex2, or carries its wavefunction to another task
-(**What next?** there; the buttons in step 4 carry the last step's).
+of every step**, each reflection ([how to read it](help:view-xcw)). NoSpherA2 itself has no target and runs every
+planned step; tick **Stop when the target is reached** beside the target GooF, or press **Stop after this step**, to
+end the scan there. The job then counts as finished with a note saying where it stopped; the completed steps keep
+their files, the step running then has none. Each lambda step writes a table (`NA2_<lambda>.tscb`) and its
+wavefunction; the Project tree holds each step's files under one node, "λ = 0.01" with its GooF. Click the step you
+want to keep: the monitor draws its density, or its change against lambda 0, in the 3D view, opens its table for
+Olex2, or carries its wavefunction to another task (**What next?** there; the buttons in step 4 carry the last
+step's). **Export…** on the monitor saves the lambda table as CSV and the graphs as pictures.
 
 ## Common problems
 

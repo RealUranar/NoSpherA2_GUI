@@ -2,6 +2,7 @@
 Project tree's clicks and menus."""
 import os, re, subprocess
 from pathlib import Path
+import shiboken6
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui.results import critical_points_for, read_face_values
@@ -165,6 +166,13 @@ class ResultsHost:
         """Opens a table or plot of the output in the Results tab, in place of one of the same file opened before;
         quiet: no message when there is no view for it (one that cannot be read always says so); text: without a
         view, a text file opens as its text."""
+        live = getattr(self, "_xcw_live", None)
+        if live is not None and shiboken6.isValid(live) and (i := self.results.indexOf(live)) >= 0 \
+                and self.results.list.item(i).toolTip() == str(o["path"]):  # the monitor of the run: kept, its selection too
+            self.results.setCurrentIndex(i)
+            self._reveal(self.bottom_dock)
+            self.show_bottom(2)
+            return live
         if o["kind"] == "tsc" and not o.get("cif") and str(self.shown_structure()).lower().endswith(".cif"):
             o = {**o, "cif": self.shown_structure()}  # ids it does not match stay ids
         try:
@@ -192,6 +200,11 @@ class ResultsHost:
         if hasattr(w, "stepRequested"):  # the XCW monitor
             w.stepRequested.connect(lambda action, path, w=w: self.xcw_step(w, action, path))
             w.use_settings(self.settings)
+            w.roomRequested.connect(self.xcw_room)
+            if not getattr(self, "_xcw_watch", False):  # the last monitor closed: the dock's height goes back
+                self._xcw_watch = True
+                self.results.closed.connect(lambda: not any(hasattr(self.results.widget(i), "stepRequested")
+                                                            for i in range(self.results.count())) and self.xcw_room(None))
         for i in range(self.results.count() - 1, -1, -1):  # the same file again (a rerun): its old view goes
             if self.results.list.item(i).toolTip() == str(o["path"]):
                 self.results.removeTab(i, delete=True)
@@ -206,14 +219,46 @@ class ResultsHost:
     def xcw_started(self, j):
         if "-do_XCW" not in j["argv"]:
             return
-        a = j["argv"]
-        arg = lambda f: str(Path(j["cwd"], a[a.index(f) + 1])) if f in a[:-1] else None
+        self._xcw_live = None  # a new run gets a new monitor
+        for path, key in list(self.keys.items()):  # an earlier run's step drawings in this folder are out of date
+            p = Path(path)
+            if p.name.startswith("NA2_") and p.parent.resolve() == Path(j["cwd"]).resolve() and key in self.scene.keys():
+                self.scene.remove(key)
+                self.tree.set_checked(p, False)
         w = self.open_view({"kind": "log", "path": j["log"], "view": "xcw_lambda", "label": "XCW monitor", "since": j["started"],
-                            "settings": arg("-XCW_settings"), "cif": arg("-cif")}, quiet=True)
+                            **xcw_files(j)}, quiet=True)
         if w is not None:
             w.follow(True)
             w.progress.connect(lambda text, frac, id=j["id"]: self._xcw_progress(id, text, frac))
+            w.stopRequested.connect(lambda reason, id=j["id"]: self.queue.stop(id, reason))
             self._xcw_live = w
+            # after open_view's own sizing (queued as well): half the window, unless the user gave it more already
+            QtCore.QTimer.singleShot(0, lambda: self.bottom_dock.height() < 0.45 * self.height() and self.xcw_room(0.5))
+
+    def xcw_room(self, frac):
+        """The Results dock at frac of the window's height for the XCW monitor; None gives back the height it had."""
+        prev = getattr(self, "_xcw_prev", None)
+        if frac is None:
+            self._xcw_prev = None
+            return prev is not None and self.resizeDocks([self.bottom_dock], [prev], QtCore.Qt.Vertical)
+        self._xcw_prev = self.bottom_dock.height() if prev is None else prev
+        self.resizeDocks([self.bottom_dock], [int(self.height() * frac)], QtCore.Qt.Vertical)
+
+    def xcw_groups(self, j, outs):
+        """An XCW job's files of one lambda step under one node in the Project tree, with the step's GooF; its logs
+        carry the settings and CIF of the command line."""
+        if "-do_XCW" not in j["argv"]:
+            return
+        from nosgui.xcw_monitor import XcwLog
+        m = XcwLog()
+        m.feed(text_of(j["log"], None) or "")  # the rows are near the end
+        for o in outs:
+            if o["kind"] == "log":  # its monitor, opened later from the tree, knows the planned scan and the cell
+                o.update(xcw_files(j))
+            if t := re.match(r"NA2_(\d{7})", Path(o["path"]).name):
+                lam = int(t[1]) / 1e6
+                r = m.rows.get(round(lam, 8))
+                o["group"], o["group_note"] = f"λ = {lam:g}", f"GooF {r['goof']:.2f}" if r else ""
 
     def _xcw_progress(self, id, text, frac):
         if (j := self.queue.current) and j["id"] == id:
@@ -223,7 +268,6 @@ class ResultsHost:
 
     def xcw_finished(self, j):
         """The live monitor stops reading; a density job of a clicked step draws its map."""
-        import shiboken6
         if (w := getattr(self, "_xcw_live", None)) is not None and shiboken6.isValid(w):
             w.follow(False)
         cube = getattr(self, "_xcw_draw", {}).pop(j["id"], None)
@@ -312,6 +356,13 @@ class ResultsHost:
                     m.addAction("Remove from view", lambda: (self.scene.remove(key), self.tree.set_checked(o["path"], False)))
                 m.addAction("Open table or text", lambda: self.open_view(o, text=True))
         m.exec(self.tree.viewport().mapToGlobal(pos))
+
+
+def xcw_files(j):
+    """The settings file and the CIF named in an XCW job's command line."""
+    a = j["argv"]
+    arg = lambda f: str(Path(j["cwd"], a[a.index(f) + 1])) if f in a[:-1] else None
+    return {"settings": arg("-XCW_settings"), "cif": arg("-cif")}
 
 
 def text_of(path, limit=400_000):
