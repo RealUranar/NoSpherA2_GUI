@@ -45,6 +45,18 @@
     {"key": "coef_b", "label": "Coefficients of the second molecule", "type": "file", "ext": [".npy"], "advanced": true,
      "show_if": {"mode": "pair"},
      "help": "The second molecule's fit, in the same fitting basis. One file can serve both copies of the same molecule: coefficients do not change when a molecule is only shifted (not rotated)."},
+    {"key": "d4", "label": "Dispersion (D4) parameters of", "type": "choice", "default": "pbe", "advanced": true,
+     "help": "The dispersion energy is DUSK's D4 correction; its damping depends on a functional. Choose the one your wavefunctions were calculated with; for SALTED predictions or other fitted densities keep PBE.",
+     "choices": [
+       {"value": "pbe", "label": "PBE", "flags": {"-d4": "pbe"}},
+       {"value": "pbe0", "label": "PBE0", "flags": {"-d4": "pbe0"}},
+       {"value": "r2scan", "label": "r2SCAN", "flags": {"-d4": "r2scan"}},
+       {"value": "b3lyp", "label": "B3LYP", "flags": {"-d4": "b3lyp"}},
+       {"value": "wb97x", "label": "ωB97X", "flags": {"-d4": "wb97x"}},
+       {"value": "tpss", "label": "TPSS", "flags": {"-d4": "tpss"}},
+       {"value": "blyp", "label": "BLYP", "flags": {"-d4": "blyp"}},
+       {"value": "hf", "label": "Hartree-Fock", "flags": {"-d4": "hf"}}
+     ]},
     {"key": "repulsion", "label": "Repulsion model", "type": "choice", "default": "gk", "advanced": true,
      "help": "How the short-range repulsion between overlapping densities is estimated. The density-based model needs no parameter; the overlap model is one fitted constant times the overlap of the two densities.",
      "choices": [

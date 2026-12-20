@@ -169,3 +169,17 @@ def test_polarisabilities_need_the_field_they_were_made_with(tmp_path):
     a = [float(l.split()[-1]) for l in run(p).splitlines() if l.lstrip().startswith("sum")]
     b = [float(l.split()[-1]) for l in run(panel("polarizability", tmp_path)).splitlines() if l.lstrip().startswith("sum")]
     assert a and a == pytest.approx([x / 2 for x in b], rel=1e-3)  # twice the field, half the polarisability
+
+
+@needs_dll
+def test_dispersion_takes_the_chosen_functionals_d4_parameters(tmp_path):
+    npy = str(tmp_path / "epoxide_pairs/epoxide.npy")
+    p = panel("interaction_energy", tmp_path, inputs={"job": "", "a": "epoxide.gbw", "b": "epoxide_b.xyz"}, mode="pair",
+              coef_a=npy, coef_b=npy)
+    assert "-d4" not in p.argv()  # PBE is NoSpherA2's own default
+    disp = lambda log: next(l for l in log.splitlines() if l.strip().startswith("dispersion D4"))
+    pbe = disp(run(p))
+    p.set_option("d4", "pbe0")
+    a = p.argv()
+    assert a[a.index("-d4") + 1] == "pbe0" and a.index("-d4") < a.index("-interaction_energy")  # it must come first
+    assert disp(run(p)) != pbe
