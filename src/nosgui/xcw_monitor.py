@@ -2,7 +2,8 @@
 run log while it runs (only appended text is parsed), and the view of it in the Results tab.
 
 NoSpherA2 has no target GooF and no stop on one: the scan runs the planned lambdas (gaussian_halt may add steps).
-The target line here is the window's own reference."""
+The target line here is the window's own reference; a stop on it (or after a step) ends the worker once the next step
+has started, which is after the finished step's files are written."""
 import re
 from pathlib import Path
 
@@ -40,7 +41,7 @@ class XcwLog:
         self.rows, self.iters, self.scf_end, self.halt, self.casci = {}, {}, {}, {}, {}
         self.notes, self.extra = [], []
         self.current = self.lam_star = self.final = self.excited = self.fit = self.stopped = self.cif = None
-        self.weighted = self.finished = False
+        self.weighted = self.finished = self.ended = False  # ended: the job is over, however it ended
         self._halt_at = None
 
     def feed(self, text):
@@ -120,7 +121,8 @@ class XcwLog:
 
     def running(self):
         """The lambda being solved, or None."""
-        return None if self.current is None or round(self.current, 8) in self.rows or self.finished or self.stopped else self.current
+        return None if self.current is None or round(self.current, 8) in self.rows or self.finished or self.stopped \
+            or self.ended else self.current
 
     def progress(self):
         """(text, fraction done) for the progress bar, or None before the first step."""
@@ -188,9 +190,10 @@ class XcwMonitor(QWidget):
     """The fit against lambda (large, on top) and below it the energy cost, R factors, A² (gaussian_halt), the running
     step's SCF, the reflections of a step and CASCI weights. Clicking a lambda point selects that step everywhere.
     stepRequested(action, path): "density" / "difference" (path: the step's .wfn), "table" (its .tscb),
-    "next:<task id>" (its .wfn)."""
+    "next:<task id>" (its .wfn). stopRequested(reason): the scan should end now (the target or the chosen step reached)."""
     stepRequested = Signal(str, str)
     progress = Signal(str, float)
+    stopRequested = Signal(str)
 
     def __init__(self, folder, run_log=None, settings=None, cif=None, since=None, parent=None):
         super().__init__(parent, objectName="xcwMonitor")
@@ -203,6 +206,8 @@ class XcwMonitor(QWidget):
             except (OSError, ValueError):
                 pass
         self.model, self.cif, self.sel, self.qsettings = XcwLog(planned), cif, None, None
+        self.stop_note = None  # why the window ended the scan
+        self.model.ended = True  # a log opened on its own: nothing runs unless follow() says so
         self.tails = [Tail(self.folder / "SCF.log", since), Tail(run_log or self.folder / "NoSpherA2.log", since)]
         self.timer = QTimer(self, interval=1000, timeout=self.refresh)
         self._build()
@@ -213,8 +218,13 @@ class XcwMonitor(QWidget):
     def follow(self, on):
         """Reads the files every second while on (a running job)."""
         self.timer.start() if on else self.timer.stop()
-        if not on:
-            self.refresh()
+        self.model.ended = not on
+        if on:
+            self.stop_note = None
+        else:
+            self.stop_btn.setChecked(False)
+        self.refresh()
+        self.redraw()
 
     def refresh(self):
         lines = [t.read() for t in self.tails]
@@ -230,6 +240,30 @@ class XcwMonitor(QWidget):
             self.redraw()
             if p := self.model.progress():
                 self.progress.emit(*p)
+            self._check_stop()
+
+    def _check_stop(self):
+        """Asks for the stop once a step after the one that met the target (or was chosen) has started: by then
+        NoSpherA2 has written that step's files."""
+        m, run = self.model, self.model.running()
+        rows = m.table()
+        if self.stop_note or not self.timer.isActive() or run is None or not rows:
+            return
+        last, t = rows[-1], self.target.value()
+        hit = next((r for r in rows if r["goof"] <= t), None) if self.stop_at.isChecked() else None
+        after = self.stop_btn.isChecked() and self._after is not None and round(self._after, 8) in m.rows
+        if not (hit or after) or run <= last["lam"]:
+            return
+        why = f"Stopped after λ = {last['lam']:g} as asked (GooF {last['goof']:.2f})." if not hit else \
+            f"Stopped at λ = {last['lam']:g}: GooF {hit['goof']:.2f} reached the target {t:g}." if hit is last else \
+            f"Stopped at λ = {last['lam']:g}: the target {t:g} was reached at λ = {hit['lam']:g} (GooF {hit['goof']:.2f})."
+        self.stop_note = f"{why} The step that was running (λ = {run:g}) was ended and has no files."
+        self.stopRequested.emit(self.stop_note)
+        self.redraw()
+
+    def _stop_after(self, on):
+        self._after = self.model.running() if on else None
+        self.redraw()
 
     # ---- layout --------------------------------------------------------------------------------------------
     def _build(self):
@@ -239,17 +273,27 @@ class XcwMonitor(QWidget):
         self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.target = QDoubleSpinBox(decimals=2, minimum=0.0, maximum=1000.0, singleStep=0.1, value=1.0, prefix="Target GooF ")
         self.target.setLocale(QLocale.c())  # the same decimal point as the plots and the sentence
-        self.target.setToolTip("A reference line for the goodness of fit. NoSpherA2 has no target and does not stop on it; "
-                               "the line only helps you judge how far the scan got.")
+        self.target.setToolTip("A reference line for the goodness of fit. NoSpherA2 itself has no target: it runs the "
+                               "lambda steps of its settings unless you tick “Stop when the target is reached”.")
         self.target.valueChanged.connect(self._target_changed)
+        self.stop_at = QCheckBox("Stop when the target is reached")
+        self.stop_at.setToolTip("Ends the scan once a step reaches a GooF at or below the target. The step running then is "
+                                "ended and leaves no files; the steps before keep theirs.")
+        self.stop_at.toggled.connect(self._stop_at_changed)
+        self.stop_btn, self._after = QPushButton("Stop after this step", checkable=True), None
+        self.stop_btn.setToolTip("Ends the scan as soon as the running step has converged and written its files. The next "
+                                 "step, already begun by then, is ended and leaves no files. Press again to go on.")
+        self.stop_btn.toggled.connect(self._stop_after)
         self.show_crit = QCheckBox("Criterion too")
         self.show_crit.setToolTip("Also plot the Criterion the fit minimises (GooF² for the plain fit, a weighted sum with "
                                   "“weighted”).")
         self.show_crit.toggled.connect(self.redraw)
         top = QHBoxLayout()
         top.addWidget(self.target)
+        top.addWidget(self.stop_at)
         top.addWidget(self.show_crit)
         top.addStretch(1)
+        top.addWidget(self.stop_btn)
         v.addWidget(self.status)
         v.addLayout(top)
         self.fit = Plot("λ (lambda)", "GooF", zoomable=True)
@@ -334,17 +378,27 @@ class XcwMonitor(QWidget):
         self.excited.hide()
 
     def use_settings(self, qsettings):
-        """Remembers the target in the window's settings."""
+        """Remembers the target and the stop on it in the window's settings."""
         self.qsettings = qsettings
-        self.target.blockSignals(True)
+        for w in (self.target, self.stop_at):
+            w.blockSignals(True)
         self.target.setValue(float(qsettings.value("xcw/target_goof", 1.0)))
-        self.target.blockSignals(False)
+        self.stop_at.setChecked(qsettings.value("xcw/stop_at_target", False, type=bool))
+        for w in (self.target, self.stop_at):
+            w.blockSignals(False)
         self.redraw()
 
     def _target_changed(self, v):
         if self.qsettings is not None:
             self.qsettings.setValue("xcw/target_goof", v)
         self.redraw()
+        self._check_stop()
+
+    def _stop_at_changed(self, on):
+        if self.qsettings is not None:
+            self.qsettings.setValue("xcw/stop_at_target", on)
+        self.redraw()
+        self._check_stop()
 
     # ---- selection -----------------------------------------------------------------------------------------
     def _clicked(self, line, i):
@@ -369,10 +423,12 @@ class XcwMonitor(QWidget):
             self.stepRequested.emit(action, str(p))
 
     # ---- drawing -------------------------------------------------------------------------------------------
-    def status_text(self):
+    def _status(self):
         m, rows = self.model, self.model.table()
         if m.excited:
             return "Excited-state fit: one result, no lambda scan."
+        if self.stop_note:
+            return self.stop_note
         if not rows:
             lam = m.running()
             return "Waiting for the first step to converge" + (f" (λ = {lam:g})." if lam is not None else ".")
@@ -381,10 +437,18 @@ class XcwMonitor(QWidget):
         hit = next((r for r in rows if r["goof"] <= t), None)
         if hit:
             return s + f" Target {t:g} reached at λ {hit['lam']:g} (GooF {hit['goof']:.2f})."
-        done = m.finished or m.stopped or m.running() is None and m.final
+        done = m.finished or m.stopped or m.ended or m.running() is None and m.final
         s += f" Target {t:g} not reached {'in this scan' if done else 'yet'}."
         if (lam := self.extrapolate()) is not None:
             s += f" A straight line through the last three points meets it at λ ≈ {lam:.2g}; the curve flattens, so later."
+        return s
+
+    def status_text(self):
+        s = self._status()
+        if not self.stop_note and self.stop_btn.isChecked() and self._after is not None:
+            s += f" The scan stops once λ {self._after:g} has converged."
+        elif not self.stop_note and self.stop_at.isChecked() and self.timer.isActive():
+            s += " It stops when a step reaches the target."
         return s
 
     def extrapolate(self):
@@ -448,6 +512,10 @@ class XcwMonitor(QWidget):
         self._refl()
         self._casci(xlim)
         self.status.setText(self.status_text())
+        self.stop_btn.setVisible(self.timer.isActive())
+        if self.stop_at.isChecked() or self.stop_btn.isChecked():  # the stop should come before the next step is done
+            self.timer.setInterval(min(self.timer.interval(), 250))
+        self.stop_btn.setEnabled(not self.stop_note and (run is not None or self.stop_btn.isChecked()))
         self._details(sel)
         self._tabs()
 
@@ -555,8 +623,8 @@ class XcwMonitor(QWidget):
     def _show_excited(self):
         e, m = self.model.excited, self.model
         self.split.hide()
-        self.show_crit.hide()
-        self.target.hide()
+        for w in (self.show_crit, self.target, self.stop_at, self.stop_btn):
+            w.hide()
         self.excited.show()
         self.status.setText(self.status_text())
         notes = "".join(f"<br>{n}" for n in m.notes)

@@ -598,7 +598,7 @@ class Tours(QtCore.QObject):
         m.pages.currentChanged.connect(self._page)
         m.structureLoaded.connect(lambda _: self.fire("structure"))
         m.queue.jobStarted.connect(lambda j: self.fire("job_started"))
-        m.queue.jobFinished.connect(lambda j: self.fire("job_done" if j["status"] == "done" else "job_failed"))
+        m.queue.jobFinished.connect(lambda j: self.fire("job_done" if j["status"] in ("done", "stopped") else "job_failed"))
         m.side.currentChanged.connect(lambda i: self.fire("tab:" + m.side.tabText(i).lower()))
         m.when_scene(self._scene_events)
 

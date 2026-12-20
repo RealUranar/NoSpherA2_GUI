@@ -213,6 +213,7 @@ class ResultsHost:
         if w is not None:
             w.follow(True)
             w.progress.connect(lambda text, frac, id=j["id"]: self._xcw_progress(id, text, frac))
+            w.stopRequested.connect(lambda reason, id=j["id"]: self.queue.stop(id, reason))
             self._xcw_live = w
 
     def _xcw_progress(self, id, text, frac):

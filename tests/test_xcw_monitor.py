@@ -152,6 +152,46 @@ def test_target_is_remembered(tmp_path):
     assert w2.target.value() == 2.5
 
 
+def test_stop_at_the_target_or_after_a_step_waits_for_the_next_step(tmp_path):
+    d = folder(tmp_path, "printF")
+    (d / "NoSpherA2.log").unlink()  # it holds the whole scan
+    lines = (DATA / "printF/SCF.log").read_text().splitlines(keepends=True)
+    upto = lambda n: "".join(lines[:n])  # SCF.log up to line n (1-based, inclusive)
+    (d / "SCF.log").write_text(upto(192))  # λ 0.02 converged (GooF 4.11), the next step not begun
+    w = XcwMonitor(d)
+    got = []
+    w.stopRequested.connect(got.append)
+    w.follow(True)
+    w.target.setValue(4.2)
+    w.stop_at.setChecked(True)
+    assert got == []
+    (d / "SCF.log").write_text(upto(203))  # λ 0.03 has started (its first iteration flushed the head)
+    w.refresh()
+    assert got == ["Stopped at λ = 0.02: GooF 4.11 reached the target 4.2. The step that was running (λ = 0.03) was "
+                   "ended and has no files."]
+    assert w.status.text() == got[0] and not w.stop_btn.isEnabled()
+    w.follow(False)
+    assert w.model.running() is None and not w.fit.rules[-1][2].startswith("running")
+    # "Stop after this step": the chosen step converges, the stop comes when the next one starts
+    d2 = folder(tmp_path / "b", "printF")
+    (d2 / "NoSpherA2.log").unlink()
+    (d2 / "SCF.log").write_text(upto(185))
+    w = XcwMonitor(d2)
+    got = []
+    w.stopRequested.connect(got.append)
+    w.follow(True)
+    assert w.model.running() == 0.02 and w.stop_btn.isEnabled()
+    w.stop_btn.click()
+    assert "stops once λ 0.02 has converged" in w.status.text()
+    (d2 / "SCF.log").write_text(upto(192))
+    w.refresh()
+    assert got == []
+    (d2 / "SCF.log").write_text(upto(203))
+    w.refresh()
+    assert got == ["Stopped after λ = 0.02 as asked (GooF 4.11). The step that was running (λ = 0.03) was ended and has "
+                   "no files."]
+
+
 def test_halt_casci_and_excited_views(tmp_path):
     w = XcwMonitor(folder(tmp_path, "halt"))
     assert "A² (gaussian_halt)" in [w.tabs.tabText(i) for i in range(w.tabs.count())]
@@ -247,5 +287,37 @@ def test_live_run_in_the_window_then_a_clicked_step_is_drawn(tmp_path):
         assert key and w.scene.objs[key]["visible"]
         assert not any(w.scene.objs[k]["visible"] for k in w.scene.keys() if "_rho.cube" in k)
         assert (mon.folder / "NoSpherA2.log").read_text().count("Finished XCW") == 1  # the run log was not overwritten
+    finally:
+        w.close()
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+def test_a_scan_stopped_at_the_target_is_finished_with_the_completed_steps(tmp_path):
+    from nosgui.main import Main
+    s = QtCore.QSettings(str(tmp_path / "s.ini"), QtCore.QSettings.IniFormat)
+    s.setValue("xcw/target_goof", 4.2)  # the example's GooF: 5.60, 4.53, 4.11, 3.85, 3.66, 3.52 at λ 0 … 0.05
+    s.setValue("xcw/stop_at_target", True)
+    w = Main(s, tmp_path / "data", DLL)
+    try:
+        p = w.show_workflow("xcw", example=True)
+        p.run_btn.click()
+        assert wait(lambda: w.queue.current is not None, 30000)
+        live = w._xcw_live
+        assert live.stop_at.isChecked() and live.target.value() == 4.2
+        assert wait(lambda: w.queue.jobs[0].get("ended"))
+        j = w.queue.jobs[0]
+        assert j["status"] == "stopped", (j["status"], j.get("error"), w.log.toPlainText()[-2000:])
+        assert j["stopped"].startswith("Stopped at λ = 0.02: GooF 4.11 reached the target 4.2. The step that was running "
+                                       "(λ = 0.03) was ended and has no files."), j["stopped"]
+        names = {Path(o["path"]).name for o in j["outputs"]}
+        for lam in (0, 0.01, 0.02):
+            assert {f"{tag(lam)}{e}" for e in (".wfn", ".tscb", ".fchk", "_Fcalc.txt")} <= names, names
+        assert not any(n.startswith(tag(0.03)) for n in names), names
+        assert p.job == "done" and "Stopped at λ = 0.02" in p.findChild(QtWidgets.QLabel, "resultStatus").text()
+        assert w.step.text().startswith("Stopped: ")
+        mon = next(w.results.widget(i) for i in range(w.results.count()) if isinstance(w.results.widget(i), XcwMonitor))
+        assert len(mon.model.rows) == 3 and mon.model.running() is None
+        mon.select(2)
+        assert mon.buttons["density"].isEnabled() and mon.buttons["table"].isEnabled()
     finally:
         w.close()
