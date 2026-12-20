@@ -9,7 +9,7 @@ the files with an independent parse, follow the first "What next?" and check the
 screenshot with the 3D view composited. A task whose density can come from DUSK or SALTED also runs as
 <task>@<source> (maps@dusk, maps@salted, esp_surface@salted: "Density from" clicked, then that source's example; the
 DUSK one is run a second time to see the wavefunction reused). Extra scenarios (ids usable with --only): mistakes, dusk
-(the DUSK panel), tours.
+(the DUSK panel), tours, xcw_monitor (the XCW monitor: live rows, a clicked step drawn, gaussian_halt, CASCI).
 Writes <out>/<nn>-<id>.png and <out>/results.json. Runs under a throw-away settings scope (NOSGUI_SETTINGS); every job
 it starts has ended when it quits. One failing task is recorded and the rest go on."""
 import argparse, glob, json, os, re, shutil, sys, tempfile, time, traceback
@@ -581,11 +581,89 @@ def main():
         return res
 
     # ---------------------------------------------------------------------------------------------------------
+    def xcw_monitor():
+        """The XCW example: the monitor shows rows while it runs, a clicked step's change against lambda 0 is drawn, then
+        a gaussian_halt scan, and an earlier CASCI fit reopened from its SCF.log."""
+        from nosgui.xcw_monitor import XcwMonitor
+        res = {}
+
+        def tabs_in_view(mon):  # the Results page scrolls: bring the monitor's tabs into view
+            a = mon.parentWidget()
+            while a is not None and not isinstance(a, QtWidgets.QScrollArea):
+                a = a.parentWidget()
+            if a is not None:
+                a.ensureWidgetVisible(mon.tabs, 0, 0)
+        clean()
+        p = m.show_workflow("xcw", example=True)
+        settle(1)
+        nj = len(m.queue.jobs)
+        QTest.mouseClick(p.run_btn, L)
+        wait_for(lambda: len(m.queue.jobs) > nj, 5)
+        wait_for(lambda: isinstance(getattr(m, "_xcw_live", None), XcwMonitor) and len(m._xcw_live.model.rows) >= 3 or idle(), 60)
+        live = m._xcw_live
+        m.resizeDocks([m.bottom_dock], [600], QtCore.Qt.Vertical)  # room for the monitor
+        settle(0.3)
+        res["live"] = {"rows": len(live.model.rows), "running": not idle(), "status": live.status.text(),
+                       "panel": p.status_text() if hasattr(p, "status_text") else m.step.text(), "screenshot": shot("xcw-live")}
+        wait_panel(nj)
+        mon = next(m.results.widget(i) for i in range(m.results.count()) if isinstance(m.results.widget(i), XcwMonitor))
+        mon.select(len(mon.model.rows) - 1)
+        m.task_dock.hide()  # the monitor gets the window's width for the pictures
+        m.resizeDocks([m.bottom_dock], [600], QtCore.Qt.Vertical)
+        settle(0.5)
+        res["done"] = {"rows": len(mon.model.rows), "status": mon.status.text(), "details": mon.details.text(),
+                       "tabs": [mon.tabs.tabText(i) for i in range(mon.tabs.count())], "screenshot": shot("xcw-done")}
+        nj = len(m.queue.jobs)
+        QTest.mouseClick(mon.buttons["difference"], L)
+        wait_panel(nj)
+        m.resizeDocks([m.bottom_dock], [330], QtCore.Qt.Vertical)  # room for the 3D view
+        settle(2)
+        res["difference"] = {"jobs": [(x["title"], x["status"]) for x in m.queue.jobs[nj:]], "keys": list(m.scene.keys()),
+                             "drawn": drawn() if m.centre.currentWidget() is m.scene else None, "screenshot": shot("xcw-step-difference")}
+        mon.tabs.setCurrentIndex(mon.tabs.count() - 1)
+        m.resizeDocks([m.bottom_dock], [600], QtCore.Qt.Vertical)
+        settle(0.5)
+        tabs_in_view(mon)
+        settle(0.3)
+        res["reflections"] = {"points": len(mon.fofc.lines[1]["x"]) if len(mon.fofc.lines) > 1 else 0, "screenshot": shot("xcw-reflections")}
+        # gaussian_halt: the same example with the keyword, run again
+        halt = Path(p.files["settings"]).with_name("test_settings_halt.txt")
+        halt.write_text(Path(p.files["settings"]).read_text().strip() + " gaussian_halt\n")
+        p.set_input("settings", halt)
+        settle(0.5)
+        nj = len(m.queue.jobs)
+        QTest.mouseClick(p.run_btn, L)
+        wait_panel(nj)
+        mon = next(m.results.widget(i) for i in range(m.results.count()) if isinstance(m.results.widget(i), XcwMonitor))
+        tabs = [mon.tabs.tabText(i) for i in range(mon.tabs.count())]
+        if "A² (gaussian_halt)" in tabs:
+            mon.tabs.setCurrentIndex(tabs.index("A² (gaussian_halt)"))
+        settle(0.5)
+        tabs_in_view(mon)
+        settle(0.3)
+        res["halt"] = {"rows": len(mon.model.rows), "lam_star": mon.model.lam_star, "extra": mon.model.extra, "tabs": tabs,
+                       "status": [(x["title"], x["status"]) for x in m.queue.jobs[nj:]], "screenshot": shot("xcw-halt")}
+        # an earlier CASCI fit, reopened from its SCF.log
+        w = m.open_view({"kind": "log", "path": ROOT / "tests/data/xcw/casci/SCF.log", "label": "SCF.log"})
+        if isinstance(w, XcwMonitor):
+            w.tabs.setCurrentIndex([w.tabs.tabText(i) for i in range(w.tabs.count())].index("CASCI"))
+            settle(0.5)
+            tabs_in_view(w)
+        settle(0.5)
+        res["casci"] = {"monitor": isinstance(w, XcwMonitor), "rows": len(w.model.rows) if isinstance(w, XcwMonitor) else 0,
+                        "screenshot": shot("xcw-casci")}
+        m.task_dock.show()
+        res["ok"] = bool(res["live"]["rows"] and res["live"]["running"] and res["done"]["rows"] == 6
+                         and res["difference"]["drawn"] and any(k.startswith("NA2_0000000_diff") for k in res["difference"]["keys"])
+                         and res["reflections"]["points"] == 402 and res["halt"]["lam_star"] and res["casci"]["rows"] == 4)
+        return res
+
+    # ---------------------------------------------------------------------------------------------------------
     order = sorted(m.workflows.values(), key=lambda w: (["Refinement", "Maps and surfaces", "Analysis", "Tools"].index(w["group"]), w["order"]))
     ids = [w["id"] for w in order]
     sourced = ["maps@dusk", "maps@salted", "esp_surface@salted"]  # task@density source: the source's example
     only = [x for x in args.only.split(",") if x]
-    todo = [x for x in ids + sourced + ["mistakes", "dusk", "tours"] if not only or x in only]
+    todo = [x for x in ids + sourced + ["mistakes", "dusk", "tours", "xcw_monitor"] if not only or x in only]
     rj = out / "results.json"
     allres = json.loads(rj.read_text()) if rj.is_file() and only else {}
     settle(1.5)
@@ -601,7 +679,7 @@ def main():
                 task, src = wid.split("@")
                 allres[wid] = run_task(f"s{sourced.index(wid) + 1}-{task}-{src}", task, src)
             else:
-                allres[wid] = {"mistakes": mistakes, "dusk": dusk, "tours": tours}[wid]()
+                allres[wid] = {"mistakes": mistakes, "dusk": dusk, "tours": tours, "xcw_monitor": xcw_monitor}[wid]()
         except Exception as e:
             code = 1
             allres[wid] = {"id": wid, "crash": traceback.format_exc()[-1500:]}

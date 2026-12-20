@@ -491,6 +491,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         q.progress.connect(self._progress)
         q.progress.connect(self._panel_progress)
         q.jobFinished.connect(self._job_finished)
+        q.jobStarted.connect(self.xcw_started)
+        q.jobFinished.connect(self.xcw_finished)  # after _job_finished: draws over what auto_show drew
         self.tree.toggled.connect(self.display)
         self.tree.itemClicked.connect(self._tree_clicked)
         self.tree.itemDoubleClicked.connect(self._tree_double)

@@ -51,6 +51,7 @@ The screenshots, as the guide uses them (docs/user-guide/<name>.png):
 | source-salted-result | Maps of alanine predicted by SALTED (NoSpherA2's test model); What next? offers the check |
 | salted-check-result | Check a SALTED model on alanine: the novelty table and the atoms coloured by it |
 | expert | The All options page |
+| xcw-result | The XCW monitor after the example's lambda scan: GooF against lambda, the step's numbers, the tabs (last: it leaves the bottom panel tall) |
 """
 import argparse, os, re, shutil, sys, tempfile, time
 from pathlib import Path
@@ -381,6 +382,15 @@ def _view(wid, segment=None, options=None, boxes=()):
     return prepare
 
 
+def _xcw(g):
+    from PySide6 import QtCore
+    _view("xcw")(g)
+    g.m.resizeDocks([g.m.bottom_dock], [560], QtCore.Qt.Vertical)  # room for the monitor
+    if (i := g.m.results.currentIndex()) >= 0 and hasattr(w := g.m.results.widget(i), "select"):  # not in the offscreen test
+        w.select(5)  # the last step, its numbers under the plot
+    g.settle(0.5)
+
+
 def _crystal(g, mode="packing", style="ball-stick"):
     from nosgui.project import example_root
     m = g.m
@@ -496,7 +506,7 @@ PREPARE = {
     "polarizability-result": _view("polarizability"),
     "profile-result": _view("properties", options={"what": "bonds"}),
     "fractal-result": _view("cube_tools"),
-    "fingerprint-result": _view("hirshfeld_surface"),
+    "fingerprint-result": _view("hirshfeld_surface"), "xcw-result": _xcw,
     "crystal": _crystal, "ellipsoids": lambda g: _crystal(g, "molecules", "ellipsoids"), "measure": _measure,
     "dusk": _dusk, "dusk-result": _dusk_result, "source-dusk": _source_dusk, "source-dusk-result": _source_result("dusk"),
     "source-salted-result": _source_result("salted"), "salted-check-result": _salted_check, "expert": _expert}

@@ -1,0 +1,251 @@
+import os, shutil
+from pathlib import Path
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import numpy as np
+import pytest
+import pyvista as pv
+from PySide6 import QtCore, QtTest, QtWidgets
+from test_worker import DLL
+from nosgui.xcw_monitor import Tail, XcwLog, XcwMonitor, is_xcw_log, read_fcalc, tag
+
+pv.OFF_SCREEN = True
+DATA = Path(__file__).parent / "data/xcw"
+EXAMPLE = Path(__file__).parents[1] / "src/nosgui/examples/p1_xcw"
+
+
+@pytest.fixture(autouse=True)
+def app():
+    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+def parsed(case, files=("SCF.log", "NoSpherA2.log")):
+    m = XcwLog()
+    for f in files:
+        m.feed((DATA / case / f).read_text())
+    return m
+
+
+def test_tag_is_lambda_in_millionths():
+    assert tag(0.01) == "NA2_0010000" and tag(0) == "NA2_0000000" and tag(2.0) == "NA2_2000000"
+
+
+def test_plain_scan_from_either_log():
+    for files in (("SCF.log",), ("NoSpherA2.log",), ("SCF.log", "NoSpherA2.log")):
+        m = parsed("printF", files)
+        rows = m.table()
+        assert [r["lam"] for r in rows] == [0, 0.01, 0.02, 0.03, 0.04, 0.05]
+        assert rows[-1]["goof"] == 3.5186 and rows[-1]["r1_all"] == 0.02124 and rows[-1]["wr2_all"] == 0.03103
+        assert m.final["GooF"] == 3.5186 and m.final["scale"] == 5.250588 and m.cif == "P1_test.cif"
+        assert m.finished and not m.stopped and m.running() is None
+    m = parsed("printF")
+    assert m.fit == (394, 402)
+    assert {k: len(v) for k, v in m.iters.items()} == {0.0: 18, 0.01: 5, 0.02: 6, 0.03: 5, 0.04: 5, 0.05: 5}
+    assert m.iters[0.01][1]["target"] == pytest.approx(-1961.683204765) and m.scf_end[0.01].startswith("SCF converged in 5")
+    assert "a2" not in m.table()[0]
+
+
+def test_gaussian_halt_with_extension():
+    m = parsed("halt")
+    assert len(m.rows) == 12 and m.table()[0]["a2"] == 20.6435
+    assert m.extra == [0.06, 0.07, 0.08, 0.09, 0.1, 0.11]
+    assert m.lam_star == (0.11, 8.1425, True)
+    assert m.halt[0.0] == ["resolution-binned <z^2> trend", "|F|-binned <z^2> trend"]
+    assert any("extending the scan to lambda 0.06000" in n for n in m.notes)
+    assert len(m.notes) == len(set(m.notes))  # the two logs repeat each other
+
+
+def test_casci_excited_weighted():
+    c = parsed("casci")
+    assert len(c.rows) == 4 and c.casci[0.001]["weights"] == {0: 0.952544, 3: 0.047316, 1: 0.00007, 2: 0.00007}
+    assert c.casci[0.003]["occ"] == [1.957369, 0.042631]
+    e = parsed("excited")
+    assert not e.rows and e.excited == {"p": 0.314095, "E(p)": -0.739879958, "Criterion": 0.9885, "GooF(F2)": 0.9959,
+                                        "R1": 0.00411, "wR2": 0.0112}
+    assert parsed("h2w").weighted and not parsed("printF").weighted
+
+
+def test_retried_steps_add_their_rows_and_one_note_each():
+    m = parsed("retry")  # settings: 0 to 2 in one step; NoSpherA2 halved its way there
+    assert [r["lam"] for r in m.table()] == [0, 0.5, 1.0, 2.0]
+    assert [n for n in m.notes if n.startswith("Retrying")] == [
+        "Retrying λ 1 with a step of 1: the step before did not converge.",
+        "Retrying λ 0.5 with a step of 0.5: the step before did not converge.",
+        "Retrying λ 1 with a step of 0.5: the step before did not converge."]
+    assert m.scf_end[1.0].startswith("SCF converged in 17")  # the failed try at 1.0 started over
+
+
+def test_tail_keeps_a_cut_line_and_starts_over_when_the_file_shrinks(tmp_path):
+    f, text = tmp_path / "SCF.log", (DATA / "printF/SCF.log").read_text()
+    cut = text.index("XCW lambda row: 0.01000") + 30  # inside the row
+    f.write_text(text[:cut])
+    t, m = Tail(f), XcwLog()
+    for l in t.read():
+        m.line(l)
+    assert list(m.rows) == [0.0] and m.running() == 0.01
+    with open(f, "a") as fh:
+        fh.write(text[cut:])
+    for l in t.read():
+        m.line(l)
+    assert len(m.rows) == 6 and t.read() == []
+    f.write_text(text[:200])  # a new run truncates it
+    assert t.read() is None
+    old = tmp_path / "old.log"
+    old.write_text("x\n")
+    os.utime(old, (1, 1))
+    assert Tail(old, since=1000).read() == []  # an earlier run's file is not read
+
+
+def test_progress_counts_the_planned_scan():
+    m = XcwLog([0, 0.01, 0.02, 0.03, 0.04, 0.05])
+    m.feed((DATA / "printF/SCF.log").read_text().split("XCW lambda row: 0.02000")[0])
+    assert m.progress() == ("Step 3 of 6, λ = 0.02", 2 / 6)
+
+
+def test_xcw_logs_are_recognised():
+    assert is_xcw_log(DATA / "printF/SCF.log") and is_xcw_log(DATA / "halt/NoSpherA2.log")
+    assert not is_xcw_log(Path(__file__).parent / "data/npa.log")
+
+
+def folder(tmp_path, case):
+    d = tmp_path / case
+    shutil.copytree(DATA / case, d)
+    return d
+
+
+def test_monitor_plots_selection_target_and_click(tmp_path):
+    d = folder(tmp_path, "printF")
+    (d / f"{tag(0.03)}.wfn").write_text("x")
+    w = XcwMonitor(d, settings=d / "test_settings.txt")
+    w.resize(1200, 800)
+    w.show()
+    assert len(w.fit.lines[0]["x"]) == 6 and w.fit.xlim[0] < 0 < 0.05 < w.fit.xlim[1]
+    assert len(w.cost.lines[0]["x"]) == 6 and w.cost.lines[0]["y"][0] == 0
+    assert w.cost.lines[0]["y"][-1] == pytest.approx((-1961.690125272 + 1961.925589591) * 1000)
+    assert [l["name"] for l in w.rf.lines] == ["R1(gt)", "R1(all)", "wR2"]
+    assert [w.tabs.tabText(i) for i in range(w.tabs.count())] == ["Cost against gain", "R factors", "SCF of the step", "Reflections"]
+    assert w.status.text() == ("GooF 3.52 at λ 0.05. Target 1 not reached in this scan. A straight line through the last "
+                               "three points meets it at λ ≈ 0.2; the curve flattens, so later.")
+    w.target.setValue(3.7)
+    assert w.status.text() == "GooF 3.52 at λ 0.05. Target 3.7 reached at λ 0.04 (GooF 3.66)."
+    # a click on the λ 0.03 point selects it everywhere
+    got = []
+    w.stepRequested.connect(lambda a, p: got.append((a, Path(p).name)))
+    w.fit.repaint()
+    r, px, py = w.fit._frame()
+    QtTest.QTest.mouseClick(w.fit, QtCore.Qt.LeftButton, pos=QtCore.QPoint(round(px(0.03)), round(py(3.852))))
+    assert w.selected()["lam"] == 0.03 and w.fit.marks[0][:2] == (0.03, 3.852)
+    assert w.lcurve.marks[0][0] == 3.852 and w.rf.rules[-1][0] == 0.03
+    assert "λ 0.03" in w.details.text() and "GooF 3.8520" in w.details.text()
+    assert w.buttons["density"].isEnabled() and not w.buttons["table"].isEnabled() and not w.buttons["difference"].isEnabled()
+    w.buttons["density"].click()
+    assert got == [("density", "NA2_0030000.wfn")]
+    assert "λ = 0.03" in w.scf_title.text() and len(w.scf_crit.lines[0]["x"]) == 5
+
+
+def test_target_is_remembered(tmp_path):
+    s = QtCore.QSettings(str(tmp_path / "s.ini"), QtCore.QSettings.IniFormat)
+    w = XcwMonitor(folder(tmp_path, "printF"))
+    w.use_settings(s)
+    w.target.setValue(2.5)
+    w2 = XcwMonitor(tmp_path / "printF")
+    w2.use_settings(s)
+    assert w2.target.value() == 2.5
+
+
+def test_halt_casci_and_excited_views(tmp_path):
+    w = XcwMonitor(folder(tmp_path, "halt"))
+    assert "A² (gaussian_halt)" in [w.tabs.tabText(i) for i in range(w.tabs.count())]
+    assert len(w.a2.lines[0]["x"]) == 12 and w.a2.rules[0][0] == 0.11 and w.halt_notes.count() > 3
+    assert w.fit.xlim[1] > 0.11  # the extended scan
+    c = XcwMonitor(folder(tmp_path, "casci"))
+    assert "CASCI" in [c.tabs.tabText(i) for i in range(c.tabs.count())]
+    assert [l["name"] for l in c.ci_w.lines] == ["det 0", "det 1", "det 2", "det 3"] and len(c.ci_occ.lines) == 2
+    e = XcwMonitor(folder(tmp_path, "excited"))
+    assert e.split.isHidden() and "p = 0.3141" in e.excited.text() and "GooF 0.9959" in e.excited.text()
+
+
+def test_reflections_of_a_step_from_print_f(tmp_path):
+    d = folder(tmp_path, "printF")
+    shutil.copy(EXAMPLE / "P1_test.cif", d)
+    rows = read_fcalc(d / "NA2_0050000_Fcalc.txt", d / "P1_test.cif")
+    assert len(rows) == 402 and rows[0]["hkl"] == "-6 -5 -5"
+    assert rows[0]["z"] == pytest.approx((14.1195 - 13.5133) / 0.8665)
+    assert 0.05 < min(r["stl"] for r in rows) < max(r["stl"] for r in rows) < 1.0
+    w = XcwMonitor(d)
+    w.select(5)
+    assert len(w.fofc.lines[1]["x"]) == 402 and not w.fofc.lines[1]["join"] and "-6 -5 -5" in w.fofc.lines[1]["tips"][0]
+    assert w.zres.xlabel.startswith("sin θ/λ") and len(w.worst.visible_rows()) == 15
+    assert min(abs(r["z"]) for r in w.worst.visible_rows()) == sorted(abs(r["z"]) for r in rows)[-15]
+    w.select(0)  # a step without a list
+    assert "No reflection list" in w.refl_note.text()
+
+
+def test_plot_log_axis_zoom_and_click(tmp_path):
+    from nosgui.views import Plot
+    p = Plot("x", "y", logy=True, zoomable=True)
+    p.resize(400, 300)
+    p.line([1, 2, 3], [1e-1, 1e-4, 0], dots=True)
+    assert p._range(1)[0] < -4 < -1 < p._range(1)[1]  # log10 of the positive values; 0 is left out
+    assert [t for _, t in p._yticks(-4.2, -0.8)][:2] == ["10⁻⁴", "10⁻³"]
+    p.grab()
+    got = []
+    p.clicked.connect(lambda n, i: got.append((n, i)))
+    r, px, py = p._frame()
+    QtTest.QTest.mouseClick(p, QtCore.Qt.LeftButton, pos=QtCore.QPoint(round(px(2)), round(py(1e-4))))
+    assert got == [(0, 1)]
+    before = p._range(0)
+    QtWidgets.QApplication.sendEvent(p, QtGui_wheel(p, QtCore.QPointF(200, 150), 120))
+    assert p._range(0)[1] - p._range(0)[0] < before[1] - before[0]
+    QtTest.QTest.mouseDClick(p, QtCore.Qt.LeftButton, pos=QtCore.QPoint(200, 150))
+    assert p.view is None and p._range(0) == before
+
+
+def QtGui_wheel(w, pos, delta):
+    from PySide6.QtGui import QWheelEvent
+    return QWheelEvent(pos, w.mapToGlobal(pos), QtCore.QPoint(), QtCore.QPoint(0, delta), QtCore.Qt.NoButton,
+                       QtCore.Qt.NoModifier, QtCore.Qt.NoScrollPhase, False)
+
+
+# ---- a real run in the window ------------------------------------------------------------------------------------
+def wait(cond, ms=180000):
+    app, t = QtWidgets.QApplication.instance(), QtCore.QElapsedTimer()
+    t.start()
+    while not cond() and t.elapsed() < ms:
+        app.processEvents(QtCore.QEventLoop.AllEvents, 50)
+    return cond()
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+def test_live_run_in_the_window_then_a_clicked_step_is_drawn(tmp_path):
+    from nosgui.main import Main
+    w = Main(QtCore.QSettings(str(tmp_path / "s.ini"), QtCore.QSettings.IniFormat), tmp_path / "data", DLL)
+    w.resize(1500, 950)
+    try:
+        p = w.show_workflow("xcw", example=True)
+        assert not p.problems(), p.problems()
+        assert "-print_F" in p.argv()
+        p.run_btn.click()
+        assert wait(lambda: w.queue.current is not None, 30000)
+        live = w._xcw_live
+        assert isinstance(live, XcwMonitor) and w.results.currentIndex() == w.results.indexOf(live)
+        live.timer.setInterval(100)
+        seen = []  # (rows, job still running, progress text) at every redraw
+        live.progress.connect(lambda t, f: seen.append((len(live.model.rows), w.queue.current is not None, t)))
+        assert wait(lambda: w.queue.jobs[0].get("ended"))
+        assert w.queue.jobs[0]["status"] == "done", w.log.toPlainText()[-2000:]
+        assert any(n and running for n, running, _ in seen), seen  # rows arrived while the job ran
+        assert any(t.startswith("Step ") and t.count(" of 6, λ = ") for *_, t in seen), seen
+        mon = next(w.results.widget(i) for i in range(w.results.count()) if isinstance(w.results.widget(i), XcwMonitor))
+        assert len(mon.model.rows) == 6 and mon.model.finished
+        mon.select(5)
+        assert mon.buttons["difference"].isEnabled() and mon.buttons["table"].isEnabled()
+        assert (mon.folder / "NA2_0050000_Fcalc.txt").is_file() and len(mon.fofc.lines[1]["x"]) == 402
+        mon.buttons["difference"].click()
+        assert wait(lambda: len(w.queue.jobs) == 2 and w.queue.jobs[1].get("ended"))
+        assert w.queue.jobs[1]["status"] == "done", w.log.toPlainText()[-2000:]
+        key = next((k for k in w.scene.keys() if k.startswith("NA2_0000000_diff.cube")), None)
+        assert key and w.scene.objs[key]["visible"]
+        assert not any(w.scene.objs[k]["visible"] for k in w.scene.keys() if "_rho.cube" in k)
+        assert (mon.folder / "NoSpherA2.log").read_text().count("Finished XCW") == 1  # the run log was not overwritten
+    finally:
+        w.close()

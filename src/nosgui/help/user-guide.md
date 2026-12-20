@@ -153,6 +153,12 @@ without an `.hkl`, disorder, fitted and machine-learned densities, X-ray constra
 The three files must describe the same structure: the wavefunction computed at the atom positions of the CIF. If they
 do not match, the job stops with "0 asym atoms is imposible!"; **What does this mean?** on the red message explains it.
 
+**X-ray constrained wavefunction (XCW).** *Fit a wavefunction to your X-ray data* runs a scan over the weight λ
+(lambda) with which the measured structure factors pull on a Hartree-Fock wavefunction. While it runs, the **XCW
+monitor** under **Results** fills in step by step and step 3 says "Step k of n, λ = …"; how to read it and how to
+choose λ is under *The XCW monitor* in section 7. Each step leaves its table (`NA2_<lambda>.tscb`, λ in
+millionths) and its wavefunction; keep the one you choose.
+
 ### Maps and surfaces
 
 Maps of the density and its relatives (section 3), the electrostatic potential on the molecular surface, Hirshfeld
@@ -289,6 +295,32 @@ and its fingerprint plot: every surface point by its distance to the nearest ato
 Two sharp spikes are hydrogen bonds; the broad middle is H···H contacts.
 
 ![Hirshfeld surface and fingerprint plot](user-guide/fingerprint-result.png)
+
+### The XCW monitor
+
+The fit against λ fills the top: the goodness of fit (GooF) of every converged step, the λ axis already spanning the
+whole planned scan, the running step marked. The dashed **target** line (GooF 1.0 unless you change it) is the window's
+own reference: NoSpherA2 has no target and runs every planned step. The sentence above says where the scan stands and,
+while the last three steps fall steadily, where a straight line through them would meet the target (the curve
+flattens, so later). Below, in tabs:
+
+- **Cost against gain**: E(λ) − E(0), the energy given up for the better fit, against λ and against the GooF. Where
+  the second curve turns steep, more agreement costs much energy and starts fitting noise: a good place to stop.
+- **R factors**: R1 of the reflections in the fit, R1 of all and wR2.
+- **A² (gaussian_halt)**, with that keyword in the settings: how noise-like the residuals are (lower is better). The
+  dashed line is NoSpherA2's recommended λ*, the step with the lowest A²; when A² still falls at the end NoSpherA2
+  extends the scan by up to six steps, and a λ* at the very end is a boundary value, not a minimum.
+- **SCF of the step**: the running step's iterations, so a slow step shows itself.
+- **Reflections** (written by default, *Write F_obs and F_calc of every step*): observed against calculated
+  amplitudes, the residual in σ against resolution and the worst reflections; point at a dot for its h k l.
+- **CASCI**, for a CASCI fit: determinant weights and natural occupations against λ.
+
+Click a point to select that step everywhere. **Density** draws its electron density in 3D; **Change from λ = 0**
+draws its density minus the plain Hartree-Fock one as a +/− isosurface (both are computed in the job's folder in a
+second or so); **Form factors** opens its table; **What next?** carries its wavefunction to another task. An earlier
+fit opens the same way: double-click its `NoSpherA2.log` or `SCF.log` in the Project tree.
+
+![The XCW monitor after the example's scan](user-guide/xcw-result.png)
 
 ## 8 The 3D viewer
 
