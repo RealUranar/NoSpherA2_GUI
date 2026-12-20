@@ -499,16 +499,18 @@ mode **Two molecules, densities predicted by a SALTED model** (both molecules as
    ![Density from: Calculate it now (DUSK)](user-guide/source-dusk.png)
 
 3. Press **Run**. Step 3 first says *Calculating the wavefunction (DUSK)…*, then runs the maps; for alanine the
-   whole run takes seconds. Step 4 lists the wavefunction, `alanine.owf.fchk`, with the SCF's iterations and energy,
-   and the two maps (`alanine.owf_rho.cube`, `alanine.owf_esp.cube`); the density appears coloured by the ESP.
+   whole run takes seconds. Step 4 lists the wavefunction, `alanine_r2scan_def2-svp.owf.fchk`, with the SCF's
+   iterations and energy, and the two maps (`alanine_r2scan_def2-svp.owf_rho.cube`, `…owf_esp.cube`); the density appears coloured by the ESP.
 
    ![The maps after DUSK calculated the wavefunction](user-guide/source-dusk-result.png)
 
 4. Press **Run again** without changing anything: the calculation is not repeated, step 4 says *Using the
-   wavefunction calculated before*. Change the method, basis set, charge, multiplicity or the `.xyz`, and it is
-   calculated anew.
+   wavefunction calculated before*. Change the `.xyz`, and it is calculated anew; another method, basis set, charge
+   or multiplicity writes files of its own.
 
-DUSK's input is written as `alanine.toml` next to the molecule. A `.toml` of that name that you wrote yourself is
+DUSK's input is written as `alanine_r2scan_def2-svp.toml` next to the molecule: the files are named after the molecule,
+method and basis set, with `_q<charge>` and `_m<multiplicity>` when these are not 0 and 1, so runs with other settings
+never share a file. A `.toml` of that name that you wrote yourself is
 never overwritten: Run stays disabled and says so. The `.owf.fchk` is an ordinary wavefunction: any other task takes
 it as *A wavefunction file*. For correlated methods, excited states or other basis sets use the DUSK panel
 (section 12).

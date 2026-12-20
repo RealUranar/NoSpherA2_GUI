@@ -119,10 +119,11 @@ Molecule editors and Olex2 save `.xyz` too. From a wavefunction file you already
 
 ## DUSK's input file is yours
 
-**You see**, next to Run: "mol.toml in the working folder is not one this app wrote, and DUSK's input would
-replace it."
+**You see**, next to Run: "mol_r2scan_def2-svp.toml in the working folder is not one this app wrote, and DUSK's
+input would replace it."
 
-**Why:** *Calculate it now (DUSK)* writes DUSK's input as `<molecule>.toml` beside the molecule. A file of that name
+**Why:** *Calculate it now (DUSK)* writes DUSK's input as `<molecule>_<method>_<basis>.toml` beside the molecule
+(see [where the density comes from](help:sources)). A file of that name
 that this window did not write (one you wrote for DUSK yourself) is never overwritten.
 
 **Do:** move or rename your `.toml`, or choose another working folder under Advanced settings.
@@ -147,7 +148,7 @@ that this window did not write (one you wrote for DUSK yourself) is never overwr
 
 **You see:** "SCF did not converge", or a localisation that "did not converge".
 
-With *Density from › Calculate it now (DUSK)* the message reads "the DUSK SCF of mol.toml did not converge in
+With *Density from › Calculate it now (DUSK)* the message reads "the DUSK SCF of mol_r2scan_def2-svp.toml did not converge in
 … iterations", and the task itself did not run.
 
 **Do:** check charge and multiplicity first (a task's DUSK starts at charge 0, multiplicity 1, whatever the
