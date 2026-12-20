@@ -34,6 +34,9 @@ print(f"{len(pages)} help pages, glossary {len(help_.glossary())} terms, user gu
 
 settings = QtCore.QSettings(str(scratch / "s.ini"), QtCore.QSettings.IniFormat)
 w = Main(settings, scratch / "data", lib)
+basis = w.queue.runner.proc.processEnvironment().value("DUSK_BASIS_DIR")  # DUSK's ECPs need its .gbs files
+assert basis == str(lib.parent / "basis") and any(Path(basis).glob("*.gbs")), f"DUSK_BASIS_DIR {basis!r}"
+print("DUSK_BASIS_DIR", basis)
 p = w.show_workflow("maps", example=True)
 assert not p.problems(), p.problems()
 p.run_btn.click()

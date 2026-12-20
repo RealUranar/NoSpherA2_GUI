@@ -29,7 +29,7 @@ All under `src/nosgui/`. "Pure" means no Qt.
 | `structure.py` | `Structure` and readers for xyz, molden, fchk, wfn, wfx, cif, cube, gbw (via the worker); element table; bonds. |
 | `crystal.py` | CIF symmetry, packing, molecules, ADPs (pure numpy). |
 | `cube.py` | Cube reader (text and binary) and `ANGSTROM`. |
-| `occ.py` | OCC panel: `-occ` TOML input, method/basis lists from OCC's data, logs and outputs. |
+| `dusk.py` | DUSK panel: `-occ` TOML input, method/basis lists from `dusk_data.json` (`tools/gen_dusk.py`), logs and outputs. |
 | `xcw.py` | Settings editor for `-do_XCW`. |
 | `tour.py`, `help.py` | Tours as data with a spotlight overlay; help pages, glossary popovers, error-to-page mapping, Help pane. |
 | `theme.py` | Style sheet, light/dark palette, line icons (`icons/`). |
@@ -68,7 +68,7 @@ The panel also offers `display_plan`, `set_job_state`, `structureRequested` and 
 | Crystal symmetry, ADPs, packing | `crystal.py`, drawn by `scene_crystal.py` |
 | Window layout, queueing, Project tree | `main.py`, `app_*.py`, `project.py` |
 | Starting jobs, log streaming | `runner.py`, `worker.py` |
-| OCC input | `occ.py` |
+| DUSK input | `dusk.py` |
 | Look, icons | `theme.py`, `icons/` |
 | Help, tours | `help/`, `help.py`, `tour.py` |
 | Zips | `tools/make_bundle.py`, `tools/test_bundle/` |
