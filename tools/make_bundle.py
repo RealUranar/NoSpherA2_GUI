@@ -1,6 +1,6 @@
 """Build self-contained zips of the GUI for Windows, Linux or macOS from any host: a relocatable
 CPython (python-build-standalone) with the locked dependencies installed, the NoSpherA2 library
-from NoSpherA2's CI, occ's data directory, a launcher and a README.txt. Users unpack the zip and
+you supply (occ's data and NoSpherA2's licence beside it), a launcher and a README.txt. Users unpack the zip and
 start the launcher; they need neither uv nor Python. uv is needed only here.
 
 Nothing is unpacked onto the build host's disk except the wheels (installed with
@@ -8,7 +8,9 @@ Nothing is unpacked onto the build host's disk except the wheels (installed with
 Linux/macOS symlinks, executable bits and case-sensitive names survive a Windows host.
 
 usage: python tools/make_bundle.py [--target windows|linux|macos] [--lib-dir .nos-bin/<target>]
-                                   [--nos-repo .nosphera2] [--out dist]
+                                   [--nos-version TEXT] [--out dist]
+--lib-dir holds everything of NoSpherA2 that ships: the library, its OpenMP runtime, occ/ (the contents of
+occ/share in the NoSpherA2 source: basis/, methods/, ...) and LICENSE. No NoSpherA2 clone or build is needed.
 macos writes two zips (arm64, x86_64), each with the universal dylib.
 """
 import argparse, io, json, re, shutil, stat, subprocess, sys, tarfile, tempfile, urllib.request, zipfile
@@ -54,7 +56,7 @@ Nothing needs to be installed; the folder can live anywhere and be moved.
 Jobs run in a separate process that loads the library, so a crash or Cancel never takes
 the window down. The library can be changed in the window (DLL field).
 
-Built from: GUI {gui}, NoSpherA2 {nos} (CI binaries of that commit)
+Built from: GUI {gui}, NoSpherA2 {nos}
 {extra}"""
 EXTRA = {
     "windows": "",
@@ -177,16 +179,16 @@ def build(variant, a, wheel, req, cache):
     arch = variant.split("-", 1)[1]
     name = f"nosgui-{variant}"
     lib_dir = Path(a.lib_dir) if a.lib_dir else ROOT / ".nos-bin" / {"windows": "win"}.get(target, target)
-    occ = a.nos_repo / "occ" / "share"
+    occ = lib_dir / "occ"
     for f in LIBS[target]:
-        assert (lib_dir / f).is_file(), f"{lib_dir / f} missing (download the CI artifact, see README)"
-    assert (occ / "basis").is_dir() and (occ / "methods").is_dir(), f"{occ} is not occ's data directory"
+        assert (lib_dir / f).is_file(), f"{lib_dir / f} missing (see README, Building the zips)"
+    assert (occ / "basis").is_dir() and (occ / "methods").is_dir(), f"{occ} must hold occ's data (basis/, methods/, ...: occ/share of the NoSpherA2 source)"
+    assert (lib_dir / "LICENSE").is_file(), f"{lib_dir / 'LICENSE'} missing: NoSpherA2's licence has to ship with its library"
 
     tar, pyver = python_tarball(variant, a.python, cache)
     gui = out("git", "rev-parse", "--short", "HEAD")
     if out("git", "status", "--porcelain", "--", "src"):  # untracked files under src/ go into the wheel too
         gui += "+uncommitted changes"
-    nos = out("git", "rev-parse", "HEAD", cwd=a.nos_repo)
     site_rel = "python/Lib/site-packages" if target == "windows" else f"python/lib/python{a.python}/site-packages"
     launcher, text = LAUNCHERS[target]
 
@@ -205,9 +207,9 @@ def build(variant, a, wheel, req, cache):
         for f in LIBS[target]:
             z.file(f"{name}/nosphera2/{f}", (lib_dir / f).read_bytes(), 0o755)
         add_tree(z, occ, f"{name}/nosphera2/occ")
-        z.file(f"{name}/nosphera2/LICENSE", (a.nos_repo / "LICENSE").read_bytes())
+        z.file(f"{name}/nosphera2/LICENSE", (lib_dir / "LICENSE").read_bytes())
         z.file(f"{name}/{launcher}", text.encode(), 0o755)
-        z.file(f"{name}/README.txt", README.format(launcher=launcher, pyver=pyver, gui=gui, nos=nos,
+        z.file(f"{name}/README.txt", README.format(launcher=launcher, pyver=pyver, gui=gui, nos=a.nos_version,
                                                     extra=EXTRA[target].format(arch=arch)).encode())
         z.z.close()
         if z.skipped:
@@ -218,8 +220,8 @@ def build(variant, a, wheel, req, cache):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--target", choices=VARIANTS, default=HOST)
-    ap.add_argument("--lib-dir", help="folder with the target's NoSpherA2 library and OpenMP runtime (default .nos-bin/win, linux or macos)")
-    ap.add_argument("--nos-repo", default=ROOT / ".nosphera2", type=Path, help="NoSpherA2 clone: occ/share, LICENSE, commit hash")
+    ap.add_argument("--lib-dir", help="folder with the NoSpherA2 library, OpenMP runtime, occ/ and LICENSE (default .nos-bin/win, linux or macos)")
+    ap.add_argument("--nos-version", default="version not recorded", help="what the zip's README.txt says about the library, e.g. a commit hash")
     ap.add_argument("--out", default=ROOT / "dist", type=Path)
     ap.add_argument("--python", default="3.12")
     a = ap.parse_args()

@@ -1,8 +1,8 @@
 # Test a Windows zip from a fresh unzip: no uv or Python reachable, a path with a space.
-# usage: powershell -File tools\test_bundle\win.ps1 [-Zip dist\nosgui-windows-x86_64.zip] [-Gbw .nosphera2\tests\epoxide_gbw\epoxide.gbw]
+# usage: powershell -File tools\test_bundle\win.ps1 [-Zip dist\nosgui-windows-x86_64.zip] [-Gbw src\nosgui\examples\epoxide\epoxide.gbw]
 param(
     [string]$Zip = "$PSScriptRoot\..\..\dist\nosgui-windows-x86_64.zip",
-    [string]$Gbw = "$PSScriptRoot\..\..\.nosphera2\tests\epoxide_gbw\epoxide.gbw"
+    [string]$Gbw = "$PSScriptRoot\..\..\src\nosgui\examples\epoxide\epoxide.gbw"
 )
 $ErrorActionPreference = "Stop"
 $Zip = (Resolve-Path $Zip).Path; $Gbw = (Resolve-Path $Gbw).Path

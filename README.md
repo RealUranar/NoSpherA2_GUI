@@ -16,8 +16,8 @@ The user-facing description is [docs/user-guide.md](docs/user-guide.md) (also in
 
 **From a checkout.** `uv run nosgui` (Python >= 3.12). Running tasks also needs the NoSpherA2 library and, for OCC, its data; neither is in git (`.nos-bin/` and `.nosphera2*/` are ignored):
 
-- `.nos-bin/<win|linux|macos>/`: CI binaries of NoSpherA2 master, with the commands under "Building the zips" step 1 (the `gh run download` lines; you only need your platform).
-- `.nosphera2/`: a clone of the same commit, for `occ/share` (OCC data), `LICENSE`, and the tests' fixtures: `git clone --depth 1 https://github.com/AK-Kleemiss/NoSpherA2.git .nosphera2` (to pin the commit of a CI run: `git -C .nosphera2 fetch --depth 1 origin <sha> && git -C .nosphera2 checkout <sha>`).
+- `.nos-bin/<win|linux|macos>/`: the NoSpherA2 library you supply (your own build, or CI binaries of NoSpherA2 master with the `gh run download` lines under "Building the zips" step 1; you only need your platform). NoSpherA2 is not a submodule and is never compiled here.
+- `.nosphera2/`: a NoSpherA2 clone, needed only for development, not for building zips: the tests' fixtures, regenerating `flags.json`, and OCC's data (`occ/share`) when running from a checkout: `git clone --depth 1 https://github.com/AK-Kleemiss/NoSpherA2.git .nosphera2` (to pin the commit of a CI run: `git -C .nosphera2 fetch --depth 1 origin <sha> && git -C .nosphera2 checkout <sha>`).
 
 Without the library the window still opens and shows files; Run is disabled with a banner.
 
@@ -102,9 +102,15 @@ Around the tasks:
 
 ## Building the zips
 
-Each zip is self-contained, so recipients need neither uv nor Python: a relocatable CPython 3.12 (python-build-standalone) with the locked dependencies and this project's wheel, NoSpherA2's library and OpenMP runtime, occ's data, NoSpherA2's licence, a launcher (`NoSpherA2-GUI.cmd`, `nosphera2-gui`, `NoSpherA2-GUI.command`) and a `README.txt` with both commit hashes. All zips can be built on this Windows machine; only uv is needed.
+Each zip is self-contained, so recipients need neither uv nor Python: a relocatable CPython 3.12 (python-build-standalone) with the locked dependencies and this project's wheel, NoSpherA2's library and OpenMP runtime, occ's data, NoSpherA2's licence, a launcher (`NoSpherA2-GUI.cmd`, `nosphera2-gui`, `NoSpherA2-GUI.command`) and a `README.txt` with the GUI's commit and the library version you name. All zips can be built on this Windows machine; only uv is needed. No NoSpherA2 clone or build is involved.
 
-1. Download the library from NoSpherA2 master's CI (run id from `gh run list --repo AK-Kleemiss/NoSpherA2 --branch master --workflow c-cpp_all.yml --status success`), and keep a clone of the same commit for `occ/share` and `LICENSE`:
+1. Fill one folder per target, `.nos-bin/<win|linux|macos>/`, with everything of NoSpherA2 that ships:
+
+   - the library and its OpenMP runtime: `NoSpherA2.dll` + `libiomp5md.dll`, `libNoSpherA2.so` + `libiomp5.so`, `libNoSpherA2.dylib` + `libomp.dylib`;
+   - `occ/`: the contents of `occ/share` in the NoSpherA2 source (`basis/`, `methods/`, ...), the same for every target;
+   - `LICENSE`: NoSpherA2's licence.
+
+   The library can be your own build, or master's CI binaries (run id from `gh run list --repo AK-Kleemiss/NoSpherA2 --branch master --workflow c-cpp_all.yml --status success`):
 
    ```
    gh run download <run id> --repo AK-Kleemiss/NoSpherA2 -n NoSpherA2-windows-x64 -D .nos-bin/win
@@ -112,7 +118,7 @@ Each zip is self-contained, so recipients need neither uv nor Python: a relocata
    gh run download <run id> --repo AK-Kleemiss/NoSpherA2 -n NoSpherA2-macos-universal -D .nos-bin/macos
    ```
 
-2. One command per target (`--lib-dir` and `--nos-repo` default to `.nos-bin/<win|linux|macos>` and `.nosphera2`):
+2. One command per target (`--lib-dir` defaults to `.nos-bin/<win|linux|macos>`; `--nos-version "<text>"` is what the zip's `README.txt` says about the library, for example its commit hash):
 
    ```
    uv run python tools/make_bundle.py --target windows
