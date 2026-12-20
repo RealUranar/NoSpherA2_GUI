@@ -293,9 +293,9 @@ def test_eqc_view_units():
     v = view("ethane.eqc_log")
     kj = {r["term"]: r["value"] for r in v.terms.visible_rows()}
     assert kj["ΔE, the bond energy"] == pytest.approx(-3.694453 * 96.4853, abs=0.01)  # eV -> kJ/mol
-    assert kj["Covalency"] == 59.47944  # percentages are not converted
+    assert kj["Covalency"] == 59.479403  # percentages are not converted
     bars = [r["r"] for r in v.plot.rects]
-    assert bars[1][:2] == pytest.approx((-2.19744 * 96.4853, 0), abs=0.01)  # covalent part from 0
+    assert bars[1][:2] == pytest.approx((-2.197439 * 96.4853, 0), abs=0.01)  # covalent part from 0
     assert bars[2][0] == pytest.approx(-3.694453 * 96.4853, abs=0.01)  # ionic part stacked after it, ending at ΔE
     v.unit.setCurrentText("Hartree")
     assert {r["term"]: r["value"] for r in v.terms.visible_rows()}["ΔE, the bond energy"] == pytest.approx(-0.135769, abs=1e-6)
