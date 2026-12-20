@@ -895,6 +895,13 @@ class Slot(QtWidgets.QFrame):
             self.edit.setToolTip("Make or change this file in an editor.")
             self.edit.clicked.connect(lambda: panel.editRequested.emit(spec["key"], spec["editor"]))
             buttons.addWidget(self.edit)
+        self.view, self.note = None, ""
+        if spec["key"] == "xyz":  # the density source's molecule: the host shows it while the 3D view has a structure
+            self.view = QtWidgets.QPushButton("From 3D view", objectName="viewMoleculeButton", visible=False)
+            self.view.setToolTip("Writes the molecule shown in the 3D view (the selected atoms, or a crystal's whole "
+                                 "molecule) as an .xyz file into the working folder and uses it here.")
+            self.view.clicked.connect(panel.viewMoleculeRequested)
+            buttons.addWidget(self.view)
         lay.addLayout(buttons, 1, 1)
         row = QtWidgets.QHBoxLayout()
         row.addWidget(self.icon, 0, QtCore.Qt.AlignTop)
@@ -918,7 +925,7 @@ class Slot(QtWidgets.QFrame):
         icon = {"problem": QtWidgets.QStyle.SP_MessageBoxWarning, "ok": QtWidgets.QStyle.SP_DialogApplyButton}.get(kind)
         self.icon.setPixmap(self.style().standardIcon(icon).pixmap(16, 16) if icon else QtGui.QPixmap())
         self.icon.setVisible(bool(icon))
-        self.state.setText(problem or ("Ready." if path else f"Drop a {self.what} here or use Browse…"))
+        self.state.setText(problem or ((self.note or "Ready.") if path else f"Drop a {self.what} here or use Browse…"))
         self.state.setForegroundRole(QtGui.QPalette.WindowText if path else QtGui.QPalette.PlaceholderText)
         self.style().polish(self)
 
@@ -1007,6 +1014,7 @@ class WorkflowPanel(QtWidgets.QWidget):
     exampleRequested = QtCore.Signal()        # before the example is loaded: the host may prepare examples_root
     logRequested = QtCore.Signal()            # "Show log" after a failed run
     presetChanged = QtCore.Signal(str)        # current_preset() or ""
+    viewMoleculeRequested = QtCore.Signal()   # "From 3D view" on the molecule slot
 
     def __init__(self, workflow, parent=None, examples_root=None):
         super().__init__(parent, acceptDrops=True)
@@ -1577,11 +1585,18 @@ class WorkflowPanel(QtWidgets.QWidget):
                 with QtCore.QSignalBlocker(self.findChild(QtWidgets.QWidget, f"option_{k}")):
                     self.setters[k](self.values[k])
 
-    def set_input(self, key, path):
+    def set_input(self, key, path, note=""):
+        """note: shown in the slot in place of "Ready." (what a file made for it holds)."""
         self.files[key] = str(path)
+        self.slots[key].note = note
         self._touched()
         self._changed()
         self.inputChanged.emit(key, str(path))
+
+    def offer_view_molecule(self, on):
+        """Show "From 3D view" on the molecule slot (the host has a structure to give)."""
+        if (s := self.slots.get("xyz")) is not None:
+            s.view.setVisible(on)
 
     def set_option(self, key, value):
         self.values[key] = value
@@ -2035,7 +2050,7 @@ class WorkflowPanel(QtWidgets.QWidget):
                     f"NOT converged after {len(scf['iterations'])} iterations") + f", E = {scf['energy']:.6f} Eh")
         if self.reused:
             text = "Using the wavefunction calculated before. " + text
-        return {"kind": "wavefunction", "path": wfn, "label": text}
+        return {"kind": "wavefunction", "path": wfn, "label": text, **({"scf_log": log} if scf.get("iterations") else {})}
 
     def _output_row(self, o, decl):
         r = QtWidgets.QHBoxLayout()

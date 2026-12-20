@@ -6,6 +6,7 @@
 - ecp: per .gbs file of DUSK (dusk/data/basis), the core electrons its ECP replaces per atomic number.
 
 usage: uv run python tools/gen_dusk.py   (repo from NOS_REPO, default below)
+then tools/check_dusk_basis.py, which runs every basis set: the panel offers only those it found right.
 """
 import json, os, re
 from pathlib import Path

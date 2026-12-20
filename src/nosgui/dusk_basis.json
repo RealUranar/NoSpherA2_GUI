@@ -1,0 +1,1476 @@
+{
+ "nosphera2": "9202b109",
+ "rule": "Molecules: water and H2S (all-electron), HI for the sets with an ECP. A set is \"wrong\" when on some molecule its energy\n- is above the STO-3G energy of that molecule, or\n- is more than 0.15 Eh above the lowest energy of the sets with at most as many basis functions (a larger set must not be\n  much worse than a smaller one; honest small sets such as 3-21G and STO-3G are measured against smaller ones only), or\n- is more than 0.02 Eh below the lowest energy of the sets with more basis functions (HF is variational in the basis).\nThe size is that of the set NoSpherA2 really used (\"resolved to ...\" in NoSpherA2.log); such a resolved name is no\nreference for the others. A run stopped after 300 s fails. Fitting sets run as df-basis of HF/def2-SVP and are\n\"wrong\" when their energy is more than 0.01 Eh from the exact-integral one.\nAlso checked, for the record only (the panel does not offer them): names a user may type that NoSpherA2 resolves\notherwise (DUSK's .gbs files that are not in the library), and the x2c sets.",
+ "sets": {
+  "sto-3g": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -74.9630231629,
+     "message": null,
+     "used": null,
+     "seconds": 0.2,
+     "n": 7
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -394.3113577595,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 11
+    }
+   }
+  },
+  "3-21g": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.5854088948,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 13
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -396.7041301977,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 17
+    }
+   }
+  },
+  "6-311++g(2d,2p)": {
+   "verdict": "fails",
+   "reason": "water: orthogonalizer: no overlap eigenvalue above the threshold",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 4294967295,
+     "energy": null,
+     "message": "orthogonalizer: no overlap eigenvalue above the threshold",
+     "used": null,
+     "seconds": 0.1,
+     "n": 35
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.7049417262,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 52
+    }
+   }
+  },
+  "6-311g(d,p)": {
+   "verdict": "fails",
+   "reason": "water: orthogonalizer: no overlap eigenvalue above the threshold",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 4294967295,
+     "energy": null,
+     "message": "orthogonalizer: no overlap eigenvalue above the threshold",
+     "used": null,
+     "seconds": 0.1,
+     "n": 21
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.7009778103,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 38
+    }
+   }
+  },
+  "6-31g(d,p)": {
+   "verdict": "fails",
+   "reason": "water: orthogonalizer: no overlap eigenvalue above the threshold; H2S: orthogonalizer: no overlap eigenvalue above the threshold",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 4294967295,
+     "energy": null,
+     "message": "orthogonalizer: no overlap eigenvalue above the threshold",
+     "used": null,
+     "seconds": 0.1,
+     "n": 18
+    },
+    "H2S": {
+     "code": 4294967295,
+     "energy": null,
+     "message": "orthogonalizer: no overlap eigenvalue above the threshold",
+     "used": null,
+     "seconds": 0.1,
+     "n": 19
+    }
+   }
+  },
+  "def2-svp": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9609839871,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 24
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5669943114,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 28
+    },
+    "HI": {
+     "code": 0,
+     "energy": -297.2315316634,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 31
+    }
+   }
+  },
+  "def2-tzvp": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -76.0590047606,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 43
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.7064419693,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 49
+    },
+    "HI": {
+     "code": 0,
+     "energy": -297.2420092462,
+     "message": null,
+     "used": null,
+     "seconds": 0.2,
+     "n": 56
+    }
+   }
+  },
+  "def2-tzvpd": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -76.0612401781,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 58
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.7074877896,
+     "message": null,
+     "used": null,
+     "seconds": 0.2,
+     "n": 64
+    }
+   }
+  },
+  "def2-tzvpp": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -76.0624778397,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 59
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.7075923567,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 70
+    }
+   }
+  },
+  "def2-tzvppd": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -76.0638509508,
+     "message": null,
+     "used": null,
+     "seconds": 0.2,
+     "n": 74
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.7084361532,
+     "message": null,
+     "used": null,
+     "seconds": 0.2,
+     "n": 85
+    }
+   }
+  },
+  "cc-pvdz": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -76.0267720534,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 24
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.6945530169,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 28
+    }
+   }
+  },
+  "cc-pvqz": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -76.064791688,
+     "message": null,
+     "used": null,
+     "seconds": 0.3,
+     "n": 115
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.7177932508,
+     "message": null,
+     "used": null,
+     "seconds": 0.6,
+     "n": 119
+    }
+   }
+  },
+  "cc-pvtz": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -76.0571274203,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 58
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.7128304907,
+     "message": null,
+     "used": null,
+     "seconds": 0.2,
+     "n": 62
+    }
+   }
+  },
+  "jorge-dzp": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -76.0417174044,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 25
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.6919387228,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 34
+    }
+   }
+  },
+  "jorge-dzp-dkh": {
+   "verdict": "wrong",
+   "reason": "H2S: E = -398.535928, 0.159 Eh above a set with at most as many functions",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -76.0370656722,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 25
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5359280674,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 34
+    }
+   }
+  },
+  "jorge-tzp": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -76.0577083636,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 59
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.7095918719,
+     "message": null,
+     "used": null,
+     "seconds": 0.2,
+     "n": 68
+    }
+   }
+  },
+  "jorge-tzp-dkh": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -76.0540683083,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 59
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5712311466,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 68
+    }
+   }
+  },
+  "ptb-vdzp": {
+   "verdict": "fails",
+   "reason": "H2S: SAD: basis too small for the atomic configuration",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -35.5137341273,
+     "message": null,
+     "used": null,
+     "seconds": 0.1,
+     "n": 23
+    },
+    "H2S": {
+     "code": 4294967295,
+     "energy": null,
+     "message": "SAD: basis too small for the atomic configuration",
+     "used": null,
+     "seconds": 0.1,
+     "n": 23
+    }
+   }
+  },
+  "def2-svpd": {
+   "verdict": "wrong",
+   "reason": "water: E = -72.899941, above STO-3G (-74.963023)",
+   "offered": false,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -72.8999412825,
+     "message": null,
+     "used": "def2-svpd-rifit",
+     "seconds": 0.4,
+     "n": 110
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -328.6954877598,
+     "message": null,
+     "used": "def2-svpd-rifit",
+     "seconds": 0.6,
+     "n": 124
+    }
+   }
+  },
+  "def2-qzvppd": {
+   "verdict": "wrong",
+   "reason": "water: E = -75.871773, 0.193 Eh above a set with at most as many functions",
+   "offered": false,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.8717732043,
+     "message": null,
+     "used": "def2-qzvppd-rifit",
+     "seconds": 6.0,
+     "n": 287
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -397.0091871063,
+     "message": null,
+     "used": "def2-qzvppd-rifit",
+     "seconds": 9.8,
+     "n": 313
+    }
+   }
+  },
+  "aug-cc-pvtz": {
+   "verdict": "fails",
+   "reason": "water: Basis set aug-cc-pvtz is ambiguous in BasisSetLibrary, candidates are: aug-cc-pvtz-optri, aug-cc-pvtz-pp-optri, aug-cc-pvtz-pp-rifit, aug-cc-pvtz-rifit. Please give the full name!; H2S: Basis set aug-cc-pvtz is ambiguous in BasisSetLibrary, candidates are: aug-cc-pvtz-optri, aug-cc-pvtz-pp-optri, aug-cc-pvtz-pp-rifit, aug-cc-pvtz-rifit. Please give the full name!",
+   "offered": false,
+   "runs": {
+    "water": {
+     "code": 4294967295,
+     "energy": null,
+     "message": "Basis set aug-cc-pvtz is ambiguous in BasisSetLibrary, candidates are: aug-cc-pvtz-optri, aug-cc-pvtz-pp-optri, aug-cc-pvtz-pp-rifit, aug-cc-pvtz-rifit. Please give the full name!",
+     "used": null,
+     "seconds": 0.1,
+     "n": null
+    },
+    "H2S": {
+     "code": 4294967295,
+     "energy": null,
+     "message": "Basis set aug-cc-pvtz is ambiguous in BasisSetLibrary, candidates are: aug-cc-pvtz-optri, aug-cc-pvtz-pp-optri, aug-cc-pvtz-pp-rifit, aug-cc-pvtz-rifit. Please give the full name!",
+     "used": null,
+     "seconds": 0.1,
+     "n": null
+    }
+   }
+  },
+  "cc-pv6z": {
+   "verdict": "fails",
+   "reason": "water: still running after 300 s, stopped; H2S: still running after 300 s, stopped",
+   "offered": false,
+   "runs": {
+    "water": {
+     "code": null,
+     "energy": null,
+     "message": "still running after 300 s, stopped",
+     "used": "cc-pv6z-rifit",
+     "seconds": 300.2,
+     "n": 563
+    },
+    "H2S": {
+     "code": null,
+     "energy": null,
+     "message": "still running after 300 s, stopped",
+     "used": "cc-pv6z-rifit",
+     "seconds": 309.2,
+     "n": 622
+    }
+   }
+  },
+  "x2c-svpall": {
+   "verdict": "fails",
+   "reason": "water: SAD: basis too small for the atomic configuration; H2S: SAD: basis too small for the atomic configuration",
+   "offered": false,
+   "runs": {
+    "water": {
+     "code": 4294967295,
+     "energy": null,
+     "message": "SAD: basis too small for the atomic configuration",
+     "used": null,
+     "seconds": 0.3,
+     "n": 17
+    },
+    "H2S": {
+     "code": 4294967295,
+     "energy": null,
+     "message": "SAD: basis too small for the atomic configuration",
+     "used": null,
+     "seconds": 0.2,
+     "n": 17
+    }
+   }
+  },
+  "x2c-tzvpall": {
+   "verdict": "fails",
+   "reason": "water: SAD: basis too small for the atomic configuration; H2S: SAD: basis too small for the atomic configuration",
+   "offered": false,
+   "runs": {
+    "water": {
+     "code": 4294967295,
+     "energy": null,
+     "message": "SAD: basis too small for the atomic configuration",
+     "used": null,
+     "seconds": 0.2,
+     "n": 24
+    },
+    "H2S": {
+     "code": 4294967295,
+     "energy": null,
+     "message": "SAD: basis too small for the atomic configuration",
+     "used": null,
+     "seconds": 0.2,
+     "n": 24
+    }
+   }
+  },
+  "x2c-tzvppall": {
+   "verdict": "fails",
+   "reason": "water: SAD: basis too small for the atomic configuration; H2S: SAD: basis too small for the atomic configuration",
+   "offered": false,
+   "runs": {
+    "water": {
+     "code": 4294967295,
+     "energy": null,
+     "message": "SAD: basis too small for the atomic configuration",
+     "used": null,
+     "seconds": 0.2,
+     "n": 34
+    },
+    "H2S": {
+     "code": 4294967295,
+     "energy": null,
+     "message": "SAD: basis too small for the atomic configuration",
+     "used": null,
+     "seconds": 0.2,
+     "n": 34
+    }
+   }
+  },
+  "aug-cc-pv5z-pp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "aug-cc-pv5z-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9609943408,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5669418242,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "aug-cc-pv6z-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9609851773,
+     "message": null,
+     "used": null,
+     "seconds": 0.3
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5677289985,
+     "message": null,
+     "used": null,
+     "seconds": 0.3
+    }
+   }
+  },
+  "aug-cc-pvdz-pp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "aug-cc-pvdz-rifit": {
+   "verdict": "wrong",
+   "reason": "H2S: -0.0189 Eh from exact integrals",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.962041533,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5858806291,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "aug-cc-pvqz-pp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "aug-cc-pvqz-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9610876244,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5674019219,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "aug-cc-pvtz-pp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "aug-cc-pvtz-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.960972338,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5645550008,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "aug-cc-pwcv5z-pp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "aug-cc-pwcv5z-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "aug-cc-pwcvdz-pp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "aug-cc-pwcvdz-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "aug-cc-pwcvqz-pp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "aug-cc-pwcvqz-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "aug-cc-pwcvtz-pp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "aug-cc-pwcvtz-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "cc-pcvdz-f12-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "cc-pcvqz-f12-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "cc-pcvtz-f12-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "cc-pv5z-jkfit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9609838162,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5670003337,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "cc-pv5z-pp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "cc-pv5z-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9609920486,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5669361123,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "cc-pv6z-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9609853297,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5677391953,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "cc-pvdz-pp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "cc-pvdz-rifit": {
+   "verdict": "wrong",
+   "reason": "H2S: -0.0191 Eh from exact integrals",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9620317149,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5860824717,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "cc-pvqz-jkfit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9609849642,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5670009225,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "cc-pvqz-pp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "cc-pvqz-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9610990806,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5673766172,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "cc-pvtz-jkfit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9609810741,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5669957619,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "cc-pvtz-pp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "cc-pvtz-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9609625366,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5644488366,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "cc-pwcv5z-pp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "cc-pwcv5z-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "cc-pwcvdz-pp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "cc-pwcvdz-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "cc-pwcvqz-pp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "cc-pwcvqz-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "cc-pwcvtz-pp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "cc-pwcvtz-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "def2-mtzvpp-rij": {
+   "verdict": "wrong",
+   "reason": "water: +0.0430 Eh from exact integrals; H2S: +2.3635 Eh from exact integrals",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9179382506,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -396.2034866709,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "def2-qzvp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9610001067,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5680209523,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "def2-qzvpp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9610001067,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5680209523,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "def2-qzvppd-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9610001261,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5680143771,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "def2-sv(p)-jkfit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9609281096,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5669849688,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "def2-sv(p)-rifit": {
+   "verdict": "wrong",
+   "reason": "H2S: +0.2940 Eh from exact integrals",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.963253895,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.2730434163,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "def2-svp-rifit": {
+   "verdict": "wrong",
+   "reason": "H2S: +0.2940 Eh from exact integrals",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.963253895,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.2730434163,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "def2-svpd-rifit": {
+   "verdict": "wrong",
+   "reason": "H2S: +0.2969 Eh from exact integrals",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9631716296,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.2701109772,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "def2-tzvp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9609549889,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.568454787,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "def2-tzvpd-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9609635404,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5685098617,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "def2-tzvpp-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9609581652,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5693980254,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "def2-tzvppd-rifit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.960965788,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5693941599,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "def2-universal-jfit": {
+   "verdict": "wrong",
+   "reason": "H2S: +2.3311 Eh from exact integrals",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.959670499,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -396.2358538772,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "def2-universal-jkfit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9609281096,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.5669849688,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "dgauss-a1-dftjfit": {
+   "verdict": "wrong",
+   "reason": "water: +0.6444 Eh from exact integrals; H2S: +3.4948 Eh from exact integrals",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.3165381866,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -395.0721844551,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "dgauss-a1-dftxfit": {
+   "verdict": "wrong",
+   "reason": "water: +0.6451 Eh from exact integrals; H2S: +3.9667 Eh from exact integrals",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.3158649807,
+     "message": null,
+     "used": null,
+     "seconds": 0.3
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -394.6002513104,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "dgauss-a2-dftjfit": {
+   "verdict": "wrong",
+   "reason": "water: +0.5412 Eh from exact integrals; H2S: +3.4572 Eh from exact integrals",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.4198242485,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -395.1098183265,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "dgauss-a2-dftxfit": {
+   "verdict": "wrong",
+   "reason": "water: +0.4829 Eh from exact integrals; H2S: +3.8245 Eh from exact integrals",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.4781143245,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -394.7425357206,
+     "message": null,
+     "used": null,
+     "seconds": 0.2
+    }
+   }
+  },
+  "sarc2-qzv-dkh2-jkfit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "sarc2-qzv-zora-jkfit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "sarc2-qzvp-dkh2-jkfit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "sarc2-qzvp-zora-jkfit": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {}
+  },
+  "x2c-jfit": {
+   "verdict": "wrong",
+   "reason": "H2S: +0.4011 Eh from exact integrals",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9607352689,
+     "message": null,
+     "used": null,
+     "seconds": 0.1
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.1659018628,
+     "message": null,
+     "used": null,
+     "seconds": 0.1
+    }
+   }
+  },
+  "x2c-jfit-universal": {
+   "verdict": "wrong",
+   "reason": "H2S: +0.4011 Eh from exact integrals",
+   "offered": true,
+   "runs": {
+    "water": {
+     "code": 0,
+     "energy": -75.9607352689,
+     "message": null,
+     "used": null,
+     "seconds": 0.1
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.1659018628,
+     "message": null,
+     "used": null,
+     "seconds": 0.1
+    }
+   }
+  }
+ }
+}

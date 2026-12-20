@@ -216,6 +216,13 @@ source. A folder slot taking `.salted` that an example leaves out gets the model
 that source and the tests skip. `tests/test_workflow_sources.py` runs every task's example per source through the
 library and pins what is drawn and opened (`SHOWN`).
 
+A task whose density is not one wavefunction slot offers SALTED with plain schema: a choice whose `salted` entry writes
+`-SALTED {salted_model}` and a `salted_model` folder input (`ext: [".salted"]`, which the example then gets from
+`source.example_model()`) shown for it. `hirshfeld_surface.json`: "Electrostatic potential from" a wavefunction file or a
+prediction of the molecule's .xyz (an output of its own, `esp_salted`, since show_if cannot say "wfn or salted");
+`interaction_energy.json`: the mode "Two molecules, densities predicted by a SALTED model" (both molecules .xyz, a
+charge each, no fitting basis). `tests/test_workflows_d.py` runs both.
+
 ### Example (`example`)
 
 `{"folder", "inputs": {key: file name}, "options"?: {key: value}, "test": "<tests.toml case>", "differs"?: {flag: why}}`,
@@ -307,8 +314,10 @@ while the job is queued or running), `inputChanged(key, path)`, `structureReques
 structure changed: show it, or empty the view when None), `pickRequested(option key)`, `nextRequested(dict)`
 (`{"target", "inputs", "options"}`), `backRequested()`, `showRequested(output dict)`, `adjustRequested(output dict)`,
 `editRequested(input key, editor)`, `exampleRequested()` (before the example loads), `logRequested()` ("Show log"
-after a failed run).
-Methods: `WorkflowPanel(workflow, parent=None, examples_root=None)`, `set_input`, `set_option`, `source()` ("file", "dusk" or "salted"), `example()` (the one "Try with example data" loads now), `dusk_stage()`, `add_picked_atom`,
+after a failed run), `viewMoleculeRequested()` ("From 3D view" on the source's Molecule slot, shown by
+`offer_view_molecule(on)`: the host writes the view's molecule as DUSK takes it and sets it with a note).
+Methods: `WorkflowPanel(workflow, parent=None, examples_root=None)`, `set_input(key, path, note="")` (note: shown in
+the slot in place of "Ready."), `set_option`, `source()` ("file", "dusk" or "salted"), `example()` (the one "Try with example data" loads now), `dusk_stage()`, `add_picked_atom`,
 `set_atom_labels(labels)` (the structure's `C1, O3, ...`; call it when a structure loads), `set_blocked(reason)`
 (Run refused for a reason of the host's, shown like a problem; `None` lifts it), `set_examples_root(path)`,
 `chosen`, `argv`, `problems`, `load_example(root)`, `apply_carry(carry)`, `reset()`, `structure()`,

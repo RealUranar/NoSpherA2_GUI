@@ -6,6 +6,7 @@ from PySide6 import QtCore, QtWidgets
 
 from nosgui.app_results import face_values, surface_values
 from nosgui.crystal import complete_molecules
+from nosgui.dusk import write_xyz
 from nosgui.project import Call
 from nosgui.structure import Structure, load_structure
 
@@ -218,6 +219,8 @@ class SceneGlue:
     def _task_hints(self):
         """The banner above a task panel: for a Hirshfeld surface with a crystal open, make its inputs from it."""
         p = self.current_panel()
+        if p is not None:
+            p.offer_view_molecule(self.scene.structure is not None)
         if p is not None and p.wf["id"] == "hirshfeld_surface" and self.scene.crystal is not None:
             self.task_banner.say(f"The crystal {Path(self.scene.crystal.source).name} is open: its molecule and the "
                                  "molecules around it can be the inputs.", "info", "Make asu.xyz and pack.xyz",
@@ -296,6 +299,28 @@ class SceneGlue:
             return (Structure(m.z, m.xyz, None, s.source),
                     f"{len(m.z)} atoms from {name}, {'one molecule' if k == 1 else f'{k} molecules'}")
         return s, f"{len(s.z)} atoms from {name}"
+
+    def molecule_to_panel(self, p):
+        """A task's molecule slot from the view, chosen as for DUSK: an .xyz shown whole is taken as it is, anything else
+        is written as <stem>_molecule.xyz into the task's working folder (else next to its source, else the user folder)."""
+        if self.scene.structure is None:
+            return
+        s, note = self._view_molecule()
+        src = Path(s.source)
+        if src.suffix.lower() == ".xyz" and not self.scene.selected_atoms():
+            return p.set_input("xyz", str(src), f"From the 3D view: {note}.")
+        for folder in dict.fromkeys(f for f in (p.cwd(), src.parent, self.data_dir / "molecules") if f):
+            path = Path(folder) / f"{src.stem}_molecule.xyz"
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                write_xyz(s, path)
+                break
+            except OSError as e:
+                err = e
+        else:
+            return self.banner.say(f"Could not write the molecule: {err}", "error")
+        self._made.add(str(path))  # the 3D view keeps the structure it was made from
+        p.set_input("xyz", str(path), f"Written from the 3D view: {note}.")
 
     def _dusk_offer(self):
         if self.dusk is not None:

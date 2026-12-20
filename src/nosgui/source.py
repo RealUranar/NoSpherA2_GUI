@@ -4,8 +4,8 @@ command). Pure, no Qt; workflow.py builds the panel and the command from it."""
 import json, os
 from pathlib import Path
 
-# (label, value) for the [scf] keys; each value was run on alanine (methods, def2-SVP) or water (bases, PBE0).
-# def2-SVPD and def2-QZVPPD are left out: their water energies are 3 and 0.2 Eh too high (NoSpherA2 9202b109).
+# (label, value) for the [scf] keys; each value was run on alanine (methods, def2-SVP) or water (bases, PBE0), and
+# every basis is one the DUSK panel offers, i.e. checked fine by tools/check_dusk_basis.py (tests/test_source.py).
 DUSK_METHODS = [("r2SCAN", "r2scan"), ("PBE0", "pbe0"), ("PBE", "pbe"), ("B3LYP", "b3lyp"), ("ωB97X", "wb97x"),
                 ("Hartree-Fock", "hf")]
 DUSK_BASES = [("def2-SVP", "def2-svp"), ("def2-TZVP", "def2-tzvp"), ("cc-pVDZ", "cc-pvdz"), ("cc-pVTZ", "cc-pvtz"),

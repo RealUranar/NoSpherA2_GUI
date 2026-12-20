@@ -155,8 +155,10 @@ class ResultsHost:
         if self.can_show(o):
             self.display(o)
             self.tree.setCurrentItem((self.tree.items_for(o["path"]) or [None])[0])
-            if o["kind"] not in VIEWABLE:
+            if o["kind"] not in VIEWABLE and not o.get("scf_log"):
                 return
+        if o.get("scf_log"):  # the wavefunction a task's DUSK stage made: its SCF convergence in Results
+            return self.open_view({"kind": "scf", "path": o["scf_log"], "label": f"SCF convergence of {Path(o['path']).name}"})
         self.open_view(o, quiet=self.can_show(o), text=True)
 
     def open_view(self, o, quiet=False, text=False):

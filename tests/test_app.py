@@ -320,6 +320,24 @@ def test_dusk_and_the_3d_view_share_the_molecule(make, tmp_path):
     assert len(o.structure().z) == 45 and not w.dusk_use.isVisibleTo(o) and w.scene.crystal is not None
 
 
+def test_molecule_slot_takes_the_molecule_of_the_view(make, tmp_path):
+    w = make()
+    p = w.show_workflow("maps")
+    p.set_option("source", "dusk")
+    b = p.findChild(QtWidgets.QPushButton, "viewMoleculeButton")
+    assert not b.isVisibleTo(p)  # nothing shown yet
+    open_cif(w, cif(tmp_path))
+    w.show_workflow("maps")
+    assert b.isVisibleTo(p)
+    b.click()
+    xyz = Path(p.files["xyz"])
+    assert xyz == tmp_path / "cif/sucrose_molecule.xyz" and xyz.read_text().split("\n")[0] == "45"  # the whole molecule
+    assert "Written from the 3D view: 45 atoms from sucrose.cif, one molecule." in p.slots["xyz"].state.text()
+    assert w.scene.crystal is not None and not p.problems(), p.problems()  # the view keeps the crystal
+    p.set_input("xyz", xyz)
+    assert p.slots["xyz"].state.text() == "Ready."
+
+
 def test_hirshfeld_inputs_made_from_the_crystal(make, tmp_path):
     w = make()
     open_cif(w, cif(tmp_path))

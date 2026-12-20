@@ -43,16 +43,33 @@ def wait(cond, ms):
     return cond()
 
 
-def test_bar_is_reported_as_progress_and_the_log_comes_in_clean_lines(tmp_path):
-    # ri_fit on sucrose: the Eri3c bar is drawn for ~1.5 s on a fast GPU machine, the whole job ~2-4 s
+def test_a_bar_being_drawn_is_reported_as_progress(tmp_path):
+    # as progress_bar.cpp writes it: a title line, then "[" + fill rewritten in place, flushed per step
+    r = Runner()
+    bars, chunks = [], []
+    r.progress.connect(lambda t, f: bars.append((t, f)))
+    r.output.connect(chunks.append)
+    r.log, r.old, r.pos, r.bar, r.job = tmp_path / "job.log", None, 0, None, {"started": time.time()}
+    head = "Reading sucrose.gbw\n[" + "Calculating Scattering Factors".center(61) + "]\n"
+    for n in (10, 40):
+        r.log.write_bytes((head + "[" + "=" * n).encode())
+        r._poll()
+    assert bars == [("Calculating Scattering Factors", 9 / 60), ("Calculating Scattering Factors", 39 / 60)]
+    assert "".join(chunks) == head  # the bar's line only once it ends
+
+
+def test_the_log_comes_in_clean_lines(tmp_path):
+    # ri_fit on sucrose. dusk-bite 9202b109 no longer draws the Eri3c bar this test used to catch, and its table bars
+    # ("Generating scattering factors...", "Calculating Scattering Factors") reach the log complete on an idle machine
+    # (traced at 10 ms: nothing is written during the 0.5 s Fourier transform of d_min 0.3 -acc 4, then title and full
+    # bar at once), as no job tried does with an open bar; the progress itself is tested above
     for f in ("sucrose.gbw", "sucrose.cif"):
         shutil.copy(REPO / "tests/RI_Test_2" / f, tmp_path)
     r = Runner()
     r.proc.readyReadStandardOutput.disconnect()  # keep the worker's stdout out of the comparison with the file
     r.proc.readyReadStandardOutput.connect(r.proc.readAllStandardOutput)
-    chunks, bars, records = [], [], []
+    chunks, records = [], []
     r.output.connect(chunks.append)
-    r.progress.connect(lambda t, f: bars.append((t, f)))
     r.finished.connect(records.append)
     r.start(DLL, tmp_path, ["-wfn", "sucrose.gbw", "-cif", "sucrose.cif", "-dmin", "0.8", "-ri_fit", "combo_basis_fit",
                             "-out", "job.log"], title="sucrose")
@@ -63,7 +80,7 @@ def test_bar_is_reported_as_progress_and_the_log_comes_in_clean_lines(tmp_path):
     assert text == (tmp_path / "job.log").read_bytes().decode(errors="replace")
     assert all(c.endswith("\n") for c in chunks[:-1])
     assert all(l.count("[") < 2 for l in text.splitlines()), "a bar drawn twice on one line"
-    assert any(0 < f < 1 for _, f in bars), bars
+    assert "[               Generating scattering factors...              ]\r\n[" + "#" * 61 + "] 100%" in text
     assert any("experimental.tscb" in str(o["path"]) for o in rec["outputs"])
 
 

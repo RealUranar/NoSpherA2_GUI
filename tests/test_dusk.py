@@ -99,7 +99,8 @@ def test_validate_in_plain_words():
     assert any("Local CCSD" in p for p in dusk.validate({**ok, "method": "ccsd(t)", "ccsd_local": True}, water()))
     assert any("Cartesian" in p for p in dusk.validate({**ok, "spherical": False}, water()))
     assert any("no basis set 'def2-xyz'" in p for p in dusk.validate({**ok, "basis": "def2-xyz"}, water()))
-    assert any("fails in this NoSpherA2 build" in p for p in dusk.validate({**ok, "basis": "6-31g(d,p)"}, water()))
+    assert "6-31g(d,p) stops with an error with this NoSpherA2 version; choose another basis set." in dusk.validate({**ok, "basis": "6-31g(d,p)"}, water())
+    assert "jorge-dzp-dkh gives a wrong energy with this NoSpherA2 version; choose another basis set." in dusk.validate({**ok, "basis": "jorge-dzp-dkh"}, water())
     xe = Structure(np.array([54]), np.zeros((1, 3)))
     assert any("sto-3g has no functions for Rn" in p for p in dusk.validate({**ok, "basis": "sto-3g"}, Structure(np.array([86]), np.zeros((1, 3)))))
     assert dusk.validate({**ok, "basis": "sto-3g"}, xe) == []  # all-electron
