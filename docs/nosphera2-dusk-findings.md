@@ -206,5 +206,9 @@ Only the table paths draw a bar into the `-out` log in this build ("Calculating 
 (15 s; `tests/epoxide_gbw`) shows no bar in job.log, NoSpherA2_cube.log or on the console, nor do `-esp`, `-elf`,
 `-MO 1` or `-wfn sucrose.wfx -cif sucrose.cif -lap -rdg` (9.6 s), although `properties.cpp` and `wfn_class.cpp` create
 `ProgressBar`s ("Calculating Rho", "Calculating Values") on `std::cout`. The bar's format and flushing
-(`progress_bar.cpp`) are as before. A GUI can thus show progress only for tables, which on this machine finish in
-about a second (sucrose, d_min 0.8: 0.6 s; with `-ri_fit combo_basis_fit`: under 1 s).
+(`progress_bar.cpp`) are as before. Even the table bars are not seen while they run on an idle machine: polling the
+log every 10 ms during `NoSpherA2 -wfn sucrose.gbw -cif sucrose.cif -dmin 0.3 -acc 4 -no_gpu -cpus 2 -out job.log`
+(`tests/RI_Test_2`, 8.3 s, Fourier transform 0.52 s), the log stays at 4800 bytes from 7.86 s to 8.37 s and then holds
+the title and the complete bar at once. The GUI, polling every 300 ms, caught an open bar in 3 of 8 runs of
+`-dmin 0.3 -ri_fit combo_basis_fit` on an idle machine (11 of 12 under heavy CPU load); at d_min 0.8 the job is over
+in under a second.
