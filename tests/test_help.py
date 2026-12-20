@@ -120,10 +120,10 @@ def test_common_messages_map_to_entries(message, entry):
 
 def test_every_result_view_has_a_page():
     import inspect, re
-    from nosgui import views
+    from nosgui import views, xcw_monitor
     kinds = set(re.findall(r'kind == "(\w+)"', inspect.getsource(views.view_for)))
     assert kinds == set(H.VIEWS), kinds ^ set(H.VIEWS)
-    assert set(H.VIEW_CLASSES) <= {n for n, c in vars(views).items() if isinstance(c, type)}
+    assert set(H.VIEW_CLASSES) <= {n for m in (views, xcw_monitor) for n, c in vars(m).items() if isinstance(c, type)}
     all_pages = H.pages(load_workflows())
     for page in set(H.VIEWS.values()) | set(H.VIEW_CLASSES.values()):
         assert H.title(all_pages[page]), page

@@ -1,0 +1,560 @@
+"""The XCW monitor: what an X-ray constrained wavefunction fit (-do_XCW) writes, read line by line from SCF.log and the
+run log while it runs (only appended text is parsed), and the view of it in the Results tab.
+
+NoSpherA2 has no target GooF and no stop on one: the scan runs the planned lambdas (gaussian_halt may add steps).
+The target line here is the window's own reference."""
+import re
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtCore import QTimer, Qt, Signal
+from PySide6.QtWidgets import (QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QSplitter,
+                               QTabWidget, QToolButton, QVBoxLayout, QWidget)
+
+from .views import DataTable, Plot, _note
+
+ROW = ("lam", "crit", "goof", "r1", "energy", "pert", "target", "crit_all", "r1_all", "wr2", "wr2_all", "a2")
+ITER = ("it", "crit", "goof", "r1", "wr2", "energy", "pert", "target")
+NEXT = [("maps", "Draw maps of this step's wavefunction"), ("basins", "Bond critical points and charges of this step")]
+
+
+def tag(lam):
+    """The file stem of a lambda step: NA2_0010000 for 0.01 (lambda in millionths)."""
+    return f"NA2_{round(lam * 1e6):07d}"
+
+
+def _nums(s):
+    try:
+        return [float(x) for x in s.split()]
+    except ValueError:
+        return None
+
+
+class XcwLog:
+    """What the lines of SCF.log and the run log say. planned: the lambdas the settings ask for."""
+    def __init__(self, planned=()):
+        self.planned = list(planned)
+        self.reset()
+
+    def reset(self):
+        self.rows, self.iters, self.scf_end, self.halt, self.casci = {}, {}, {}, {}, {}
+        self.notes, self.extra = [], []
+        self.current = self.lam_star = self.final = self.excited = self.fit = self.stopped = self.cif = None
+        self.weighted = self.finished = False
+        self._halt_at = None
+
+    def feed(self, text):
+        for line in text.splitlines():
+            self.line(line)
+
+    def _note(self, s):
+        if s not in self.notes:
+            self.notes.append(s)
+
+    def line(self, line):
+        s = line.strip()
+        if not s:
+            return
+        if s.startswith("XCW lambda row:"):
+            return self._row(s[15:])
+        if s.startswith("Starting XCW SCF solver with lambda ="):
+            self.current = float(s.split("=")[1])
+            self.iters[self.current], self._halt_at = [], None
+            self.scf_end.pop(self.current, None)
+            return
+        if s.startswith("***SCF "):
+            if self.current is not None:
+                self.scf_end[self.current] = s.strip("* ")
+            return
+        if m := re.match(r"XCW: I/sigma.*?: (\d+) of (\d+) reflections", s):
+            self.fit = int(m[1]), int(m[2])
+        elif s.startswith("XCW: fitting against the 1/|H|^2-weighted"):
+            self.weighted = True
+        elif m := re.match(r"XCW: retrying lambda ([\d.]+) .*with step ([\d.]+)", s):  # worded differently in the two logs
+            self._note(f"Retrying λ {float(m[1]):g} with a step of {float(m[2]):g}: the step before did not converge.")
+        elif s.startswith(("XCW: unable", "XCW: A^2 is still", "WARNING: A^2", "XCW excited state:")):
+            self._note(s.removeprefix("XCW: "))
+            if (m := re.search(r"extending the scan to lambda ([\d.]+)", s)) and float(m[1]) not in self.extra:
+                self.extra.append(float(m[1]))
+            if s.startswith("XCW: unable"):
+                self.stopped = s.removeprefix("XCW: ")
+        elif m := re.match(r"Recommended halting lambda\* = ([\d.]+) \(A\^2=([\d.]+)\)", s):
+            self.lam_star = float(m[1]), float(m[2]), "WARNING" in s
+            self._note(s)
+        elif m := re.match(r"Gaussian halting criterion at lambda=([\d.]+):", s):
+            self._halt_at = float(m[1])
+            self.halt[self._halt_at] = []
+        elif self._halt_at is not None and s.endswith("[FLAGGED]"):
+            self.halt[self._halt_at].append(s.split(":")[0])
+        elif s.startswith("XCW final model:"):
+            self.final = {k: float(v) for k, v in re.findall(r"(\S+) ([-+\d.eE]+)(?=\s|$)", s[16:])}
+            self.finished = True  # SCF.log ends here; the run log adds "Finished XCW fitting procedure."
+        elif s.startswith("Finished XCW fitting procedure"):
+            self.finished = True
+        elif m := re.match(r"XCW CASCI lambda ([\d.]+): \|c\|\^2 (.*), active natural occupations (.*)", s):
+            self.casci[float(m[1])] = {"weights": {int(d): float(w) for w, d in re.findall(r"([\d.]+) \(det (\d+)\)", m[2])},
+                                       "occ": [float(x) for x in m[3].split()]}
+        elif s.startswith("XCW excited-state population p"):
+            self.excited = {k: float(v) for k, v in re.findall(r"([A-Za-z0-9()]+) ([-\d.]+)", s.replace(",", " "))}
+        elif m := re.match(r'Reading:\s+"(.+\.cif)" done', s):
+            self.cif = m[1]
+        elif s[0].isdigit() or s[0] in "-.":
+            n = _nums(s)
+            if n and len(n) >= 11:  # a row of the run log's table
+                self._row(s)
+            elif n and len(n) == 8 and self.current is not None and n[0].is_integer() and self.current not in self.scf_end:
+                self.iters[self.current].append(dict(zip(ITER, n)))
+
+    def _row(self, s):
+        n = _nums(s)
+        if n and len(n) >= 11:
+            self.rows[round(n[0], 8)] = dict(zip(ROW, n))
+
+    def table(self):
+        """The converged steps in lambda order."""
+        return [self.rows[k] for k in sorted(self.rows)]
+
+    def scan(self):
+        """Every lambda of the scan as known now: planned, added by gaussian_halt, or run."""
+        return sorted({round(x, 8) for x in [*self.planned, *self.extra, *self.rows]})
+
+    def running(self):
+        """The lambda being solved, or None."""
+        return None if self.current is None or round(self.current, 8) in self.rows or self.finished or self.stopped else self.current
+
+    def progress(self):
+        """(text, fraction done) for the progress bar, or None before the first step."""
+        if self.current is None:
+            return None
+        n, k = len(self.scan()), len(self.rows)
+        lam = self.running()
+        text = f"Step {min(k + 1, n)} of {n}, λ = {lam:g}" if lam is not None else f"{k} of {n} steps done"
+        return text, k / max(n, 1)
+
+
+class Tail:
+    """New complete lines of a growing file; None once it shrank (a new run started over)."""
+    def __init__(self, path, since=None):
+        self.path, self.since, self.pos, self.part = Path(path), since, 0, ""
+
+    def read(self):
+        try:
+            st = self.path.stat()
+        except OSError:
+            return []
+        if self.since and st.st_mtime < self.since - 1:  # an earlier run's file, not rewritten yet (1 s: coarse clocks)
+            return []
+        if st.st_size < self.pos:
+            return None
+        if st.st_size == self.pos:
+            return []
+        with open(self.path, "rb") as f:
+            f.seek(self.pos)
+            data = f.read()
+        self.pos += len(data)
+        *lines, self.part = (self.part + data.decode(errors="replace")).split("\n")
+        return lines
+
+
+def is_xcw_log(path):
+    """True for SCF.log or a run log of an XCW fit."""
+    try:
+        with open(path, "rb") as f:
+            return b"XCW orbital basis set:" in f.read(400_000)
+    except OSError:
+        return False
+
+
+def read_fcalc(path, cif=None):
+    """Rows of an NA2_<lambda>_Fcalc.txt (-print_F): h k l, F_obs, sigma, scale*|F_calc|, z = (F_obs - F_calc)/sigma
+    and sin(theta)/lambda in 1/Å when the CIF's cell is known."""
+    a = np.loadtxt(path, comments="#", ndmin=2)
+    rows = [{"hkl": f"{int(h)} {int(k)} {int(l)}", "fo": fo, "sig": sg, "fc": fc, "z": (fo - fc) / sg if sg else np.nan}
+            for h, k, l, fo, sg, fc, *_ in a]
+    if cif:
+        from .crystal import read_crystal, reciprocal_axes
+        from .cube import ANGSTROM
+        q = a[:, :3] @ reciprocal_axes(read_crystal(cif)) * ANGSTROM  # |h a* + k b* + l c*| = 1/d in 1/Å
+        for r, s in zip(rows, np.linalg.norm(q, axis=1) / 2):
+            r["stl"] = s
+    return rows
+
+
+def _pct(v):
+    return f"{100 * v:.2f} %"
+
+
+class XcwMonitor(QWidget):
+    """The fit against lambda (large, on top) and below it the energy cost, R factors, A² (gaussian_halt), the running
+    step's SCF, the reflections of a step and CASCI weights. Clicking a lambda point selects that step everywhere.
+    stepRequested(action, path): "density" / "difference" (path: the step's .wfn), "table" (its .tscb),
+    "next:<task id>" (its .wfn)."""
+    stepRequested = Signal(str, str)
+    progress = Signal(str, float)
+
+    def __init__(self, folder, run_log=None, settings=None, cif=None, since=None, parent=None):
+        super().__init__(parent, objectName="xcwMonitor")
+        self.folder = Path(folder)
+        planned = []
+        if settings:
+            from .xcw import lambdas, read_settings
+            try:
+                planned = lambdas(read_settings(settings))
+            except (OSError, ValueError):
+                pass
+        self.model, self.cif, self.sel, self.qsettings = XcwLog(planned), cif, None, None
+        self.tails = [Tail(self.folder / "SCF.log", since), Tail(run_log or self.folder / "NoSpherA2.log", since)]
+        self.timer = QTimer(self, interval=1000, timeout=self.refresh)
+        self._build()
+        self.redraw()
+        self.refresh()
+
+    # ---- reading -------------------------------------------------------------------------------------------
+    def follow(self, on):
+        """Reads the files every second while on (a running job)."""
+        self.timer.start() if on else self.timer.stop()
+        if not on:
+            self.refresh()
+
+    def refresh(self):
+        lines = [t.read() for t in self.tails]
+        if None in lines:  # a new run truncated SCF.log: read both files again from the start
+            self.model.reset()
+            for t in self.tails:
+                t.pos, t.part = 0, ""
+            lines = [t.read() or [] for t in self.tails]
+        if any(lines):
+            for ls in lines:
+                for l in ls:
+                    self.model.line(l)
+            self.redraw()
+            if p := self.model.progress():
+                self.progress.emit(*p)
+
+    # ---- layout --------------------------------------------------------------------------------------------
+    def _build(self):
+        v = QVBoxLayout(self)
+        v.setContentsMargins(6, 6, 6, 6)
+        self.status = QLabel(wordWrap=True, objectName="xcwStatus")
+        self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.target = QDoubleSpinBox(decimals=2, minimum=0.0, maximum=1000.0, singleStep=0.1, value=1.0, prefix="Target GooF ")
+        self.target.setToolTip("A reference line for the goodness of fit. NoSpherA2 has no target and does not stop on it; "
+                               "the line only helps you judge how far the scan got.")
+        self.target.valueChanged.connect(self._target_changed)
+        self.show_crit = QCheckBox("Criterion too")
+        self.show_crit.setToolTip("Also plot the Criterion the fit minimises (GooF² for the plain fit, a weighted sum with "
+                                  "“weighted”).")
+        self.show_crit.toggled.connect(self.redraw)
+        top = QHBoxLayout()
+        top.addWidget(self.status, 1)
+        top.addWidget(self.show_crit)
+        top.addWidget(self.target)
+        v.addLayout(top)
+        self.fit = Plot("λ (lambda)", "GooF", zoomable=True)
+        self.fit.setAccessibleName("Goodness of fit against lambda")
+        self.details = QLabel(wordWrap=True, objectName="xcwDetails")
+        self.details.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.buttons = {}
+        row = QHBoxLayout()
+        row.addWidget(self.details, 1)
+        for key, text, tip in (("density", "Show density", "Computes this step's electron density on a grid and shows it in the 3D view."),
+                               ("difference", "Change against λ = 0", "Computes this step's density minus the plain Hartree-Fock "
+                                "density (λ = 0) and shows it as a +/− isosurface in the 3D view."),
+                               ("table", "Form factors", "Opens this step's form-factor table (.tscb) for Olex2.")):
+            b = self.buttons[key] = QPushButton(text, toolTip=tip)
+            b.clicked.connect(lambda _=False, k=key: self._request(k))
+            row.addWidget(b, 0, Qt.AlignTop)
+        nxt = self.buttons["next"] = QToolButton(text="What next?", popupMode=QToolButton.InstantPopup)
+        nxt.setToolTip("Continue with this step's wavefunction in another task.")
+        menu = QMenu(nxt)
+        for wid, text in NEXT:
+            menu.addAction(text, lambda w=wid: self._request(f"next:{w}"))
+        nxt.setMenu(menu)
+        row.addWidget(nxt, 0, Qt.AlignTop)
+        strip = QWidget()
+        strip.setLayout(row)
+        row.setContentsMargins(0, 0, 0, 0)
+        upper = QWidget()
+        u = QVBoxLayout(upper)
+        u.setContentsMargins(0, 0, 0, 0)
+        u.addWidget(self.fit, 1)
+        u.addWidget(strip)
+        self.tabs = QTabWidget()
+        self.cost, self.lcurve = Plot("λ (lambda)", "Energy cost / mEh", zoomable=True), Plot("GooF", "Energy cost / mEh", zoomable=True)
+        self.rf = Plot("λ (lambda)", "R / %", zoomable=True)
+        self.a2 = Plot("λ (lambda)", "A²", zoomable=True)
+        self.halt_notes = QListWidget()
+        self.scf_dt, self.scf_crit = Plot("Iteration", "|Δ target| / Eh", logy=True), Plot("Iteration", "Criterion")
+        self.scf_title = _note("")
+        self.fofc, self.zres = Plot("F_calc (scaled)", "F_obs", zoomable=True), Plot("sin θ/λ / Å⁻¹", "(F_obs − F_calc)/σ", zoomable=True)
+        self.refl_note = _note("")
+        self.worst = DataTable([], [("hkl", "h k l", "", ""), ("fo", "F_obs", ".2f", ""), ("fc", "F_calc", ".2f", ""),
+                                    ("z", "(F_obs − F_calc)/σ", ".2f", ""), ("stl", "sin θ/λ", ".3f", "Å⁻¹")], filter_box=False)
+        self.ci_w, self.ci_occ = Plot("λ (lambda)", "Determinant weight |c|²"), Plot("λ (lambda)", "Natural occupation")
+        for p in (self.fit, self.cost, self.lcurve, self.rf, self.a2):
+            p.clicked.connect(self._clicked)
+        self.pages = {}
+        for key, title, ws, note in (
+                ("cost", "Cost against gain", (self.cost, self.lcurve),
+                 "How much energy each step pays for its better fit: E(λ) − E(0). Where the curve against GooF turns steep, "
+                 "more agreement with the data costs much energy and may be fitting noise."),
+                ("r", "R factors", (self.rf,), "R1 over the reflections in the fit, R1 over all and wR2, in percent."),
+                ("a2", "A² (gaussian_halt)", (self.a2, self.halt_notes),
+                 "Anderson-Darling A² of the residuals against a normal distribution: lower is more noise-like. The dashed "
+                 "line is gaussian_halt's recommended λ*; the list says what NoSpherA2 noted."),
+                ("scf", "SCF of the step", (self.scf_dt, self.scf_crit), ""),
+                ("refl", "Reflections", (self.fofc, self.zres, self.worst), ""),
+                ("casci", "CASCI", (self.ci_w, self.ci_occ), "The CI weights of the determinants and the natural "
+                                                             "occupations of the active orbitals at each step.")):
+            w = QWidget()
+            g = QVBoxLayout(w)
+            g.setContentsMargins(4, 4, 4, 4)
+            g.addWidget(self.scf_title if key == "scf" else self.refl_note if key == "refl" else _note(note))
+            h = QHBoxLayout()
+            for x in ws:
+                h.addWidget(x, 1)
+            g.addLayout(h, 1)
+            self.pages[key] = (w, title)
+        self.split = QSplitter(Qt.Vertical)
+        self.split.addWidget(upper)
+        self.split.addWidget(self.tabs)
+        self.split.setStretchFactor(0, 3)
+        self.split.setStretchFactor(1, 2)
+        self.split.setChildrenCollapsible(False)
+        self.excited = QLabel(wordWrap=True, objectName="xcwExcited")
+        self.excited.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.excited.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        v.addWidget(self.split, 1)
+        v.addWidget(self.excited, 1)
+        self.excited.hide()
+
+    def use_settings(self, qsettings):
+        """Remembers the target in the window's settings."""
+        self.qsettings = qsettings
+        self.target.blockSignals(True)
+        self.target.setValue(float(qsettings.value("xcw/target_goof", 1.0)))
+        self.target.blockSignals(False)
+        self.redraw()
+
+    def _target_changed(self, v):
+        if self.qsettings is not None:
+            self.qsettings.setValue("xcw/target_goof", v)
+        self.redraw()
+
+    # ---- selection -----------------------------------------------------------------------------------------
+    def _clicked(self, line, i):
+        self.select(i)
+
+    def select(self, i):
+        """Selects the i-th converged step (lambda order) in every plot and the details strip."""
+        self.sel = i
+        self.redraw()
+
+    def selected(self):
+        rows = self.model.table()
+        return rows[self.sel] if self.sel is not None and self.sel < len(rows) else None
+
+    def _file(self, ext, row=None):
+        row = row or self.selected()
+        return row and self.folder / f"{tag(row['lam'])}{ext}"
+
+    def _request(self, action):
+        p = self._file(".tscb" if action == "table" else ".wfn")
+        if p:
+            self.stepRequested.emit(action, str(p))
+
+    # ---- drawing -------------------------------------------------------------------------------------------
+    def status_text(self):
+        m, rows = self.model, self.model.table()
+        if m.excited:
+            return "Excited-state fit: one result, no lambda scan."
+        if not rows:
+            lam = m.running()
+            return "Waiting for the first step to converge" + (f" (λ = {lam:g})." if lam is not None else ".")
+        last, t = rows[-1], self.target.value()
+        s = f"GooF {last['goof']:.2f} at λ {last['lam']:g}."
+        hit = next((r for r in rows if r["goof"] <= t), None)
+        if hit:
+            return s + f" Target {t:g} reached at λ {hit['lam']:g} (GooF {hit['goof']:.2f})."
+        done = m.finished or m.stopped or m.running() is None and m.final
+        s += f" Target {t:g} not reached {'in this scan' if done else 'yet'}."
+        if (lam := self.extrapolate()) is not None:
+            s += f" A straight line through the last three points would reach it near λ {lam:.3g}; the curve flattens, so expect later."
+        return s
+
+    def extrapolate(self):
+        """λ where a straight line through the last three GooF values meets the target, when they fall steadily."""
+        rows = self.model.table()[-3:]
+        if len(rows) < 3:
+            return None
+        x, y = np.array([r["lam"] for r in rows]), np.array([r["goof"] for r in rows])
+        t = self.target.value()
+        if not (np.all(np.diff(y) < 0) and y[-1] > t):
+            return None
+        b, a = np.polyfit(x, y, 1)
+        return float((t - a) / b) if b < 0 else None
+
+    def redraw(self):
+        m, rows = self.model, self.model.table()
+        if m.excited:
+            return self._show_excited()
+        lam = np.array([r["lam"] for r in rows])
+        col = lambda k: np.array([r.get(k, np.nan) for r in rows])
+        scan = m.scan() or list(lam)
+        lo, hi = (min(scan), max(scan)) if scan else (0.0, 1.0)
+        pad = (hi - lo) * 0.04 or 0.01
+        xlim = (lo - pad, hi + pad)
+        sel, run = self.selected(), m.running()
+        tips = [f"λ {r['lam']:g}\nGooF {r['goof']:.4f}\nCriterion {r['crit']:.4f}\nR1(gt) {_pct(r['r1'])}" for r in rows]
+        p = self.fit
+        p.clear()
+        p.xlim = xlim
+        p.line(lam, col("goof"), "GooF", 0, dots=True, tips=tips)
+        if self.show_crit.isChecked():
+            p.line(lam, col("crit"), "Criterion", 1, dots=True, tips=tips)
+        p.rule(y=self.target.value(), text=f"target {self.target.value():g} (yours)")
+        if run is not None:
+            p.rule(x=run, text=f"running: λ {run:g}")
+        if sel:
+            p.mark(sel["lam"], sel["goof"], f"λ {sel['lam']:g}")
+        if (x := self.extrapolate()) is not None and xlim[0] <= x <= xlim[1]:
+            p.mark(x, self.target.value(), "straight-line guess")
+        e0 = (m.rows.get(0.0) or (rows[0] if rows else {})).get("energy", np.nan)
+        cost = (col("energy") - e0) * 1000
+        ctips = [f"λ {r['lam']:g}\nGooF {r['goof']:.4f}\ncost {c:+.2f} mEh" for r, c in zip(rows, cost)]
+        for p, x in ((self.cost, lam), (self.lcurve, col("goof"))):
+            p.clear()
+            p.line(x, cost, "", 0, dots=True, tips=ctips)
+            if sel:
+                p.mark(sel["lam"] if p is self.cost else sel["goof"], (sel["energy"] - e0) * 1000, f"λ {sel['lam']:g}")
+        self.cost.xlim = xlim
+        self.rf.clear()
+        self.rf.xlim = xlim
+        for k, name, c in (("r1", "R1(gt)", 0), ("r1_all", "R1(all)", 1), ("wr2", "wR2", 2)):
+            self.rf.line(lam, col(k) * 100, name, c, dots=True,
+                         tips=[f"λ {r['lam']:g}\n{name} {_pct(r[k])}" for r in rows])
+        for p in (self.rf, self.a2):
+            if sel:
+                p.rule(x=sel["lam"], text=f"λ {sel['lam']:g}")
+        self._a2(rows, lam, col, xlim)
+        self._scf()
+        self._refl()
+        self._casci(xlim)
+        self.status.setText(self.status_text())
+        self._details(sel)
+        self._tabs()
+
+    def _a2(self, rows, lam, col, xlim):
+        m, p = self.model, self.a2
+        p.clear()
+        p.xlim = xlim
+        flags = [", ".join(m.halt.get(r["lam"], [])) for r in rows]
+        p.line(lam, col("a2"), "A²", 0, dots=True,
+               tips=[f"λ {r['lam']:g}\nA² {r.get('a2', np.nan):.4f}" + (f"\nflagged: {f}" if f else "") for r, f in zip(rows, flags)])
+        if m.lam_star:
+            p.rule(x=m.lam_star[0], text=f"λ* {m.lam_star[0]:g}")
+        self.halt_notes.clear()
+        self.halt_notes.addItems(m.notes)
+        self.halt_notes.setVisible(bool(m.notes))
+
+    def _scf(self):
+        m, sel = self.model, self.selected()
+        lam = m.running() if m.running() is not None else sel["lam"] if sel else m.current
+        its = m.iters.get(lam, []) if lam is not None else []
+        n = np.array([i["it"] for i in its])
+        t = np.array([i["target"] for i in its])
+        dt = np.abs(np.diff(t)) if len(t) > 1 else np.zeros(0)
+        self.scf_dt.clear()
+        self.scf_dt.line(n[1:], dt, "", 0, dots=True)
+        self.scf_crit.clear()
+        self.scf_crit.line(n, [i["crit"] for i in its], "", 1, dots=True)
+        end = m.scf_end.get(lam, "running" if lam is not None and lam == m.running() else "")
+        self.scf_title.setText(f"SCF of the step λ = {lam:g}: change of the target quantity (E + λ·Criterion) and the "
+                               f"Criterion per iteration. {end}." if lam is not None else "No SCF step yet.")
+
+    def _refl(self):
+        sel = self.selected() or (self.model.table() or [None])[-1]
+        f = self._file("_Fcalc.txt", sel) if sel else None
+        for p in (self.fofc, self.zres):
+            p.clear()
+        if not f or not f.is_file():
+            self.worst.set_rows([])
+            self.refl_note.setText("No reflection list for this step. Tick “Write F_obs and F_calc of every step” in the "
+                                   "task before running to see each reflection here.")
+            return
+        cif = self.cif or (self.model.cif and str(self.folder / self.model.cif))
+        try:
+            rows = read_fcalc(f, cif if cif and Path(cif).is_file() else None)
+        except (OSError, ValueError) as e:
+            return self.refl_note.setText(f"Could not read {f.name}: {e}")
+        fo, fc, z = (np.array([r[k] for r in rows]) for k in ("fo", "fc", "z"))
+        tips = [f"{r['hkl']}\nF_obs {r['fo']:.2f}  F_calc {r['fc']:.2f}\n(F_obs − F_calc)/σ {r['z']:.2f}" for r in rows]
+        top = max(fo.max(), fc.max()) if len(fo) else 1
+        self.fofc.line([0, top], [0, top], "", "text_muted")
+        self.fofc.line(fc, fo, "", 0, tips=tips, join=False)
+        if "stl" in rows[0]:
+            self.zres.line([r["stl"] for r in rows], z, "", 0, tips=tips, join=False)
+        else:
+            self.zres.line(np.arange(len(rows)), z, "", 0, tips=tips, join=False)
+            self.zres.xlabel = "Reflection (no CIF for the resolution)"
+        self.zres.rule(y=0)
+        self.worst.set_rows(sorted(rows, key=lambda r: -abs(r["z"]))[:15])
+        self.refl_note.setText(f"Step λ = {sel['lam']:g} ({f.name}): observed against calculated amplitude, the diagonal is "
+                               "a perfect fit; the residual in units of σ against resolution; the 15 worst reflections.")
+
+    def _casci(self, xlim):
+        m = self.model
+        lams = sorted(m.casci)
+        for p in (self.ci_w, self.ci_occ):
+            p.clear()
+            p.xlim = xlim
+        dets = sorted({d for c in m.casci.values() for d, w in c["weights"].items() if w > 0})
+        for i, d in enumerate(dets):
+            self.ci_w.line(lams, [m.casci[l]["weights"].get(d, 0) for l in lams], f"det {d}", i, dots=True)
+        for i in range(max((len(c["occ"]) for c in m.casci.values()), default=0)):
+            self.ci_occ.line(lams, [m.casci[l]["occ"][i] for l in lams], f"orbital {i + 1}", i, dots=True)
+
+    def _details(self, sel):
+        for b in self.buttons.values():
+            b.setEnabled(bool(sel))
+        if not sel:
+            self.details.setText("Click a point to select that step: its numbers show here, and it can be shown in the 3D view.")
+            return
+        e0 = (self.model.rows.get(0.0) or sel)["energy"]
+        a2 = f" · A² {sel['a2']:.3f}" if "a2" in sel else ""
+        self.details.setText(f"<b>λ {sel['lam']:g}</b> ({tag(sel['lam'])}) · GooF {sel['goof']:.4f} · Criterion {sel['crit']:.4f} "
+                             f"· R1(gt) {_pct(sel['r1'])} · R1(all) {_pct(sel['r1_all'])} · wR2 {_pct(sel['wr2'])} · "
+                             f"E {sel['energy']:.6f} Eh · cost {(sel['energy'] - e0) * 1000:+.2f} mEh{a2}")
+        wfn, tsc = self._file(".wfn"), self._file(".tscb")
+        for k in ("density", "difference", "next"):
+            self.buttons[k].setEnabled(wfn.is_file())
+        self.buttons["difference"].setEnabled(wfn.is_file() and sel["lam"] != 0 and (self.folder / f"{tag(0)}.wfn").is_file())
+        self.buttons["table"].setEnabled(tsc.is_file())
+
+    def _tabs(self):
+        m = self.model
+        want = ["cost", "r"] + (["a2"] if any("a2" in r for r in m.rows.values()) else []) + ["scf"] \
+            + (["casci"] if m.casci else []) + ["refl"]
+        have = [self.tabs.widget(i) for i in range(self.tabs.count())]
+        if have != [self.pages[k][0] for k in want]:
+            cur = self.tabs.currentWidget()
+            self.tabs.clear()
+            for k in want:
+                self.tabs.addTab(*self.pages[k])
+            if cur in have:
+                self.tabs.setCurrentWidget(cur)
+
+    def _show_excited(self):
+        e, m = self.model.excited, self.model
+        self.split.hide()
+        self.show_crit.hide()
+        self.target.hide()
+        self.excited.show()
+        self.status.setText(self.status_text())
+        notes = "".join(f"<br>{n}" for n in m.notes)
+        self.excited.setText(
+            f"<b>Excited-state population fit</b> (no lambda scan): the density is mixed from the ground and one excited "
+            f"state, and the share p of the excited state is fitted to the data.<br><br>"
+            f"p = {e.get('p', np.nan):.4f} · E(p) {e.get('E(p)', np.nan):.6f} Eh · Criterion {e.get('Criterion', np.nan):.4f} · "
+            f"GooF {e.get('GooF(F2)', np.nan):.4f} · R1 {_pct(e.get('R1', np.nan))} · wR2 {_pct(e.get('wR2', np.nan))}{notes}")
+

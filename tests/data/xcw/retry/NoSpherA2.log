@@ -1,0 +1,73 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+List of contributors of pieces of code or functionality:
+      Florian Kleemiss,
+      Emmanuel Hupf,
+      Alessandro Genoni,
+      Lukas M. Seifert,
+      Daniel Bruex,
+      Marti Gimferrer,
+      Anker Nielsen,
+      Lucas Militao,
+      Johannes Bartusel,
+      and many more in communications or by feedback!
+NoSpherA2 uses featomic, Metatensor, and the mdspan library, as well as DUSK (SCF) and BITE (integrals) for the calculation of wavefunctions, when required.
+The used packages are published under BSD-3 clause License or explicit consent for the use in this project was given.
+Please see, respectively:
+   https://github.com/Luthaf/featomic
+   https://github.com/lab-cosmo/metatensor
+   This software utilizes Intel(c) Math Kernel Library (oneMKL), version 2025.2.0.629, for optimized mathematical computations
+DUSK can be found at: https://github.com/RealUranar/DUSK
+BITE can be found at: https://github.com/RealUranar/BITE
+NoSpherA2 was published at  : Kleemiss et al. Chem. Sci., 2021, 12, 1675 - 1692.
+Slater IAM was published at : Kleemiss et al. J. Appl. Cryst. 2024, 57, 161 - 174.
+ECP correction functions at : Kleemiss et al. J. Appl. Cryst. 2025, 58, 374 - 382.
+Aux basis /RI partitioning  : Seifert et al. Z. Krist. - Cryst. Mat. 2026, 241, 283 - 295.
+Embedding for HAR at        : Landeros-Rivera & Kleemiss, J. Appl. Cryst. 2026, 59, 10.1107/S160057672600717X.
+TFVC partitioning at        : Gimferrer et al. TBA.
+MBIS partitioning at        : Verstraelen et al. J. Chem. Theory Comput. 2016, 12, 3894 - 3912.
+EMBIS partitioning at       : Nielsen & Jensen, J. Chem. Theory Comput. 2025, 21, 8753 - 8761.
+(E)MBIS in NoSpherA2 at     : Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 2026, 14, doi:10.1107/S2052252526010808.
+This Executable was built on: Dec 20 2026 16:38:46 from git commit 9202b109
+Reading:                                "P1_test.cif" done!
+Reading:                              "P1_subset.hkl" done!
+Nr of reflections read from file: 402
+Number of symmetry operations: 1
+Nr of reflections to be used: 402
+Generating k-points...                            ... done!
+Number of k-points to evaluate: 402
+XCW: I/sigma(I) >= 2 (F/sigma(F) >= 4): 394 of 402 reflections in the fit; R1 and Criterion are over these, R1(all) and Crit(all) over all
+XCW orbital basis set: sto-3g-basis
+Inversion screening: Screened out 2 of 402 symmetry generated reflections (0.50%)
+Time taken for AO screening: 0 ms
+Screened out 1802 unique pairs of mu, nu (33.64%) 
+GridManager: Setting up prototype grids for atom types...
+GridManager: Generating integration grids for atoms...
+GridManager: Generated total of 30900 grid points.
+GridManager: Grid pruned from 30900 to 30900 points (1e+02%)
+Total number of grid points after pruning: 30900
+AO values calculated for all grids.
+Time taken for AO values computation: 6 ms
+Screened out 972 of 5990 AO-block entries (16.23%) below 1e-10 on their block
+XCW grid transform: Fourier-Bessel, L 8, 193 table nodes, 6 prototypes
+More detailed output in SCF.log file...
+____________________________________________________________________________________________________________________________
+ Lambda		Criterion	GooF(F2)	R1(gt)		Total Energy		Perturbation	Target quantity		Crit(all)	R1(all)		wR2		wR2(all)
+									(%)			(Eh)				(a. u.)			(a. u.)
+____________________________________________________________________________________________________________________________
+ 0.00000	31.0686		5.5993		0.02532		-1961.925589591		0.000			-1961.925589591		30.0089		0.02575		0.04936		0.04937
+XCW: retrying lambda 1.00000000 with step 1.00000000
+XCW: retrying lambda 0.50000000 with step 0.50000000
+ 0.50000	5.4481		2.3201		0.01687		-1960.618047044		2.724			-1957.893996761		5.2850		0.01724		0.02045		0.02047
+XCW: retrying lambda 1.00000000 with step 0.50000000
+ 1.00000	4.4487		2.0899		0.01595		-1959.902168602		4.449			-1955.453480728		4.3205		0.01633		0.01842		0.01844
+ 2.00000	3.6012		1.8760		0.01485		-1958.695530643		7.202			-1951.493105613		3.5034		0.01523		0.01654		0.01656
+XCW final model: lambda 2.00000 R1 0.01485 wR2 0.01654 R1(all) 0.01523 wR2(all) 0.01656 GooF 1.8760 scale 5.242856 weight sigma
+Finished XCW fitting procedure.

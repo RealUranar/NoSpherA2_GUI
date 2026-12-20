@@ -1057,24 +1057,91 @@ def plot_colours(widget):
     return c
 
 
+SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+
 class Plot(_Plot):
     """Lines (optionally with dots), rectangles (bars), marked points and reference lines on axes with round ticks.
-    Hovering shows the nearest point's values. Colours: an index into the series colours or a plot_colours key."""
-    def __init__(self, xlabel="", ylabel="", parent=None):
+    Hovering shows the nearest point's values, clicking one sends clicked(line, index). Colours: an index into the
+    series colours or a plot_colours key. logy: a logarithmic y axis. zoomable: the wheel zooms, dragging pans,
+    a double-click shows everything again."""
+    clicked = Signal(int, int)
+
+    def __init__(self, xlabel="", ylabel="", parent=None, logy=False, zoomable=False):
         super().__init__()
         self.setParent(parent)
-        self.xlabel, self.ylabel = xlabel, ylabel
+        self.xlabel, self.ylabel, self.logy, self.zoomable = xlabel, ylabel, logy, zoomable
         self.xlim = self.ylim = self.yticks = None  # yticks: [(value, text)] instead of numbers
+        self.view, self.press = None, None  # view: zoomed (xlo, xhi, ylo, yhi), y on the axis' own scale
         self.clear()
         self.setMinimumSize(320, 220)
+
+    def _ty(self, y):
+        """y on the axis' scale: log10 on a log axis (nan for y <= 0)."""
+        if not self.logy:
+            return np.asarray(y, float)
+        y = np.asarray(y, float)
+        with np.errstate(all="ignore"):
+            return np.where(y > 0, np.log10(np.where(y > 0, y, 1.0)), np.nan)
+
+    def _yticks(self, ylo, yhi, n=6):
+        if self.yticks:
+            return self.yticks
+        if self.logy and yhi - ylo >= 1:
+            step = max(1, math.ceil((yhi - ylo) / n))
+            return [(float(v), "10" + str(v).translate(SUPERSCRIPT)) for v in range(math.ceil(ylo), math.floor(yhi) + 1, step)]
+        t, s = nice_ticks(ylo, yhi, n)
+        return [(v, f"{10 ** v:.2g}") for v in t] if self.logy else [(v, tick_text(v, s)) for v in t]
+
+    def _frame(self):
+        """(axes rect, x -> px, y -> py) as drawn now."""
+        r, (xlo, xhi), (ylo, yhi) = self.plot_rect(), self._range(0), self._range(1)
+        return r, (lambda x: r.left() + (x - xlo) / (xhi - xlo) * r.width()), \
+            (lambda y: r.bottom() - (float(self._ty(y)) - ylo) / (yhi - ylo) * r.height())
+
+    def mousePressEvent(self, e):
+        self.press = (e.position(), (*self._range(0), *self._range(1))) if e.button() == Qt.LeftButton else None
+
+    def mouseMoveEvent(self, e):
+        if self.zoomable and self.press and e.buttons() & Qt.LeftButton:
+            (p0, (xlo, xhi, ylo, yhi)), r = self.press, self.plot_rect()
+            dx = (e.position().x() - p0.x()) / r.width() * (xhi - xlo)
+            dy = (e.position().y() - p0.y()) / r.height() * (yhi - ylo)
+            if self.view or abs(e.position().x() - p0.x()) + abs(e.position().y() - p0.y()) > 4:
+                self.view = (xlo - dx, xhi - dx, ylo + dy, yhi + dy)
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if self.press and (e.position() - self.press[0]).manhattanLength() <= 4:
+            r, px, py = self._frame()
+            if (hit := self._nearest(px, py, e.position())) is not None:
+                self.clicked.emit(hit[1], hit[2])
+        self.press = None
+
+    def mouseDoubleClickEvent(self, e):
+        if self.zoomable:
+            self.view = None
+            self.update()
+
+    def wheelEvent(self, e):
+        if not self.zoomable:
+            return super().wheelEvent(e)
+        r, (xlo, xhi), (ylo, yhi) = self.plot_rect(), self._range(0), self._range(1)
+        f = 0.8 ** (e.angleDelta().y() / 120)
+        fx = (e.position().x() - r.left()) / r.width()
+        fy = (r.bottom() - e.position().y()) / r.height()
+        x, y = xlo + fx * (xhi - xlo), ylo + fy * (yhi - ylo)
+        self.view = (x - fx * (xhi - xlo) * f, x + (1 - fx) * (xhi - xlo) * f, y - fy * (yhi - ylo) * f, y + (1 - fy) * (yhi - ylo) * f)
+        self.update()
 
     def clear(self):
         self.lines, self.rects, self.marks, self.rules = [], [], [], []
         self.update()
 
-    def line(self, x, y, name="", colour=0, dots=False, tips=None):
+    def line(self, x, y, name="", colour=0, dots=False, tips=None, join=True):
+        """join=False: the points only (a scatter plot)."""
         self.lines.append({"x": np.asarray(x, float), "y": np.asarray(y, float), "name": name, "colour": colour,
-                           "dots": dots, "tips": tips})
+                           "dots": dots or not join, "tips": tips, "join": join})
         self.update()
 
     def rect(self, x0, x1, y0, y1, name="", colour=0, tip=""):
@@ -1092,13 +1159,16 @@ class Plot(_Plot):
         self.update()
 
     def _range(self, axis):
+        if self.view:
+            return self.view[2 * axis:2 * axis + 2]
         lim = self.xlim if axis == 0 else self.ylim
         if lim:
-            return lim
+            return lim if axis == 0 or not self.logy else tuple(self._ty(lim))
         v = [l["x" if axis == 0 else "y"] for l in self.lines]
         v += [np.array(r["r"][2 * axis:2 * axis + 2]) for r in self.rects]
         v += [np.array([m[axis]]) for m in self.marks]
         v = np.concatenate(v) if v else np.zeros(0)
+        v = self._ty(v) if axis else v
         v = v[np.isfinite(v)]
         lo, hi = (float(v.min()), float(v.max())) if v.size else (0.0, 1.0)
         pad = (hi - lo) * 0.05 or abs(hi) * 0.1 or 1.0
@@ -1110,7 +1180,7 @@ class Plot(_Plot):
     def plot_rect(self):
         fm = self.fontMetrics()
         (ylo, yhi), legend = self._range(1), any(s["name"] for s in self.lines + self.rects)
-        texts = [t for _, t in self.yticks] if self.yticks else [tick_text(v, s) for t, s in [nice_ticks(ylo, yhi)] for v in t]
+        texts = [t for _, t in self._yticks(ylo, yhi)]
         left = 14 + fm.height() + max((fm.horizontalAdvance(t) for t in texts), default=20)
         top = 10 + (fm.height() + 8 if legend or any(x is not None and t for x, _, t in self.rules) else 0)
         return QRectF(left, top, max(self.width() - left - 18, 40), max(self.height() - top - 2 * fm.height() - 16, 40))
@@ -1118,14 +1188,14 @@ class Plot(_Plot):
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        c, fm, r = plot_colours(self), self.fontMetrics(), self.plot_rect()
+        c, fm = plot_colours(self), self.fontMetrics()
         (xlo, xhi), (ylo, yhi) = self._range(0), self._range(1)
-        px = lambda x: r.left() + (x - xlo) / (xhi - xlo) * r.width()
-        py = lambda y: r.bottom() - (y - ylo) / (yhi - ylo) * r.height()
+        r, px, py = self._frame()
+        pys = lambda y: r.bottom() - (y - ylo) / (yhi - ylo) * r.height()  # y already on the axis' scale
         p.fillRect(r, c["surface"])
         # grid and ticks
         xt, xs = nice_ticks(xlo, xhi, max(2, int(r.width() / 90)))
-        yt = self.yticks or [(v, tick_text(v, s)) for t, s in [nice_ticks(ylo, yhi, max(2, int(r.height() / 50)))] for v in t]
+        yt = self._yticks(ylo, yhi, max(2, int(r.height() / 50)))
         for v in xt:
             x = px(v)
             p.setPen(QPen(c["divider"], 1, Qt.DotLine))
@@ -1134,7 +1204,7 @@ class Plot(_Plot):
             s = tick_text(v, xs)
             p.drawText(QPointF(x - fm.horizontalAdvance(s) / 2, r.bottom() + 4 + fm.ascent()), s)
         for v, s in yt:
-            y = py(v)
+            y = pys(v)
             p.setPen(QPen(c["divider"], 1, Qt.DotLine))
             p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y))
             p.setPen(c["text_muted"])
@@ -1165,10 +1235,11 @@ class Plot(_Plot):
             p.drawRect(box)
         for s in self.lines:
             col = self._colour(s["colour"], c)
-            ok = np.isfinite(s["x"]) & np.isfinite(s["y"])
+            ok = np.isfinite(s["x"]) & np.isfinite(self._ty(s["y"]))
             pts = [QPointF(px(x), py(y)) for x, y in zip(s["x"][ok], s["y"][ok])]
             p.setPen(QPen(col, 2))
-            p.drawPolyline(pts)
+            if s["join"]:
+                p.drawPolyline(pts)
             if s["dots"]:
                 p.setBrush(col)
                 for q in pts:
@@ -1224,21 +1295,26 @@ class Plot(_Plot):
         p.setPen(c["text"])
         p.drawText(box.adjusted(5, 3, -5, -3), Qt.AlignLeft | Qt.AlignTop, text)
 
-    def _hover(self, px, py):
-        """(point to ring or None, text) of what the mouse is over: the nearest point within 24 px, else a rectangle."""
-        m, best = self.mouse, (24.0, None)
-        for s in self.lines:
-            ok = np.flatnonzero(np.isfinite(s["x"]) & np.isfinite(s["y"]))
+    def _nearest(self, px, py, m):
+        """(distance, line, index) of the point nearest to m within 24 px, or None."""
+        best = None
+        for n, s in enumerate(self.lines):
+            ok = np.flatnonzero(np.isfinite(s["x"]) & np.isfinite(self._ty(s["y"])))
             if not ok.size:
                 continue
             d = np.hypot(np.array([px(x) for x in s["x"][ok]]) - m.x(), np.array([py(y) for y in s["y"][ok]]) - m.y())
             k = int(d.argmin())
-            if d[k] < best[0]:
-                i = int(ok[k])
-                text = s["tips"][i] if s["tips"] else (f"{self.xlabel}: {s['x'][i]:.4g}\n{self.ylabel}: {s['y'][i]:.4g}")
-                best = (d[k], (QPointF(px(s["x"][i]), py(s["y"][i])), text))
-        if best[1]:
-            return best[1]
+            if d[k] < (best[0] if best else 24.0):
+                best = (d[k], n, int(ok[k]))
+        return best
+
+    def _hover(self, px, py):
+        """(point to ring or None, text) of what the mouse is over: the nearest point within 24 px, else a rectangle."""
+        m = self.mouse
+        if hit := self._nearest(px, py, m):
+            s, i = self.lines[hit[1]], hit[2]
+            text = s["tips"][i] if s["tips"] else (f"{self.xlabel}: {s['x'][i]:.4g}\n{self.ylabel}: {s['y'][i]:.4g}")
+            return QPointF(px(s["x"][i]), py(s["y"][i])), text
         for s in self.rects:
             x0, x1, y0, y1 = s["r"]
             if QRectF(QPointF(px(x0), py(y1)), QPointF(px(x1), py(y0))).contains(m) and s["tip"]:
@@ -1792,6 +1868,12 @@ def log_labels(log, basins=None):
 def view_for(output: dict) -> QWidget | None:
     """The view for one classify_outputs entry, or None when there is nothing to show as a table or plot."""
     kind, path = output["kind"], Path(output["path"])
+    from .xcw_monitor import XcwMonitor, is_xcw_log
+    if output.get("view") == "xcw_lambda" or kind == "log" and is_xcw_log(path):
+        kind = "xcw"
+    if kind == "xcw":  # an XCW fit's SCF.log or run log: the lambda scan (xcw.json's view "xcw_lambda")
+        return XcwMonitor(path.parent, None if path.name == "SCF.log" else path, output.get("settings"), output.get("cif"),
+                          output.get("since"))
     if kind == "nbo":
         d = read_nbo(path)
         w = ResultTabs()

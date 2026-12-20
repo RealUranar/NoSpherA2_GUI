@@ -1,0 +1,102 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+List of contributors of pieces of code or functionality:
+      Florian Kleemiss,
+      Emmanuel Hupf,
+      Alessandro Genoni,
+      Lukas M. Seifert,
+      Daniel Bruex,
+      Marti Gimferrer,
+      Anker Nielsen,
+      Lucas Militao,
+      Johannes Bartusel,
+      and many more in communications or by feedback!
+NoSpherA2 uses featomic, Metatensor, and the mdspan library, as well as DUSK (SCF) and BITE (integrals) for the calculation of wavefunctions, when required.
+The used packages are published under BSD-3 clause License or explicit consent for the use in this project was given.
+Please see, respectively:
+   https://github.com/Luthaf/featomic
+   https://github.com/lab-cosmo/metatensor
+   This software utilizes Intel(c) Math Kernel Library (oneMKL), version 2025.2.0.629, for optimized mathematical computations
+DUSK can be found at: https://github.com/RealUranar/DUSK
+BITE can be found at: https://github.com/RealUranar/BITE
+NoSpherA2 was published at  : Kleemiss et al. Chem. Sci., 2021, 12, 1675 - 1692.
+Slater IAM was published at : Kleemiss et al. J. Appl. Cryst. 2024, 57, 161 - 174.
+ECP correction functions at : Kleemiss et al. J. Appl. Cryst. 2025, 58, 374 - 382.
+Aux basis /RI partitioning  : Seifert et al. Z. Krist. - Cryst. Mat. 2026, 241, 283 - 295.
+Embedding for HAR at        : Landeros-Rivera & Kleemiss, J. Appl. Cryst. 2026, 59, 10.1107/S160057672600717X.
+TFVC partitioning at        : Gimferrer et al. TBA.
+MBIS partitioning at        : Verstraelen et al. J. Chem. Theory Comput. 2016, 12, 3894 - 3912.
+EMBIS partitioning at       : Nielsen & Jensen, J. Chem. Theory Comput. 2025, 21, 8753 - 8761.
+(E)MBIS in NoSpherA2 at     : Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 2026, 14, doi:10.1107/S2052252526010808.
+This Executable was built on: Dec 20 2026 16:38:46 from git commit 9202b109
+Reading:                                "P1_test.cif" done!
+Reading:                              "P1_subset.hkl" done!
+Nr of reflections read from file: 402
+Number of symmetry operations: 1
+Nr of reflections to be used: 402
+Generating k-points...                            ... done!
+Number of k-points to evaluate: 402
+XCW: I/sigma(I) >= 2 (F/sigma(F) >= 4): 394 of 402 reflections in the fit; R1 and Criterion are over these, R1(all) and Crit(all) over all
+XCW orbital basis set: sto-3g-basis
+Inversion screening: Screened out 2 of 402 symmetry generated reflections (0.50%)
+Time taken for AO screening: 1 ms
+Screened out 1802 unique pairs of mu, nu (33.64%) 
+GridManager: Setting up prototype grids for atom types...
+GridManager: Generating integration grids for atoms...
+GridManager: Generated total of 99070 grid points.
+GridManager: Grid pruned from 99070 to 93600 points (94%)
+Total number of grid points after pruning: 93600
+AO values calculated for all grids.
+Time taken for AO values computation: 27 ms
+Screened out 3102 of 15591 AO-block entries (19.90%) below 1e-10 on their block
+XCW grid transform: Fourier-Bessel, L 15, 211 table nodes, 6 prototypes
+More detailed output in SCF.log file...
+____________________________________________________________________________________________________________________________
+ Lambda		Criterion	GooF(F2)	R1(gt)		Total Energy		Perturbation	Target quantity		Crit(all)	R1(all)		wR2		wR2(all)		A^2 (halt)
+									(%)			(Eh)				(a. u.)			(a. u.)
+____________________________________________________________________________________________________________________________
+ 0.00000	31.1165		5.6031		0.02532		-1961.925589591		0.000			-1961.925589591		30.0548		0.02575		0.04939		0.04940		20.6435
+ 0.01000	20.2394		4.5269		0.02346		-1961.885978726		0.202			-1961.683584926		19.5619		0.02386		0.03990		0.03992		13.7819
+ 0.02000	16.6734		4.1119		0.02252		-1961.834498154		0.333			-1961.501030358		16.1208		0.02290		0.03625		0.03626		11.4498
+ 0.03000	14.6275		3.8520		0.02184		-1961.784107740		0.439			-1961.345283642		14.1462		0.02221		0.03395		0.03397		10.2770
+ 0.04000	13.2406		3.6642		0.02132		-1961.735956720		0.530			-1961.206331383		12.8075		0.02167		0.03230		0.03232		9.5830
+____________________________________________________________________________
+Gaussian halting criterion: progress update after 5 lambda steps
+Recommended halting lambda* = 0.04000 (A^2=9.5830) -- WARNING: binned <z^2> trend test flagged at this lambda; residuals may be spatially correlated, inspect before trusting lambda*.
+  candidate fit: degree=2 RSS=1.7441 R^2=0.9783 AIC=2.7339 [chosen]
+  candidate fit: degree=4 -- not enough points yet (need >= degree+3 evaluated lambda steps)
+WARNING: A^2 is still falling at the last evaluated lambda (0.04000); this is a scan-boundary value, not a confirmed interior minimum. Extend the scan (larger max_value in -do_XCW stepsize max_value) to find the true optimum. The degree-2 fit places its minimum at lambda ~= 0.03332, inside the range already scanned, which contradicts A^2 still falling at the last step; the trend is too flat here to extrapolate from, only further steps can decide it.
+ 0.05000	12.2170		3.5186		0.02089		-1961.690125273		0.611			-1961.079275458		11.8194		0.02124		0.03102		0.03103		9.1483
+XCW: A^2 is still falling at lambda 0.05000, so the minimum is outside the requested range - extending the scan to lambda 0.06000 (extra step 1 of at most 6)
+ 0.06000	11.4207		3.4005		0.02053		-1961.646483055		0.685			-1960.961239888		11.0507		0.02087		0.02997		0.02999		8.8568
+XCW: A^2 is still falling at lambda 0.06000, so the minimum is outside the requested range - extending the scan to lambda 0.07000 (extra step 2 of at most 6)
+ 0.07000	10.7787		3.3020		0.02021		-1961.604859530		0.755			-1960.850350072		10.4309		0.02054		0.02911		0.02912		8.6260
+XCW: A^2 is still falling at lambda 0.07000, so the minimum is outside the requested range - extending the scan to lambda 0.08000 (extra step 3 of at most 6)
+ 0.08000	10.2473		3.2180		0.01993		-1961.565084204		0.820			-1960.745298895		9.9179		0.02026		0.02837		0.02838		8.4493
+XCW: A^2 is still falling at lambda 0.08000, so the minimum is outside the requested range - extending the scan to lambda 0.09000 (extra step 4 of at most 6)
+ 0.09000	9.7987		3.1451		0.01969		-1961.527007957		0.882			-1960.645128872		9.4847		0.02002		0.02772		0.02774		8.3179
+XCW: A^2 is still falling at lambda 0.09000, so the minimum is outside the requested range - extending the scan to lambda 0.10000 (extra step 5 of at most 6)
+____________________________________________________________________________
+Gaussian halting criterion: progress update after 10 lambda steps
+Recommended halting lambda* = 0.09000 (A^2=8.3179) -- WARNING: binned <z^2> trend test flagged at this lambda; residuals may be spatially correlated, inspect before trusting lambda*.
+  candidate fit: degree=2 RSS=13.3368 R^2=0.8980 AIC=10.8794
+  candidate fit: degree=4 RSS=0.6424 R^2=0.9951 AIC=-15.4506 [chosen]
+WARNING: A^2 is still falling at the last evaluated lambda (0.09000); this is a scan-boundary value, not a confirmed interior minimum. Extend the scan (larger max_value in -do_XCW stepsize max_value) to find the true optimum. The degree-4 fit places its minimum at lambda ~= 0.08266, inside the range already scanned, which contradicts A^2 still falling at the last step; the trend is too flat here to extrapolate from, only further steps can decide it.
+ 0.10000	9.4138		3.0811		0.01947		-1961.490495246		0.941			-1960.549113468		9.1132		0.01981		0.02716		0.02718		8.2203
+XCW: A^2 is still falling at lambda 0.10000, so the minimum is outside the requested range - extending the scan to lambda 0.11000 (extra step 6 of at most 6)
+ 0.11000	9.0795		3.0244		0.01928		-1961.455426889		0.999			-1960.456684739		8.7904		0.01962		0.02666		0.02668		8.1425
+XCW: A^2 is still falling at lambda 0.11000, so the minimum is outside the requested range - stopping anyway, the scan has already been extended by its limit of 6 steps; raise max_value in -do_XCW to continue
+____________________________________________________________________________
+Recommended halting lambda* = 0.11000 (A^2=8.1425) -- WARNING: binned <z^2> trend test flagged at this lambda; residuals may be spatially correlated, inspect before trusting lambda*.
+  candidate fit: degree=2 RSS=19.1003 R^2=0.8666 AIC=13.5775
+  candidate fit: degree=4 RSS=1.3747 R^2=0.9904 AIC=-14.0000 [chosen]
+WARNING: A^2 is still falling at the last evaluated lambda (0.11000); this is a scan-boundary value, not a confirmed interior minimum. Extend the scan (larger max_value in -do_XCW stepsize max_value) to find the true optimum. The degree-4 fit places its minimum at lambda ~= 0.09954, inside the range already scanned, which contradicts A^2 still falling at the last step; the trend is too flat here to extrapolate from, only further steps can decide it.
+XCW final model: lambda 0.11000 R1 0.01928 wR2 0.02666 R1(all) 0.01962 wR2(all) 0.02668 GooF 3.0244 scale 5.247469 weight sigma
+Finished XCW fitting procedure.

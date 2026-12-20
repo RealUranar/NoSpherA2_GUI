@@ -1,0 +1,85 @@
+ _   _   __ __    _____               __ ___  
+| | / | / /   |  / ___/_   __  ____  /_/ __ \___ 
+| |/  |/ / /| | / /__/  | /  |/ __ \__/ /_/ / _ \ 
+|  / |  / __  |/ /__/ /||//| / /_/ / / __  /  __/ 
+|_/  |_/_/  |_/____/_/ |_/ |/ .___/_/_/  |_\___/ 
+                           /_/				
+Wavefunction Augmentation through Emprirical Restraints 
+is part of the NoSpherA2 project developed by Florian Kleemiss. 
+
+XCW orbital basis set: sto-3g-basis
+XCW model: 2 asymmetric unit atoms, 0 grown, 2 in the calculation; 1 symmetry operations
+Asymmetric unit:
+    0 H1    H     0.36667   0.50000   0.50000  site multiplicity 1/1
+    1 H2    H     0.63333   0.50000   0.50000  site multiplicity 1/1
+ADPs used (Angstrom^2, U11 U22 U33 U12 U13 U23 or Uiso); grown atoms take their parent's, rotated by its operation
+  H1      Uiso 0.020000
+  H2      Uiso 0.020000
+Operations F_calc sums over (1):  x,y,z
+sym_fact:
+  H1    1.0000  H2    1.0000
+
+XCW SCF backend: dusk
+XCW J/K builder: dusk (the device is switched off)
+Starting XCW SCF solver with lambda = 0.00000
+____________________________________________________________________________________________________
+ Iteration	Criterion	GooF(F^2)	R1(gt)		wR2			Total Energy		Perturbation	Target quantity
+									(%)						(Eh)				(a. u.)			(a. u.)
+____________________________________________________________________________________________________
+ 1			664.7703		16.8156		0.04598		0.18919		-0.881732452		0.000			-0.881732452
+ 2			664.7703		16.8156		0.04598		0.18919		-0.881732452		0.000			-0.881732452
+ 3			664.7703		16.8156		0.04598		0.18919		-0.881732452		0.000			-0.881732452
+ 4			664.7703		16.8156		0.04598		0.18919		-0.881732452		0.000			-0.881732452
+                             ***SCF converged in 4 iterations (dusk)***                            
+dusk: E -0.8817324518 Eh, lambda criterion 0.0000000000, criterion 664.7702554030, 4 perturbation evaluations, 5 Fock builds, 0 response builds
+XCW excited state: CIS root 0 of the lambda-0 RHF (E -0.881732452 Eh), omega 0.45162320 Eh = 12.2893 eV, f 1.447633
+XCW excited-state population p 0.314095, E(p) -0.739879958 Eh, Criterion 0.9885 GooF(F2) 0.9959 R1 0.00411 wR2 0.01120
+XCW excited-state population: 11 evaluations
+Creating .tscb file from converged SCF calculation...
+[NoSpherA2] Kleemiss et al., Chem. Sci. 12 (2021) 1675, DOI 10.1039/D0SC05526C
+[HAR] Jayatilaka & Dittrich, Acta Cryst. A 64 (2008) 383, DOI 10.1107/S0108767308005709
+[HAR] Capelli et al., IUCrJ 1 (2014) 361, DOI 10.1107/S2052252514014845
+Number of protons: 2
+Number of electrons: 2.0000000000
+Reading:                                     "h2.cif" done!
+[Becke grid] Becke, J. Chem. Phys. 88 (1988) 2547, DOI 10.1063/1.454033
+[Hirshfeld] Hirshfeld, Theor. Chim. Acta 44 (1977) 129, DOI 10.1007/BF00549096
+There are:
+   2 atoms read from the wavefunction, of which 
+   2 are identified as asymmetric unit atoms!
+
+Selected accuracy: 2
+Making Integration Grids...
+GridManager: Setting up prototype grids for atom types...
+GridManager: Generating integration grids for atoms...
+GridManager: Generated total of 6420 grid points.
+GridManager: Grid pruned from 6420 to 6020 points (94%)
+Table of Charges in electrons
+      Atom Hirshfeld
+        H1     0.000
+        H2     0.000
+Total number of electrons:
+ Hirshfeld:   1.999643
+Time to prepare: 4 ms
+
+[                Calculating Scattering Factors               ]
+[=============================================================] 100% 
+
+
+----------------------------- Time Breakdown! -----------------------------
+                                     mm:ss:ms
+... for cif reading                : 00:00:000  (2.55%)
+... for k-points preparation       : 00:00:000  (0.02%)
+... for Prototype Grid setup       : 00:00:001  (7.87%)
+... for Atomic Grid setup          : 00:00:000  (1.68%)
+... for Hirshfeld Weights          : 00:00:000  (1.06%)
+... for Grid Pruning               : 00:00:000  (2.01%)
+... for WFN evaluation on grid     : 00:00:000  (3.54%)
+... for calculate charges          : 00:00:000  (0.14%)
+... for combined density vectors   : 00:00:000  (0.14%)
+... for Fourier transform          : 00:00:019  (80.70%)
+... for tsc calculation            : 00:00:000  (0.28%)
+Total Time                         : 00:00:024
+---------------------------------------------------------------------------
+XCW grid tscb: max |f_grid - f_tsc| / max |f| 1.72e-04, later steps write the tscb from the grid
+XCW final model: lambda 0.00000 R1 0.00411 wR2 0.01120 GooF 0.9959 scale 99.999254 weight sigma

@@ -21,13 +21,13 @@ VIEWS = {  # result kind (results.classify, views.view_for) -> page on how to re
     "charges": "view-charges", "nbo": "view-nbo", "basins": "view-basins", "critical_points": "view-critical-points",
     "fingerprint": "view-fingerprint", "tsc": "view-tsc", "bond_indices": "view-bond-indices", "eqc": "view-eqc",
     "interaction": "view-interaction", "polarizability": "view-polarizability", "bond_profile": "view-bond-profile",
-    "fractal": "view-fractal", "salted_distance": "view-salted-distance", "log": "view-log"}
+    "fractal": "view-fractal", "salted_distance": "view-salted-distance", "log": "view-log", "xcw": "view-xcw"}
 VIEW_CLASSES = {  # widget class of a result view -> its page, for F1 in the Results tab
     "AtomValuesView": "view-charges", "ChargesView": "view-charges", "NboView": "view-nbo", "BasinsView": "view-basins",
     "CriticalPointsView": "view-critical-points", "FingerprintView": "view-fingerprint", "TscView": "view-tsc",
     "BondIndicesView": "view-bond-indices", "EqcView": "view-eqc", "InteractionView": "view-interaction",
     "PairEnergyView": "view-interaction", "PolarizabilityView": "view-polarizability",
-    "BondProfileView": "view-bond-profile", "FractalView": "view-fractal"}
+    "BondProfileView": "view-bond-profile", "FractalView": "view-fractal", "XcwMonitor": "view-xcw"}
 ERRORS = [  # (pattern of NoSpherA2's or the window's failure message, anchor in problems.md); first match wins
     (r"being used by another process", "a-file-is-in-use"),
     (r"No wavefunction specified", "options-in-the-wrong-order"),
