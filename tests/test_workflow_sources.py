@@ -54,6 +54,9 @@ def test_expansion_adds_the_sources_once():
     only = raw("charges")
     assert [c["value"] for c in W.validate(only)["options"][0]["choices"]] == ["file", "dusk"]
     assert "salted_model" not in [i["key"] for i in W.validate(only)["inputs"]]
+    mol = lambda d: d["inputs"][0]["help"]
+    assert "(DUSK)" in mol(W.validate(only)) and "SALTED" not in mol(W.validate(only))
+    assert "(DUSK) or predicted (SALTED)" in mol(d)
     # the source follows its slot: NCI's wavefunction is only there for the wavefunction method
     assert DEFS["nci"]["options"][0]["show_if"] == {"method": "wfn"}
 
@@ -307,9 +310,9 @@ def test_model_check_colours_the_atoms_by_novelty(tmp_path):
     from nosgui.views import view_for
     w = view_for(plan[0]["output"])
     got = []
-    w.colourAtomsRequested.connect(lambda v, t: got.append((v, t)))
+    w.colourAtomsRequested.connect(lambda v, t, s: got.append((v, t)))
     QtWidgets.QApplication.processEvents()  # ticked by itself once the host has connected
-    assert w.colour.isChecked() and got[-1][1] == "SALTED novelty" and len(got[-1][0]) == 7
+    assert w.colour.isChecked() and got[-1][1] == "Novelty" and len(got[-1][0]) == 7
     assert [v > 0.1 for v in got[-1][0]] == [True, True, False, False, True, False, False]  # the ring atoms, not the H
 
 

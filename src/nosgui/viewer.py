@@ -83,6 +83,12 @@ def _symmetric(v):
     return (-lim, lim) if lim > 0 else (-1.0, 1.0)
 
 
+def _top(v):
+    """Largest finite value (1 if none is above 0): the top of a colour bar that starts at 0."""
+    v = v[np.isfinite(v)]
+    return float(v.max()) if v.size and v.max() > 0 else 1.0
+
+
 def nice(x):
     """x rounded down to 1, 2 or 5 times a power of ten: contour intervals people can read."""
     e = 10.0 ** np.floor(np.log10(x))
@@ -179,6 +185,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         vtk.vtkMapper.SetResolveCoincidentTopologyToPolygonOffset()  # contour lines drawn on the slice stay in front
         self.structure, self.objs, self.sel, self.bars, self._grids = None, {}, "", {}, {}
         self.style, self.labels_on, self.halo, self.atom_values, self.atom_title = "ball-stick", False, [], None, ""
+        self.atom_seq = False
         self.atom_r, self._bonds, self._coarse = np.zeros(0), np.zeros((0, 2), int), False
         self._px = 1  # pixel sizes (fonts, lines) are multiplied by this while an image is rendered larger
         self.bg = "light"
@@ -243,7 +250,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self._draw_structure()
         self.pl.render()
 
-    def colour_atoms(self, values=None, title=""):
+    def colour_atoms(self, values=None, title="", sequential=False):
         """One value per atom of the file (asymmetric unit of a crystal: every copy shown takes its atom's value)."""
         v = None if values is None else np.asarray(values, float)
         n = len(self.crystal.labels) if self.origin is not None else len(self.structure.z) if self.structure is not None else 0
@@ -253,7 +260,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                                         "atoms keep their element colours.")
         if v is not None and self.origin is not None:
             v = v[self.origin.atom]
-        self.atom_values, self.atom_title = v, title
+        self.atom_values, self.atom_title, self.atom_seq = v, title, sequential  # NaN: no value, grey
         self._draw_structure()
         self.pl.render()
 
@@ -329,8 +336,9 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         else:
             pts["q"] = self.atom_values[vis]
             a = self.atoms_actor = self.pl.add_mesh(pts.glyph(scale="r", orient=False, geom=sphere), scalars="q",
-                                                    cmap=DIVERGING, clim=_symmetric(self.atom_values),
-                                                    show_scalar_bar=False, name="atoms", **atom_look)
+                                                    cmap="YlOrRd" if self.atom_seq else DIVERGING,
+                                                    clim=(0.0, _top(self.atom_values)) if self.atom_seq else _symmetric(self.atom_values),
+                                                    nan_color="#b0b0b0", show_scalar_bar=False, name="atoms", **atom_look)
             self._bar("atoms", a, self.atom_title or "value")
         b = self._bonds if self.style != "spacefill" or thin else np.zeros((0, 2), int)
         b = b[vis[b[:, 0]] & vis[b[:, 1]]] if len(b) else b
@@ -722,9 +730,11 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         for i, b in enumerate(reversed(list(self.bars.values()))):
             b.SetPosition(0.89 - 0.11 * i, 0.08)
             b.SetPosition2(0.1, 0.42)
-            for t, size in ((b.GetTitleTextProperty(), 15), (b.GetLabelTextProperty(), 13)):
+            b.SetVerticalTitleSeparation(round(10 * self._px))  # the top tick label had touched the title
+            fit = 0.1 * max(self.width(), 1) / (0.65 * max(len(b.GetTitle()), 1))  # a title wider than the bar is clipped
+            for t, size in ((b.GetTitleTextProperty(), max(9, min(15, fit))), (b.GetLabelTextProperty(), 13)):
                 t.SetColor(fg)
-                t.SetFontSize(size * self._px)
+                t.SetFontSize(round(size * self._px))
                 t.ShadowOff()
                 t.ItalicOff()
                 t.SetBold(t is b.GetTitleTextProperty())

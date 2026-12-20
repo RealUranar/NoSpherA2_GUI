@@ -313,6 +313,7 @@ def test_dusk_and_the_3d_view_share_the_molecule(make, tmp_path):
     assert not w.dusk_use.isVisibleTo(o)
     o.set_xyz(REPO / "tests/ccsd_water/water.xyz")  # chosen in the panel: the view shows it
     assert len(w.scene.structure.z) == 3 and w.tree.structure.child(0).text(0) == "water.xyz"
+    assert w.tree.inputs.child(0).text(0) == "water.xyz"  # the DUSK panel's molecule, not a task's files
     open_cif(w, cif(tmp_path))
     w.show_workflow("dusk")
     assert w.dusk_use.isVisibleTo(o)

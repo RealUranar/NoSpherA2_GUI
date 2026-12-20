@@ -468,6 +468,18 @@ Many tasks (maps, the ESP surface, form factors, charges, NBO, …) begin step 1
 A task offers only the ways that can give what it needs (NBO needs orbitals, so it offers no SALTED). The help page
 *Where the density comes from* compares the three in more detail.
 
+The **Molecule** slot has a **From 3D view** button while the 3D view shows a structure. It takes the molecule in the
+view: an `.xyz` file shown whole is used as it is; otherwise (selected atoms, or a crystal, whose whole molecule is
+taken, never the cell) it writes `<name>_molecule.xyz` into the working folder (else next to the source file) and fills
+the slot with it.
+
+The basis sets that Calculate it now (DUSK) and the DUSK panel offer are those that passed a check with this NoSpherA2
+version: a set that stopped with an error or gave a wrong energy is left out.
+
+SALTED is also offered by two tasks that do not use **Density from**: the *Hirshfeld surface* task under
+**Electrostatic potential from** (*Predict the density with a SALTED model*), and the *Interaction energy* task as the
+mode **Two molecules, densities predicted by a SALTED model** (both molecules as `.xyz` files).
+
 **Worked example: maps of alanine calculated by DUSK.**
 
 1. Start page › **Maps of the density and related fields**. In step 1 click **Calculate it now (DUSK)**.

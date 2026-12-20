@@ -160,7 +160,8 @@ def _expand(d, name):
     d["inputs"][at:at] = [
         {"key": "xyz", "label": "Molecule", "ext": [".xyz"], "required": True, "structure": True, "show_if": {"source": srcs},
          "missing": "Choose the molecule (an .xyz file) first.", "needs": "An .xyz file: the atoms and their positions in Å.",
-         "help": "The molecule whose density is calculated (DUSK) or predicted (SALTED)."},
+         "help": "The molecule whose density is " + " or ".join(
+             {"dusk": "calculated (DUSK)", "salted": "predicted (SALTED)"}[x] for x in srcs) + "."},
         *([{"key": "salted_model", "label": "SALTED model", "kind": "folder", "ext": [".salted"], "required": True,
             "show_if": {"source": "salted"}, "missing": "Choose the SALTED model: a folder of models or one .salted file.",
             "needs": "A folder of SALTED models or one .salted file; it must know every element of the molecule.",
@@ -1197,6 +1198,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         row = QtWidgets.QWidget(objectName="presetRow")
         h = QtWidgets.QHBoxLayout(row)
         h.setContentsMargins(0, 0, 0, 4)
+        h.setSpacing(3)  # at the default 380 px "Default settings" needs the room the gaps took
         combo = self.preset_combo = QtWidgets.QComboBox(objectName="presetCombo")
         combo.setAccessibleName("Settings preset")
         combo.setAccessibleDescription("Settings saved under a name; choosing one sets the options below.")
@@ -1212,6 +1214,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         more = QtWidgets.QToolButton(text="⋯", objectName="presetMenu", popupMode=QtWidgets.QToolButton.InstantPopup)
         more.setAccessibleName("More preset actions")
         more.setStyleSheet("QToolButton::menu-indicator { image: none; width: 0; }")  # the arrow made it too wide at 380 px
+        more.setFixedWidth(24)
         more.setToolTip("Rename, delete, export, import; reset to defaults")
         menu = QtWidgets.QMenu(more)
         rename = menu.addAction("&Rename…", self._rename_dialog)

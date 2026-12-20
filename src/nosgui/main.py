@@ -822,6 +822,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self._dusk_use_view()  # the molecule on screen is the one to compute
         self._dusk_offer()
         self.pages.setCurrentWidget(self.dusk)
+        self._dusk_inputs()
         self._crumb("")
         return self.dusk
 
@@ -951,7 +952,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         if self.meta.get(j["id"], {}).get("dusk"):
             self.dusk_timer.stop()
             self._poll_dusk()
-        ok, secs = j["status"] == "done", (j["ended"] or time.time()) - j["started"]
+        ok, secs = j["status"] == "done", (j["ended"] or time.time()) - (self.meta.get(j["id"], {}).get("since") or j["started"])
         self.bar.hide()
         self.cancel_btn.setEnabled(False)
         self.cancel_btn.hide()

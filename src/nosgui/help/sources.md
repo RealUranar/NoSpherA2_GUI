@@ -25,6 +25,11 @@ one Cancel stops both, and if the calculation fails the task does not start and 
 (the default) is a good start; def2-TZVP for results you report. For a refinement the molecule must sit exactly where
 the CIF puts it, hydrogens included.
 
+The **Molecule** slot has a **From 3D view** button while the 3D view shows a structure. It takes the molecule in the
+view: an `.xyz` file shown whole is used as it is; otherwise (selected atoms, or a crystal, whose whole molecule is
+taken, never the cell) it writes `<name>_molecule.xyz` into the working folder (else next to the source file) and
+fills the slot with it.
+
 **What it writes**, in the molecule's folder (the working folder):
 
 - `<molecule>.owf.fchk`: the wavefunction. Step 4 lists it with the number of SCF iterations and the energy. It is an
@@ -43,7 +48,9 @@ settings.
 r²SCAN/def2-SVP: a few seconds on a desktop computer); def2-TZVP takes longer. The cost grows with about the third
 power of the molecule's size: twice the atoms, about eight times the time.
 
-**What it cannot do**: here you choose from a short list of methods and basis sets that were tested. Correlated
+**What it cannot do**: here you choose from a short list of methods and basis sets that were tested. Every basis set
+the window offers (here and in the [DUSK panel](help:dusk)) passed a check with this NoSpherA2 version: a set that
+stopped with an error or gave a wrong energy in it is not offered. Correlated
 methods (MP2, coupled cluster), CI, excited states, other basis sets and the finer settings are in the
 [DUSK panel](help:dusk): calculate there, then give its `.owf.fchk` as a file. DUSK computes the isolated molecule,
 not the crystal around it. Elements beyond krypton need def2-SVP or def2-TZVP (see
@@ -66,6 +73,11 @@ density from the geometry alone, in about a second, and the task runs on it.
 - **Only what it was trained on.** The model must know every element of the molecule, or the run stops (see
   [The SALTED model does not know an element](help:problems#the-salted-model-does-not-know-an-element)). And it is
   only reliable for atoms whose surroundings look like those in its training molecules.
+
+**Two tasks use a SALTED model in their own way.** The *Hirshfeld surface* task offers it under **Electrostatic
+potential from** (*Predict the density with a SALTED model*): the molecule's `.xyz` file and the model give the
+potential on the surface, without a wavefunction. The *Interaction energy* task has the mode **Two molecules, densities
+predicted by a SALTED model**, offered once both molecules are `.xyz` files: the model predicts each density.
 
 **Check the model first.** After a run with a predicted density, the first entry under **What next?** is *Check how
 well the SALTED model knows this molecule*: the task [Check a SALTED model against my molecule](help:salted_check).

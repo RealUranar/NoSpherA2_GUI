@@ -1,7 +1,7 @@
 """Result widgets: tables and plots of parsed NoSpherA2 output, linked to the 3D view only through signals.
 
 Common signals: atomsSelected(list) 0-based atoms to highlight, pointSelected(object) xyz in bohr to centre on,
-colourAtomsRequested(object, str) per-atom values (None restores element colours) and their title."""
+colourAtomsRequested(object, str[, bool]) per-atom values (None restores element colours), their title and whether the scale runs from 0."""
 import csv
 import math
 import re
@@ -111,7 +111,7 @@ class _Model(QAbstractTableModel):
     def data(self, index, role=Qt.DisplayRole):
         row, (key, _, fmt, *_rest) = self.rows[index.row()], self.cols[index.column()]
         if role == Qt.DisplayRole:
-            return _fmt(row.get(key), fmt)
+            return row.get("_text", {}).get(key) or _fmt(row.get(key), fmt)  # _text: words in place of a missing number
         if role == Qt.UserRole:
             return _value(row.get(key))
         if role == Qt.TextAlignmentRole:
@@ -320,17 +320,19 @@ class AtomValuesView(QWidget):
     view can colour atoms by (several: a choice next to the tick box); vectors: (xyz in bohr, or None for the atoms of
     the shown structure in file order, (n, 3) vectors, title) behind a "Show dipole arrows" tick box."""
     atomsSelected = Signal(list)
-    colourAtomsRequested = Signal(object, str)
+    colourAtomsRequested = Signal(object, str, bool)  # (values, title, sequential: 0 to the largest, not around 0)
     vectorsRequested = Signal(object, object, str)  # (None, None, "") removes the arrows
 
-    def __init__(self, rows, cols, note, colour=(), vectors=None, bars=(), totals=(), parent=None, colour_text="Colour atoms by charge"):
+    def __init__(self, rows, cols, note, colour=(), vectors=None, bars=(), totals=(), parent=None, colour_text="Colour atoms by charge",
+                 sequential=False):
         super().__init__(parent)
+        self.sequential = sequential
         self.table = DataTable(rows, cols, totals=totals)
         for k in bars:
             self.table.set_bars(k, signed=True)
         self.table.rowsSelected.connect(lambda rs: self.atomsSelected.emit([r["atom"] - 1 for r in rs]))
         ordered = sorted(rows, key=lambda r: r["atom"])
-        self.colours = {title: [r[key] for r in ordered] for key, title in colour}
+        self.colours = {title: [np.nan if r[key] is None else r[key] for r in ordered] for key, title in colour}
         self.colour = QCheckBox(colour_text, enabled=bool(rows))
         self.scheme = QComboBox()
         self.scheme.addItems(list(self.colours))
@@ -355,7 +357,7 @@ class AtomValuesView(QWidget):
         return self.colours.get(self.scheme.currentText())
 
     def _colour(self, on):
-        self.colourAtomsRequested.emit(self.values if on else None, self.scheme.currentText() if on else "")
+        self.colourAtomsRequested.emit(self.values if on else None, self.scheme.currentText() if on else "", self.sequential)
 
 
 class ChargesView(AtomValuesView):
@@ -422,11 +424,16 @@ def salted_distance_view(rows):
              "trained on (1 = the same)."),
             ("status", "Status", "", "", "ok, or why the model cannot describe this atom."),
             ("model", "Model", "", "", "The model file used for this atom.")]
-    worst = max(rows, key=lambda r: r["nov0"])
+    unknown = [r for r in rows if r["nov0"] is None]  # an element the model does not know: NoSpherA2 writes null
+    for r in unknown:
+        r["_text"] = {k: "not covered by the model" if k == "nov0" else "" for k in ("nov0", "cosine")}
+    known = [r for r in rows if r["nov0"] is not None]
+    worst = max(known, key=lambda r: r["nov0"], default=None)
     w = AtomValuesView(rows, cols, "How far each atom lies outside what the SALTED model was trained on. Atoms close to "
-                       f"0 are safe; the furthest out is {worst['label']} ({worst['nov0']:.3f}). Atoms well above the "
-                       "rest are where the predicted density is least reliable.",
-                       colour=[("nov0", "SALTED novelty")], bars=["nov0"], colour_text="Colour atoms by novelty")
+                       + (f"0 are safe; the furthest out is {worst['label']} ({worst['nov0']:.3f}). " if worst else "0 are safe. ")
+                       + "Atoms well above the rest are where the predicted density is least reliable."
+                       + (f" No model covers {', '.join(r['label'] for r in unknown)}: no value, grey in the 3D view." if unknown else ""),
+                       colour=[("nov0", "Novelty")], bars=["nov0"], colour_text="Colour atoms by novelty", sequential=True)
     QTimer.singleShot(0, w, lambda: w.colour.setChecked(True))  # the colours are the point; after the host connected
     return w
 
