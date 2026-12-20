@@ -46,6 +46,10 @@ The screenshots, as the guide uses them (docs/user-guide/<name>.png):
 | measure | Complete molecules with labels and two measured distances |
 | dusk | The DUSK panel before a run |
 | dusk-result | DUSK after a quick-look run: convergence plot, energies, orbital levels, What next? |
+| source-dusk | Maps with Density from: Calculate it now (DUSK), alanine.xyz filled in, method and basis set under it |
+| source-dusk-result | The same after Run: DUSK's wavefunction listed with its SCF, the density coloured by the ESP |
+| source-salted-result | Maps of alanine predicted by SALTED (NoSpherA2's test model); What next? offers the check |
+| salted-check-result | Check a SALTED model on alanine: the novelty table and the atoms coloured by it |
 | expert | The All options page |
 """
 import argparse, os, re, shutil, sys, tempfile, time
@@ -185,6 +189,28 @@ class Guide:
         p.run_btn.click()
         self.wait_jobs(f"the {wid} example")
         self.ran[wid] = p
+        return p
+
+    def sourced_panel(self, wid, source):
+        """The task with "Density from" set to source and that source's example filled in, not run."""
+        p = self.m.show_workflow(wid)
+        p.set_option("source", source)
+        if p.example() is None:
+            raise RuntimeError(f"{wid} has no {source} example here (SALTED: NoSpherA2's tests/SALTED/Model, NOS_REPO)")
+        self.m.load_example(p)
+        return p
+
+    def run_sourced(self, wid, source):
+        """The task run once on the density of its example's molecule from source ("dusk", "salted")."""
+        key = f"{wid}@{source}"
+        if key in self.ran:
+            return self.m.show_workflow(wid)
+        self.hide_results()
+        p = self.sourced_panel(wid, source)
+        self.settle()
+        p.run_btn.click()
+        self.wait_jobs(f"the {key} example")
+        self.ran[key] = p
         return p
 
     def page(self):
@@ -383,8 +409,21 @@ def _measure(g):
         s.add_measurement(pair)
 
 
+def _dusk_molecule(g):
+    """The DUSK panel with the epoxide as its molecule (copied into the data folder)."""
+    panel = g.m.show_workflow("dusk")
+    if panel is None:
+        raise RuntimeError("the DUSK panel did not open")
+    folder = g.m.data_dir / "dusk_example"
+    folder.mkdir(parents=True, exist_ok=True)
+    panel.set_xyz(shutil.copy(ROOT / "src" / "nosgui" / "examples" / "epoxide_pairs" / "epoxide_b.xyz", folder / "epoxide.xyz"))
+    return panel
+
+
 def _dusk(g):
-    g.m.show_workflow("dusk")
+    g.hide_results()
+    _dusk_molecule(g)
+    g.structure_ready()
 
 
 def _dusk_result(g):
@@ -394,10 +433,7 @@ def _dusk_result(g):
     if panel is None:
         raise RuntimeError("the DUSK panel did not open")
     if "dusk" not in g.ran:
-        folder = m.data_dir / "dusk_example"
-        folder.mkdir(parents=True, exist_ok=True)
-        xyz = shutil.copy(ROOT / "src" / "nosgui" / "examples" / "epoxide_pairs" / "epoxide_b.xyz", folder / "epoxide.xyz")
-        panel.set_xyz(xyz)
+        _dusk_molecule(g)
         panel.preset_group.button(0).click()  # Quick look
         g.settle()
         panel.run_btn.click()
@@ -406,6 +442,39 @@ def _dusk_result(g):
     sa = panel.findChild(QtWidgets.QScrollArea)
     sa.verticalScrollBar().setValue(sa.verticalScrollBar().maximum())  # the results at the panel's end
     m.show_bottom(0)
+
+
+def _source_dusk(g):
+    g.hide_results()
+    g.sourced_panel("maps", "dusk")
+    g.structure_ready()
+
+
+def _source_result(source):
+    def prepare(g):
+        from PySide6 import QtWidgets
+        p = g.run_sourced("maps", source)  # the run draws the density coloured by the ESP by itself
+        g.structure_ready()
+        if p.result_box is not None:  # step 4 with What next? in view
+            p.findChild(QtWidgets.QScrollArea).ensureWidgetVisible(p.result_box, 0, 0)
+    return prepare
+
+
+def _salted_check(g):
+    """As What next? does it after the SALTED maps: the check with the same molecule and model, then Run."""
+    m = g.m
+    p = g.run_sourced("maps", "salted")
+    g.hide_results()
+    if "salted_check" not in g.ran:
+        q = m.show_workflow("salted_check", carry={"inputs": {"xyz": p.files["xyz"], "model": p.files["salted_model"]},
+                                                   "options": {}})
+        g.settle()
+        q.run_btn.click()
+        g.wait_jobs("the SALTED check")
+        g.ran["salted_check"] = q
+    m.show_workflow("salted_check")
+    g.structure_ready()
+    m.show_bottom(2)
 
 
 def _expert(g):
@@ -429,7 +498,8 @@ PREPARE = {
     "fractal-result": _view("cube_tools"),
     "fingerprint-result": _view("hirshfeld_surface"),
     "crystal": _crystal, "ellipsoids": lambda g: _crystal(g, "molecules", "ellipsoids"), "measure": _measure,
-    "dusk": _dusk, "dusk-result": _dusk_result, "expert": _expert}
+    "dusk": _dusk, "dusk-result": _dusk_result, "source-dusk": _source_dusk, "source-dusk-result": _source_result("dusk"),
+    "source-salted-result": _source_result("salted"), "salted-check-result": _salted_check, "expert": _expert}
 
 
 def main(argv=None):

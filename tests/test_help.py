@@ -206,11 +206,12 @@ def test_make_guide_lists_exactly_the_guides_pictures():
     assert sorted(p.stem for p in (G.PACKAGED.parent / "user-guide").glob("*.png")) == sorted(names)  # in the package
 
 
-def test_make_guide_state_machine_offscreen(tmp_path):
+def test_make_guide_state_machine_offscreen(tmp_path, monkeypatch):
     """Every screenshot's preparation runs on a constructed window, with the 3D picture and the examples' jobs
     mocked (offscreen has no OpenGL; the real jobs need the desktop run). Checks order, files and the tasks run."""
     import numpy as np
     from nosgui.main import Main
+    monkeypatch.setenv("NOSGUI_SETTINGS", str(tmp_path / "s.ini"))  # Run remembers settings (a DUSK or SALTED source): not for later tests
     G = _make_guide()
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     if not DLL.exists():

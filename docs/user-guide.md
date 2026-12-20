@@ -90,7 +90,8 @@ into a tick when it is complete; Run stays disabled, with the reason next to it,
 
 For your own molecule, give your own wavefunction with **Browse…** (or drop the file on the task). ORCA writes a
 `.gbw`; Gaussian's `formchk` makes a `.fchk`; if Olex2 ran ORCA for a HAR, look in the `olex2/Wfn_job` folder next to
-your structure. **Help › Where your files come from** lists every kind.
+your structure. **Help › Where your files come from** lists every kind. Only the molecule as `.xyz`? Choose
+**Density from › Calculate it now (DUSK)** in step 1 (section 13).
 
 ## 4 Presets and repeating a job
 
@@ -180,8 +181,8 @@ Keep the grid spacing at 0.05 Å or finer for basins: a coarser grid can invent 
 ### Tools
 
 Convert a wavefunction (to `.wfn`/`.wfx`, a Gaussian checkpoint, an NBO input), convert and evaluate cubes (with the
-fractal dimension of a residual map), and convert, merge or relabel form-factor tables. No wavefunction yet? DUSK
-(section 12).
+fractal dimension of a residual map), convert, merge or relabel form-factor tables, and check a SALTED model against
+your molecule. No wavefunction yet? DUSK (section 12), or let the task calculate or predict the density (section 13).
 
 ## 7 Reading the results
 
@@ -394,7 +395,9 @@ image…** under them; tables **Export CSV…** in their right-click menu.
 
 ## 12 Computing a wavefunction with DUSK
 
-No ORCA or Gaussian at hand? Start page › **Run a quantum-chemical calculation (DUSK)**.
+No ORCA or Gaussian at hand? Start page › **Run a quantum-chemical calculation (DUSK)**. (For a single task you
+often do not need the panel: the task can run DUSK itself, section 13. The panel offers every method and shows the
+energies and orbitals.)
 
 1. **Molecule**: choose an `.xyz` file, or open a structure in 3D and click **Use the molecule shown in the 3D view**
    (the selected atoms, or a crystal's complete molecules). Set charge and multiplicity and check the electron count.
@@ -419,14 +422,74 @@ states `<name>.molden`. **What next?** opens form factors, maps or the bonding a
 
 For a refinement the molecule must sit exactly where the CIF puts it.
 
-## 13 All options (expert)
+## 13 Starting from a molecule: where the density comes from
+
+Many tasks (maps, the ESP surface, form factors, charges, NBO, …) begin step 1 with **Density from**:
+
+- **A wavefunction file**: a calculation you made before (ORCA, Gaussian, the DUSK panel). Everything works with it.
+- **Calculate it now (DUSK)**: give the molecule as `.xyz`, a method, a basis set, charge and multiplicity. Run
+  calculates the wavefunction first and then does the task, as one run with one Cancel.
+- **Predict it with a SALTED model**: give the molecule and a trained SALTED model. A machine-learning model predicts
+  the density in under a second. It has no orbitals, so choices that need them (ELF, orbitals, critical points, ELI-D
+  basins, …) are hidden, and it is only as good as the molecules it was trained on.
+
+A task offers only the ways that can give what it needs (NBO needs orbitals, so it offers no SALTED). The help page
+*Where the density comes from* compares the three in more detail.
+
+**Worked example: maps of alanine calculated by DUSK.**
+
+1. Start page › **Maps of the density and related fields**. In step 1 click **Calculate it now (DUSK)**.
+2. Click **Try with example data**: `alanine.xyz` is filled in as the **Molecule** and shown in 3D. Under it:
+   **Method** r²SCAN, **Basis set** def2-SVP, **Charge** 0, **Multiplicity** 1, good defaults for a neutral organic
+   molecule. Step 2 has *Electron density* and *Electrostatic potential* ticked on a 0.5 Å grid.
+
+   ![Density from: Calculate it now (DUSK)](user-guide/source-dusk.png)
+
+3. Press **Run**. Step 3 first says *Calculating the wavefunction (DUSK)…*, then runs the maps; for alanine the
+   whole run takes seconds. Step 4 lists the wavefunction, `alanine.owf.fchk`, with the SCF's iterations and energy,
+   and the two maps (`alanine.owf_rho.cube`, `alanine.owf_esp.cube`); the density appears coloured by the ESP.
+
+   ![The maps after DUSK calculated the wavefunction](user-guide/source-dusk-result.png)
+
+4. Press **Run again** without changing anything: the calculation is not repeated, step 4 says *Using the
+   wavefunction calculated before*. Change the method, basis set, charge, multiplicity or the `.xyz`, and it is
+   calculated anew.
+
+DUSK's input is written as `alanine.toml` next to the molecule. A `.toml` of that name that you wrote yourself is
+never overwritten: Run stays disabled and says so. The `.owf.fchk` is an ordinary wavefunction: any other task takes
+it as *A wavefunction file*. For correlated methods, excited states or other basis sets use the DUSK panel
+(section 12).
+
+**Worked example: maps of alanine predicted by SALTED.**
+
+1. Start page › **Maps of the density and related fields**. In step 1 click **Predict it with a SALTED model**.
+2. Click **Try with example data**: `alanine.xyz` and, as **SALTED model**, the small test model that comes with
+   NoSpherA2's source code (`tests/SALTED/Model`; it knows H, C, N, O and S). The zip does not include it, so there the
+   button is disabled for this source: give your own model, a folder of models or one `.salted` file, with
+   **Browse…**.
+3. Press **Run**: in under a second the predicted density appears coloured by the ESP. The maps are named after the
+   molecule (`alanine_rho.cube`, `alanine_esp.cube`). Notice that **Which maps** no longer offers ELF or orbitals.
+
+   ![Maps of a density predicted by SALTED](user-guide/source-salted-result.png)
+
+**Can I trust the prediction?** The first entry under **What next?** is *Check how well the SALTED model knows this
+molecule*. It opens **Check a SALTED model against my molecule** with the same molecule and model; press **Run**.
+For every atom you get a **novelty** between 0 (the model has seen surroundings like this) and 1 (it has not), as a
+table under **Results** and as atom colours in 3D. Compare the atoms with each other: those well above the rest are
+where the predicted density is a guess. If they are the atoms you care about, calculate the density with DUSK
+instead. The check computes no density and takes a second; it measures how familiar each atom is to the model, not
+the error of the density.
+
+![The SALTED check: novelty per atom](user-guide/salted-check-result.png)
+
+## 14 All options (expert)
 
 **View › All options** (Ctrl+E) lists every NoSpherA2 option, with a search box, for what no task covers. Tick an
 option, give its values; the command shown is exactly what runs. A task's **Show command** (step 3) is a good start.
 
 ![All options](user-guide/expert.png)
 
-## 14 Help
+## 15 Help
 
 - **F1** opens help for what you are doing: the task, the setting under the cursor, the 3D view, a result table.
 - The Help panel follows you: on the start page it explains what NoSpherA2 does, in a task it shows that task's page.
@@ -435,7 +498,7 @@ option, give its values; the command shown is exactly what runs. A task's **Show
 
 ![Help for a setting, opened with F1](user-guide/help.png)
 
-## 15 If something goes wrong
+## 16 If something goes wrong
 
 When a job fails, the red message above the 3D view gives NoSpherA2's reason. **What does this mean?** opens the
 matching help entry, **Show details** the end of the log; step 4 of the task says the same with **Show log**.
@@ -451,12 +514,13 @@ The most frequent ones:
 - *needs orbitals*: a fitted (RI or SALTED) density has no orbitals; use the original wavefunction.
 - NBO or bond indices refuse a `.wfn` / `.wfx`: use the `.gbw`, `.fchk` or `.molden`.
 - *SCF did not converge* (DUSK): check charge and multiplicity, then try Hartree-Fock or another basis set first.
+- *The SALTED model does not cover every atom*: the model does not know one of the elements; use another model or DUSK.
 - Maps miss electrons: raise *Margin around the molecule* for anions and heavy atoms.
 - Results vanished from the 3D view: they belong to another structure; open it again.
 
 **Help › When something goes wrong** has every entry.
 
-## 16 Glossary
+## 17 Glossary
 
 <!-- glossary -->
 **HAR**: Hirshfeld atom refinement. A crystal-structure refinement in which every atom scatters with its own non-spherical form factor, cut out of a quantum-chemical electron density, instead of the spherical free-atom form factors of the standard model (IAM). Hydrogen positions and bond densities come out much better. NoSpherA2 computes those form factors; Olex2 (olex2.refine) does the refinement.
@@ -523,6 +587,10 @@ The most frequent ones:
 
 **SALTED**: A machine-learning model that predicts a molecule's fitted electron density from its geometry alone, without a quantum-chemical calculation.
 
+**SALTED model**: The trained model SALTED predicts with: a `.salted` file, or a folder of them, from whoever trained it. It knows only the elements, and is reliable only for the kinds of surroundings, of the molecules it was trained on.
+
+**novelty**: How unlike an atom's surroundings are to everything a SALTED model saw in training: 0 for familiar, towards 1 for new. Where it is high, the predicted density is a guess.
+
 **XCW**: X-ray constrained wavefunction fitting: a wavefunction computed so that it also reproduces the measured structure factors, weighted by a factor lambda.
 
 **multiplicity**: 2S + 1, from the number of unpaired electrons: 1 for a closed shell (all paired), 2 for one unpaired electron, 3 for two.
@@ -531,7 +599,7 @@ The most frequent ones:
 
 **DFT**: Density functional theory: a quantum-chemical method that includes electron correlation through a functional (r²SCAN, PBE0, B3LYP, ...). The usual choice for the wavefunction of a HAR.
 
-**DUSK**: NoSpherA2's own quantum chemistry (Hartree-Fock, DFT, correlated and excited states). It computes a wavefunction for a molecule from its coordinates, so you do not need ORCA or Gaussian for a first calculation.
+**DUSK**: NoSpherA2's own quantum chemistry (Hartree-Fock, DFT, correlated and excited states). It computes a wavefunction for a molecule from its coordinates, so you do not need ORCA or Gaussian for a first calculation. Run it in its own panel, or let a task run it first (*Density from › Calculate it now*).
 
 **Fukui function**: How the density changes when an electron is added (f+) or removed (f-): large values show where a molecule is attacked by nucleophiles or electrophiles.
 

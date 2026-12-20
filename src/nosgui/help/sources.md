@@ -39,9 +39,9 @@ edit the `.xyz`, and it is calculated again (overwriting `<molecule>.owf.fchk`).
 never overwritten: Run stays disabled and says so. Move that file, or choose another working folder under Advanced
 settings.
 
-**How long it takes**: for a molecule of about ten atoms with the default settings, seconds; the cost of the
-calculation grows with about the third power of the molecule's size (twice the atoms, about eight times the time),
-and def2-TZVP takes several times as long as def2-SVP.
+**How long it takes**: for a molecule of about ten atoms with the default settings, seconds (alanine, 13 atoms,
+r²SCAN/def2-SVP: a few seconds on a desktop computer); def2-TZVP takes longer. The cost grows with about the third
+power of the molecule's size: twice the atoms, about eight times the time.
 
 **What it cannot do**: here you choose from a short list of methods and basis sets that were tested. Correlated
 methods (MP2, coupled cluster), CI, excited states, other basis sets and the finer settings are in the
