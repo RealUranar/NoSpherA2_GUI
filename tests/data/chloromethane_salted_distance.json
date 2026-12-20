@@ -1,0 +1,56 @@
+{
+ "model": "Model",
+ "xyz": "chloromethane.xyz",
+ "atoms": [
+  {
+   "atom": 1,
+   "label": "C",
+   "element": "C",
+   "kmax0": 0.5698695476243664,
+   "cosine": 0.8215370688330413,
+   "nov0": 0.2289457888994153,
+   "status": "ok",
+   "model": "Model/model.salted"
+  },
+  {
+   "atom": 2,
+   "label": "Cl",
+   "element": "Cl",
+   "kmax0": null,
+   "cosine": null,
+   "nov0": null,
+   "status": "filled",
+   "model": ""
+  },
+  {
+   "atom": 3,
+   "label": "H",
+   "element": "H",
+   "kmax0": 0.7245116007156276,
+   "cosine": 0.9339031788530434,
+   "nov0": 0.018023075816558987,
+   "status": "ok",
+   "model": "Model/model.salted"
+  },
+  {
+   "atom": 4,
+   "label": "H",
+   "element": "H",
+   "kmax0": 0.7244190461561325,
+   "cosine": 0.9338817573904943,
+   "nov0": 0.0180340396789364,
+   "status": "ok",
+   "model": "Model/model.salted"
+  },
+  {
+   "atom": 5,
+   "label": "H",
+   "element": "H",
+   "kmax0": 0.7244190461561325,
+   "cosine": 0.9338817573904943,
+   "nov0": 0.018034039678936672,
+   "status": "ok",
+   "model": "Model/model.salted"
+  }
+ ]
+}
