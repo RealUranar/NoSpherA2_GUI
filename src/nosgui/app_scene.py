@@ -328,6 +328,11 @@ class SceneGlue:
             self.dusk_use.setVisible(s is not None and (mine is None or Path(mine.source) != Path(s.source)
                                                        or bool(sel) and len(sel) != len(mine.z)))
 
+    def _dusk_inputs(self):
+        """The Project tree's Inputs while the DUSK panel is shown: its molecule, not the last task's files."""
+        if self.dusk is not None and self.pages.currentWidget() is self.dusk:
+            self.tree.set_inputs({"Molecule": self.dusk.xyz if self.dusk.xyz and self.dusk.xyz.is_file() else None})
+
     def _dusk_use_view(self):
         try:
             self._handing = True
@@ -337,6 +342,7 @@ class SceneGlue:
         finally:
             self._handing = False
         self._dusk_offer()
+        self._dusk_inputs()
 
     def _dusk_structure(self, s):
         """DUSK's molecule changed (an .xyz chosen there): the 3D view shows it."""
@@ -348,3 +354,4 @@ class SceneGlue:
             self.tree.set_structure(s.source, len(s.z))
             self.file_labels = s.labels
         self._dusk_offer()
+        self._dusk_inputs()

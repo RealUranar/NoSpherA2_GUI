@@ -820,6 +820,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self._dusk_use_view()  # the molecule on screen is the one to compute
         self._dusk_offer()
         self.pages.setCurrentWidget(self.dusk)
+        self._dusk_inputs()
         self._crumb("")
         return self.dusk
 
