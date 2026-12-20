@@ -142,6 +142,25 @@ def test_monitor_plots_selection_target_and_click(tmp_path):
     assert "λ = 0.03" in w.scf_title.text() and len(w.scf_crit.lines[0]["x"]) == 5
 
 
+def test_a_step_without_files_says_why_and_the_mark_label_hides_no_point(tmp_path):
+    w = XcwMonitor(folder(tmp_path, "retry"), settings=tmp_path / "retry/s.txt")
+    assert [round(x, 8) for x in w.model.planned] == [0, 2.0]
+    w.select(1)  # λ 0.5: a halved step after λ 1 failed
+    assert "halved step" in w.details.text() and not w.buttons["density"].isEnabled()
+    w.select(3)  # λ 2: a step of the settings whose files are gone
+    assert "NA2_2000000.wfn is not there" in w.details.text()
+    w = XcwMonitor(folder(tmp_path, "printF"))
+    w.resize(700, 400)
+    for i in (5, 0):  # the last point (the curve's end) and the first one (the top left)
+        w.select(i)
+        w.fit.grab()
+        r, px, py = w.fit._frame()
+        x, y, text = w.fit.marks[0]
+        box = w.fit._place(QtCore.QPointF(px(x), py(y)), text, w.fit.fontMetrics(), r, w.fit._pixels(px, py))
+        pts = w.fit._pixels(px, py)
+        assert r.contains(box) and not any(box.contains(QtCore.QPointF(*p)) for p in pts), (i, box)
+
+
 def test_target_is_remembered(tmp_path):
     s = QtCore.QSettings(str(tmp_path / "s.ini"), QtCore.QSettings.IniFormat)
     w = XcwMonitor(folder(tmp_path, "printF"))
@@ -333,6 +352,10 @@ def test_a_scan_stopped_at_the_target_is_finished_with_the_completed_steps(tmp_p
         assert [(s.text(0), s.text(1), s.isExpanded()) for s in steps] == [
             ("λ = 0", "GooF 5.60", False), ("λ = 0.01", "GooF 4.53", False), ("λ = 0.02", "GooF 4.11", False)]
         assert all(s.childCount() == 4 for s in steps)
+        scf = next(o["path"] for o in j["outputs"] if Path(o["path"]).name == "SCF.log")
+        log = w.tree.items_for(scf)[0].data(0, QtCore.Qt.UserRole)[1]  # opened from the tree: a new monitor
+        again = w.open_view(log)
+        assert again is not live and len(again.model.planned) == 6, log  # the planned scan from the command line's settings
         assert p.job == "done" and "Stopped at λ = 0.02" in p.findChild(QtWidgets.QLabel, "resultStatus").text()
         assert w.step.text().startswith("Stopped: ")
         mon = next(w.results.widget(i) for i in range(w.results.count()) if isinstance(w.results.widget(i), XcwMonitor))

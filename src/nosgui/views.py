@@ -1261,6 +1261,7 @@ class Plot(_Plot):
                                            r.right() - fm.horizontalAdvance(text)), r.top() - 3), text)
                 else:
                     p.drawText(QPointF(r.right() - fm.horizontalAdvance(text) - 4, py(y) - 4), text)
+        data = self._pixels(px, py)
         for x, y, text in self.marks:
             q = QPointF(px(x), py(y))
             if not r.contains(q):
@@ -1268,7 +1269,12 @@ class Plot(_Plot):
             p.setPen(QPen(c["text"], 2))
             p.setBrush(c["surface"])
             p.drawEllipse(q, 5, 5)
-            self._label(p, q + QPointF(9, -9), text, c, r)
+            box = self._place(q, text, fm, r, data)
+            near = QPointF(min(max(q.x(), box.left()), box.right()), min(max(q.y(), box.top()), box.bottom()))
+            if math.hypot(near.x() - q.x(), near.y() - q.y()) > 16:  # set off from its point: a leader line to it
+                p.setPen(QPen(c["text_muted"], 1))
+                p.drawLine(q, near)
+            self._label(p, box.topLeft(), text, c, r)
         p.setPen(c["text"])
         p.setBrush(Qt.NoBrush)
         p.drawRect(r)
@@ -1288,6 +1294,36 @@ class Plot(_Plot):
                     p.drawEllipse(q, 6, 6)
                 self._label(p, self.mouse + QPointF(14, 14), text, c, r)
         p.end()
+
+    def _pixels(self, px, py):
+        """Every drawn point of the lines in pixels, joined lines also along their segments (what a label must not hide)."""
+        out = []
+        for s in self.lines:
+            ok = np.isfinite(s["x"]) & np.isfinite(self._ty(s["y"]))
+            xy = np.array([(px(x), py(y)) for x, y in zip(s["x"][ok], s["y"][ok])]).reshape(-1, 2)
+            if s["join"] and len(xy) > 1:
+                t = np.linspace(0, 1, 8)[:, None, None]
+                xy = np.concatenate([xy, (xy[:-1] + t * (xy[1:] - xy[:-1])).reshape(-1, 2)])
+            out.append(xy)
+        return np.concatenate(out) if out else np.zeros((0, 2))
+
+    def _place(self, q, text, fm, r, data):
+        """The box of a marked point's label: beside the point, further off, or in a corner of the axes, the first place
+        that covers no data point or line."""
+        lines = text.split("\n")
+        w, h = max(fm.horizontalAdvance(l) for l in lines) + 10, len(lines) * fm.height() + 6
+        spots = [QPointF(q.x() + dx, q.y() + dy) for d in (10, 34, 64)
+                 for dx, dy in ((d, -d - h), (-d - w, -d - h), (d, d), (-d - w, d))]
+        spots += [QPointF(r.left() + 4, r.top() + 4), QPointF(r.right() - w - 4, r.top() + 4),
+                  QPointF(r.left() + 4, r.bottom() - h - 4), QPointF(r.right() - w - 4, r.bottom() - h - 4)]
+        inner = r.adjusted(2, 2, -2, -2)
+        for at in spots:
+            box = QRectF(at.x(), at.y(), w, h)
+            pad = box.adjusted(-4, -4, 4, 4)
+            if inner.contains(box) and not np.any((data[:, 0] >= pad.left()) & (data[:, 0] <= pad.right())
+                                                  & (data[:, 1] >= pad.top()) & (data[:, 1] <= pad.bottom())):
+                return box
+        return QRectF(spots[0].x(), spots[0].y(), w, h)
 
     def _label(self, p, at, text, c, r):
         """Text in a box at `at`, moved inside the axes."""

@@ -42,6 +42,7 @@ class XcwLog:
         self.notes, self.extra = [], []
         self.current = self.lam_star = self.final = self.excited = self.fit = self.stopped = self.cif = None
         self.weighted = self.finished = self.ended = False  # ended: the job is over, however it ended
+        self.retried = set()  # lambdas tried after a step that did not converge
         self._halt_at = None
 
     def feed(self, text):
@@ -73,6 +74,7 @@ class XcwLog:
             self.weighted = True
         elif m := re.match(r"XCW: retrying lambda ([\d.]+) .*with step ([\d.]+)", s):  # worded differently in the two logs
             self._note(f"Retrying λ {float(m[1]):g} with a step of {float(m[2]):g}: the step before did not converge.")
+            self.retried.add(round(float(m[1]), 8))
         elif s.startswith(("XCW: unable", "XCW: A^2 is still", "WARNING: A^2", "XCW excited state:")):
             self._note(s.removeprefix("XCW: "))
             if (m := re.search(r"extending the scan to lambda ([\d.]+)", s)) and float(m[1]) not in self.extra:
@@ -611,6 +613,13 @@ class XcwMonitor(QWidget):
             self.buttons[k].setEnabled(wfn.is_file())
         self.buttons["difference"].setEnabled(wfn.is_file() and sel["lam"] != 0 and (self.folder / f"{tag(0)}.wfn").is_file())
         self.buttons["table"].setEnabled(tsc.is_file())
+        if not wfn.is_file():
+            m, lam = self.model, round(sel["lam"], 8)
+            extra = lam in m.retried and lam not in {round(x, 8) for x in m.planned + m.extra}
+            self.details.setText(self.details.text() + "<br><i>" + (
+                "No files for this step: NoSpherA2 reached it with a halved step after a step that did not converge, and "
+                "keeps files only of the steps in the settings." if extra else
+                f"No files for this step in {self.folder.name}: {tag(sel['lam'])}.wfn is not there (any more).") + "</i>")
 
     def _tabs(self):
         m = self.model
