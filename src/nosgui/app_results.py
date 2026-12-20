@@ -7,7 +7,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from nosgui.results import critical_points_for, read_face_values
 from nosgui.workflow import command_line
 
-VIEWABLE = {"nbo", "fingerprint", "tsc", "table", "log", "charges", "bond_indices", "eqc", "interaction",
+VIEWABLE = {"salted_distance", "nbo", "fingerprint", "tsc", "table", "log", "charges", "bond_indices", "eqc", "interaction",
             "polarizability", "bond_profile", "fractal", "critical_points", "basins"}
 POINTS = ("log", "critical_points", "basins")  # outputs whose critical points the 3D view draws
 VECTORS = "Atomic dipole arrows"  # the scene key of the arrows a table asks for

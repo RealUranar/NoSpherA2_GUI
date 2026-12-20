@@ -1,0 +1,370 @@
+"""Where the density comes from: a wavefunction file, DUSK now, or a SALTED prediction (inputs with "sources")."""
+import copy, json, os, shutil, time
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from pathlib import Path
+import pytest
+from PySide6 import QtWidgets
+from test_worker import DLL, run_worker
+from nosgui import source as SRC
+from nosgui import workflow as W
+from nosgui.results import classify_outputs, read_log
+
+DEFS = {d["id"]: d for d in W.load_workflows()}
+MODEL = SRC.example_model()
+CASES = sorted((w, s) for w, d in DEFS.items() if (slot := W.source_slot(d)) for s in slot["sources"])
+
+
+@pytest.fixture(scope="module", autouse=True)
+def app():
+    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+def raw(wid):
+    return json.loads((W.WORKFLOWS / f"{wid}.json").read_text(encoding="utf-8"))
+
+
+# ---- schema ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("change, message", [
+    (lambda d: d["inputs"][0].update(sources=["orca"]), "sources is a list of 'dusk' and/or 'salted'"),
+    (lambda d: d["inputs"][0].update(sources=["file", "dusk"]), "the file is always offered"),
+    (lambda d: d["inputs"][1].update(sources=["dusk"]), "only one input can have sources"),
+    (lambda d: d["options"].append({"key": "xyz", "label": "x", "type": "bool", "flag": "-rho"}), "keys of the density sources"),
+    (lambda d: d["outputs"][0].update(needs="gpu"), "needs is 'orbitals'"),
+    (lambda d: d["inputs"][0].update(sources=["dusk"]), "only in a task whose density can come from SALTED"),
+    (lambda d: d["source_examples"].update(xtb=d["source_examples"]["dusk"]), "offers no such source"),
+    (lambda d: d["source_examples"]["salted"]["inputs"].update(salted_model="alanine.xyz"), "comes from NoSpherA2's tests"),
+])
+def test_sources_and_markers_are_checked(change, message):
+    d = raw("maps")
+    change(d)
+    if message is None:
+        W.validate(d, "maps.json")
+        return
+    with pytest.raises(W.WorkflowError, match=message):
+        W.validate(d, "maps.json")
+
+
+def test_expansion_adds_the_sources_once():
+    d = W.validate(raw("maps"), "maps.json")
+    assert [i["key"] for i in d["inputs"]] == ["xyz", "salted_model", "wfn", "cif"]
+    assert [o["key"] for o in d["options"][:5]] == ["source", "dusk_method", "dusk_basis", "dusk_charge", "dusk_mult"]
+    assert [c["value"] for c in d["options"][0]["choices"]] == ["file", "dusk", "salted"]
+    assert W.validate(copy.deepcopy(d), "maps.json") == d
+    only = raw("charges")
+    assert [c["value"] for c in W.validate(only)["options"][0]["choices"]] == ["file", "dusk"]
+    assert "salted_model" not in [i["key"] for i in W.validate(only)["inputs"]]
+    # the source follows its slot: NCI's wavefunction is only there for the wavefunction method
+    assert DEFS["nci"]["options"][0]["show_if"] == {"method": "wfn"}
+
+
+# ---- the command per source -----------------------------------------------------------------
+
+def state(d, **kw):
+    return {**{o["key"]: W.default(o) for o in d["options"]}, **{i["key"]: "" for i in d["inputs"]}, **kw}
+
+
+def test_the_slot_path_is_what_the_source_makes(tmp_path):
+    d, cwd = DEFS["maps"], tmp_path
+    st = state(d, wfn=str(tmp_path / "old.gbw"), xyz=str(tmp_path / "ala.xyz"), salted_model=str(tmp_path / "Model"),
+               maps=["rho", "elf"], mo=["5"])
+    argv = lambda st: W.build_argv(W.chosen_for(d, W.effective(d, st, cwd), cwd))
+    assert argv(st) == ["-wfn", "old.gbw", "-rho", "-elf", "-MO", "4"]
+    dusk = {**st, "source": "dusk"}
+    assert argv(dusk) == ["-wfn", "ala.owf.fchk", "-rho", "-elf", "-MO", "4"]
+    assert [W.output_name(o, d, W.effective(d, dusk, cwd)) for o in W.expected_outputs(d, dusk)] == \
+        ["ala.owf_rho.cube", "ala.owf_elf.cube", "ala.owf_MO_*.cube"]
+    salted = {**st, "source": "salted"}  # no orbitals: ELF and the orbitals are neither written nor expected
+    assert argv(salted) == ["-wfn", "ala.xyz", "-rho", "-SALTED", "Model"]
+    assert [o["key"] for o in W.expected_outputs(d, salted)] == ["rho"]
+    assert W.structure_for(d, W.effective(d, salted, cwd)) == str(tmp_path / "ala.xyz")
+    assert W.structure_for(d, W.effective(d, dusk, cwd)) == str(tmp_path / "ala.xyz")  # not the wavefunction to come
+    # positional templates take the same path, and the choices that need orbitals are refused
+    b = DEFS["basins"]
+    sb = state(b, xyz=str(tmp_path / "ala.xyz"), salted_model=str(tmp_path / "Model"), source="salted", analysis="qtaim")
+    assert W.build_argv(W.chosen_for(b, W.effective(b, sb, cwd), cwd)) == ["-qtaim", "ala.xyz", "-SALTED", "Model"]
+    (tmp_path / "ala.xyz").write_text("x")
+    (tmp_path / "Model").mkdir()
+    assert W.problems_for(b, {**sb, "analysis": "topology"}) == \
+        ["“Critical points only” needs orbitals, which a density predicted by SALTED does not have."]
+
+
+def test_panel_shows_the_chosen_source_in_step_1(tmp_path):
+    p = W.WorkflowPanel(DEFS["maps"])
+    radios = {s: p.findChild(QtWidgets.QRadioButton, f"source_{s}") for s in ("file", "dusk", "salted")}
+    p.show()
+    shown = lambda: {k for k, s in p.slots.items() if s.isVisible()}
+    assert radios["file"].isChecked() and shown() == {"wfn", "cif"}
+    assert not p.findChild(QtWidgets.QWidget, "duskBox").isVisible()
+    assert p.problems() == ["Choose a wavefunction file first."]
+    radios["dusk"].click()
+    assert p.values["source"] == "dusk" and shown() == {"xyz", "cif"} and p.findChild(QtWidgets.QWidget, "duskBox").isVisible()
+    assert p.problems() == ["Choose the molecule (an .xyz file) first."]
+    shutil.copy(W.EXAMPLES / "alanine/alanine.xyz", tmp_path)
+    p.set_input("xyz", tmp_path / "alanine.xyz")
+    assert p.problems() == [] and p.cwd() == tmp_path.resolve() and p.structure() == str(tmp_path / "alanine.xyz")
+    assert p.argv()[:2] == ["-wfn", "alanine.owf.fchk"] and p.steps[0][0].property("state") == "done"
+    elf = p.checks["maps"]["elf"]
+    assert elf.isVisible() and p.rows["mo"][1].isVisible()
+    radios["salted"].click()
+    assert shown() == {"xyz", "salted_model", "cif"} and not elf.isVisible() and not p.rows["mo"][1].isVisible()
+    assert p.problems() == ["Choose the SALTED model: a folder of models or one .salted file."]
+    (tmp_path / "m.salted").write_text("x")
+    p.set_input("salted_model", tmp_path / "m.salted")  # a .salted file or a folder
+    assert p.problems() == [] and p.argv()[-2:] == ["-SALTED", "m.salted"]
+    # a wavefunction dropped while a source is chosen means: use this file
+    (tmp_path / "w.fchk").write_text("x")
+    p.drop_files([str(tmp_path / "w.fchk")])
+    assert p.values["source"] == "file" and p.argv()[:2] == ["-wfn", "w.fchk"] and radios["file"].isChecked()
+
+
+def test_salted_moves_a_choice_that_needs_orbitals():
+    p = W.WorkflowPanel(DEFS["basins"])
+    assert p.values["analysis"] == "basins"
+    p.findChild(QtWidgets.QRadioButton, "source_salted").click()
+    assert p.values["analysis"] == "qtaim"
+    combo = p.findChild(QtWidgets.QComboBox, "option_analysis")
+    assert [combo.view().isRowHidden(n) for n in range(combo.count())] == [True, False, True]
+
+
+def test_source_settings_travel_with_values_and_presets_but_files_do_not(tmp_path):
+    p = W.WorkflowPanel(DEFS["maps"])
+    p.set_option("source", "dusk")
+    p.set_option("dusk_basis", "def2-tzvp")
+    p.set_input("xyz", W.EXAMPLES / "alanine/alanine.xyz")
+    v = p.values()
+    assert v["source"] == "dusk" and v["dusk_basis"] == "def2-tzvp" and "xyz" not in v
+    q = W.WorkflowPanel(DEFS["maps"])
+    assert q.set_values(v) == [] and q.values["dusk_basis"] == "def2-tzvp"
+    assert q.findChild(QtWidgets.QRadioButton, "source_dusk").isChecked()
+    from nosgui import presets as P
+    pre = P.make(DEFS["maps"], "tzvp", p.values)
+    assert pre["values"] == {"source": "dusk", "dusk_basis": "def2-tzvp"}
+    q.apply_preset(None)
+    assert q.values["source"] == "file"
+    q.apply_preset(pre)
+    assert q.values["source"] == "dusk" and q.values["dusk_basis"] == "def2-tzvp" and not q.files["xyz"]
+
+
+def test_a_prediction_goes_on_as_molecule_and_model():
+    p = W.WorkflowPanel(DEFS["maps"])
+    p.set_option("source", "salted")
+    p.set_input("xyz", W.EXAMPLES / "alanine/alanine.xyz")
+    if MODEL:
+        p.set_input("salted_model", MODEL)
+    p.run_state = dict(p.state())
+    nxt = {x["workflow"]: x for x in DEFS["maps"]["next"]}
+    c = p.carry(nxt["basins"])
+    assert c["options"] == {"source": "salted"} and set(c["inputs"]) == {"xyz", "salted_model"}
+    assert W.next_missing(nxt["basins"], c) == []
+    check = p.carry(nxt["salted_check"])
+    assert check["inputs"]["xyz"].endswith("alanine.xyz") and W.next_missing(nxt["salted_check"], check) == []
+    assert DEFS["maps"]["next"][0]["workflow"] == "salted_check"  # offered first, and only after a prediction
+    p.run_state["source"] = "dusk"
+    assert W.lacks({"needs": "orbitals"}, p.run_state) is False
+
+
+def test_dusk_writes_its_input_and_says_when_it_reuses_the_wavefunction(tmp_path):
+    shutil.copy(W.EXAMPLES / "alanine/alanine.xyz", tmp_path)
+    p = W.WorkflowPanel(DEFS["maps"])
+    jobs = []
+    p.runRequested.connect(jobs.append)
+    p.set_option("source", "dusk")
+    p.set_input("xyz", tmp_path / "alanine.xyz")
+    p.run_btn.click()
+    assert jobs[0]["before"] == [{"argv": ["-occ", "alanine.toml"], "title": "Calculating the wavefunction (DUSK)…",
+                                  "makes": str(tmp_path.resolve() / "alanine.owf.fchk")}]
+    assert (tmp_path / "alanine.toml").read_text().startswith(SRC.MARK)
+    time.sleep(0.05)
+    (tmp_path / "alanine.owf.fchk").write_text("made")
+    (tmp_path / "NoSpherA2_OCC.log").write_text("DUSK SCF of alanine.toml: r2scan\n   1  -323.1  -323.1  0.1\n"
+                                                "converged in 1 iterations, E = -323.1\n")
+    p.show_results([], True, "Took 1 s.")
+    row = [l.text() for l in p.findChildren(QtWidgets.QLabel, "outputLabel")][0]
+    assert row.startswith("Wavefunction calculated with DUSK (r2SCAN/def2-SVP): converged in 1 iterations, E = -323.100000 Eh")
+    p.run_btn.click()  # nothing changed: the SCF is not run again
+    assert jobs[1]["before"] == [] and p.reused
+    p.show_results([], True, "Took 1 s.")
+    assert p.findChildren(QtWidgets.QLabel, "outputLabel")[0].text().startswith("Using the wavefunction calculated before.")
+    p.set_option("dusk_charge", 1)
+    p.run_btn.click()
+    assert jobs[2]["before"] and "charge = 1" in (tmp_path / "alanine.toml").read_text()
+
+
+def test_a_users_own_toml_blocks_the_run(tmp_path):
+    shutil.copy(W.EXAMPLES / "alanine/alanine.xyz", tmp_path)
+    (tmp_path / "alanine.toml").write_text("[scf]\nmethod = \"ccsd\"\n")
+    p = W.WorkflowPanel(DEFS["maps"])
+    p.set_option("source", "dusk")
+    p.set_input("xyz", tmp_path / "alanine.xyz")
+    assert p.problems()[0].startswith("alanine.toml in the working folder is not one this app wrote")
+
+
+# ---- end to end through the library, per task and source -------------------------------------
+
+# primary 3D result and the tables opened, per example run (as SHOWN in test_workflow.py)
+SHOWN = {
+    ("basins", "dusk"): ("NoSpherA2.log", ["alanine.owf.qtaim_log", "alanine.owf.eli_log"]),
+    ("basins", "salted"): (None, ["alanine.qtaim_log"]),
+    ("charges", "dusk"): (None, ["alanine.owf.xyzq"]),
+    ("convert_wfn", "dusk"): (None, []),
+    ("deformation", "dusk"): ("alanine.owf_HDEF_0.cube", []),
+    ("deformation", "salted"): ("alanine_HDEF_0.cube", []),
+    ("esp_surface", "dusk"): ("alanine.owf_rho_esp.obj", []),
+    ("esp_surface", "salted"): ("alanine_rho_esp.obj", []),
+    ("fba", "dusk"): ("NoSpherA2.log", ["alanine.owf.qtaim_log", "alanine.owf.eli_log", "alanine.owf.native.nbo.json",
+                                        "alanine.owf.rgbi_log", "alanine.owf.partition_log",
+                                        "alanine.owf.fchk_bondwise_laplacian_0_1.dat"]),
+    ("fukui", "dusk"): ("alanine.owf_fukui_plus.cube", ["alanine.owf_fukui.dat"]),
+    ("maps", "dusk"): ("alanine.owf_rho.cube", []),
+    ("maps", "salted"): ("alanine_rho.cube", []),
+    ("nbo", "dusk"): (None, ["alanine.owf.native.nbo.json"]),
+    ("nci", "dusk"): ("alanine.owf_rdg.cube", []),
+    ("nci", "salted"): ("alanine_rdg.cube", []),
+    ("properties", "dusk"): (None, ["NoSpherA2.log"]),
+    ("rgbi", "dusk"): (None, ["alanine.owf.rgbi_log"]),
+    ("tsc_dmin", "dusk"): (None, ["experimental.tscb"]),
+    ("tsc_dmin", "salted"): (None, ["experimental.tscb"]),
+    ("tsc_hkl", "dusk"): (None, ["experimental.tscb"]),
+    ("tsc_hkl", "salted"): (None, ["experimental.tscb"]),
+    ("tsc_rifit", "dusk"): (None, ["experimental.tscb"]),
+}
+
+
+def test_every_source_example_is_pinned():
+    assert set(SHOWN) == set(CASES)
+    assert all(src in DEFS[w].get("source_examples", {}) for w, src in CASES)
+
+
+def run(p, argv):
+    r = run_worker(p.cwd(), [*argv, "-out", "NoSpherA2.log", "-no_date"])
+    assert r.returncode == 0, r.stdout + r.stderr + (p.cwd() / "NoSpherA2.log").read_text(errors="replace")[-2000:]
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+@pytest.mark.parametrize("wid, src", CASES)
+def test_source_example_runs_and_shows_its_results(wid, src, tmp_path):
+    d = DEFS[wid]
+    p = W.WorkflowPanel(d)
+    p.set_option("source", src)
+    if (ex := p.example()) is None:
+        pytest.skip("no SALTED model of NoSpherA2's tests (NOS_REPO/tests/SALTED/Model) on this computer")
+    shutil.copytree(W.EXAMPLES / ex["folder"], tmp_path / ex["folder"])
+    p.load_example(tmp_path)
+    assert p.values["source"] == src and p.problems() == []
+    jobs = []
+    p.runRequested.connect(jobs.append)
+    t0 = time.time()
+    p.run_btn.click()
+    job = jobs[0]
+    assert len(job["before"]) == (src == "dusk")
+    for b in job["before"]:  # what the host runs first, as its own job
+        run(p, b["argv"])
+        assert Path(b["makes"]).stat().st_mtime >= t0 - 1
+    t1 = time.time()
+    run(p, job["argv"])
+    if src == "salted":  # the density really came from the model, not from the bare geometry
+        assert "Grisafi" in "".join(read_log(f) for f in p.cwd().glob("NoSpherA2*.log"))
+    st = p.run_state
+    outs = W.expected_outputs(d, st)
+    assert outs
+    for o in outs:
+        assert list(p.cwd().glob(W.output_name(o, d, st))), o
+    made = classify_outputs([p.cwd()], t1 - 1)
+    p.show_results(made, True, "Took 1 s.")
+    plan = p.display_plan(made)
+    primary, tables = SHOWN[wid, src]
+    assert [Path(e["path"]).name for e in plan if e["primary"]] == ([primary] if primary else [])
+    assert [Path(e["path"]).name for e in plan if e["as"] == "table"] == tables
+    assert all(Path(e["path"]).is_file() and Path(e.get("colour_by") or e["path"]).is_file() for e in plan)
+    from nosgui.views import view_for  # every table opens as it does for a wavefunction file
+    assert all(view_for(e["output"]) is not None for e in plan if e["as"] == "table" and e["path"].endswith(("_log", ".json", ".xyzq")))
+    if src == "dusk":
+        assert "Wavefunction calculated with DUSK (r2SCAN/def2-SVP): converged in" in \
+            p.findChildren(QtWidgets.QLabel, "outputLabel")[0].text()
+    for x, carry in p.offered:  # every suggestion leads to a task that only lacks what its button says
+        q = W.WorkflowPanel(DEFS[carry["target"]])
+        q.apply_carry(carry)
+        hinted = {i.get("missing") or f"Choose the {i['label'].lower()} file first." for i in q.wf["inputs"]
+                  if i["label"].lower() in W.next_missing(x, carry)}
+        assert set(q.problems()) <= hinted, (x["text"], q.problems())
+
+
+@pytest.mark.skipif(not DLL.exists() or MODEL is None, reason="no DLL or no SALTED model of NoSpherA2's tests")
+def test_model_check_colours_the_atoms_by_novelty(tmp_path):
+    d = DEFS["salted_check"]
+    shutil.copytree(W.EXAMPLES / "epoxide_xyz", tmp_path / "epoxide_xyz")
+    p = W.WorkflowPanel(d)
+    p.load_example(tmp_path)
+    assert p.files["model"] == str(MODEL) and p.argv() == ["-SALTED_distance", str(MODEL), "epoxide.xyz"]
+    t0 = time.time()
+    run(p, p.argv())
+    made = classify_outputs([p.cwd()], t0 - 1)
+    p.run_state = dict(p.state())
+    plan = p.display_plan(made)
+    assert [(Path(e["path"]).name, e["as"], e["output"]["kind"]) for e in plan] == \
+        [("epoxide_salted_distance.json", "table", "salted_distance")]
+    from nosgui.views import view_for
+    w = view_for(plan[0]["output"])
+    got = []
+    w.colourAtomsRequested.connect(lambda v, t: got.append((v, t)))
+    QtWidgets.QApplication.processEvents()  # ticked by itself once the host has connected
+    assert w.colour.isChecked() and got[-1][1] == "SALTED novelty" and len(got[-1][0]) == 7
+    assert [v > 0.1 for v in got[-1][0]] == [True, True, False, False, True, False, False]  # the ring atoms, not the H
+
+
+# ---- the window chains DUSK's job and the task's -----------------------------------------------
+
+from test_app import finished, make, wait  # noqa: E402,F401  (make is the window fixture)
+
+
+def dusk_panel(w, **options):
+    p = w.show_workflow("maps")
+    p.set_option("source", "dusk")
+    w.load_example(p)
+    for k, v in options.items():
+        p.set_option(k, v)
+    return p
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+def test_window_runs_dusk_then_the_task_as_one_run(make):
+    w = make()
+    p = dusk_panel(w)
+    assert p.problems() == [] and Path(p.files["xyz"]).parent.name == "alanine"
+    p.run_btn.click()
+    assert wait(lambda: p.job == "running", 30000) and p.job_info == "Calculating the wavefunction (DUSK)…"
+    assert finished(w, 2) and wait(lambda: p.job == "done", 30000), w.log.toPlainText()[-2000:]
+    scf, task = w.queue.jobs
+    assert scf["argv"][:2] == ["-occ", "alanine.toml"] and scf["title"].startswith("Calculating the wavefunction (DUSK) for")
+    assert task["argv"][:2] == ["-wfn", "alanine.owf.fchk"] and task["status"] == "done"
+    assert w.panel_jobs["maps"] == task["id"]
+    assert wait(lambda: any(k.endswith("alanine.owf_rho.cube") for k in w.scene.keys()), 30000)
+    assert "converged in" in p.findChildren(QtWidgets.QLabel, "outputLabel")[0].text()
+    p.run_btn.click()  # again: the wavefunction is reused, one job only
+    assert finished(w, 3) and wait(lambda: p.job == "done", 30000) and len(w.queue.jobs) == 3
+    assert p.findChildren(QtWidgets.QLabel, "outputLabel")[0].text().startswith("Using the wavefunction calculated before.")
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+def test_window_shows_a_failed_scf_as_the_tasks_failure(make):
+    w = make()
+    p = dusk_panel(w, dusk_charge=1)  # alanine with one electron less is no singlet
+    p.run_btn.click()
+    assert finished(w) and wait(lambda: p.job == "failed", 30000)
+    assert len(w.queue.jobs) == 1 and w.queue.jobs[0]["status"] == "failed"
+    status = p.result_box.findChild(QtWidgets.QLabel, "resultStatus").text()
+    assert "Calculating the wavefunction (DUSK) failed:" in status and "charge and multiplicity" in status
+    assert p.result_box.findChild(QtWidgets.QPushButton, "logButton") is not None
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+def test_window_cancel_during_the_scf_stops_both(make):
+    w = make()
+    p = dusk_panel(w)
+    p.run_btn.click()
+    assert p.run_btn.text() == "&Cancel"
+    p.run_btn.click()
+    assert finished(w) and wait(lambda: p.job == "cancelled", 30000)
+    QtWidgets.QApplication.processEvents()
+    assert [j["status"] for j in w.queue.jobs] == ["cancelled"]
