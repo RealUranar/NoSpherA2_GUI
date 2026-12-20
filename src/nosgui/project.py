@@ -186,8 +186,13 @@ class ProjectTree(QtWidgets.QTreeWidget):
         it = self.update_job(j)
         it.takeChildren()
         self.blockSignals(True)
+        groups = {}  # an output's "group" (and "group_note", the second column): a folded node holding its files
         for o in outputs:
-            self._output(it, o, displayable(o))
+            if (g := o.get("group")) and g not in groups:
+                groups[g] = QtWidgets.QTreeWidgetItem(it, [g, o.get("group_note", "")])
+                groups[g].setToolTip(0, g)
+                self._icon(groups[g], "folder")
+            self._output(groups[g] if g else it, o, displayable(o))
         self.blockSignals(False)
         for other in self.jobs.values():  # the newest job open, earlier ones folded: a short list, not a wall of rows
             other.setExpanded(other is it)

@@ -313,6 +313,11 @@ def test_a_scan_stopped_at_the_target_is_finished_with_the_completed_steps(tmp_p
         for lam in (0, 0.01, 0.02):
             assert {f"{tag(lam)}{e}" for e in (".wfn", ".tscb", ".fchk", "_Fcalc.txt")} <= names, names
         assert not any(n.startswith(tag(0.03)) for n in names), names
+        node = w.tree.jobs[j["id"]]  # one folded node per step, its GooF beside it
+        steps = [node.child(i) for i in range(node.childCount()) if node.child(i).text(0).startswith("λ")]
+        assert [(s.text(0), s.text(1), s.isExpanded()) for s in steps] == [
+            ("λ = 0", "GooF 5.60", False), ("λ = 0.01", "GooF 4.53", False), ("λ = 0.02", "GooF 4.11", False)]
+        assert all(s.childCount() == 4 for s in steps)
         assert p.job == "done" and "Stopped at λ = 0.02" in p.findChild(QtWidgets.QLabel, "resultStatus").text()
         assert w.step.text().startswith("Stopped: ")
         mon = next(w.results.widget(i) for i in range(w.results.count()) if isinstance(w.results.widget(i), XcwMonitor))

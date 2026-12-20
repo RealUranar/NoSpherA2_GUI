@@ -969,6 +969,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                 o["cif"] = cif  # a table's hashed scatterer ids are shown as this CIF's labels
             if p is not None and (decl := declared(p.wf, p.run_state or p.state(), o["path"])):
                 o["declared"] = decl["label"]  # the task's own words for it, in the Project tree as in step 4
+        self.xcw_groups(j, outs)
         self.tree.set_outputs(j, outs, self.can_show)
         if ok:
             msg = f"Took {duration(secs)}." + (f" Made {len(outs)} file{'s' * (len(outs) != 1)}." if outs else "")

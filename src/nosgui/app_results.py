@@ -216,6 +216,19 @@ class ResultsHost:
             w.stopRequested.connect(lambda reason, id=j["id"]: self.queue.stop(id, reason))
             self._xcw_live = w
 
+    def xcw_groups(self, j, outs):
+        """An XCW job's files of one lambda step under one node in the Project tree, with the step's GooF."""
+        if "-do_XCW" not in j["argv"]:
+            return
+        from nosgui.xcw_monitor import XcwLog
+        m = XcwLog()
+        m.feed(text_of(j["log"], None) or "")  # the rows are near the end
+        for o in outs:
+            if t := re.match(r"NA2_(\d{7})", Path(o["path"]).name):
+                lam = int(t[1]) / 1e6
+                r = m.rows.get(round(lam, 8))
+                o["group"], o["group_note"] = f"λ = {lam:g}", f"GooF {r['goof']:.2f}" if r else ""
+
     def _xcw_progress(self, id, text, frac):
         if (j := self.queue.current) and j["id"] == id:
             self._progress(text, frac)
