@@ -2050,7 +2050,7 @@ class WorkflowPanel(QtWidgets.QWidget):
                     f"NOT converged after {len(scf['iterations'])} iterations") + f", E = {scf['energy']:.6f} Eh")
         if self.reused:
             text = "Using the wavefunction calculated before. " + text
-        return {"kind": "wavefunction", "path": wfn, "label": text}
+        return {"kind": "wavefunction", "path": wfn, "label": text, **({"scf_log": log} if scf.get("iterations") else {})}
 
     def _output_row(self, o, decl):
         r = QtWidgets.QHBoxLayout()

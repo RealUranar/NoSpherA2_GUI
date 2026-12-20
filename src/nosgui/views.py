@@ -1811,6 +1811,11 @@ def view_for(output: dict) -> QWidget | None:
         return BondIndicesView(parse_rgbi(read_log(path)))
     if kind == "eqc":
         return EqcView(parse_eqc(read_log(path)))
+    if kind == "scf":  # NoSpherA2_OCC.log: the iterations of a DUSK SCF
+        from nosgui.dusk import ConvergencePlot, parse_scf_log
+        r, w = parse_scf_log(read_log(path)), ConvergencePlot()
+        w.set_data(r["iterations"], r["converged"])
+        return w
     if kind == "interaction":
         return InteractionView(read_interaction_energies(path))
     if kind == "polarizability":

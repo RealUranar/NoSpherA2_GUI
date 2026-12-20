@@ -341,6 +341,10 @@ def test_window_runs_dusk_then_the_task_as_one_run(make):
     assert w.panel_jobs["maps"] == task["id"]
     assert wait(lambda: any(k.endswith("alanine.owf_rho.cube") for k in w.scene.keys()), 30000)
     assert "converged in" in p.findChildren(QtWidgets.QLabel, "outputLabel")[0].text()
+    p.findChildren(QtWidgets.QPushButton, "showButton")[0].click()  # its Show: the SCF's convergence in Results
+    plot = w.results.widget(w.results.currentIndex())
+    assert type(plot).__name__ == "ConvergencePlot" and plot.converged and len(plot.its) > 3
+    assert w.results.tabText(w.results.currentIndex()) == "SCF convergence of alanine.owf.fchk"
     p.run_btn.click()  # again: the wavefunction is reused, one job only
     assert finished(w, 3) and wait(lambda: p.job == "done", 30000) and len(w.queue.jobs) == 3
     assert p.findChildren(QtWidgets.QLabel, "outputLabel")[0].text().startswith("Using the wavefunction calculated before.")
