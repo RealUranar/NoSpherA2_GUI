@@ -54,6 +54,20 @@ def test_reuse_only_the_wavefunction_of_the_same_input(tmp_path):
     assert not SRC.reusable(s, tmp_path / "mol.xyz")
 
 
+def test_another_molecule_under_the_same_name_is_calculated_again(tmp_path):
+    xyz = tmp_path / "mol.xyz"
+    xyz.write_text("1\n\nH 0 0 0\n")
+    s = stage(tmp_path, mult=2)
+    SRC.write_stage(s)
+    old = xyz.stat().st_mtime
+    time.sleep(0.05)
+    s["wfn"].write_text("fchk of H")
+    assert SRC.reusable(s, xyz)
+    xyz.write_text("3\n\nO 0 0 0\nH 0 0 0.96\nH 0.93 0 -0.24\n")  # water copied over it, keeping H's time (cp -p)
+    os.utime(xyz, (old, old))
+    assert not SRC.reusable(stage(tmp_path, mult=2), xyz)
+
+
 def test_a_toml_of_the_users_is_never_taken_over(tmp_path):
     s = stage(tmp_path)
     assert not SRC.foreign_toml(s)

@@ -1,7 +1,7 @@
 """Where a task's density comes from when it is not a wavefunction file: calculated now by DUSK (NoSpherA2's own SCF,
 `-occ <stem>_<method>_<basis>.toml`, a stage run before the task) or predicted by a SALTED model (`-SALTED <model>` on the task's own
 command). Pure, no Qt; workflow.py builds the panel and the command from it."""
-import json, os, re
+import hashlib, json, os, re
 from pathlib import Path
 
 # (label, value) for the [scf] keys; each value was run on alanine (methods, def2-SVP) or water (bases, PBE0), and
@@ -28,7 +28,9 @@ def dusk_stage(xyz, method, basis, charge, mult, cwd) -> dict:
     """{"path": the toml, "toml": its text, "argv", "wfn"} of the SCF that makes the task's wavefunction."""
     xyz, cwd = Path(xyz), Path(cwd)
     where = xyz.name if xyz.parent.resolve() == cwd.resolve() else xyz.resolve().as_posix()
-    text = "\n".join([MARK, "[scf]", f"input = {json.dumps(where)}", f'method = "{method}"', f'basis = "{basis}"',
+    # the molecule's hash: another molecule under the same name (and an older time, as a copy keeps) is a new input
+    mol = hashlib.sha256(xyz.read_bytes()).hexdigest()[:16] if xyz.is_file() else "none"
+    text = "\n".join([f"{MARK} (molecule {mol})", "[scf]", f"input = {json.dumps(where)}", f'method = "{method}"', f'basis = "{basis}"',
                       f"charge = {int(charge)}", f"multiplicity = {int(mult)}", "spherical = true", 'output = "fchk"',
                       'df-basis = "def2-universal-jkfit"', ""])
     path = cwd / f"{dusk_name(xyz, method, basis, charge, mult)}.toml"
