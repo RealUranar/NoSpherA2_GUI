@@ -4,9 +4,13 @@ Find your goal, then click the task. Each link opens the task; its help page (F1
 
 ## I have no wavefunction yet
 
-- I have the molecule as `.xyz` (or a structure open in 3D): [compute one with DUSK](task:dusk). Every other task takes its `.owf.fchk`.
+- I have the molecule as `.xyz`: many tasks can start from it. Choose **Density from › Calculate it now (DUSK)** or
+  **Predict it with a SALTED model** in step 1 of the task you want ([where the density comes from](help:sources)).
+- I want to choose the method myself (correlated, excited states), or keep one wavefunction for several tasks:
+  [compute one with DUSK](task:dusk). Every other task takes its `.owf.fchk`.
 - I have a CIF only: open it, then start [DUSK](task:dusk): it takes the complete molecules of the asymmetric unit (or the atoms you selected).
 - I have a trained SALTED model instead: [form factors from a machine-learned density](task:tsc_salted).
+- Can I trust a SALTED prediction for my molecule? [Check a SALTED model against my molecule](task:salted_check).
 
 ## I want to refine with aspherical form factors (HAR)
 

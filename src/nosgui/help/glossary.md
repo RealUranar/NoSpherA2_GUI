@@ -167,6 +167,16 @@ It gives a compact density from which form factors are quick to compute.
 A machine-learning model that predicts a molecule's fitted electron density from its geometry alone, without a
 quantum-chemical calculation.
 
+## SALTED model
+
+The trained model SALTED predicts with: a `.salted` file, or a folder of them, from whoever trained it. It knows only
+the elements, and is reliable only for the kinds of surroundings, of the molecules it was trained on.
+
+## novelty
+
+How unlike an atom's surroundings are to everything a SALTED model saw in training: 0 for familiar, towards 1 for
+new. Where it is high, the predicted density is a guess.
+
 ## XCW
 
 X-ray constrained wavefunction fitting: a wavefunction computed so that it also reproduces the measured
@@ -190,7 +200,8 @@ Density functional theory: a quantum-chemical method that includes electron corr
 ## DUSK
 
 NoSpherA2's own quantum chemistry (Hartree-Fock, DFT, correlated and excited states). It computes a wavefunction for a molecule from its
-coordinates, so you do not need ORCA or Gaussian for a first calculation.
+coordinates, so you do not need ORCA or Gaussian for a first calculation. Run it in its own panel, or let a task run
+it first (*Density from › Calculate it now*).
 
 ## Fukui function
 

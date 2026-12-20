@@ -109,6 +109,7 @@ def test_every_sample_error_log_is_explained():
     ("-occ: key 'scf.xdm' of w.toml is not read by the DUSK driver", "dusk-refuses-the-input"),
     ('-occ: method = "df-ccsd" needs density-fitted correlation in DUSK, not available yet', "dusk-refuses-the-input"),
     ("-occ: the DUSK SCF of w.toml did not converge in 100 iterations", "the-calculation-did-not-converge"),
+    ("The SALTED model does not cover every atom of mecl.xyz", "the-salted-model-does-not-know-an-element"),
     ("The NoSpherA2 library was not found, so tasks cannot run yet.", "the-library-was-not-found"),
     ("The working folder does not exist: D:/x", "the-working-folder-is-missing"),
     ("NoSpherA2 stopped with code 3; the last lines of the log may say why.", "the-run-stopped-without-a-message"),

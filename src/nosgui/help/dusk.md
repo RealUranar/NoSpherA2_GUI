@@ -4,6 +4,11 @@ DUSK is NoSpherA2's own quantum-chemistry code. It computes a [wavefunction](ter
 which every other task can then use. Start page › *Run a quantum-chemical calculation (DUSK)*.
 **Help › Tours › Running a calculation with DUSK** walks through the panel.
 
+You do not always need this panel: many tasks can run DUSK for you first (step 1, **Density from › Calculate it now
+(DUSK)**), with a short list of methods and basis sets. Use the panel when you want every method DUSK has (correlated,
+CI, excited states), to see the energies and orbitals, or one wavefunction for several tasks;
+[where the density comes from](help:sources) compares the ways.
+
 ## 1 Molecule
 
 - **Choose .xyz…**, or open a structure in the 3D view first and click **Use the molecule shown in the 3D view**:

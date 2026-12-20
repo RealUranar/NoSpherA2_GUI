@@ -91,7 +91,41 @@ kind of file under a name that looks right are the usual causes. For DUSK, check
 **Why:** a fitted or machine-learned density (RI fit, SALTED) has no orbitals. ELF, single orbitals and the reduced
 density gradient need them. The Laplacian is still exact; ELI-D is an approximation.
 
-**Do:** use the wavefunction of the quantum-chemical calculation instead of the fitted density.
+**Do:** use the wavefunction of the quantum-chemical calculation instead of the fitted density. In a task whose
+**Density from** is *Predict it with a SALTED model*, the choices that need orbitals are hidden; choose *Calculate it
+now (DUSK)* or a wavefunction file to get them back ([where the density comes from](help:sources)).
+
+## The SALTED model does not know an element
+
+**You see:** "The SALTED model does not cover every atom of mol.xyz" (your molecule's name in place of mol).
+
+**Why:** a SALTED model can predict the density only around elements it was trained on; the molecule has at least
+one other (a model trained on organic molecules may know H, C, N, O and S, but not Cl).
+
+**Do:** use a model, or a folder of models, that covers every element of the molecule; ask whoever trained it which
+elements it knows. Otherwise calculate the density instead (*Density from › Calculate it now (DUSK)*).
+
+## The molecule is not an .xyz file
+
+**You see**, next to Run: "mol.cif is a .cif file; “Molecule” takes .xyz." (or another extension).
+
+**Why:** with *Calculate it now (DUSK)* or *Predict it with a SALTED model*, and in *Check a SALTED model*, the
+molecule is read from a plain `.xyz` file: the atoms and their positions in Å, nothing else.
+
+**Do:** write the molecule as `.xyz`. From a CIF: open it, and the DUSK panel writes the complete molecules of the
+asymmetric unit as `<name>_dusk.xyz` when it runs; the Hirshfeld-surface task makes `asu.xyz` from an open CIF.
+Molecule editors and Olex2 save `.xyz` too. From a wavefunction file you already have, choose
+*A wavefunction file* instead: then no molecule is needed.
+
+## DUSK's input file is yours
+
+**You see**, next to Run: "mol.toml in the working folder is not one this app wrote, and DUSK's input would
+replace it."
+
+**Why:** *Calculate it now (DUSK)* writes DUSK's input as `<molecule>.toml` beside the molecule. A file of that name
+that this window did not write (one you wrote for DUSK yourself) is never overwritten.
+
+**Do:** move or rename your `.toml`, or choose another working folder under Advanced settings.
 
 ## This analysis needs the basis set
 
@@ -113,8 +147,12 @@ density gradient need them. The Laplacian is still exact; ELI-D is an approximat
 
 **You see:** "SCF did not converge", or a localisation that "did not converge".
 
-**Do:** check charge and multiplicity first; for DUSK, try another basis set or Hartree-Fock first. For EQC, an ORCA
-`.gbw` computed restricted open-shell (ROHF/ROKS) does not converge: compute it unrestricted (UHF/UKS).
+With *Density from › Calculate it now (DUSK)* the message reads "the DUSK SCF of mol.toml did not converge in
+… iterations", and the task itself did not run.
+
+**Do:** check charge and multiplicity first (a task's DUSK starts at charge 0, multiplicity 1, whatever the
+molecule is). Then try another basis set, or Hartree-Fock (in the task's method list, or in the DUSK panel). For EQC, an ORCA `.gbw` computed restricted open-shell (ROHF/ROKS) does not converge: compute it unrestricted
+(UHF/UKS).
 
 ## DUSK has no ECP for a heavy atom
 
