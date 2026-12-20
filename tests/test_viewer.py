@@ -735,6 +735,7 @@ def test_sequential_atom_colours_run_from_zero_to_the_largest_and_leave_missing_
     w.colour_atoms([0.02, np.nan, 0.077], "Novelty", True)
     lut = w.bars["atoms"].GetLookupTable()
     assert lut.GetRange() == (0.0, 0.077) and w.bars["atoms"].GetTitle() == "Novelty"
+    assert w.bars["atoms"].GetVerticalTitleSeparation() == 10  # room between the title and the top tick label
 
 
 def test_values_or_highlights_of_another_structure_leave_the_view_working(w):
