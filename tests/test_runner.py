@@ -269,3 +269,50 @@ def test_a_failed_table_job_gives_the_earlier_table_back(tmp_path):
     assert r._put_back(failed=True) == []
     assert (tmp_path / "experimental.tscb").read_bytes() == b"old"
     assert (tmp_path / "experimental_failed.tscb").read_bytes() == b"half" and not (tmp_path / "experimental_1.tscb").exists()
+
+
+class FakeRunner(QtCore.QObject):
+    """Runner without a worker: a job runs until the test calls end()."""
+    output = QtCore.Signal(str)
+    progress = QtCore.Signal(str, float)
+    done = QtCore.Signal(int, bool)
+    finished = QtCore.Signal(dict)
+
+    def __init__(self, parent=None, env=None):
+        super().__init__(parent)
+        self.job, self.started = None, []
+
+    def set_env(self, env):
+        pass
+
+    def running(self):
+        return bool(self.job) and self.job["ended"] is None
+
+    def start(self, dll, cwd, argv, title=""):
+        self.started.append(title)
+        self.job = {"title": title, "argv": list(argv), "cwd": Path(cwd), "log": Path(cwd, "NoSpherA2.log"),
+                    "started": time.time(), "ended": None, "code": None, "crashed": False, "outputs": [], "error": None,
+                    "stopped": None}
+
+    def end(self, code=0):
+        self.job.update(ended=time.time(), code=code)
+        self.done.emit(code, False)
+        self.finished.emit(self.job)
+
+    def cancel(self):
+        self.end(-1)
+
+    def stop(self, reason):
+        self.job["stopped"] = reason
+        self.end(0)
+
+
+def test_a_job_added_first_runs_before_those_waiting(tmp_path, monkeypatch):
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    q = JobQueue()
+    for t in ("scf a", "scf b"):
+        q.add(DLL, tmp_path, ["-occ", f"{t}.toml"], t)
+    q.jobFinished.connect(lambda j: j["title"] == "scf a" and q.add(DLL, tmp_path, ["-wfn", "a.owf.fchk"], "task a", first=True))
+    q.runner.end()
+    assert wait(lambda: q.current and q.current["title"] == "task a", 5000), [j["title"] for j in q.jobs]
+    assert [j["title"] for j in q.jobs] == ["scf a", "task a", "scf b"]

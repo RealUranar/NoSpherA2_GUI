@@ -74,9 +74,9 @@ def test_the_slot_path_is_what_the_source_makes(tmp_path):
     argv = lambda st: W.build_argv(W.chosen_for(d, W.effective(d, st, cwd), cwd))
     assert argv(st) == ["-wfn", "old.gbw", "-rho", "-elf", "-MO", "4"]
     dusk = {**st, "source": "dusk"}
-    assert argv(dusk) == ["-wfn", "ala.owf.fchk", "-rho", "-elf", "-MO", "4"]
+    assert argv(dusk) == ["-wfn", "ala_r2scan_def2-svp.owf.fchk", "-rho", "-elf", "-MO", "4"]
     assert [W.output_name(o, d, W.effective(d, dusk, cwd)) for o in W.expected_outputs(d, dusk)] == \
-        ["ala.owf_rho.cube", "ala.owf_elf.cube", "ala.owf_MO_*.cube"]
+        ["ala_r2scan_def2-svp.owf_rho.cube", "ala_r2scan_def2-svp.owf_elf.cube", "ala_r2scan_def2-svp.owf_MO_*.cube"]
     salted = {**st, "source": "salted"}  # no orbitals: ELF and the orbitals are neither written nor expected
     assert argv(salted) == ["-wfn", "ala.xyz", "-rho", "-SALTED", "Model"]
     assert [o["key"] for o in W.expected_outputs(d, salted)] == ["rho"]
@@ -106,7 +106,7 @@ def test_panel_shows_the_chosen_source_in_step_1(tmp_path):
     shutil.copy(W.EXAMPLES / "alanine/alanine.xyz", tmp_path)
     p.set_input("xyz", tmp_path / "alanine.xyz")
     assert p.problems() == [] and p.cwd() == tmp_path.resolve() and p.structure() == str(tmp_path / "alanine.xyz")
-    assert p.argv()[:2] == ["-wfn", "alanine.owf.fchk"] and p.steps[0][0].property("state") == "done"
+    assert p.argv()[:2] == ["-wfn", "alanine_r2scan_def2-svp.owf.fchk"] and p.steps[0][0].property("state") == "done"
     elf = p.checks["maps"]["elf"]
     assert elf.isVisible() and p.rows["mo"][1].isVisible()
     radios["salted"].click()
@@ -175,12 +175,12 @@ def test_dusk_writes_its_input_and_says_when_it_reuses_the_wavefunction(tmp_path
     p.set_option("source", "dusk")
     p.set_input("xyz", tmp_path / "alanine.xyz")
     p.run_btn.click()
-    assert jobs[0]["before"] == [{"argv": ["-occ", "alanine.toml"], "title": "Calculating the wavefunction (DUSK)…",
-                                  "makes": str(tmp_path.resolve() / "alanine.owf.fchk")}]
-    assert (tmp_path / "alanine.toml").read_text().startswith(SRC.MARK)
+    assert jobs[0]["before"] == [{"argv": ["-occ", "alanine_r2scan_def2-svp.toml"], "title": "Calculating the wavefunction (DUSK)…",
+                                  "makes": str(tmp_path.resolve() / "alanine_r2scan_def2-svp.owf.fchk")}]
+    assert (tmp_path / "alanine_r2scan_def2-svp.toml").read_text().startswith(SRC.MARK)
     time.sleep(0.05)
-    (tmp_path / "alanine.owf.fchk").write_text("made")
-    (tmp_path / "NoSpherA2_OCC.log").write_text("DUSK SCF of alanine.toml: r2scan\n   1  -323.1  -323.1  0.1\n"
+    (tmp_path / "alanine_r2scan_def2-svp.owf.fchk").write_text("made")
+    (tmp_path / "NoSpherA2_OCC.log").write_text("DUSK SCF of alanine_r2scan_def2-svp.toml: r2scan\n   1  -323.1  -323.1  0.1\n"
                                                 "converged in 1 iterations, E = -323.1\n")
     p.show_results([], True, "Took 1 s.")
     row = [l.text() for l in p.findChildren(QtWidgets.QLabel, "outputLabel")][0]
@@ -191,41 +191,41 @@ def test_dusk_writes_its_input_and_says_when_it_reuses_the_wavefunction(tmp_path
     assert p.findChildren(QtWidgets.QLabel, "outputLabel")[0].text().startswith("Using the wavefunction calculated before.")
     p.set_option("dusk_charge", 1)
     p.run_btn.click()
-    assert jobs[2]["before"] and "charge = 1" in (tmp_path / "alanine.toml").read_text()
+    assert jobs[2]["before"] and "charge = 1" in (tmp_path / "alanine_r2scan_def2-svp_q1.toml").read_text()
 
 
 def test_a_users_own_toml_blocks_the_run(tmp_path):
     shutil.copy(W.EXAMPLES / "alanine/alanine.xyz", tmp_path)
-    (tmp_path / "alanine.toml").write_text("[scf]\nmethod = \"ccsd\"\n")
+    (tmp_path / "alanine_r2scan_def2-svp.toml").write_text("[scf]\nmethod = \"ccsd\"\n")
     p = W.WorkflowPanel(DEFS["maps"])
     p.set_option("source", "dusk")
     p.set_input("xyz", tmp_path / "alanine.xyz")
-    assert p.problems()[0].startswith("alanine.toml in the working folder is not one this app wrote")
+    assert p.problems()[0].startswith("alanine_r2scan_def2-svp.toml in the working folder is not one this app wrote")
 
 
 # ---- end to end through the library, per task and source -------------------------------------
 
 # primary 3D result and the tables opened, per example run (as SHOWN in test_workflow.py)
 SHOWN = {
-    ("basins", "dusk"): ("NoSpherA2.log", ["alanine.owf.qtaim_log", "alanine.owf.eli_log"]),
+    ("basins", "dusk"): ("NoSpherA2.log", ["alanine_r2scan_def2-svp.owf.qtaim_log", "alanine_r2scan_def2-svp.owf.eli_log"]),
     ("basins", "salted"): (None, ["alanine.qtaim_log"]),
-    ("charges", "dusk"): (None, ["alanine.owf.xyzq"]),
+    ("charges", "dusk"): (None, ["alanine_r2scan_def2-svp.owf.xyzq"]),
     ("convert_wfn", "dusk"): (None, []),
-    ("deformation", "dusk"): ("alanine.owf_HDEF_0.cube", []),
+    ("deformation", "dusk"): ("alanine_r2scan_def2-svp.owf_HDEF_0.cube", []),
     ("deformation", "salted"): ("alanine_HDEF_0.cube", []),
-    ("esp_surface", "dusk"): ("alanine.owf_rho_esp.obj", []),
+    ("esp_surface", "dusk"): ("alanine_r2scan_def2-svp.owf_rho_esp.obj", []),
     ("esp_surface", "salted"): ("alanine_rho_esp.obj", []),
-    ("fba", "dusk"): ("NoSpherA2.log", ["alanine.owf.qtaim_log", "alanine.owf.eli_log", "alanine.owf.native.nbo.json",
-                                        "alanine.owf.rgbi_log", "alanine.owf.partition_log",
-                                        "alanine.owf.fchk_bondwise_laplacian_0_1.dat"]),
-    ("fukui", "dusk"): ("alanine.owf_fukui_plus.cube", ["alanine.owf_fukui.dat"]),
-    ("maps", "dusk"): ("alanine.owf_rho.cube", []),
+    ("fba", "dusk"): ("NoSpherA2.log", ["alanine_r2scan_def2-svp.owf.qtaim_log", "alanine_r2scan_def2-svp.owf.eli_log", "alanine_r2scan_def2-svp.owf.native.nbo.json",
+                                        "alanine_r2scan_def2-svp.owf.rgbi_log", "alanine_r2scan_def2-svp.owf.partition_log",
+                                        "alanine_r2scan_def2-svp.owf.fchk_bondwise_laplacian_0_1.dat"]),
+    ("fukui", "dusk"): ("alanine_r2scan_def2-svp.owf_fukui_plus.cube", ["alanine_r2scan_def2-svp.owf_fukui.dat"]),
+    ("maps", "dusk"): ("alanine_r2scan_def2-svp.owf_rho.cube", []),
     ("maps", "salted"): ("alanine_rho.cube", []),
-    ("nbo", "dusk"): (None, ["alanine.owf.native.nbo.json"]),
-    ("nci", "dusk"): ("alanine.owf_rdg.cube", []),
+    ("nbo", "dusk"): (None, ["alanine_r2scan_def2-svp.owf.native.nbo.json"]),
+    ("nci", "dusk"): ("alanine_r2scan_def2-svp.owf_rdg.cube", []),
     ("nci", "salted"): ("alanine_rdg.cube", []),
     ("properties", "dusk"): (None, ["NoSpherA2.log"]),
-    ("rgbi", "dusk"): (None, ["alanine.owf.rgbi_log"]),
+    ("rgbi", "dusk"): (None, ["alanine_r2scan_def2-svp.owf.rgbi_log"]),
     ("tsc_dmin", "dusk"): (None, ["experimental.tscb"]),
     ("tsc_dmin", "salted"): (None, ["experimental.tscb"]),
     ("tsc_hkl", "dusk"): (None, ["experimental.tscb"]),
@@ -339,18 +339,66 @@ def test_window_runs_dusk_then_the_task_as_one_run(make):
     assert wait(lambda: p.job == "running", 30000) and p.job_info == "Calculating the wavefunction (DUSK)…"
     assert finished(w, 2) and wait(lambda: p.job == "done", 30000), w.log.toPlainText()[-2000:]
     scf, task = w.queue.jobs
-    assert scf["argv"][:2] == ["-occ", "alanine.toml"] and scf["title"].startswith("Calculating the wavefunction (DUSK) for")
-    assert task["argv"][:2] == ["-wfn", "alanine.owf.fchk"] and task["status"] == "done"
+    assert scf["argv"][:2] == ["-occ", "alanine_r2scan_def2-svp.toml"] and scf["title"].startswith("Calculating the wavefunction (DUSK) for")
+    assert task["argv"][:2] == ["-wfn", "alanine_r2scan_def2-svp.owf.fchk"] and task["status"] == "done"
     assert w.panel_jobs["maps"] == task["id"]
-    assert wait(lambda: any(k.endswith("alanine.owf_rho.cube") for k in w.scene.keys()), 30000)
+    assert wait(lambda: any(k.endswith("alanine_r2scan_def2-svp.owf_rho.cube") for k in w.scene.keys()), 30000)
     assert "converged in" in p.findChildren(QtWidgets.QLabel, "outputLabel")[0].text()
     p.findChildren(QtWidgets.QPushButton, "showButton")[0].click()  # its Show: the SCF's convergence in Results
     plot = w.results.widget(w.results.currentIndex())
     assert type(plot).__name__ == "ConvergencePlot" and plot.converged and len(plot.its) > 3
-    assert w.results.tabText(w.results.currentIndex()) == "SCF convergence of alanine.owf.fchk"
+    assert w.results.tabText(w.results.currentIndex()) == "SCF convergence of alanine_r2scan_def2-svp.owf.fchk"
     p.run_btn.click()  # again: the wavefunction is reused, one job only
     assert finished(w, 3) and wait(lambda: p.job == "done", 30000) and len(w.queue.jobs) == 3
     assert p.findChildren(QtWidgets.QLabel, "outputLabel")[0].text().startswith("Using the wavefunction calculated before.")
+
+
+def two_runs(w, folder):
+    """Deformation with r2SCAN, then the ESP surface with PBE0, on one molecule: the second Run while the first SCF runs."""
+    shutil.copy(W.EXAMPLES / "alanine/alanine.xyz", folder)
+    for wid, method in (("deformation", "r2scan"), ("esp_surface", "pbe0")):
+        p = w.show_workflow(wid)
+        p.set_option("source", "dusk")
+        p.set_option("dusk_method", method)
+        if wid == "deformation":
+            p.set_option("hdef", True)
+        p.set_input("xyz", folder / "alanine.xyz")
+        assert p.problems() == [], p.problems()
+        p.run_btn.click()
+
+
+def test_a_later_run_never_comes_between_an_scf_and_its_task(make, tmp_path, monkeypatch):
+    from test_runner import FakeRunner
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    w = make()
+    two_runs(w, tmp_path)
+    order = []
+    while (j := w.queue.current) is not None:
+        order.append(j["argv"][:2])
+        if j["argv"][0] == "-occ":  # DUSK names the wavefunction after the toml
+            (tmp_path / j["argv"][1]).with_suffix(".owf.fchk").write_text("fchk")
+        w.queue.runner.end()
+        wait(lambda: w.queue.current is not None and w.queue.current is not j or not w.queue.runner.running() and
+             not any(x["status"] == "queued" for x in w.queue.jobs), 5000)
+    assert order == [["-occ", "alanine_r2scan_def2-svp.toml"], ["-wfn", "alanine_r2scan_def2-svp.owf.fchk"],
+                     ["-occ", "alanine_pbe0_def2-svp.toml"], ["-wfn", "alanine_pbe0_def2-svp.owf.fchk"]], order
+    assert [j["status"] for j in w.queue.jobs] == ["done"] * 4
+    assert "r2scan" in (tmp_path / "alanine_r2scan_def2-svp.toml").read_text()
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+def test_two_dusk_runs_on_one_molecule_each_use_their_own_wavefunction(make, tmp_path):
+    w = make()
+    two_runs(w, tmp_path)
+    assert finished(w, 4), [(j["title"], j["status"]) for j in w.queue.jobs]
+    jobs = w.queue.jobs
+    assert [j["status"] for j in jobs] == ["done"] * 4, [(j["title"], j.get("error")) for j in jobs]
+    assert [j["argv"][:2] for j in jobs] == [["-occ", "alanine_r2scan_def2-svp.toml"], ["-wfn", "alanine_r2scan_def2-svp.owf.fchk"],
+                                            ["-occ", "alanine_pbe0_def2-svp.toml"], ["-wfn", "alanine_pbe0_def2-svp.owf.fchk"]]
+    names = {p.name for p in tmp_path.iterdir()}
+    assert {"alanine_r2scan_def2-svp.owf.fchk", "alanine_pbe0_def2-svp.owf.fchk"} <= names
+    assert any(n.startswith("alanine_r2scan_def2-svp.owf") and n.endswith(".cube") for n in names), names
+    assert any(n.startswith("alanine_pbe0_def2-svp.owf") and n.endswith(".obj") for n in names), names
 
 
 @pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")

@@ -1,7 +1,7 @@
 """Where a task's density comes from when it is not a wavefunction file: calculated now by DUSK (NoSpherA2's own SCF,
-`-occ <stem>.toml`, a stage run before the task) or predicted by a SALTED model (`-SALTED <model>` on the task's own
+`-occ <stem>_<method>_<basis>.toml`, a stage run before the task) or predicted by a SALTED model (`-SALTED <model>` on the task's own
 command). Pure, no Qt; workflow.py builds the panel and the command from it."""
-import json, os
+import json, os, re
 from pathlib import Path
 
 # (label, value) for the [scf] keys; each value was run on alanine (methods, def2-SVP) or water (bases, PBE0), and
@@ -10,12 +10,18 @@ DUSK_METHODS = [("r2SCAN", "r2scan"), ("PBE0", "pbe0"), ("PBE", "pbe"), ("B3LYP"
                 ("Hartree-Fock", "hf")]
 DUSK_BASES = [("def2-SVP", "def2-svp"), ("def2-TZVP", "def2-tzvp"), ("cc-pVDZ", "cc-pvdz"), ("cc-pVTZ", "cc-pvtz"),
               ("STO-3G (only for a quick test)", "sto-3g")]
-MARK = "# Written by the NoSpherA2 GUI"  # a <stem>.toml without it is the user's own and is never overwritten
+MARK = "# Written by the NoSpherA2 GUI"  # a stage's toml without it is the user's own and is never overwritten
 
 
-def dusk_wfn(xyz, cwd=None) -> Path:
-    """The wavefunction the stage writes: <working folder>/<xyz stem>.owf.fchk."""
-    return Path(cwd or Path(xyz).parent) / f"{Path(xyz).stem}.owf.fchk"
+def dusk_name(xyz, method, basis, charge, mult) -> str:
+    """<xyz stem>_<method>_<basis>[_q<charge>][_m<multiplicity>]: runs with other settings never share a file."""
+    parts = [Path(xyz).stem, method, basis] + [f"q{int(charge)}"] * (int(charge) != 0) + [f"m{int(mult)}"] * (int(mult) != 1)
+    return re.sub(r"[^\w.+-]", "_", "_".join(parts))
+
+
+def dusk_wfn(xyz, method, basis, charge, mult, cwd=None) -> Path:
+    """The wavefunction the stage writes: <working folder>/<dusk_name>.owf.fchk (DUSK names it after the toml)."""
+    return Path(cwd or Path(xyz).parent) / f"{dusk_name(xyz, method, basis, charge, mult)}.owf.fchk"
 
 
 def dusk_stage(xyz, method, basis, charge, mult, cwd) -> dict:
@@ -25,12 +31,12 @@ def dusk_stage(xyz, method, basis, charge, mult, cwd) -> dict:
     text = "\n".join([MARK, "[scf]", f"input = {json.dumps(where)}", f'method = "{method}"', f'basis = "{basis}"',
                       f"charge = {int(charge)}", f"multiplicity = {int(mult)}", "spherical = true", 'output = "fchk"',
                       'df-basis = "def2-universal-jkfit"', ""])
-    path = cwd / f"{xyz.stem}.toml"
-    return {"path": path, "toml": text, "argv": ["-occ", path.name], "wfn": dusk_wfn(xyz, cwd)}
+    path = cwd / f"{dusk_name(xyz, method, basis, charge, mult)}.toml"
+    return {"path": path, "toml": text, "argv": ["-occ", path.name], "wfn": dusk_wfn(xyz, method, basis, charge, mult, cwd)}
 
 
 def foreign_toml(stage) -> bool:
-    """A <stem>.toml is there that this app did not write: writing ours would destroy it."""
+    """The stage's toml is there and this app did not write it:writing ours would destroy it."""
     p = stage["path"]
     return p.is_file() and not p.read_text(encoding="utf-8", errors="replace").startswith(MARK)
 

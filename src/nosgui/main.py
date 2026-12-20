@@ -843,8 +843,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         if old:
             return self.banner.say(f"{j['title']} finished but did not write a new {old[0].name}, so the jobs on it were "
                                    "not started (they would have used an earlier run's file).", "warning", tag="job")
-        for x in then:
-            if id := self._queue(x["cwd"], x["argv"], x["title"]):
+        for x in reversed(then):  # each ahead of what waits, so they run next and in their order
+            if id := self._queue(x["cwd"], x["argv"], x["title"], first=True):
                 self.meta[id].update({"dusk": True, "workflow": "dusk", "inputs": {}})
 
     def _poll_dusk(self):
@@ -853,25 +853,26 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self.dusk.update_from_log()  # the panel reads NoSpherA2_OCC.log itself, from where it stopped
 
     # ---- running -----------------------------------------------------------------------------------------
-    def _queue(self, cwd, argv, title):
+    def _queue(self, cwd, argv, title, first=False):
         if not self.dll:
             self.banner.say("Run needs the NoSpherA2 library.", "warning", "Locate NoSpherA2 library…", self._pick_library, "library")
             return None
         try:
-            id = self.queue.add(self.dll, cwd, argv, title)
+            id = self.queue.add(self.dll, cwd, argv, title, first)
             self.meta[id] = {"structure": self.shown_structure()}  # what its results belong to (see display)
             return id
         except ValueError as e:
             self.banner.say(str(e), "error")
 
-    def _run_panel(self, p, job):
-        """A task's job; one with "before" (DUSK's SCF) runs that first and the task once it ended well (_job_finished)."""
+    def _run_panel(self, p, job, after_scf=False):
+        """A task's job; one with "before" (DUSK's SCF) runs that first and the task once it ended well (_job_finished),
+        next, ahead of whatever else waits (after_scf): a later Run must not come between the SCF and its task."""
         self.panel_jobs.pop(p.wf["id"], None)  # its earlier job no longer speaks for the panel (_sync_panels)
         first, *later = job.get("before") or [None]
         if first:
-            id = self._queue(job["cwd"], first["argv"], f"{first['title'].rstrip('…')} for “{job['title']}”")
+            id = self._queue(job["cwd"], first["argv"], f"{first['title'].rstrip('…')} for “{job['title']}”", after_scf)
         else:
-            id = self._queue(job["cwd"], job["argv"], job["title"])
+            id = self._queue(job["cwd"], job["argv"], job["title"], after_scf)
         if not id:
             return p.set_job_state("idle")  # not queued (no library, a bad folder): the banner says why
         self.panel_jobs[p.wf["id"]] = id
@@ -995,7 +996,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             if not task:
                 self.show_plan(p.display_plan(outs)) if p is not None else self.auto_show(outs)
         if task and ok and p is not None:
-            self._run_panel(p, task)
+            self._run_panel(p, task, after_scf=True)
             if (nxt := self.panel_jobs.get(p.wf["id"])) in self.meta:
                 self.meta[nxt]["since"] = j["started"]  # one run to the user: its time counts from the SCF
         if meta.get("then"):

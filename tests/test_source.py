@@ -23,13 +23,22 @@ def test_the_lists_offer_only_what_the_dusk_panel_offers():
 
 def test_stage_writes_an_input_the_reader_takes(tmp_path):
     s = stage(tmp_path)
-    assert s["path"] == tmp_path / "mol.toml" and s["argv"] == ["-occ", "mol.toml"] and s["wfn"] == tmp_path / "mol.owf.fchk"
+    assert s["path"] == tmp_path / "mol_pbe0_def2-svp.toml" and s["argv"] == ["-occ", "mol_pbe0_def2-svp.toml"]
+    assert s["wfn"] == tmp_path / "mol_pbe0_def2-svp.owf.fchk"
     assert s["toml"].startswith(SRC.MARK) and 'input = "mol.xyz"' in s["toml"] and "charge = 0" in s["toml"]
     # only keys the strict [scf] reader knows, no arrays
     keys = re.findall(r"^(\S+) = ", s["toml"], re.M)
     assert set(keys) <= {"input", "method", "basis", "df-basis", "charge", "multiplicity", "output", "spherical"}
     away = SRC.dusk_stage(tmp_path / "far away/mol.xyz", "hf", "sto-3g", -1, 2, tmp_path)
     assert f'input = "{(tmp_path / "far away/mol.xyz").resolve().as_posix()}"' in away["toml"] and "multiplicity = 2" in away["toml"]
+
+
+def test_other_settings_never_share_a_file(tmp_path):
+    names = {stage(tmp_path, **kw)["path"].name for kw in ({}, {"method": "r2scan"}, {"basis": "cc-pvdz"}, {"charge": -1},
+                                                            {"charge": 1}, {"mult": 3}, {"charge": 1, "mult": 2})}
+    assert len(names) == 7 and "mol_pbe0_def2-svp_q-1.toml" in names and "mol_pbe0_def2-svp_q1_m2.toml" in names
+    assert SRC.dusk_name("a b.xyz", "hf", "6-31g*", 0, 1) == "a_b_hf_6-31g_"  # file-name-safe
+    assert all(stage(tmp_path, **kw)["wfn"].name == stage(tmp_path, **kw)["path"].stem + ".owf.fchk" for kw in ({}, {"mult": 3}))
 
 
 def test_reuse_only_the_wavefunction_of_the_same_input(tmp_path):
@@ -78,5 +87,5 @@ def test_every_offered_method_and_basis_runs(method, basis, tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr + (tmp_path / "NoSpherA2.log").read_text(errors="replace")[-1500:]
     assert s["wfn"].stat().st_size > 1000
     scf = parse_scf(read_log(tmp_path / "NoSpherA2_OCC.log"))
-    assert scf["converged"] and scf["toml"] == "mol.toml"
+    assert scf["converged"] and scf["toml"] == s["path"].name
     assert -77 < scf["energy"] < -75, scf["energy"]  # water: -76.0 to -76.4 Eh, -75.2 with STO-3G

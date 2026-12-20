@@ -254,13 +254,15 @@ class JobQueue(QtCore.QObject):
         self.runner.finished.connect(self._finished)
         self.jobs, self.current, self.next_id = [], None, 0
 
-    def add(self, dll, cwd, argv, title=""):
-        """Raises ValueError for an -out without a file name or a missing folder, before queueing."""
+    def add(self, dll, cwd, argv, title="", first=False):
+        """Raises ValueError for an -out without a file name or a missing folder, before queueing. first: ahead of
+        every waiting job (a task after the SCF that made its wavefunction)."""
         if problem := folder_problem(cwd, log_path(cwd, argv)):
             raise ValueError(problem)
         self.next_id += 1
-        self.jobs.append({"id": self.next_id, "dll": dll, "cwd": Path(cwd), "argv": list(argv), "title": title,
-                          "status": "queued"})
+        at = next((i for i, j in enumerate(self.jobs) if j["status"] == "queued"), len(self.jobs)) if first else len(self.jobs)
+        self.jobs.insert(at, {"id": self.next_id, "dll": dll, "cwd": Path(cwd), "argv": list(argv), "title": title,
+                              "status": "queued"})
         self.changed.emit()
         self._next()
         return self.next_id
