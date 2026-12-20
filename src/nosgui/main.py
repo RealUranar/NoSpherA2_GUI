@@ -729,7 +729,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             back.hide()  # the breadcrumb above does it
         ex = p.findChild(QtWidgets.QPushButton, "exampleButton")
         if "example" in wf:  # the panel's own copies into a temp folder; ours keeps one per-user working copy
-            p.exampleRequested.connect(lambda: p.set_examples_root(example_root(wf["example"]["folder"], self.data_dir)))
+            p.exampleRequested.connect(lambda: p.set_examples_root(example_root(p.example()["folder"], self.data_dir)))
         if ex:
             ex.setToolTip("Fills in a small bundled example (a working copy in your user folder). Its files are reset\n"
                           "to the bundled ones each time, also those you edited (e.g. XCW settings); results stay.")
@@ -751,7 +751,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
 
     def load_example(self, p):
         try:
-            p.load_example(example_root(p.wf["example"]["folder"], self.data_dir))
+            p.load_example(example_root(p.example()["folder"], self.data_dir))
         except OSError as e:
             self.banner.say(f"Could not copy the example: {e}", "error")
 
@@ -872,12 +872,19 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self.banner.say(str(e), "error")
 
     def _run_panel(self, p, job):
+        """A task's job; one with "before" (DUSK's SCF) runs that first and the task once it ended well (_job_finished)."""
         self.panel_jobs.pop(p.wf["id"], None)  # its earlier job no longer speaks for the panel (_sync_panels)
-        id = self._queue(job["cwd"], job["argv"], job["title"])
+        first, *later = job.get("before") or [None]
+        if first:
+            id = self._queue(job["cwd"], first["argv"], f"{first['title'].rstrip('…')} for “{job['title']}”")
+        else:
+            id = self._queue(job["cwd"], job["argv"], job["title"])
         if not id:
             return p.set_job_state("idle")  # not queued (no library, a bad folder): the banner says why
         self.panel_jobs[p.wf["id"]] = id
         self.meta[id].update({"panel": p, "workflow": p.wf["id"], "inputs": dict(p.files), "values": p.values()})
+        if first:
+            self.meta[id].update({"step": first["title"], "makes": first.get("makes"), "then_task": {**job, "before": later}})
         # the results belong to the structure file the job reads, not to whatever the view shows (or is reading)
         src = p.structure()
         if src and src not in self._made:  # made from the view (Hirshfeld inputs): the view's crystal owns them
@@ -904,8 +911,10 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             elif j["status"] == "queued":
                 n = busy.index(id)
                 p.set_job_state("queued", f"{n} job{'s' * (n != 1)} ahead" if n else "")
-            elif j["status"] == "running" and p.job != "running":
-                p.set_job_state("running", elapsed=time.time() - (j.get("started") or time.time()))
+            elif j["status"] == "running" and (p.job != "running" or not self.meta[id].get("shown")):
+                self.meta[id]["shown"] = True  # once per job: DUSK's step, then the task's own (timed from the first)
+                start = self.meta[id].get("since") or j.get("started") or time.time()
+                p.set_job_state("running", self.meta[id].get("step", ""), elapsed=time.time() - start)
 
     def _panel_progress(self, title, frac):
         j = self.queue.current
@@ -958,8 +967,11 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.cancel_btn.hide()
         self.elapsed.setText(duration(secs))
         outs, meta = j["outputs"], self.meta.get(j["id"], {})
-        p = meta.get("panel")
-        cif = next((v for v in meta.get("inputs", {}).values() if v and str(v).lower().endswith(".cif")), None)
+        p, task = meta.get("panel"), meta.get("then_task")  # task: DUSK's SCF ran first, the task's job comes next
+        made = task and meta.get("makes") and Path(meta["makes"])
+        if ok and made and not (made.is_file() and made.stat().st_mtime >= j["started"] - 1):  # 1 s: coarse clocks
+            ok, j["error"] = False, f"DUSK finished but wrote no new {made.name}, so the task did not run."
+        cif =next((v for v in meta.get("inputs", {}).values() if v and str(v).lower().endswith(".cif")), None)
         for o in outs:
             o["structure"], o["since"] = meta.get("structure"), j["started"]
             if cif and o["kind"] == "tsc":
@@ -979,16 +991,21 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             page = for_error(msg)
             self.banner.say(f"<b>{j['title']} failed.</b> {_html(msg)}", "error", "Show details", lambda: self.show_bottom(0, True), "job",
                             page and ("What does this mean?", lambda: self.show_help(*page.split("#"))))
-        if p is not None:
-            p.show_results(outs, ok, msg)  # it scrolls step 4 into view itself
+        if p is not None and not (task and ok):
+            p.show_results(outs, ok, msg if not task or msg == "Cancelled." else f"Calculating the wavefunction (DUSK) failed: {msg}")
         if meta.get("occ") and self.occ is not None:
             self.occ.show_results(j)
         if ok:
             self.replace_earlier(j, outs)
-            self.show_plan(p.display_plan(outs)) if p is not None else self.auto_show(outs)
+            if not task:
+                self.show_plan(p.display_plan(outs)) if p is not None else self.auto_show(outs)
+        if task and ok and p is not None:
+            self._run_panel(p, task)
+            if (nxt := self.panel_jobs.get(p.wf["id"])) in self.meta:
+                self.meta[nxt]["since"] = j["started"]  # one run to the user: its time counts from the SCF
         if meta.get("then"):
             self._follow_up(j, meta["then"])
-        if meta.get("workflow"):
+        if meta.get("workflow") and not task:
             first = next((v for v in meta["inputs"].values() if v), str(j["cwd"]))
             self._remember("recent_jobs", {"title": j["title"], "path": first, "time": time.time(),
                                            "workflow": meta["workflow"], "inputs": meta["inputs"],

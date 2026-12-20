@@ -311,3 +311,60 @@ def test_model_check_colours_the_atoms_by_novelty(tmp_path):
     QtWidgets.QApplication.processEvents()  # ticked by itself once the host has connected
     assert w.colour.isChecked() and got[-1][1] == "SALTED novelty" and len(got[-1][0]) == 7
     assert [v > 0.1 for v in got[-1][0]] == [True, True, False, False, True, False, False]  # the ring atoms, not the H
+
+
+# ---- the window chains DUSK's job and the task's -----------------------------------------------
+
+from test_app import finished, make, wait  # noqa: E402,F401  (make is the window fixture)
+
+
+def dusk_panel(w, **options):
+    p = w.show_workflow("maps")
+    p.set_option("source", "dusk")
+    w.load_example(p)
+    for k, v in options.items():
+        p.set_option(k, v)
+    return p
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+def test_window_runs_dusk_then_the_task_as_one_run(make):
+    w = make()
+    p = dusk_panel(w)
+    assert p.problems() == [] and Path(p.files["xyz"]).parent.name == "alanine"
+    p.run_btn.click()
+    assert wait(lambda: p.job == "running", 30000) and p.job_info == "Calculating the wavefunction (DUSK)…"
+    assert finished(w, 2) and wait(lambda: p.job == "done", 30000), w.log.toPlainText()[-2000:]
+    scf, task = w.queue.jobs
+    assert scf["argv"][:2] == ["-occ", "alanine.toml"] and scf["title"].startswith("Calculating the wavefunction (DUSK) for")
+    assert task["argv"][:2] == ["-wfn", "alanine.owf.fchk"] and task["status"] == "done"
+    assert w.panel_jobs["maps"] == task["id"]
+    assert wait(lambda: any(k.endswith("alanine.owf_rho.cube") for k in w.scene.keys()), 30000)
+    assert "converged in" in p.findChildren(QtWidgets.QLabel, "outputLabel")[0].text()
+    p.run_btn.click()  # again: the wavefunction is reused, one job only
+    assert finished(w, 3) and wait(lambda: p.job == "done", 30000) and len(w.queue.jobs) == 3
+    assert p.findChildren(QtWidgets.QLabel, "outputLabel")[0].text().startswith("Using the wavefunction calculated before.")
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+def test_window_shows_a_failed_scf_as_the_tasks_failure(make):
+    w = make()
+    p = dusk_panel(w, dusk_charge=1)  # alanine with one electron less is no singlet
+    p.run_btn.click()
+    assert finished(w) and wait(lambda: p.job == "failed", 30000)
+    assert len(w.queue.jobs) == 1 and w.queue.jobs[0]["status"] == "failed"
+    status = p.result_box.findChild(QtWidgets.QLabel, "resultStatus").text()
+    assert "Calculating the wavefunction (DUSK) failed:" in status and "charge and multiplicity" in status
+    assert p.result_box.findChild(QtWidgets.QPushButton, "logButton") is not None
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+def test_window_cancel_during_the_scf_stops_both(make):
+    w = make()
+    p = dusk_panel(w)
+    p.run_btn.click()
+    assert p.run_btn.text() == "&Cancel"
+    p.run_btn.click()
+    assert finished(w) and wait(lambda: p.job == "cancelled", 30000)
+    QtWidgets.QApplication.processEvents()
+    assert [j["status"] for j in w.queue.jobs] == ["cancelled"]
