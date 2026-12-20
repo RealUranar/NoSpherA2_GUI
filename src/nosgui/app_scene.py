@@ -7,8 +7,6 @@ from PySide6 import QtCore, QtWidgets
 from nosgui.app_results import face_values, surface_values
 from nosgui.crystal import complete_molecules
 from nosgui.project import Call
-from nosgui.scene_crystal import read_cif_crystal
-from nosgui.scene_io import read_obj
 from nosgui.structure import Structure, load_structure
 
 ASYNC_BYTES = 3_000_000  # bigger cubes and surfaces are read in a thread (a 60 MB 162^3 text cube: 0.7 s)
@@ -17,6 +15,7 @@ SCENES = 12  # structures whose scene (camera, objects, display) is remembered
 
 def read_with_crystal(path, dll):
     s = load_structure(path, dll)
+    from nosgui.scene_crystal import read_cif_crystal  # pyvista: only once the 3D view is wanted
     return s, read_cif_crystal(s)
 
 
@@ -28,6 +27,8 @@ class SceneGlue:
         self._calls, self._handing = [], False
         self.owner = {}  # scene key -> the structure file its output belongs to
         self.reading, self._pending = None, []  # the structure file being read; outputs of it waiting to be drawn
+
+    def _glue_scene(self):
         sc = self.scene
         sc.notice.connect(self._notice)
         sc.atomClicked.connect(self._atom_clicked)
@@ -163,6 +164,7 @@ class SceneGlue:
         if o["kind"] == "cube":
             fn = lambda: [self.scene.preload(p) for p in (o["path"], o.get("colour_by")) if p]
         else:
+            from nosgui.scene_io import read_obj
             fn = lambda: (read_obj(path), *surface_values(o))
         self._calls.append(Call(fn, lambda r, e: self._loaded(o, r, e), self))
 
