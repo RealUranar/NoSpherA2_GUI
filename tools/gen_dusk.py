@@ -1,7 +1,7 @@
 """Build src/nosgui/dusk_data.json, the lists the DUSK panel offers, from NoSpherA2's sources:
 - keys: the TOML keys the -occ driver reads (Src/core/wfn/ccsd_density.cpp, wavefunction_from_toml);
 - functionals: DUSK's aliases (dusk/src/dft/xc.cpp, kAlias) with the libxc functionals they stand for;
-- basis: NoSpherA2's built-in basis-set library (Src/basis_data.cpp), each name with its spherical functions per
+- basis: NoSpherA2's built-in basis-set library (Src/basis_data.cpp, which NoSpherA2's build writes: the clone must have been built once), each name with its spherical functions per
   element; orbital sets without their "-basis" suffix, as DUSK resolves them;
 - ecp: per .gbs file of DUSK (dusk/data/basis), the core electrons its ECP replaces per atomic number.
 

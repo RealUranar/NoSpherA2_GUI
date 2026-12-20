@@ -16,7 +16,8 @@ import gen_dusk  # noqa: E402
 DATA = Path(__file__).with_name("data")
 WATER_XYZ = REPO / "tests/ccsd_water/water.xyz"
 live = pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
-repo = pytest.mark.skipif(not (REPO / "dusk").is_dir(), reason="no NoSpherA2 dusk-bite clone")
+repo = pytest.mark.skipif(not (REPO / "dusk/data/basis").is_dir() or not (REPO / "Src/basis_data.cpp").is_file(),
+                          reason="needs a built NoSpherA2 dusk-bite clone: Src/basis_data.cpp is written by its build")
 
 
 @pytest.fixture(scope="module")
