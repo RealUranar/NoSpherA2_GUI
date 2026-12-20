@@ -748,6 +748,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         p.backRequested.connect(self.go_home)
         p.showRequested.connect(self.show_output)
         p.adjustRequested.connect(self.adjust_look)
+        p.viewMoleculeRequested.connect(lambda: self.molecule_to_panel(p))
         p._changed()
         return p
 
@@ -773,6 +774,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                 self.scene.set_structure(None)
                 self._drop_foreign()
                 self.tree.set_structure(None)
+                self._task_hints()
                 self.centre.setCurrentWidget(self.centre.widget(0))
                 self.statusBar().showMessage(f"“{p.wf['title']}” has no molecule to show until its input files are "
                                              "chosen.", 15000)

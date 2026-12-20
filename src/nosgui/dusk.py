@@ -336,6 +336,13 @@ def orbital_energies(path) -> dict:
             "gap_ev": None if lumo is None else (lumo - homo) * HARTREE_EV}
 
 
+def write_xyz(s, path):
+    """A Structure (bohr) as an .xyz file in Å, its source named in the comment line."""
+    lines = [str(len(s.z)), f"from {Path(s.source).name}"] + [
+        f"{BY_Z[int(z)][0]:<3}{x / ANGSTROM:14.8f}{y / ANGSTROM:14.8f}{w / ANGSTROM:14.8f}" for z, (x, y, w) in zip(s.z, s.xyz)]
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def wavefunction_path(settings, toml_path) -> Path | None:
     """What the run writes for maps and analyses (run in the toml's folder): <stem>.molden (CI, TD), else
     <stem>.owf.<output> when `output` is set, else nothing."""
@@ -1096,9 +1103,7 @@ class DuskPanel(QtWidgets.QWidget):
 
     def _write_xyz(self):
         s, self.unsaved = self.unsaved, None
-        lines = [str(len(s.z)), f"from {Path(s.source).name}"] + [
-            f"{BY_Z[int(z)][0]:<3}{x / ANGSTROM:14.8f}{y / ANGSTROM:14.8f}{w / ANGSTROM:14.8f}" for z, (x, y, w) in zip(s.z, s.xyz)]
-        self.xyz.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        write_xyz(s, self.xyz)
 
     def set_xyz(self, path, structure=None, note=""):
         self.xyz, self.toml, self.unsaved = Path(path), None, None

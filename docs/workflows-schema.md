@@ -307,8 +307,10 @@ while the job is queued or running), `inputChanged(key, path)`, `structureReques
 structure changed: show it, or empty the view when None), `pickRequested(option key)`, `nextRequested(dict)`
 (`{"target", "inputs", "options"}`), `backRequested()`, `showRequested(output dict)`, `adjustRequested(output dict)`,
 `editRequested(input key, editor)`, `exampleRequested()` (before the example loads), `logRequested()` ("Show log"
-after a failed run).
-Methods: `WorkflowPanel(workflow, parent=None, examples_root=None)`, `set_input`, `set_option`, `source()` ("file", "dusk" or "salted"), `example()` (the one "Try with example data" loads now), `dusk_stage()`, `add_picked_atom`,
+after a failed run), `viewMoleculeRequested()` ("From 3D view" on the source's Molecule slot, shown by
+`offer_view_molecule(on)`: the host writes the view's molecule as DUSK takes it and sets it with a note).
+Methods: `WorkflowPanel(workflow, parent=None, examples_root=None)`, `set_input(key, path, note="")` (note: shown in
+the slot in place of "Ready."), `set_option`, `source()` ("file", "dusk" or "salted"), `example()` (the one "Try with example data" loads now), `dusk_stage()`, `add_picked_atom`,
 `set_atom_labels(labels)` (the structure's `C1, O3, ...`; call it when a structure loads), `set_blocked(reason)`
 (Run refused for a reason of the host's, shown like a problem; `None` lifts it), `set_examples_root(path)`,
 `chosen`, `argv`, `problems`, `load_example(root)`, `apply_carry(carry)`, `reset()`, `structure()`,
