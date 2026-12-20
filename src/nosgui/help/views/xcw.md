@@ -12,10 +12,25 @@ The large plot shows the goodness of fit (GooF) of every converged step; tick **
 fit minimises. The λ axis covers the whole planned scan from the start, so you see how far it got. The sentence above
 says where it stands.
 
-The dashed **target** line (GooF 1.0 unless you change it; it is remembered) is the window's reference only:
-NoSpherA2 has no target and does not stop on one, it runs the steps the settings ask for. When the last three points
-fall steadily, the sentence says where a straight line through them would reach the target. The curve flattens as λ
-grows, so the real crossing lies later, if at all.
+The dashed **target** line (GooF 1.0 unless you change it; it is remembered) is the window's reference: NoSpherA2
+itself has no target, it runs the steps the settings ask for. When the last three points fall steadily, the sentence
+says where a straight line through them would reach the target. The curve flattens as λ grows, so the real crossing
+lies later, if at all.
+
+## Stopping the scan
+
+- Tick **Stop when the target is reached** (off unless you tick it; remembered) and the scan ends after the first step
+  whose GooF is at or below the target.
+- **Stop after this step** ends the scan once the running step has converged; press it again to let the scan go on.
+
+NoSpherA2 cannot be asked to stop, so the window ends it from outside: it waits until the step has written its files
+and the next step has begun, then ends that next step. The job is then listed as finished, with a note such as
+"Stopped at λ = 0.02: GooF 4.11 reached the target 4.2. The step that was running (λ = 0.03) was ended and has no
+files." Every completed step keeps its files and can be selected as usual; the step that was cut short has none.
+**Cancel** in the task still ends the run as cancelled.
+
+**Larger** gives the monitor nearly the whole height of the window, **Smaller** half of it again. The window gives
+the monitor half its height when a fit starts and the earlier height back when you close it or open another task.
 
 ## How to choose lambda
 
@@ -55,5 +70,19 @@ lists all its numbers. Then:
   folder.
 - **Form factors** opens the step's table (`NA2_<lambda>.tscb`) for Olex2.
 - **What next?** opens another task with this step's wavefunction.
+
+A step reached with a halved λ step after one that did not converge has no files: NoSpherA2 keeps files only of the
+steps in the settings, and the strip says so.
+
+## Files in the Project tree
+
+The four files of each step (table, wavefunction, Gaussian checkpoint, reflection list) sit under one folded node per
+step, "λ = 0.01" with the step's GooF beside it. Unfold a node to show or open one of them.
+
+## Export
+
+**Export…** saves the lambda table as a CSV file (every column; criterion, GooF², energy and target to all digits
+where the log has them), the GooF graph as a PNG picture, or the graphs of the open tab as one, for a notebook or a
+paper draft.
 
 The plots zoom with the mouse wheel, pan by dragging, and show everything again on a double-click.

@@ -300,9 +300,15 @@ Two sharp spikes are hydrogen bonds; the broad middle is H···H contacts.
 
 The fit against λ fills the top: the goodness of fit (GooF) of every converged step, the λ axis already spanning the
 whole planned scan, the running step marked. The dashed **target** line (GooF 1.0 unless you change it) is the window's
-own reference: NoSpherA2 has no target and runs every planned step. The sentence above says where the scan stands and,
-while the last three steps fall steadily, where a straight line through them would meet the target (the curve
-flattens, so later). Below, in tabs:
+own reference: NoSpherA2 itself has no target and runs every planned step. The sentence above says where the scan
+stands and, while the last three steps fall steadily, where a straight line through them would meet the target (the
+curve flattens, so later).
+
+To end the scan early, tick **Stop when the target is reached** (remembered) or press **Stop after this step**. The
+window waits until the step has written its files and ends the next one, which NoSpherA2 had already begun; the job
+then counts as finished, with a note such as "Stopped at λ = 0.02: GooF 4.11 reached the target 4.2. The step that
+was running (λ = 0.03) was ended and has no files." **Cancel** still cancels the run. **Larger** gives the monitor
+nearly the whole height of the window, **Smaller** half again. Below, in tabs:
 
 - **Cost against gain**: E(λ) − E(0), the energy given up for the better fit, against λ and against the GooF. Where
   the second curve turns steep, more agreement costs much energy and starts fitting noise: a good place to stop.
@@ -317,8 +323,11 @@ flattens, so later). Below, in tabs:
 
 Click a point to select that step everywhere. **Density** draws its electron density in 3D; **Change from λ = 0**
 draws its density minus the plain Hartree-Fock one as a +/− isosurface (both are computed in the job's folder in a
-second or so); **Form factors** opens its table; **What next?** carries its wavefunction to another task. An earlier
-fit opens the same way: double-click its `NoSpherA2.log` or `SCF.log` in the Project tree.
+second or so); **Form factors** opens its table; **What next?** carries its wavefunction to another task. A step
+reached with a halved λ step after a failed one has no files, and the strip says so. In the Project tree each step's
+four files sit under one folded node, "λ = 0.01" with its GooF beside it. **Export…** saves the lambda table as CSV
+(every column, to all digits where the log has them), the GooF graph or the open tab's graphs as PNG pictures. An
+earlier fit opens the same way: double-click its `NoSpherA2.log` or `SCF.log` in the Project tree.
 
 ![The XCW monitor after the example's scan](user-guide/xcw-result.png)
 
