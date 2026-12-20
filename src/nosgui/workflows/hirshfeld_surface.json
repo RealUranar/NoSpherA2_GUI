@@ -17,12 +17,23 @@
      "missing": "Choose the .xyz file of the surrounding molecules.",
      "needs": "The neighbouring molecules in the crystal, without the molecule itself. Olex2 exports it as pack.xyz.",
      "help": "Every atom near the molecule that belongs to another molecule. A shell of whole neighbouring molecules is enough: the surface only depends on atoms within a few Å."},
-    {"key": "wfn", "label": "Wavefunction",
+    {"key": "wfn", "label": "Wavefunction", "show_if": {"esp_from": "file"},
      "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden"],
      "needs": "Only to colour the surface by the electrostatic potential. Same molecule, same atom positions as the .xyz file.",
-     "help": "A calculation of the molecule at its crystal geometry, for example the one from a Hirshfeld atom refinement. It replaces the molecule's .xyz file, so its atoms must sit exactly where the .xyz file puts them."}
+     "help": "A calculation of the molecule at its crystal geometry, for example the one from a Hirshfeld atom refinement. It replaces the molecule's .xyz file, so its atoms must sit exactly where the .xyz file puts them."},
+    {"key": "salted_model", "label": "SALTED model", "kind": "folder", "ext": [".salted"], "required": true, "show_if": {"esp_from": "salted"},
+     "missing": "Choose the SALTED model: a folder of models or one .salted file.",
+     "needs": "A folder of SALTED models or one .salted file; it must know every element of the molecule.",
+     "help": "The trained model that predicts the molecule's density from its .xyz file."}
   ],
   "options": [
+    {"key": "esp_from", "label": "Electrostatic potential from", "type": "choice", "default": "file",
+     "help": "Where the density for the potential on the surface comes from. The distances (d_norm, d_i, d_e) and the fingerprint plot need none.",
+     "choices": [
+       {"value": "file", "label": "A wavefunction file (optional)", "help": "Give the wavefunction below; without one the surface has no potential."},
+       {"value": "salted", "label": "Predict the density with a SALTED model", "flags": {"-SALTED": "{salted_model}"},
+        "help": "A machine-learned density of the molecule's .xyz file, in seconds; as good as the model's training."}
+     ]},
     {"key": "esp", "label": "Also colour the surface by the electrostatic potential", "type": "bool", "default": true,
      "flags": {"-hirshfeld_surface": "{wfn} {pack}"}, "show_if": {"wfn": true},
      "help": "Uses the wavefunction to add a surface coloured by the potential and an extra column in the table. Untick it to skip that step, which takes the longest on big molecules."},
@@ -38,6 +49,7 @@
     {"key": "d_i", "pattern": "Hirshfeld_surface_i.obj", "kind": "surface", "label": "Surface coloured by d_i, the distance to the nearest atom inside"},
     {"key": "d_e", "pattern": "Hirshfeld_surface_e.obj", "kind": "surface", "label": "Surface coloured by d_e, the distance to the nearest atom outside"},
     {"key": "esp", "pattern": "Hirshfeld_surface_esp.obj", "kind": "surface", "label": "Surface coloured by the electrostatic potential", "show_if": {"wfn": true, "esp": true}},
+    {"key": "esp_salted", "pattern": "Hirshfeld_surface_esp.obj", "kind": "surface", "label": "Surface coloured by the electrostatic potential of the predicted density", "show_if": {"esp_from": "salted"}},
     {"key": "fingerprint", "pattern": "Hirshfeld_surface.dat", "kind": "fingerprint", "label": "Fingerprint plot, and per-triangle d_i, d_e, d_norm, shape index and curvedness"},
     {"key": "mtl", "pattern": "Hirshfeld_surface_*.mtl", "kind": "other", "label": "Surface colours for other 3D programs"}
   ],
@@ -45,6 +57,7 @@
     {"output": "d_norm", "as": "surface", "values": "fingerprint:d_norm", "cmap": "bwr_r", "centre": 0, "primary": true},
     {"output": "fingerprint", "as": "table", "view": "fingerprint"},
     {"output": "esp", "as": "surface"},
+    {"output": "esp_salted", "as": "surface"},
     {"output": "d_i", "as": "surface", "values": "fingerprint:d_i", "cmap": "jet_r"},
     {"output": "d_e", "as": "surface", "values": "fingerprint:d_e", "cmap": "jet_r"}
   ],

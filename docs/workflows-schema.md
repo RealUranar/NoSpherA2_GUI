@@ -216,6 +216,13 @@ source. A folder slot taking `.salted` that an example leaves out gets the model
 that source and the tests skip. `tests/test_workflow_sources.py` runs every task's example per source through the
 library and pins what is drawn and opened (`SHOWN`).
 
+A task whose density is not one wavefunction slot offers SALTED with plain schema: a choice whose `salted` entry writes
+`-SALTED {salted_model}` and a `salted_model` folder input (`ext: [".salted"]`, which the example then gets from
+`source.example_model()`) shown for it. `hirshfeld_surface.json`: "Electrostatic potential from" a wavefunction file or a
+prediction of the molecule's .xyz (an output of its own, `esp_salted`, since show_if cannot say "wfn or salted");
+`interaction_energy.json`: the mode "Two molecules, densities predicted by a SALTED model" (both molecules .xyz, a
+charge each, no fitting basis). `tests/test_workflows_d.py` runs both.
+
 ### Example (`example`)
 
 `{"folder", "inputs": {key: file name}, "options"?: {key: value}, "test": "<tests.toml case>", "differs"?: {flag: why}}`,
