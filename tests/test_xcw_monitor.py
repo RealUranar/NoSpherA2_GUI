@@ -29,6 +29,24 @@ def test_tag_is_lambda_in_millionths():
     assert tag(0.01) == "NA2_0010000" and tag(0) == "NA2_0000000" and tag(2.0) == "NA2_2000000"
 
 
+def test_a_logged_lambda_finds_the_file_named_from_more_digits(tmp_path):
+    """The logs print 5 decimals, the files are named from 6: a step halved four times, 0.020625, is logged 0.02063."""
+    from nosgui.app_results import ResultsHost
+    from nosgui.xcw_monitor import step_stem
+    for n in ("NA2_0020625", "NA2_0020000", "NA2_12500000"):
+        (tmp_path / f"{n}.wfn").write_text("x")
+    assert step_stem(tmp_path, 0.02063) == "NA2_0020625" and step_stem(tmp_path, 0.02) == "NA2_0020000"
+    assert step_stem(tmp_path, 12.5) == "NA2_12500000" and step_stem(tmp_path, 0.03) == tag(0.03) == "NA2_0030000"
+    row = "XCW lambda row: {}\t20.2\t4.5269\t0.02346\t-1961.9\t0.202\t-1961.7\t19.56\t0.02386\t0.03990\t0.03992\n"
+    (tmp_path / "SCF.log").write_text(row.format("0.02063") + row.format("12.50000").replace("4.5269", "3.1"))
+    w = XcwMonitor(tmp_path)
+    w.select(0)
+    assert w._file(".wfn") == tmp_path / "NA2_0020625.wfn" and w.buttons["density"].isEnabled()
+    outs = [{"kind": "wavefunction", "path": tmp_path / f"{n}.wfn"} for n in ("NA2_0020625", "NA2_12500000")]
+    ResultsHost.xcw_groups(None, {"argv": ["-do_XCW"], "log": tmp_path / "SCF.log", "cwd": tmp_path}, outs)
+    assert [(o["group"], o["group_note"]) for o in outs] == [("λ = 0.020625", "GooF 4.53"), ("λ = 12.5", "GooF 3.10")]
+
+
 def test_plain_scan_from_either_log():
     for files in (("SCF.log",), ("NoSpherA2.log",), ("SCF.log", "NoSpherA2.log")):
         m = parsed("printF", files)

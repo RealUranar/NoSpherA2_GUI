@@ -24,6 +24,17 @@ def tag(lam):
     return f"NA2_{round(lam * 1e6):07d}"
 
 
+HALF = 5.01e-6  # half the last of the 5 decimals the logs print lambda with (a hair over, for rounding)
+
+
+def step_stem(folder, lam):
+    """The stem of the files of the step logged as lam: the NA2_<millionths> in folder nearest to it within HALF (the
+    files are named from 6 decimals: 0.020625 is logged 0.02063), else tag(lam)."""
+    near = min(((abs(int(m[1]) / 1e6 - lam), m[0]) for p in Path(folder).glob("NA2_*")
+                if (m := re.match(r"NA2_(\d{7,})", p.name))), default=None)
+    return near[1] if near and near[0] <= HALF else tag(lam)
+
+
 def _nums(s):
     try:
         return [float(x) for x in s.split()]
@@ -455,7 +466,7 @@ class XcwMonitor(QWidget):
 
     def _file(self, ext, row=None):
         row = row or self.selected()
-        return row and self.folder / f"{tag(row['lam'])}{ext}"
+        return row and self.folder / f"{step_stem(self.folder, row['lam'])}{ext}"
 
     def _request(self, action):
         p = self._file(".tscb" if action == "table" else ".wfn")
@@ -637,7 +648,7 @@ class XcwMonitor(QWidget):
             return
         e0 = (self.model.rows.get(0.0) or sel)["energy"]
         a2 = f" · A² {sel['a2']:.3f}" if "a2" in sel else ""
-        self.details.setText(f"<b>λ {sel['lam']:g}</b> ({tag(sel['lam'])}) · GooF {sel['goof']:.4f} · Criterion {sel['crit']:.4f} "
+        self.details.setText(f"<b>λ {sel['lam']:g}</b> ({self._file('').name}) · GooF {sel['goof']:.4f} · Criterion {sel['crit']:.4f} "
                              f"· R1(gt) {_pct(sel['r1'])} · R1(all) {_pct(sel['r1_all'])} · wR2 {_pct(sel['wr2'])} · "
                              f"E {sel['energy']:.6f} Eh · cost {(sel['energy'] - e0) * 1000:+.2f} mEh{a2}")
         wfn, tsc = self._file(".wfn"), self._file(".tscb")
@@ -651,7 +662,7 @@ class XcwMonitor(QWidget):
             self.details.setText(self.details.text() + "<br><i>" + (
                 "No files for this step: NoSpherA2 reached it with a halved step after a step that did not converge, and "
                 "keeps files only of the steps in the settings." if extra else
-                f"No files for this step in {self.folder.name}: {tag(sel['lam'])}.wfn is not there (any more).") + "</i>")
+                f"No files for this step in {self.folder.name}: {wfn.name} is not there (any more).") + "</i>")
 
     def _tabs(self):
         m = self.model

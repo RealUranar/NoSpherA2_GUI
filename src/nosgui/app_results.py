@@ -249,15 +249,16 @@ class ResultsHost:
         carry the settings and CIF of the command line."""
         if "-do_XCW" not in j["argv"]:
             return
-        from nosgui.xcw_monitor import XcwLog
+        from nosgui.xcw_monitor import HALF, XcwLog
         m = XcwLog()
         m.feed(text_of(j["log"], None) or "")  # the rows are near the end
         for o in outs:
             if o["kind"] == "log":  # its monitor, opened later from the tree, knows the planned scan and the cell
                 o.update(xcw_files(j))
-            if t := re.match(r"NA2_(\d{7})", Path(o["path"]).name):
-                lam = int(t[1]) / 1e6
-                r = m.rows.get(round(lam, 8))
+            if t := re.match(r"NA2_(\d{7,})", Path(o["path"]).name):
+                lam = int(t[1]) / 1e6  # the row's lambda is logged with fewer digits than the file's name has
+                r = min(((abs(k - lam), r) for k, r in m.rows.items() if abs(k - lam) <= HALF), default=(0, None),
+                        key=lambda d: d[0])[1]
                 o["group"], o["group_note"] = f"λ = {lam:g}", f"GooF {r['goof']:.2f}" if r else ""
 
     def _xcw_progress(self, id, text, frac):
