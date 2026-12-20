@@ -291,6 +291,10 @@ def test_live_run_in_the_window_then_a_clicked_step_is_drawn(tmp_path):
         assert key and w.scene.objs[key]["visible"]
         assert not any(w.scene.objs[k]["visible"] for k in w.scene.keys() if "_rho.cube" in k)
         assert (mon.folder / "NoSpherA2.log").read_text().count("Finished XCW") == 1  # the run log was not overwritten
+        p.run_btn.click()  # a rerun in the same folder: the earlier step drawing goes
+        assert wait(lambda: len(w.queue.jobs) == 3 and w._xcw_live is not mon, 30000)
+        assert key not in w.scene.keys()
+        assert wait(lambda: w.queue.jobs[2].get("ended"))
     finally:
         w.close()
 

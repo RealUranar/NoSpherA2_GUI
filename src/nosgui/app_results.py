@@ -222,6 +222,11 @@ class ResultsHost:
         a = j["argv"]
         arg = lambda f: str(Path(j["cwd"], a[a.index(f) + 1])) if f in a[:-1] else None
         self._xcw_live = None  # a new run gets a new monitor
+        for path, key in list(self.keys.items()):  # an earlier run's step drawings in this folder are out of date
+            p = Path(path)
+            if p.name.startswith("NA2_") and p.parent.resolve() == Path(j["cwd"]).resolve() and key in self.scene.keys():
+                self.scene.remove(key)
+                self.tree.set_checked(p, False)
         w = self.open_view({"kind": "log", "path": j["log"], "view": "xcw_lambda", "label": "XCW monitor", "since": j["started"],
                             "settings": arg("-XCW_settings"), "cif": arg("-cif")}, quiet=True)
         if w is not None:
