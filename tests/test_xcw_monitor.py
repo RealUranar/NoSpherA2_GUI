@@ -271,11 +271,15 @@ def test_live_run_in_the_window_then_a_clicked_step_is_drawn(tmp_path):
         live.timer.setInterval(100)
         seen = []  # (rows, job still running, progress text) at every redraw
         live.progress.connect(lambda t, f: seen.append((len(live.model.rows), w.queue.current is not None, t)))
+        assert wait(lambda: len(live.model.rows) >= 2 or w.queue.jobs[0].get("ended"))
+        live.select(1)  # chosen while it runs: still chosen, on the same tab, once it ended
+        live.tabs.setCurrentIndex(1)
         assert wait(lambda: w.queue.jobs[0].get("ended"))
         assert w.queue.jobs[0]["status"] == "done", w.log.toPlainText()[-2000:]
         assert any(n and running for n, running, _ in seen), seen  # rows arrived while the job ran
         assert any(t.startswith("Step ") and t.count(" of 6, λ = ") for *_, t in seen), seen
         mon = next(w.results.widget(i) for i in range(w.results.count()) if isinstance(w.results.widget(i), XcwMonitor))
+        assert mon is live and mon.sel == 1 and mon.tabs.currentIndex() == 1 and "λ 0.01" in mon.details.text()
         assert len(mon.model.rows) == 6 and mon.model.finished
         mon.select(5)
         assert mon.buttons["difference"].isEnabled() and mon.buttons["table"].isEnabled()
@@ -321,7 +325,7 @@ def test_a_scan_stopped_at_the_target_is_finished_with_the_completed_steps(tmp_p
         assert p.job == "done" and "Stopped at λ = 0.02" in p.findChild(QtWidgets.QLabel, "resultStatus").text()
         assert w.step.text().startswith("Stopped: ")
         mon = next(w.results.widget(i) for i in range(w.results.count()) if isinstance(w.results.widget(i), XcwMonitor))
-        assert len(mon.model.rows) == 3 and mon.model.running() is None
+        assert mon is live and len(mon.model.rows) == 3 and mon.model.running() is None and mon.status.text() == j["stopped"]
         mon.select(2)
         assert mon.buttons["density"].isEnabled() and mon.buttons["table"].isEnabled()
     finally:

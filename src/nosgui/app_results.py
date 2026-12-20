@@ -2,6 +2,7 @@
 Project tree's clicks and menus."""
 import os, re, subprocess
 from pathlib import Path
+import shiboken6
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui.results import critical_points_for, read_face_values
@@ -165,6 +166,13 @@ class ResultsHost:
         """Opens a table or plot of the output in the Results tab, in place of one of the same file opened before;
         quiet: no message when there is no view for it (one that cannot be read always says so); text: without a
         view, a text file opens as its text."""
+        live = getattr(self, "_xcw_live", None)
+        if live is not None and shiboken6.isValid(live) and (i := self.results.indexOf(live)) >= 0 \
+                and self.results.list.item(i).toolTip() == str(o["path"]):  # the monitor of the run: kept, its selection too
+            self.results.setCurrentIndex(i)
+            self._reveal(self.bottom_dock)
+            self.show_bottom(2)
+            return live
         if o["kind"] == "tsc" and not o.get("cif") and str(self.shown_structure()).lower().endswith(".cif"):
             o = {**o, "cif": self.shown_structure()}  # ids it does not match stay ids
         try:
@@ -208,6 +216,7 @@ class ResultsHost:
             return
         a = j["argv"]
         arg = lambda f: str(Path(j["cwd"], a[a.index(f) + 1])) if f in a[:-1] else None
+        self._xcw_live = None  # a new run gets a new monitor
         w = self.open_view({"kind": "log", "path": j["log"], "view": "xcw_lambda", "label": "XCW monitor", "since": j["started"],
                             "settings": arg("-XCW_settings"), "cif": arg("-cif")}, quiet=True)
         if w is not None:
@@ -237,7 +246,6 @@ class ResultsHost:
 
     def xcw_finished(self, j):
         """The live monitor stops reading; a density job of a clicked step draws its map."""
-        import shiboken6
         if (w := getattr(self, "_xcw_live", None)) is not None and shiboken6.isValid(w):
             w.follow(False)
         cube = getattr(self, "_xcw_draw", {}).pop(j["id"], None)
