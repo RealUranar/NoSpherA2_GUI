@@ -160,7 +160,8 @@ def _expand(d, name):
     d["inputs"][at:at] = [
         {"key": "xyz", "label": "Molecule", "ext": [".xyz"], "required": True, "structure": True, "show_if": {"source": srcs},
          "missing": "Choose the molecule (an .xyz file) first.", "needs": "An .xyz file: the atoms and their positions in Å.",
-         "help": "The molecule whose density is calculated (DUSK) or predicted (SALTED)."},
+         "help": "The molecule whose density is " + " or ".join(
+             {"dusk": "calculated (DUSK)", "salted": "predicted (SALTED)"}[x] for x in srcs) + "."},
         *([{"key": "salted_model", "label": "SALTED model", "kind": "folder", "ext": [".salted"], "required": True,
             "show_if": {"source": "salted"}, "missing": "Choose the SALTED model: a folder of models or one .salted file.",
             "needs": "A folder of SALTED models or one .salted file; it must know every element of the molecule.",

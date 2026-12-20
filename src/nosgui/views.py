@@ -1,7 +1,7 @@
 """Result widgets: tables and plots of parsed NoSpherA2 output, linked to the 3D view only through signals.
 
 Common signals: atomsSelected(list) 0-based atoms to highlight, pointSelected(object) xyz in bohr to centre on,
-colourAtomsRequested(object, str) per-atom values (None restores element colours) and their title."""
+colourAtomsRequested(object, str[, bool]) per-atom values (None restores element colours), their title and whether the scale runs from 0."""
 import csv
 import math
 import re
