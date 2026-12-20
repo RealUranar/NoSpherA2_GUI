@@ -281,6 +281,7 @@ class FakeRunner(QtCore.QObject):
     def __init__(self, parent=None, env=None):
         super().__init__(parent)
         self.job, self.started = None, []
+        self.proc = types.SimpleNamespace(waitForFinished=lambda ms: True)  # the window waits on it when closed
 
     def set_env(self, env):
         pass
@@ -316,3 +317,16 @@ def test_a_job_added_first_runs_before_those_waiting(tmp_path, monkeypatch):
     q.runner.end()
     assert wait(lambda: q.current and q.current["title"] == "task a", 5000), [j["title"] for j in q.jobs]
     assert [j["title"] for j in q.jobs] == ["scf a", "task a", "scf b"]
+
+
+def test_a_job_added_while_one_finishes_starts_after_every_slot_ran(tmp_path, monkeypatch):
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    q = JobQueue()
+    q.add(DLL, tmp_path, ["-rho"], "a")
+    q.add(DLL, tmp_path, ["-do_XCW"], "fit")
+    seen = []
+    q.jobFinished.connect(lambda j: j["title"] == "a" and q.add(DLL, tmp_path, ["-elf"], "c"))
+    q.jobFinished.connect(lambda j: seen.append(q.current))  # a later slot: nothing has started yet
+    q.runner.end()
+    assert seen == [None]
+    assert wait(lambda: q.current and q.current["title"] == "fit", 5000) and q.runner.started == ["a", "fit"]

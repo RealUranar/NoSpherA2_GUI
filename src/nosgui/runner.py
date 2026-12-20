@@ -252,7 +252,7 @@ class JobQueue(QtCore.QObject):
         self.runner.output.connect(self.output)
         self.runner.progress.connect(self.progress)
         self.runner.finished.connect(self._finished)
-        self.jobs, self.current, self.next_id = [], None, 0
+        self.jobs, self.current, self.next_id, self.finishing = [], None, 0, False
 
     def add(self, dll, cwd, argv, title="", first=False):
         """Raises ValueError for an -out without a file name or a missing folder, before queueing. first: ahead of
@@ -264,7 +264,8 @@ class JobQueue(QtCore.QObject):
         self.jobs.insert(at, {"id": self.next_id, "dll": dll, "cwd": Path(cwd), "argv": list(argv), "title": title,
                               "status": "queued"})
         self.changed.emit()
-        self._next()
+        if not self.finishing:  # added from a jobFinished slot: _finished starts the next once every slot has run
+            self._next()
         return self.next_id
 
     def cancel(self, id):
@@ -303,7 +304,11 @@ class JobQueue(QtCore.QObject):
         j["status"] = "cancelled" if status == "cancelled" else "failed" if record["error"] or record["crashed"] or \
             record["code"] and not record["stopped"] else "stopped" if record["stopped"] else "done"
         self._repoint({k: p for p, k in record.get("set_aside", {}).items() if p.exists() and not k.exists()}, j)  # put back
-        self.jobFinished.emit(j)
+        self.finishing = True
+        try:
+            self.jobFinished.emit(j)
+        finally:
+            self.finishing = False
         self.changed.emit()
         QtCore.QTimer.singleShot(0, self._next)  # not from inside the QProcess's own finished handler
 

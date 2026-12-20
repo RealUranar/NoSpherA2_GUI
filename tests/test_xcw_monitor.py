@@ -291,6 +291,30 @@ def wait(cond, ms=180000):
 
 
 @pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+def test_a_fit_that_starts_while_a_job_finishes_keeps_its_monitor_following(tmp_path, monkeypatch):
+    """Job A ends; a jobFinished slot that runs before xcw_finished queues a job, which used to start the waiting XCW
+    fit inside that signal: xcw_finished(A) then stopped the new fit's monitor."""
+    from test_runner import FakeRunner
+    from nosgui.main import Main
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    w = Main(QtCore.QSettings(str(tmp_path / "s.ini"), QtCore.QSettings.IniFormat), tmp_path / "data", DLL)
+    try:
+        a = w._queue(tmp_path, ["-wfn", "a.wfn", "-rho"], "A")
+        p = w.show_workflow("xcw", example=True)
+        p.run_btn.click()  # the fit waits behind A
+        w.queue.jobFinished.disconnect(w.xcw_finished)
+        w.queue.jobFinished.connect(lambda j: j["id"] == a and w._queue(tmp_path, ["-wfn", "a.wfn", "-elf"], "C"))
+        w.queue.jobFinished.connect(w.xcw_finished)
+        while (j := w.queue.current) is not None and "-do_XCW" not in j["argv"]:
+            w.queue.runner.end()
+            wait(lambda: w.queue.current is not None and w.queue.current is not j, 5000)
+        assert j is not None and isinstance(w._xcw_live, XcwMonitor)
+        assert w._xcw_live.timer.isActive() and not w._xcw_live.model.ended
+    finally:
+        w.close()
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
 def test_live_run_in_the_window_then_a_clicked_step_is_drawn(tmp_path):
     from nosgui.main import Main
     w = Main(QtCore.QSettings(str(tmp_path / "s.ini"), QtCore.QSettings.IniFormat), tmp_path / "data", DLL)

@@ -231,7 +231,7 @@ class ResultsHost:
             w.follow(True)
             w.progress.connect(lambda text, frac, id=j["id"]: self._xcw_progress(id, text, frac))
             w.stopRequested.connect(lambda reason, id=j["id"]: self.queue.stop(id, reason))
-            self._xcw_live = w
+            self._xcw_live, self._xcw_live_job = w, j["id"]
             # after open_view's own sizing (queued as well): half the window, unless the user gave it more already
             QtCore.QTimer.singleShot(0, lambda: self.bottom_dock.height() < 0.45 * self.height() and self.xcw_room(0.5))
 
@@ -267,8 +267,9 @@ class ResultsHost:
                 p.set_job_state("running", text, frac)
 
     def xcw_finished(self, j):
-        """The live monitor stops reading; a density job of a clicked step draws its map."""
-        if (w := getattr(self, "_xcw_live", None)) is not None and shiboken6.isValid(w):
+        """The live monitor of this job stops reading; a density job of a clicked step draws its map."""
+        w = getattr(self, "_xcw_live", None)
+        if w is not None and shiboken6.isValid(w) and self._xcw_live_job == j["id"]:
             w.follow(False)
         cube = getattr(self, "_xcw_draw", {}).pop(j["id"], None)
         if cube is None or j["status"] != "done":
