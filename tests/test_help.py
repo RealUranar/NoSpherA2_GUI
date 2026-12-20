@@ -301,3 +301,12 @@ def test_code_stays_monospace_in_the_guide_with_pictures():
         b = b.next()
     assert code and all(f.background().style() != QtCore.Qt.NoBrush for f in code)
     assert "Consolas" in code[0].fontFamilies() or "monospace" in code[0].fontFamilies()
+
+
+def test_a_task_after_dusk_counts_its_time_from_the_dusk_job(main, tmp_path):
+    now = time.time()
+    main.meta[8] = {"since": now - 100}
+    j = {"id": 8, "title": "Maps", "status": "done", "started": now - 1, "ended": now, "outputs": [], "code": 0, "cwd": tmp_path,
+         "argv": []}
+    main._job_finished(j)
+    assert main.elapsed.text() == "1 min 40 s"
