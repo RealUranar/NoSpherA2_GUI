@@ -195,17 +195,21 @@ and, with salted, a first "What next?" entry, after a prediction only: "Check ho
 molecule" (`salted_check.json`, `-SALTED_distance`).
 
 The slot's path, which `{wfn}`, `{wfn.stem}`, its flag, the outputs and the carried files use, is then
-`workflow.effective(d, state, cwd)`: the file; `<working folder>/<xyz stem>.owf.fchk` for dusk; the .xyz for salted.
+`workflow.effective(d, state, cwd)`: the file; `<working folder>/<name>.owf.fchk` for dusk, `<name>` being
+`source.dusk_name`: `<xyz stem>_<method>_<basis>[_q<charge>][_m<mult>]` (charge and multiplicity only when not 0 / 1,
+other than letters, digits and `.+-` turned into `_`), so runs with other settings never share a file; the .xyz for salted.
 The slot itself is hidden and not checked, and the working folder is the molecule's. `source` works in `show_if` like any
 option (`{"source": ["file", "dusk"]}`). For what a prediction cannot give, mark the option, choice, check item, output
 or next entry `"needs": "orbitals"` (only in a task that offers salted; `load_workflows` refuses other values): it is
 hidden while the source is salted, a chosen choice moves to the first one allowed, outputs are not expected.
 
-dusk is a stage before the task: Run writes `<xyz stem>.toml` (first line `source.MARK`; a toml of that name without it
-is the user's and blocks Run) and emits `"before": [{"argv": ["-occ", "<stem>.toml"], "title": "Calculating the
-wavefunction (DUSK)…", "makes": <the .owf.fchk>}]` in `runRequested`; the host runs it first and the task once it ended
-and wrote that file anew (one run to the user: one Cancel, a failed SCF is the task's failure). When the .owf.fchk
-is newer than the molecule and the toml, and the toml is the one Run would write, `before` is empty and step 4 says
+dusk is a stage before the task: Run writes `<name>.toml` (first line `source.MARK` and a hash of the .xyz content; a
+toml of that name without the mark is the user's and blocks Run) and emits `"before": [{"argv": ["-occ", "<name>.toml"],
+"title": "Calculating the wavefunction (DUSK)…", "makes": <the .owf.fchk>}]` in `runRequested`; the host runs it first
+and the task once it ended and wrote that file anew, ahead of every job waiting then (`JobQueue.add(first=True)`), with
+the inputs and values the panel had at Run (one run to the user: one Cancel, a failed SCF is the task's failure). When
+the .owf.fchk is newer than the molecule and the toml, and the toml is the one Run would write (so the same molecule's
+content as well), `before` is empty and step 4 says
 "Using the wavefunction calculated before". After a dusk run step 4 lists the wavefunction with the SCF's
 iterations and energy from `NoSpherA2_OCC.log`.
 

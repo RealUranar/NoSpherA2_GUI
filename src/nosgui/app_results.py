@@ -231,7 +231,7 @@ class ResultsHost:
             w.follow(True)
             w.progress.connect(lambda text, frac, id=j["id"]: self._xcw_progress(id, text, frac))
             w.stopRequested.connect(lambda reason, id=j["id"]: self.queue.stop(id, reason))
-            self._xcw_live = w
+            self._xcw_live, self._xcw_live_job = w, j["id"]
             # after open_view's own sizing (queued as well): half the window, unless the user gave it more already
             QtCore.QTimer.singleShot(0, lambda: self.bottom_dock.height() < 0.45 * self.height() and self.xcw_room(0.5))
 
@@ -249,15 +249,16 @@ class ResultsHost:
         carry the settings and CIF of the command line."""
         if "-do_XCW" not in j["argv"]:
             return
-        from nosgui.xcw_monitor import XcwLog
+        from nosgui.xcw_monitor import HALF, XcwLog
         m = XcwLog()
         m.feed(text_of(j["log"], None) or "")  # the rows are near the end
         for o in outs:
             if o["kind"] == "log":  # its monitor, opened later from the tree, knows the planned scan and the cell
                 o.update(xcw_files(j))
-            if t := re.match(r"NA2_(\d{7})", Path(o["path"]).name):
-                lam = int(t[1]) / 1e6
-                r = m.rows.get(round(lam, 8))
+            if t := re.match(r"NA2_(\d{7,})", Path(o["path"]).name):
+                lam = int(t[1]) / 1e6  # the row's lambda is logged with fewer digits than the file's name has
+                r = min(((abs(k - lam), r) for k, r in m.rows.items() if abs(k - lam) <= HALF), default=(0, None),
+                        key=lambda d: d[0])[1]
                 o["group"], o["group_note"] = f"λ = {lam:g}", f"GooF {r['goof']:.2f}" if r else ""
 
     def _xcw_progress(self, id, text, frac):
@@ -267,8 +268,9 @@ class ResultsHost:
                 p.set_job_state("running", text, frac)
 
     def xcw_finished(self, j):
-        """The live monitor stops reading; a density job of a clicked step draws its map."""
-        if (w := getattr(self, "_xcw_live", None)) is not None and shiboken6.isValid(w):
+        """The live monitor of this job stops reading; a density job of a clicked step draws its map."""
+        w = getattr(self, "_xcw_live", None)
+        if w is not None and shiboken6.isValid(w) and self._xcw_live_job == j["id"]:
             w.follow(False)
         cube = getattr(self, "_xcw_draw", {}).pop(j["id"], None)
         if cube is None or j["status"] != "done":

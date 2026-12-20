@@ -575,9 +575,10 @@ def parse_scf(text: str) -> dict:
     head = re.search(r"^DUSK SCF of (\S+): (.*)$", text, re.M)
     its = [(int(m[1]), float(m[2]), float(m[3]), float(m[4]))
            for m in re.finditer(rf"^\s*(\d+)\s+({_NUM})\s+({_NUM})\s+({_NUM})\s*$", text, re.M)]
-    done = re.search(rf"converged in (\d+) iterations, E = ({_NUM})", text)
+    done = re.search(rf"(NOT )?converged in (\d+) iterations, E = ({_NUM})", text)
     return {"toml": head and head[1], "settings": head and head[2].strip(), "iterations": its,
-            "converged": done and int(done[1]), "energy": float(done[2]) if done else its[-1][1] if its else None}
+            "converged": int(done[2]) if done and not done[1] else None,
+            "energy": float(done[3]) if done else its[-1][1] if its else None}
 
 
 def read_salted_distance(path) -> list[dict]:

@@ -349,11 +349,15 @@ def orbital_energies(path) -> dict:
             "gap_ev": None if lumo is None else (lumo - homo) * HARTREE_EV}
 
 
-def write_xyz(s, path):
-    """A Structure (bohr) as an .xyz file in Å, its source named in the comment line."""
+def xyz_text(s):
+    """A Structure (bohr) as the text of an .xyz file in Å, its source named in the comment line."""
     lines = [str(len(s.z)), f"from {Path(s.source).name}"] + [
         f"{BY_Z[int(z)][0]:<3}{x / ANGSTROM:14.8f}{y / ANGSTROM:14.8f}{w / ANGSTROM:14.8f}" for z, (x, y, w) in zip(s.z, s.xyz)]
-    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return "\n".join(lines) + "\n"
+
+
+def write_xyz(s, path):
+    Path(path).write_text(xyz_text(s), encoding="utf-8")
 
 
 def wavefunction_path(settings, toml_path) -> Path | None:

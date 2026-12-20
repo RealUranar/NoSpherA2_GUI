@@ -28,19 +28,23 @@ the CIF puts it, hydrogens included.
 The **Molecule** slot has a **From 3D view** button while the 3D view shows a structure. It takes the molecule in the
 view: an `.xyz` file shown whole is used as it is; otherwise (selected atoms, or a crystal, whose whole molecule is
 taken, never the cell) it writes `<name>_molecule.xyz` into the working folder (else next to the source file) and
-fills the slot with it.
+fills the slot with it. A file of that name with other content (one you edited) is kept: it writes
+`<name>_molecule_2.xyz`, `_3`, … instead.
 
-**What it writes**, in the molecule's folder (the working folder):
+**What it writes**, in the molecule's folder (the working folder), named after the molecule and the settings, so that
+runs with other settings never share a file: `<molecule>_<method>_<basis>`, with `_q<charge>` when the charge is not 0
+and `_m<multiplicity>` when the multiplicity is not 1 (`alanine_r2scan_def2-svp`, `water_hf_sto-3g_q1_m2`):
 
-- `<molecule>.owf.fchk`: the wavefunction. Step 4 lists it with the number of SCF iterations and the energy. It is an
-  ordinary wavefunction file: choose it under *A wavefunction file* in any other task.
-- `<molecule>.toml`: DUSK's input, written by this window.
+- `<molecule>_<method>_<basis>.owf.fchk`: the wavefunction. Step 4 lists it with the number of SCF iterations and the
+  energy. It is an ordinary wavefunction file: choose it under *A wavefunction file* in any other task.
+- `<molecule>_<method>_<basis>.toml`: DUSK's input, written by this window.
 
 **It is reused.** Press Run again with the same molecule and the same method, basis set, charge and multiplicity,
-and the calculation is not repeated: step 4 says *Using the wavefunction calculated before*. Change any of them, or
-edit the `.xyz`, and it is calculated again (overwriting `<molecule>.owf.fchk`).
+and the calculation is not repeated: step 4 says *Using the wavefunction calculated before*. Edit the `.xyz` (or put
+another molecule under its name), and it is calculated again, overwriting that `.owf.fchk`; other settings write files
+of their own. A task waits for its own calculation and runs right after it, even when another Run came in between.
 
-**Your own input is safe.** A `<molecule>.toml` that this window did not write (one you wrote for DUSK yourself) is
+**Your own input is safe.** A `.toml` of that name that this window did not write (one you wrote for DUSK yourself) is
 never overwritten: Run stays disabled and says so. Move that file, or choose another working folder under Advanced
 settings.
 

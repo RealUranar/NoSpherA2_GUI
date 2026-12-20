@@ -203,13 +203,15 @@ def sourced(i, state):
 
 def effective(d, state, cwd=None):
     """The state with the source slot's path what the chosen source makes of it: the slot's file, the wavefunction DUSK
-    writes (<cwd>/<xyz stem>.owf.fchk) or the molecule SALTED predicts the density of. Templates, outputs and the
+    writes (<cwd>/<source.dusk_name>.owf.fchk) or the molecule SALTED predicts the density of. Templates, outputs and the
     command use this path; the slot itself is then hidden and not checked."""
     slot, src = source_slot(d), state.get("source", "file")
     if slot is None or src == "file":
         return state
     xyz = state.get("xyz")
-    return {**state, slot["key"]: "" if not xyz else str(SRC.dusk_wfn(xyz, cwd)) if src == "dusk" else xyz}
+    if xyz and src == "dusk":
+        xyz = str(SRC.dusk_wfn(xyz, state["dusk_method"], state["dusk_basis"], state["dusk_charge"], state["dusk_mult"], cwd))
+    return {**state, slot["key"]: xyz or ""}
 
 
 def _check_example(ex, d, keys, inputs, at):
@@ -2045,7 +2047,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         log = wfn.parent / "NoSpherA2_OCC.log"
         scf = parse_scf(read_log(log)) if log.is_file() else {}
         how = f"{names[st['dusk_method']]}/{names[st['dusk_basis']]}"
-        if scf.get("toml") != f"{Path(st['xyz']).stem}.toml" or scf.get("energy") is None:  # the log of another calculation
+        if scf.get("toml") != wfn.name.removesuffix(".owf.fchk") + ".toml" or scf.get("energy") is None:  # the log of another calculation
             text = f"Wavefunction calculated with DUSK ({how})"
         else:
             n = scf["converged"]

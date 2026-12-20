@@ -1,12 +1,12 @@
 """The main window's glue around the 3D scene: structures, cubes and surfaces read off the GUI thread, the scene kept
 per structure between sessions, crystal contacts and Hirshfeld inputs, atoms picked for a task, DUSK's molecule."""
-import json
+import itertools, json
 from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from nosgui.app_results import face_values, surface_values
 from nosgui.crystal import complete_molecules
-from nosgui.dusk import write_xyz
+from nosgui.dusk import xyz_text
 from nosgui.project import Call
 from nosgui.structure import Structure, load_structure
 
@@ -302,18 +302,21 @@ class SceneGlue:
 
     def molecule_to_panel(self, p):
         """A task's molecule slot from the view, chosen as for DUSK: an .xyz shown whole is taken as it is, anything else
-        is written as <stem>_molecule.xyz into the task's working folder (else next to its source, else the user folder)."""
+        is written as <stem>_molecule.xyz into the task's working folder (else next to its source, else the user folder);
+        a file of that name with other content (edited, or still to be read by a queued run) is kept: _2, _3, ..."""
         if self.scene.structure is None:
             return
         s, note = self._view_molecule()
-        src = Path(s.source)
+        src, text = Path(s.source), xyz_text(s)
         if src.suffix.lower() == ".xyz" and not self.scene.selected_atoms():
             return p.set_input("xyz", str(src), f"From the 3D view: {note}.")
         for folder in dict.fromkeys(f for f in (p.cwd(), src.parent, self.data_dir / "molecules") if f):
-            path = Path(folder) / f"{src.stem}_molecule.xyz"
             try:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                write_xyz(s, path)
+                Path(folder).mkdir(parents=True, exist_ok=True)
+                path = next(q for n in itertools.count(1) if not (q := Path(folder) / f"{src.stem}_molecule{f'_{n}' * (n > 1)}.xyz")
+                            .is_file() or q.read_text(encoding="utf-8", errors="replace") == text)
+                if not path.is_file():
+                    path.write_text(text, encoding="utf-8")
                 break
             except OSError as e:
                 err = e
