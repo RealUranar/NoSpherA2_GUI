@@ -187,6 +187,9 @@ class ResultsHost:
                            ("vectorsRequested", lambda xyz, v, t, w=w: self.show_vectors(xyz, v, t, w))):
             if hasattr(w, name):  # each view has the signals it needs
                 getattr(w, name).connect(slot)
+        if hasattr(w, "stepRequested"):  # the XCW monitor
+            w.stepRequested.connect(lambda action, path, w=w: self.xcw_step(w, action, path))
+            w.use_settings(self.settings)
         for i in range(self.results.count() - 1, -1, -1):  # the same file again (a rerun): its old view goes
             if self.results.list.item(i).toolTip() == str(o["path"]):
                 self.results.removeTab(i, delete=True)
@@ -196,6 +199,57 @@ class ResultsHost:
         self._reveal(self.bottom_dock)
         self.show_bottom(2)
         return w
+
+    # ---- XCW: the monitor follows a running fit; a clicked step is drawn or carried on ----------------------------
+    def xcw_started(self, j):
+        if "-do_XCW" not in j["argv"]:
+            return
+        a = j["argv"]
+        arg = lambda f: str(Path(j["cwd"], a[a.index(f) + 1])) if f in a[:-1] else None
+        w = self.open_view({"kind": "log", "path": j["log"], "view": "xcw_lambda", "label": "XCW monitor", "since": j["started"],
+                            "settings": arg("-XCW_settings"), "cif": arg("-cif")}, quiet=True)
+        if w is not None:
+            w.follow(True)
+            w.progress.connect(lambda text, frac, id=j["id"]: self._xcw_progress(id, text, frac))
+            self._xcw_live = w
+
+    def _xcw_progress(self, id, text, frac):
+        if (j := self.queue.current) and j["id"] == id:
+            self._progress(text, frac)
+            if (p := self.meta.get(id, {}).get("panel")) is not None and p.job == "running":
+                p.set_job_state("running", text, frac)
+
+    def xcw_finished(self, j):
+        """The live monitor stops reading; a density job of a clicked step draws its map."""
+        import shiboken6
+        if (w := getattr(self, "_xcw_live", None)) is not None and shiboken6.isValid(w):
+            w.follow(False)
+        cube = getattr(self, "_xcw_draw", {}).pop(j["id"], None)
+        if cube is None or j["status"] != "done":
+            return
+        for o in j["outputs"]:  # auto_show drew the step's density; the difference job is shown by its difference
+            if o["kind"] == "cube":
+                mine = Path(o["path"]).resolve() == cube.resolve()
+                self.display({**o, "look": {"iso": 0.003}} if mine and cube.stem.endswith("_diff") else o, mine)
+
+    def xcw_step(self, w, action, path):
+        """A step chosen in the XCW monitor: its density or its change against lambda 0 in the 3D view (computed in the
+        job folder first), its form-factor table, or another task on its wavefunction."""
+        p = Path(path)
+        if action == "table":
+            return self.open_view({"kind": "tsc", "path": p, "cif": w.cif or self.shown_structure()})
+        if action.startswith("next:"):
+            return self.show_workflow(action[5:], carry={"inputs": {"wfn": str(p)}, "options": {}})
+        ref = p.with_name("NA2_0000000.wfn")
+        cube = p.with_name(f"{p.stem}_rho.cube" if action == "density" else f"{ref.stem}_diff.cube")
+        extra = ["-rho"] if action == "density" else ["-density_difference", ref.name]
+        what = "Density" if action == "density" else "Density change against λ = 0"
+        if action == "density" and cube.is_file() and cube.stat().st_mtime >= p.stat().st_mtime:
+            return self.display({"kind": "cube", "path": cube})  # the difference cube is shared by all steps: made anew
+        if id := self._queue(p.parent, ["-wfn", p.name, *extra, "-resolution", "0.2", "-radius", "2", "-out", "xcw_maps.log"],
+                             f"{what} of XCW step {p.stem}"):
+            self.meta[id].update({"workflow": None, "inputs": {}})
+            self._xcw_draw = {**getattr(self, "_xcw_draw", {}), id: cube}
 
     def show_vectors(self, xyz, vectors, title, view=None):
         """A table's arrows (atomic dipoles) in the 3D view; vectors None removes them. They belong to the molecule
