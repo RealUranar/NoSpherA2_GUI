@@ -147,8 +147,9 @@ TOURS = {
     ]},
     "dusk": {"title": "Running a calculation with DUSK", "steps": [
         {"anchor": "card:dusk", "before": "home", "wait": "task:dusk", "do": "open:dusk", "title": "Compute a wavefunction",
-         "text": "Every task needs a wavefunction. Without ORCA or Gaussian, NoSpherA2's own **DUSK** computes one. "
-                 "Click this card."},
+         "text": "Every task needs a density. Without ORCA or Gaussian, NoSpherA2's own **DUSK** computes the "
+                 "wavefunction: a task can run it for you (**Density from** in its step 1), and this panel offers "
+                 "every method. Click this card."},
         {"anchor": "dusk:inputSlot", "title": "1 The molecule",
          "text": "Choose an **.xyz** file, or open a structure in the 3D view and let DUSK use it. Then set the "
                  "charge and multiplicity below it and check the electron count."},
