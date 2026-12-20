@@ -257,3 +257,54 @@ with all required inputs and the right atom count; every job ends "done"; every 
    element per scatterer instead of hashed ids; show reflections and d_min in the summary line.
 10. **New result = selected object; tidy Project tree** (M7, minor): select the newest drawn result in Display; elide tree
    names at the end with the job's short title, group finished jobs under "Earlier jobs (n)" collapsed.
+
+## dusk-bite, density sources (2026-12-20)
+
+Branch `dusk` at 2988d12 plus the help and driver commits on top, NoSpherA2 library built from `dusk-bite` (9202b109,
+`.nosphera2-dusk/build/release-windows/bin/NoSpherA2.dll`), SALTED examples with that checkout's `tests/SALTED/Model`
+(knows H, C, N, O, S). Real desktop (Windows 11, OpenGL), 1400 x 900, throw-away settings scope. One full pass
+`uv run python tools/e2e_drive.py` (all tasks, the new source runs, mistakes, the DUSK panel, five tours); results in
+`docs/e2e/results.json`, pictures beside it. New in the driver: `<task>@<source>` runs click **Density from** and load
+that source's example, wait for the chained DUSK stage, record the jobs and what is drawn, and for DUSK press Run a
+second time to see the wavefunction reused; `salted_check` is checked against its JSON and must colour the atoms.
+
+| Task | Density from | Verdict | Jobs (s) | Drawn in 3D | Pictures |
+| --- | --- | --- | --- | --- | --- |
+| maps@dusk | DUSK r²SCAN/def2-SVP, alanine | pass | `-occ` 3.5, maps 0.6; Run again: maps only | density coloured by ESP (`alanine.owf_rho.cube`) | `s1-maps-dusk*.png` |
+| maps@salted | SALTED test model, alanine | pass | maps 0.7, no `-occ` | density coloured by ESP (`alanine_rho.cube`) | `s2-maps-salted*.png` |
+| esp_surface@salted | SALTED test model, alanine | pass | 0.6 | ESP surface (`alanine_rho_esp.obj`) | `s3-esp_surface-salted*.png` |
+| salted_check | epoxide.xyz + test model | pass | 0.4 | atoms coloured by novelty; 7 table rows = 7 atoms, most novel C5 0.138 | `27-salted_check*.png` |
+| DUSK panel, quick look | epoxide from the open .gbw | done | 3.4 | molecule; SCF plot, levels; HOMO/LUMO match the .fchk | `dusk-1-*.png` |
+| DUSK panel, r²SCAN/def2-TZVP + maps | water.xyz | done | SCF 3.7, then maps | density + ESP | `dusk-2-*.png` |
+| 26 file-based tasks (regression) | wavefunction file | 26 pass | all done | every declared output found and listed | `01-…26-*.png` |
+| mistakes, five tours | | as before; every tour completed, no step stuck, every anchor found | | | `m*.png`, `tour-*.png` |
+
+"What next?" after both SALTED runs opens *Check a SALTED model* with molecule and model carried and Run enabled;
+after maps@dusk it opens basins with `alanine.owf.fchk`. The "drawn" share of non-background pixels (0.64-0.74) only
+says the view is not empty: the molecule alone fills about 0.65, so for result surfaces the recorded `scene_shown` is
+the evidence. `tour-dusk-01.png` still shows the old first-step text (the tour text changed while this run was going).
+
+Guide pictures retaken on the same desktop: `dusk.png`, `dusk-result.png` (they showed the OCC panel), new
+`source-dusk.png`, `source-dusk-result.png`, `source-salted-result.png`, `salted-check-result.png`.
+
+### Defects seen (application files, not fixed here)
+
+- **SALTED check fails on the molecule it is meant for** (`views.salted_distance_view`): for an atom whose element the
+  model does not know, `-SALTED_distance` writes `"status": "filled", "nov0": null` (chloromethane: Cl). The view
+  takes `max(..., key=nov0)` and the window says "Could not read mecl_salted_distance.json: '>' not supported between
+  instances of 'NoneType' and 'float'" and shows no table (checked offscreen with `Main.open_path`).
+- **Novelty colours** (`27-salted_check.png`, `docs/user-guide/salted-check-result.png`): a red-white-blue bar
+  symmetric around 0 for a quantity of 0 … 1, so half the bar is unused and small values look alarming (alanine: max
+  0.077 dark blue); for alanine the bar ended at 0.064 while the table's maximum is 0.077; the bar title is clipped to
+  "SALTED novel".
+- **Run time after a DUSK stage**: step 4 says "Took under a second" for maps@dusk although the SCF took 3.5 s
+  (`s1-maps-dusk.png`): only the task's job is counted.
+- **Show on the DUSK wavefunction row** opens the `.owf.fchk` as text ("no table for this file", `s1-maps-dusk-show.png`).
+- **DUSK panel, once**: after the SALTED runs the epoxide was drawn small at the lower right of the 3D view
+  (`dusk-1-quick-offcentre.png`, a run of the new entries only); not reproduced in the full pass.
+- **Project tree "Inputs"** keeps the previous task's files (alanine.xyz, Model) while the DUSK panel shows another
+  molecule (`dusk-1-quick-offcentre.png`, `dusk-2-dft-maps.png`).
+- **ESP colour bar**: the top tick label touches the title "ESP (Eh/e)" (`docs/user-guide/source-dusk-result.png`).
+- `docs/screenshots/24-source-dusk.png` (380 px panel): the preset box reads "Default settin".
+- The help text of **Molecule** says "calculated (DUSK) or predicted (SALTED)" also in tasks that offer DUSK only
+  (NBO, charges, …): `workflow._expand` uses one text for every task.

@@ -6,7 +6,10 @@ needs OpenGL; Qt's offscreen platform has none).
 For each task: click its card, "Try with example data", read the step states, press Run, wait for the job, record what
 the Results step, the Project tree, the 3D view, the Results dock and the Log show, cross-check a few numbers against
 the files with an independent parse, follow the first "What next?" and check the carried inputs, and save a 1400 x 900
-screenshot with the 3D view composited. Extra scenarios (ids usable with --only): mistakes, dusk, tours.
+screenshot with the 3D view composited. A task whose density can come from DUSK or SALTED also runs as
+<task>@<source> (maps@dusk, maps@salted, esp_surface@salted: "Density from" clicked, then that source's example; the
+DUSK one is run a second time to see the wavefunction reused). Extra scenarios (ids usable with --only): mistakes, dusk
+(the DUSK panel), tours.
 Writes <out>/<nn>-<id>.png and <out>/results.json. Runs under a throw-away settings scope (NOSGUI_SETTINGS); every job
 it starts has ended when it quits. One failing task is recorded and the rest go on."""
 import argparse, glob, json, os, re, shutil, sys, tempfile, time, traceback
@@ -150,14 +153,35 @@ def main():
         QTest.mouseClick(card, L)
         settle(0.3)
 
-    def run_task(n, wid):
+    def drawn():
+        """Share of the 3D view's pixels that differ from its corner (background): 0 means an empty view."""
+        a = m.scene.image(scale=1)[..., :3].astype(int)
+        return round(float((abs(a - a[0, 0]).sum(axis=2) > 30).mean()), 4)
+
+    def wait_panel(nj, secs=JOB_TIMEOUT):
+        """Until every job since nj ended and none follows (a DUSK stage queues the task when it ends)."""
+        ok = True
+        for _ in range(3):
+            ok = wait_for(lambda: len(m.queue.jobs) > nj and idle(), secs)
+            settle(1.5)
+            if idle():
+                break
+        return ok
+
+    def run_task(n, wid, source=None):
         wf = m.workflows[wid]
-        r = {"id": wid, "title": wf["title"], "group": wf["group"]}
+        r = {"id": wid, "title": wf["title"], "group": wf["group"], "source": source}
         t0 = time.time()
         clean()
         click_card(wid)
         p = m.current_panel()
         r["opened"] = p is not None and p.wf["id"] == wid
+        if source:  # "Density from": the radio button, as a user clicks it
+            rb = p.findChild(QtWidgets.QRadioButton, f"source_{source}")
+            r["source_button"] = rb is not None and rb.isVisible()
+            QTest.mouseClick(rb, L)
+            settle(0.3)
+            r["source_chosen"] = p.source()
         ex = p.findChild(QtWidgets.QPushButton, "exampleButton")
         r["example_button"] = bool(ex and ex.isVisible())
         p.findChild(QtWidgets.QScrollArea).ensureWidgetVisible(ex)
@@ -179,7 +203,7 @@ def main():
         r["problem_text"] = p.problem.text()
         r["command"] = p.command.toPlainText()
         r["produce"] = p.produce.text()
-        shot(f"{n:02d}-{wid}-ready")
+        shot(f"{n}-ready")
         nj = len(m.queue.jobs)
         p.findChild(QtWidgets.QScrollArea).ensureWidgetVisible(p.run_btn)
         QTest.mouseClick(p.run_btn, L)
@@ -189,13 +213,14 @@ def main():
         if not started:
             r["verdict_hint"] = "Run did not queue a job"
             r["seconds"] = round(time.time() - t0, 1)
-            shot(f"{n:02d}-{wid}")
+            shot(f"{n}")
             return r
+        if not wait_panel(nj):
+            for x in m.queue.jobs[nj:]:
+                m.queue.cancel(x["id"])
+            wait_for(idle, 20)
         j = m.queue.jobs[-1]
-        ended = wait_for(lambda: j.get("ended"), JOB_TIMEOUT)
-        if not ended:
-            m.queue.cancel(j["id"])
-            wait_for(lambda: j.get("ended"), 20)
+        r["jobs"] = [(x["title"], x["status"], x["argv"][:1], round((x.get("ended") or 0) - (x.get("started") or 0), 1)) for x in m.queue.jobs[nj:]]
         r["job_seconds"] = round(time.time() - t1, 1)
         settle(2.0)
         r["status"], r["error"], r["code"] = j["status"], j.get("error"), j.get("code")
@@ -233,7 +258,15 @@ def main():
             r["checks"] = checks.check(wid, j, cwd, r)
         except Exception as e:
             r["checks"] = [f"check crashed: {e!r}"]
-        r["screenshot"] = shot(f"{n:02d}-{wid}")
+        r["drawn"] = drawn() if r["centre_is_scene"] else None
+        r["atoms_coloured"] = getattr(m.scene, "atom_values", None) is not None
+        r["screenshot"] = shot(f"{n}")
+        if source == "dusk" and j["status"] == "done":  # Run again, nothing changed: the wavefunction is reused
+            nj2 = len(m.queue.jobs)
+            QTest.mouseClick(p.run_btn, L)
+            wait_for(lambda: len(m.queue.jobs) > nj2, 5) and wait_panel(nj2)
+            r["rerun"] = {"jobs": [(x["title"], x["status"], x["argv"][:1]) for x in m.queue.jobs[nj2:]],
+                          "outputs": result_box(p).get("outputs", [])[:3]}
         # a user who sees no table clicks "Show" on the first non-log output of step 4
         if p.result_box and not r["results_dock"]:
             for lab, b in zip(p.result_box.findChildren(QtWidgets.QLabel, "outputLabel"), p.result_box.findChildren(QtWidgets.QPushButton, "showButton")):
@@ -245,7 +278,7 @@ def main():
                                          "view": [type(m.results.widget(i)).__name__ for i in range(n0, m.results.count())],
                                          "banner": m.banner.text.text() if m.banner.isVisibleTo(m) else ""}
                     if m.results.count() > n0:
-                        r["show_clicked"]["screenshot"] = shot(f"{n:02d}-{wid}-show")
+                        r["show_clicked"]["screenshot"] = shot(f"{n}-show")
                     break
         # What next? the first suggestion, and what it carries
         nb = p.result_box.findChildren(QtWidgets.QPushButton, "nextButton") if p.result_box else []
@@ -463,6 +496,7 @@ def main():
         d.update(_dusk_state(o, jobs, parse_scf_log, orbital_energies, HARTREE_EV))
         d["scene_keys"] = list(m.scene.keys())
         d["centre_is_scene"] = m.centre.currentWidget() is m.scene
+        d["drawn"] = drawn() if d["centre_is_scene"] else None
         d["screenshot"] = shot("dusk-2-dft-maps")
         res["dft_water_maps"] = d
         return res
@@ -549,8 +583,9 @@ def main():
     # ---------------------------------------------------------------------------------------------------------
     order = sorted(m.workflows.values(), key=lambda w: (["Refinement", "Maps and surfaces", "Analysis", "Tools"].index(w["group"]), w["order"]))
     ids = [w["id"] for w in order]
+    sourced = ["maps@dusk", "maps@salted", "esp_surface@salted"]  # task@density source: the source's example
     only = [x for x in args.only.split(",") if x]
-    todo = [x for x in ids + ["mistakes", "dusk", "tours"] if not only or x in only]
+    todo = [x for x in ids + sourced + ["mistakes", "dusk", "tours"] if not only or x in only]
     rj = out / "results.json"
     allres = json.loads(rj.read_text()) if rj.is_file() and only else {}
     settle(1.5)
@@ -561,7 +596,10 @@ def main():
         t0 = time.time()
         try:
             if wid in m.workflows:
-                allres[wid] = run_task(ids.index(wid) + 1, wid)
+                allres[wid] = run_task(f"{ids.index(wid) + 1:02d}-{wid}", wid)
+            elif wid in sourced:
+                task, src = wid.split("@")
+                allres[wid] = run_task(f"s{sourced.index(wid) + 1}-{task}-{src}", task, src)
             else:
                 allres[wid] = {"mistakes": mistakes, "dusk": dusk, "tours": tours}[wid]()
         except Exception as e:
@@ -574,11 +612,11 @@ def main():
         allres[wid]["wall"] = round(time.time() - t0, 1)
         print("   ", allres[wid].get("status", ""), allres[wid]["wall"], "s", flush=True)
         rj.write_text(json.dumps(allres, indent=1, default=str), encoding="utf-8")
-    for wid in ids:
+    for wid in ids + sourced:
         if wid in allres and "crash" not in allres[wid]:
             allres[wid]["verdict"], allres[wid]["fails"] = verdict(allres[wid])
     rj.write_text(json.dumps(allres, indent=1, default=str), encoding="utf-8")
-    for wid in ids:
+    for wid in ids + sourced:
         if wid in allres:
             print(f"{wid:20s} {allres[wid].get('verdict', 'crash'):8s} {'; '.join(allres[wid].get('fails', []))}")
     for j in m.queue.jobs:
@@ -615,6 +653,19 @@ def verdict(r):
         soft.append(f"checks: {bad}")
     if r.get("banner"):
         soft.append(f"banner: {r['banner'][:120]}")
+    if r.get("source") and r.get("source_chosen") != r["source"]:
+        hard.append(f"source {r['source']} not chosen ({r.get('source_chosen')})")
+    occ = [x for x in r.get("jobs", []) if x[2] == ["-occ"]]
+    if r.get("source") == "dusk" and not (occ and occ[0][1] == "done"):
+        hard.append(f"no DUSK stage before the task: {r.get('jobs')}")
+    if r.get("source") == "salted" and occ:
+        hard.append("a SALTED run started DUSK")
+    if (rr := r.get("rerun")) and any(x[2] == ["-occ"] for x in rr["jobs"]):
+        soft.append("Run again with nothing changed recalculated the wavefunction")
+    if r.get("centre_is_scene") and not r.get("drawn"):
+        soft.append("the 3D view is empty")
+    if r.get("id") == "salted_check" and not r.get("atoms_coloured"):
+        soft.append("atoms not coloured by novelty")
     if nx := r.get("next"):
         if nx.get("opened") != nx.get("to"):
             soft.append(f"next opened {nx.get('opened')} not {nx.get('to')}")
@@ -732,6 +783,12 @@ def check(wid, j, cwd, r):
             n = _cif_atoms(cif) if cif else None
             say(shown.get("rows") == len(s["scatterers"]), f"{tb.name}: {len(s['scatterers'])} scatterers, {s['reflections']} reflections; "
                 f"table shows {shown.get('rows')} rows; CIF {cif.name if cif else '-'} has {n} atom rows")
+    if wid == "salted_check":
+        a = json.loads(next(cwd.glob("*_salted_distance.json")).read_text())["atoms"]
+        worst = max((x for x in a if x["nov0"] is not None), key=lambda x: x["nov0"])
+        shown = next((t for res in r["results_dock"] for t in res["tables"] if "rows" in t), {})
+        say(shown.get("rows") == len(a) == r.get("atoms"), f"{len(a)} atoms in the json, {shown.get('rows')} table rows, "
+            f"{r.get('atoms')} in 3D; most novel {worst['element']}{worst['atom']} {worst['nov0']:.3f}")
     if wid == "hirshfeld_surface":
         from nosgui.results import read_face_values
         cols = read_face_values(cwd / "Hirshfeld_surface.dat")
