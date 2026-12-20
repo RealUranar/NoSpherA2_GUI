@@ -20,14 +20,24 @@ from nosgui.structure import BY_Z, load_structure
 DATA = Path(__file__).with_name("dusk_data.json")
 HARTREE_EV, HARTREE_KJ = 27.211386245988, 2625.4996394799
 SCF_LOG = "NoSpherA2_OCC.log"
-# in the library, but fail on water with dusk-bite 9202b10: the Pople sets lack the p shells of their sp shells
-# ("orthogonalizer: no overlap eigenvalue above the threshold"), the x2c sets stop with "SAD: basis too small"
-BROKEN = {"6-31g(d,p)", "6-311g(d,p)", "6-311++g(2d,2p)", "x2c-svpall", "x2c-tzvpall", "x2c-tzvppall"}
+VERDICT = {"fails": "stops with an error", "wrong": "gives a wrong energy"}
 
 
 @functools.cache
 def data() -> dict:
     return json.loads(DATA.read_text(encoding="utf-8"))
+
+
+@functools.cache
+def checked() -> dict:
+    """basis -> {"verdict": fine | fails | wrong, "reason", ...}: HF runs of every set (tools/check_dusk_basis.py)."""
+    return json.loads(DATA.with_name("dusk_basis.json").read_text(encoding="utf-8"))["sets"]
+
+
+def broken(name) -> str | None:
+    """Why a basis set is not offered, in plain words; None for one that ran right (or was never checked)."""
+    c = checked().get((name or "").lower())
+    return None if c is None or c["verdict"] == "fine" else f"{VERDICT[c['verdict']]} with this NoSpherA2 version"
 
 
 def toml_keys() -> set[str]:
@@ -126,10 +136,11 @@ def _basis_group(n):
     return None  # ADMM, minao, combo and test sets: not basis sets for a calculation
 
 
-def basis_sets() -> list[tuple[str, list[str]]]:
+def basis_sets(every=False) -> list[tuple[str, list[str]]]:
+    """[(group, names)] the panel offers: those whose check ran right (every: also the others)."""
     groups = {}
     for n in data()["basis"]:
-        if n not in BROKEN and (g := _basis_group(n)):
+        if (g := _basis_group(n)) and (every or checked().get(n, {}).get("verdict") == "fine"):
             groups.setdefault(g, []).append(n)
     return [(g, groups[g]) for g in BASIS_ORDER if g in groups]
 
@@ -224,8 +235,8 @@ def validate(settings: dict, structure) -> list[str]:
             out.append("The state whose density is written must be one of the states computed.")
     zs = sorted(set(int(z) for z in structure.z)) if structure is not None else []
     have = basis_elements(basis)
-    if basis in BROKEN:
-        out.append(f"{basis} fails in this NoSpherA2 build (its basis-set data is incomplete); choose another basis set.")
+    if why := broken(basis):
+        out.append(f"{basis} {why}; choose another basis set.")
     elif have is None:
         out.append(f"NoSpherA2 has no basis set '{basis}'.")
     elif miss := [z for z in zs if z not in have]:
@@ -236,6 +247,8 @@ def validate(settings: dict, structure) -> list[str]:
     if (aux := settings.get("df-basis")) and k in ("hf", "dft", "td"):
         if (got := basis_elements(aux)) is None:
             out.append(f"NoSpherA2 has no fitting basis '{aux}'.")
+        elif why := broken(aux):
+            out.append(f"The fitting basis {aux} {why}; choose another under Advanced.")
         elif miss := [z for z in zs if z not in got]:
             out.append(f"The fitting basis {aux} has no functions for {_symbols(miss)}; choose another under Advanced.")
     return out
@@ -781,7 +794,9 @@ class DuskPanel(QtWidgets.QWidget):
         self.method = Picker([(g, [(m["key"], m["label"]) for m in items]) for g, items in methods()], "duskMethod")
         self.method.setToolTip("Type to search, e.g. 'b3lyp' or 'hybrid'; libxc names such as gga_x_pbe,gga_c_pbe also work.")
         self.basis = Picker([(g, [(n, n) for n in names]) for g, names in basis_sets() if g != AUX], "duskBasis")
-        self.basis.setToolTip("Type to search, e.g. 'tzvp'. Larger sets are more accurate and slower.")
+        left = [n for g, names in basis_sets(every=True) if g != AUX for n in names if broken(n)]
+        self.basis.setToolTip("Type to search, e.g. 'tzvp'. Larger sets are more accurate and slower." + (
+            f"\nNot offered, because they stop or give a wrong energy with this NoSpherA2 version: {', '.join(left)}." if left else ""))
         for text, w in (("Me&thod", self.method), ("&Basis set", self.basis)):
             l = QtWidgets.QLabel(text)
             l.setBuddy(w)

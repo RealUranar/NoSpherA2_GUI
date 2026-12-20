@@ -13,6 +13,14 @@ def stage(tmp, xyz="mol.xyz", **kw):
                           kw.get("mult", 1), tmp)
 
 
+def test_the_lists_offer_only_what_the_dusk_panel_offers():
+    from nosgui import dusk
+    methods = {m["key"] for _, g in dusk.methods() for m in g}
+    bases = {n for g, names in dusk.basis_sets() if g != dusk.AUX for n in names}  # only sets whose check ran right
+    assert {v for _, v in SRC.DUSK_METHODS} <= methods and {v for _, v in SRC.DUSK_BASES} <= bases
+    assert all(dusk.checked()[v]["verdict"] == "fine" for _, v in SRC.DUSK_BASES)
+
+
 def test_stage_writes_an_input_the_reader_takes(tmp_path):
     s = stage(tmp_path)
     assert s["path"] == tmp_path / "mol.toml" and s["argv"] == ["-occ", "mol.toml"] and s["wfn"] == tmp_path / "mol.owf.fchk"
