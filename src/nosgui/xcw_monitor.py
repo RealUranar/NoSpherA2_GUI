@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QTimer, Qt, Signal
+from PySide6.QtCore import QLocale, QTimer, Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QSplitter,
                                QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
@@ -238,6 +238,7 @@ class XcwMonitor(QWidget):
         self.status = QLabel(wordWrap=True, objectName="xcwStatus")
         self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.target = QDoubleSpinBox(decimals=2, minimum=0.0, maximum=1000.0, singleStep=0.1, value=1.0, prefix="Target GooF ")
+        self.target.setLocale(QLocale.c())  # the same decimal point as the plots and the sentence
         self.target.setToolTip("A reference line for the goodness of fit. NoSpherA2 has no target and does not stop on it; "
                                "the line only helps you judge how far the scan got.")
         self.target.valueChanged.connect(self._target_changed)
@@ -246,9 +247,10 @@ class XcwMonitor(QWidget):
                                   "“weighted”).")
         self.show_crit.toggled.connect(self.redraw)
         top = QHBoxLayout()
-        top.addWidget(self.status, 1)
-        top.addWidget(self.show_crit)
         top.addWidget(self.target)
+        top.addWidget(self.show_crit)
+        top.addStretch(1)
+        v.addWidget(self.status)
         v.addLayout(top)
         self.fit = Plot("λ (lambda)", "GooF", zoomable=True)
         self.fit.setAccessibleName("Goodness of fit against lambda")
@@ -256,43 +258,45 @@ class XcwMonitor(QWidget):
         self.details.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.buttons = {}
         row = QHBoxLayout()
-        row.addWidget(self.details, 1)
-        for key, text, tip in (("density", "Show density", "Computes this step's electron density on a grid and shows it in the 3D view."),
-                               ("difference", "Change against λ = 0", "Computes this step's density minus the plain Hartree-Fock "
+        for key, text, tip in (("density", "Density", "Computes this step's electron density on a grid and shows it in the 3D view."),
+                               ("difference", "Change from λ = 0", "Computes this step's density minus the plain Hartree-Fock "
                                 "density (λ = 0) and shows it as a +/− isosurface in the 3D view."),
                                ("table", "Form factors", "Opens this step's form-factor table (.tscb) for Olex2.")):
             b = self.buttons[key] = QPushButton(text, toolTip=tip)
             b.clicked.connect(lambda _=False, k=key: self._request(k))
-            row.addWidget(b, 0, Qt.AlignTop)
+            row.addWidget(b)
         nxt = self.buttons["next"] = QToolButton(text="What next?", popupMode=QToolButton.InstantPopup)
         nxt.setToolTip("Continue with this step's wavefunction in another task.")
         menu = QMenu(nxt)
         for wid, text in NEXT:
             menu.addAction(text, lambda w=wid: self._request(f"next:{w}"))
         nxt.setMenu(menu)
-        row.addWidget(nxt, 0, Qt.AlignTop)
-        strip = QWidget()
-        strip.setLayout(row)
-        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(nxt)
+        row.addStretch(1)
         upper = QWidget()
         u = QVBoxLayout(upper)
         u.setContentsMargins(0, 0, 0, 0)
         u.addWidget(self.fit, 1)
-        u.addWidget(strip)
+        u.addWidget(self.details)
+        u.addLayout(row)
         self.tabs = QTabWidget()
-        self.cost, self.lcurve = Plot("λ (lambda)", "Energy cost / mEh", zoomable=True), Plot("GooF", "Energy cost / mEh", zoomable=True)
+        self.cost, self.lcurve = Plot("λ (lambda)", "Cost / mEh", zoomable=True), Plot("GooF", "Cost / mEh", zoomable=True)
         self.rf = Plot("λ (lambda)", "R / %", zoomable=True)
         self.a2 = Plot("λ (lambda)", "A²", zoomable=True)
-        self.halt_notes = QListWidget()
-        self.scf_dt, self.scf_crit = Plot("Iteration", "|Δ target| / Eh", logy=True), Plot("Iteration", "Criterion")
+        self.halt_notes = QListWidget(wordWrap=True)
+        self.scf_dt, self.scf_crit = Plot("Iteration", "|ΔT| / Eh", logy=True), Plot("Iteration", "Criterion")
         self.scf_title = _note("")
-        self.fofc, self.zres = Plot("F_calc (scaled)", "F_obs", zoomable=True), Plot("sin θ/λ / Å⁻¹", "(F_obs − F_calc)/σ", zoomable=True)
+        self.fofc, self.zres = Plot("F_calc (scaled)", "F_obs", zoomable=True), Plot("sin θ/λ / Å⁻¹", "(Fo − Fc)/σ", zoomable=True)
         self.refl_note = _note("")
         self.worst = DataTable([], [("hkl", "h k l", "", ""), ("fo", "F_obs", ".2f", ""), ("fc", "F_calc", ".2f", ""),
                                     ("z", "(F_obs − F_calc)/σ", ".2f", ""), ("stl", "sin θ/λ", ".3f", "Å⁻¹")], filter_box=False)
-        self.ci_w, self.ci_occ = Plot("λ (lambda)", "Determinant weight |c|²"), Plot("λ (lambda)", "Natural occupation")
+        self.ci_w, self.ci_occ = Plot("λ (lambda)", "|c|²"), Plot("λ (lambda)", "Occupation")
         for p in (self.fit, self.cost, self.lcurve, self.rf, self.a2):
             p.clicked.connect(self._clicked)
+        for p in (self.cost, self.lcurve, self.rf, self.a2, self.scf_dt, self.scf_crit, self.fofc, self.zres, self.ci_w, self.ci_occ):
+            # the Results dock is short: the plots share it
+            p.setMinimumSize(180, 120)
+        self.fit.setMinimumHeight(150)
         self.pages = {}
         for key, title, ws, note in (
                 ("cost", "Cost against gain", (self.cost, self.lcurve),
@@ -309,12 +313,13 @@ class XcwMonitor(QWidget):
             w = QWidget()
             g = QVBoxLayout(w)
             g.setContentsMargins(4, 4, 4, 4)
-            g.addWidget(self.scf_title if key == "scf" else self.refl_note if key == "refl" else _note(note))
+            if key in ("scf", "refl"):
+                g.addWidget(self.scf_title if key == "scf" else self.refl_note)
             h = QHBoxLayout()
             for x in ws:
                 h.addWidget(x, 1)
             g.addLayout(h, 1)
-            self.pages[key] = (w, title)
+            self.pages[key] = (w, title, note)
         self.split = QSplitter(Qt.Vertical)
         self.split.addWidget(upper)
         self.split.addWidget(self.tabs)
@@ -379,12 +384,12 @@ class XcwMonitor(QWidget):
         done = m.finished or m.stopped or m.running() is None and m.final
         s += f" Target {t:g} not reached {'in this scan' if done else 'yet'}."
         if (lam := self.extrapolate()) is not None:
-            s += f" A straight line through the last three points would reach it near λ {lam:.3g}; the curve flattens, so expect later."
+            s += f" A straight line through the last three points meets it at λ ≈ {lam:.2g}; the curve flattens, so later."
         return s
 
     def extrapolate(self):
         """λ where a straight line through the last three GooF values meets the target, when they fall steadily."""
-        rows = self.model.table()[-3:]
+        rows = [r for r in self.model.table() if r["lam"] > 0][-3:]  # the jump off λ = 0 is far from linear
         if len(rows) < 3:
             return None
         x, y = np.array([r["lam"] for r in rows]), np.array([r["goof"] for r in rows])
@@ -412,6 +417,8 @@ class XcwMonitor(QWidget):
         p.line(lam, col("goof"), "GooF", 0, dots=True, tips=tips)
         if self.show_crit.isChecked():
             p.line(lam, col("crit"), "Criterion", 1, dots=True, tips=tips)
+        y = [*col("goof"), *(col("crit") if self.show_crit.isChecked() else []), self.target.value()]
+        p.ylim = (min(y) - 0.05 * (max(y) - min(y) or 1), max(y) + 0.05 * (max(y) - min(y) or 1))  # the target in view
         p.rule(y=self.target.value(), text=f"target {self.target.value():g} (yours)")
         if run is not None:
             p.rule(x=run, text=f"running: λ {run:g}")
@@ -518,7 +525,7 @@ class XcwMonitor(QWidget):
         for b in self.buttons.values():
             b.setEnabled(bool(sel))
         if not sel:
-            self.details.setText("Click a point to select that step: its numbers show here, and it can be shown in the 3D view.")
+            self.details.setText("Click a point to select that step.")
             return
         e0 = (self.model.rows.get(0.0) or sel)["energy"]
         a2 = f" · A² {sel['a2']:.3f}" if "a2" in sel else ""
@@ -540,7 +547,8 @@ class XcwMonitor(QWidget):
             cur = self.tabs.currentWidget()
             self.tabs.clear()
             for k in want:
-                self.tabs.addTab(*self.pages[k])
+                w, title, note = self.pages[k]
+                self.tabs.setTabToolTip(self.tabs.addTab(w, title), note)
             if cur in have:
                 self.tabs.setCurrentWidget(cur)
 

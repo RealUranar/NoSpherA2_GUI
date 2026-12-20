@@ -231,6 +231,7 @@ class ResultsHost:
             if o["kind"] == "cube":
                 mine = Path(o["path"]).resolve() == cube.resolve()
                 self.display({**o, "look": {"iso": 0.003}} if mine and cube.stem.endswith("_diff") else o, mine)
+        self.show_bottom(2)  # back to the monitor the step was chosen in
 
     def xcw_step(self, w, action, path):
         """A step chosen in the XCW monitor: its density or its change against lambda 0 in the 3D view (computed in the

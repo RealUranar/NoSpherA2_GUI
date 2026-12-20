@@ -124,7 +124,7 @@ def test_monitor_plots_selection_target_and_click(tmp_path):
     assert [l["name"] for l in w.rf.lines] == ["R1(gt)", "R1(all)", "wR2"]
     assert [w.tabs.tabText(i) for i in range(w.tabs.count())] == ["Cost against gain", "R factors", "SCF of the step", "Reflections"]
     assert w.status.text() == ("GooF 3.52 at λ 0.05. Target 1 not reached in this scan. A straight line through the last "
-                               "three points would reach it near λ 0.201; the curve flattens, so expect later.")
+                               "three points meets it at λ ≈ 0.2; the curve flattens, so later.")
     w.target.setValue(3.7)
     assert w.status.text() == "GooF 3.52 at λ 0.05. Target 3.7 reached at λ 0.04 (GooF 3.66)."
     # a click on the λ 0.03 point selects it everywhere

@@ -1195,7 +1195,7 @@ class Plot(_Plot):
         p.fillRect(r, c["surface"])
         # grid and ticks
         xt, xs = nice_ticks(xlo, xhi, max(2, int(r.width() / 90)))
-        yt = self._yticks(ylo, yhi, max(2, int(r.height() / 50)))
+        yt = self._yticks(ylo, yhi, max(3, int(r.height() / 50)))
         for v in xt:
             x = px(v)
             p.setPen(QPen(c["divider"], 1, Qt.DotLine))
