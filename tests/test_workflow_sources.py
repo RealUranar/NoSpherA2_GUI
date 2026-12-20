@@ -372,6 +372,10 @@ def test_a_later_run_never_comes_between_an_scf_and_its_task(make, tmp_path, mon
     monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
     w = make()
     two_runs(w, tmp_path)
+    d = w.panels["deformation"]  # changed while its SCF runs: the task is recorded as it was at Run
+    shutil.copy(tmp_path / "alanine.xyz", tmp_path / "other.xyz")
+    d.set_input("xyz", tmp_path / "other.xyz")
+    d.set_option("radius", 3.0)
     order = []
     while (j := w.queue.current) is not None:
         order.append(j["argv"][:2])
@@ -384,6 +388,9 @@ def test_a_later_run_never_comes_between_an_scf_and_its_task(make, tmp_path, mon
                      ["-occ", "alanine_pbe0_def2-svp.toml"], ["-wfn", "alanine_pbe0_def2-svp.owf.fchk"]], order
     assert [j["status"] for j in w.queue.jobs] == ["done"] * 4
     assert "r2scan" in (tmp_path / "alanine_r2scan_def2-svp.toml").read_text()
+    meta = w.meta[w.queue.jobs[1]["id"]]
+    assert meta["values"]["radius"] == 2.0 and meta["inputs"]["xyz"] == str(tmp_path / "alanine.xyz")
+    assert meta["structure"] == str((tmp_path / "alanine.xyz").resolve())
 
 
 @pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")

@@ -864,25 +864,28 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         except ValueError as e:
             self.banner.say(str(e), "error")
 
-    def _run_panel(self, p, job, after_scf=False):
+    def _run_panel(self, p, job):
         """A task's job; one with "before" (DUSK's SCF) runs that first and the task once it ended well (_job_finished),
-        next, ahead of whatever else waits (after_scf): a later Run must not come between the SCF and its task."""
+        next, ahead of whatever else waits (a later Run must not come between them), recorded as the panel was at Run."""
         self.panel_jobs.pop(p.wf["id"], None)  # its earlier job no longer speaks for the panel (_sync_panels)
+        if not (snap := job.get("snap")):
+            # the results belong to the structure file the job reads, not to whatever the view shows (or is reading);
+            # one made from the view (Hirshfeld inputs) belongs to the view's crystal
+            src = p.structure()
+            snap = {"inputs": dict(p.files), "values": p.values(),
+                    "structure": str(Path(src).resolve()) if src and src not in self._made else self.shown_structure()}
         first, *later = job.get("before") or [None]
         if first:
-            id = self._queue(job["cwd"], first["argv"], f"{first['title'].rstrip('…')} for “{job['title']}”", after_scf)
+            id = self._queue(job["cwd"], first["argv"], f"{first['title'].rstrip('…')} for “{job['title']}”", "snap" in job)
         else:
-            id = self._queue(job["cwd"], job["argv"], job["title"], after_scf)
+            id = self._queue(job["cwd"], job["argv"], job["title"], "snap" in job)
         if not id:
             return p.set_job_state("idle")  # not queued (no library, a bad folder): the banner says why
         self.panel_jobs[p.wf["id"]] = id
-        self.meta[id].update({"panel": p, "workflow": p.wf["id"], "inputs": dict(p.files), "values": p.values()})
+        self.meta[id].update({"panel": p, "workflow": p.wf["id"], **snap})
         if first:
-            self.meta[id].update({"step": first["title"], "makes": first.get("makes"), "then_task": {**job, "before": later}})
-        # the results belong to the structure file the job reads, not to whatever the view shows (or is reading)
-        src = p.structure()
-        if src and src not in self._made:  # made from the view (Hirshfeld inputs): the view's crystal owns them
-            self.meta[id]["structure"] = str(Path(src).resolve())
+            self.meta[id].update({"step": first["title"], "makes": first.get("makes"),
+                                  "then_task": {**job, "before": later, "snap": snap}})
         self._sync_panels()
 
     def _cancel_panel(self, p):
@@ -996,7 +999,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             if not task:
                 self.show_plan(p.display_plan(outs)) if p is not None else self.auto_show(outs)
         if task and ok and p is not None:
-            self._run_panel(p, task, after_scf=True)
+            self._run_panel(p, task)
             if (nxt := self.panel_jobs.get(p.wf["id"])) in self.meta:
                 self.meta[nxt]["since"] = j["started"]  # one run to the user: its time counts from the SCF
         if meta.get("then"):
