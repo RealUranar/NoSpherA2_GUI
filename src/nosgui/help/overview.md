@@ -31,7 +31,7 @@ of your molecule.
 - **ORCA** writes a `.gbw` file. If Olex2 ran ORCA for a HAR, look in the `olex2/Wfn_job` folder next to your structure.
 - **Gaussian** writes a `.chk`; its `formchk` utility makes the `.fchk` that NoSpherA2 reads.
 - **Other programs** write `.wfx`, `.wfn` or `.molden` files.
-- **No program at hand?** The bundled [OCC](help:occ) computes one.
+- **No program at hand?** NoSpherA2's own [DUSK](help:dusk) computes one.
 
 For a refinement the calculation must be of the same molecule at the geometry of your current model.
 [Where your files come from](help:files) lists every kind of file.

@@ -14,7 +14,7 @@ GUIDE_DIR = Path(__file__).resolve().parent / "help"  # user-guide.md and its sc
 CHAPTERS = [  # (heading on the contents page, general pages under it)
     ("Start here", ["overview", "which-task", "user-guide"]),
     ("Working with the program", ["files", "presets", "queue", "results", "viewer", "measuring", "crystal", "figures",
-                                  "occ", "expert"]),
+                                  "dusk", "expert"]),
     ("When something goes wrong", ["problems", "glossary"])]
 GENERAL = [p for _, ps in CHAPTERS for p in ps]
 VIEWS = {  # result kind (results.classify, views.view_for) -> page on how to read its table or plot (help/views/)
@@ -34,9 +34,10 @@ ERRORS = [  # (pattern of NoSpherA2's or the window's failure message, anchor in
     (r"SCATTERER_IDS", "a-table-cannot-be-relabelled"),
     (r"did not converge", "the-calculation-did-not-converge"),
     (r"unhandled error|malformed", "an-input-file-cannot-be-read"),
-    (r"OCC's data folder|holds no .basis. and .methods.", "occ-cannot-find-its-data"),
-    (r"Cartesian basis functions|needs an unrestricted|cannot have multiplicity|needs a closed shell|"
-     r"OCC has no|has no functions for|Solvent models crash", "occ-refuses-the-input"),
+    (r"has no file for basis|needs? an ECP", "dusk-has-no-ecp-for-a-heavy-atom"),
+    (r"Cartesian basis functions|cannot have multiplicity|needs a closed shell|DUSK does not|not read by the DUSK|"
+     r"NoSpherA2 has no (fitting )?basis|has no functions for|in DUSK, not available|fails in this NoSpherA2 build",
+     "dusk-refuses-the-input"),
     (r"is not a NoSpherA2 library|library was not found|Run needs the NoSpherA2 library", "the-library-was-not-found"),
     (r"working folder does not exist|-out needs a file name", "the-working-folder-is-missing"),
     (r"does not exist|Could not open|is not there", "a-file-is-missing"),
@@ -250,8 +251,8 @@ def context(w):
         cls = type(w).__name__
         if cls in VIEW_CLASSES:
             return VIEW_CLASSES[cls], None
-        if cls == "OccPanel":
-            return "occ", None
+        if cls == "DuskPanel":
+            return "dusk", None
         if cls in ("SceneView", "CubeViewer") or name == "emptyScene":
             return "viewer", None
         if cls == "ProjectTree" or name in ("bottomDock", "projectDock"):

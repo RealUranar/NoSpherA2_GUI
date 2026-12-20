@@ -100,7 +100,7 @@ def run_worker_timeout(cwd, argv):
     import subprocess
     job = json.dumps({"dll": str(DLL), "cwd": str(cwd), "argv": argv})
     return subprocess.run([sys.executable, "-m", "nosgui.worker"], input=job, text=True, capture_output=True,
-                          timeout=TIMEOUT, env={**os.environ, "OCC_DATA_PATH": str(REPO / "occ" / "share"),
+                          timeout=TIMEOUT, env={**os.environ,
                                                 "PYTHONPATH": str(ROOT / "src")})
 
 

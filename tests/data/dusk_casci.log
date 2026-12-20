@@ -1,0 +1,21 @@
+DUSK SCF of job.toml: hf, cc-pvdz, grid level 3
+   1      -75.9873305453  -7.599e+01   8.259e-02
+   2      -76.0172383944  -2.991e-02   5.635e-02
+   3      -76.0265687710  -9.330e-03   5.327e-03
+   4      -76.0267569167  -1.881e-04   1.449e-03
+   5      -76.0267715165  -1.460e-05   2.636e-04
+   6      -76.0267720397  -5.232e-07   3.935e-05
+   7      -76.0267720532  -1.352e-08   4.048e-06
+   8      -76.0267720534  -1.811e-10   1.051e-06
+   9      -76.0267720534  -1.442e-11   1.277e-07
+converged in 9 iterations, E = -76.0267720534
+E(casci) = -76.0273190219
+
+Calculating WFN from input file:                                     job.toml
+CASCI(4,4) above 3 internal orbitals, 36 determinants, 18 Davidson iterations
+  root 0: E = -76.0273190219 Eh, <S^2> = -0.000000  (density)
+  root 1: E = -75.6762214480 Eh, <S^2> = -0.000000
+  active natural occupations: 1.999780 1.999372 0.000688 0.000159
+  natural orbitals in job.molden, the 2-RDM in job.ci_rdm2
+ done!
+Number of atoms in Wavefunction file: 3 Number of MOs: 24

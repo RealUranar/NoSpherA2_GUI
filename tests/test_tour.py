@@ -187,7 +187,7 @@ def test_back_skip_and_escape(make):
     assert tr.i == 0
     QtTest.QTest.keyClick(tr.bubble, QtCore.Qt.Key_Escape)
     assert not tr.active and w.tours.tour is None
-    tr = w.tours.start("occ")
+    tr = w.tours.start("dusk")
     tr.bubble.skip.click()
     assert not tr.active
 

@@ -6,7 +6,7 @@ needs OpenGL; Qt's offscreen platform has none).
 For each task: click its card, "Try with example data", read the step states, press Run, wait for the job, record what
 the Results step, the Project tree, the 3D view, the Results dock and the Log show, cross-check a few numbers against
 the files with an independent parse, follow the first "What next?" and check the carried inputs, and save a 1400 x 900
-screenshot with the 3D view composited. Extra scenarios (ids usable with --only): mistakes, occ, tours.
+screenshot with the 3D view composited. Extra scenarios (ids usable with --only): mistakes, dusk, tours.
 Writes <out>/<nn>-<id>.png and <out>/results.json. Runs under a throw-away settings scope (NOSGUI_SETTINGS); every job
 it starts has ended when it quits. One failing task is recorded and the rest go on."""
 import argparse, glob, json, os, re, shutil, sys, tempfile, time, traceback
@@ -26,8 +26,6 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix="nosgui-e2e-"))
     os.environ["NOSGUI_SETTINGS"] = str(scratch / "settings.ini")
-    # the owner's machine has a stale OCC_DATA_PATH (report B1): the app must run OCC all the same
-    os.environ["OCC_DATA_PATH"] = str(scratch / "no-such-occ-data" / "share" / "occ")
     os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "0"
     sys.path.insert(0, str(ROOT / "src"))
     from PySide6 import QtCore, QtGui, QtWidgets
@@ -409,26 +407,26 @@ def main():
         return res
 
     # ---------------------------------------------------------------------------------------------------------
-    def occ():
+    def dusk():
         from nosgui.project import example_root
-        from nosgui.occ import orbital_energies, parse_occ_log, HARTREE_EV
+        from nosgui.dusk import orbital_energies, parse_scf_log, HARTREE_EV
         res = {}
         clean()
-        if not m.OccPanel:
-            return {"error": "no OCC panel"}
+        if not m.DuskPanel:
+            return {"error": "no DUSK panel"}
         # 1 quick look on the epoxide: open it in the 3D view, then the card
         ep = example_root("epoxide", m.data_dir) / "epoxide" / "epoxide.gbw"
         m.open_path(ep, remember=False)
         wait_for(lambda: m.scene.structure is not None and Path(m.scene.structure.source).name == "epoxide.gbw", 40)
         settle(0.5)
-        click_card("occ")
-        o = m.occ
+        click_card("dusk")
+        o = m.dusk
         d = {"opened": m.pages.currentWidget() is o, "atoms": len(o.structure().z) if o.structure() is not None else None,
              "slot": o.slot_label.text(), "electrons": o.electrons.text(), "problem": o.problem.text(), "run_enabled": o.run_btn.isEnabled()}
         o.preset_group.button(0).click()
         settle(0.3)
         d["estimate"] = o.estimate.text()
-        d["ready_screenshot"] = shot("occ-1-ready")
+        d["ready_screenshot"] = shot("dusk-1-ready")
         nj = len(m.queue.jobs)
         QTest.mouseClick(o.run_btn, L)
         wait_for(lambda: len(m.queue.jobs) > nj, 5)
@@ -437,24 +435,8 @@ def main():
         settle(2)
         jobs = m.queue.jobs[nj:]
         d["jobs"] = [(x["title"], x["status"], x.get("error")) for x in jobs]
-        d.update(_occ_state(o, jobs, parse_occ_log, orbital_energies, HARTREE_EV))
-        d["screenshot"] = shot("occ-1-quick")
-        res["quick_epoxide_inherited_env"] = {"OCC_DATA_PATH": os.environ.get("OCC_DATA_PATH"), **d}
-        if any(x["status"] != "done" for x in jobs):  # e.g. a stale OCC_DATA_PATH: rerun as after fixing it
-            from nosgui.occ import DEFAULT_SHARE
-            e = QtCore.QProcessEnvironment.systemEnvironment()
-            e.insert("OCC_DATA_PATH", str(DEFAULT_SHARE))
-            m.queue.runner.proc.setProcessEnvironment(e)
-            d = {"env_fixed_to": str(DEFAULT_SHARE)}
-            nj = len(m.queue.jobs)
-            QTest.mouseClick(o.run_btn, L)
-            wait_for(lambda: len(m.queue.jobs) > nj, 5)
-            wait_for(lambda: all(x.get("ended") for x in m.queue.jobs[nj:]), JOB_TIMEOUT)
-            settle(2)
-            jobs = m.queue.jobs[nj:]
-            d["jobs"] = [(x["title"], x["status"], x.get("error")) for x in jobs]
-            d.update(_occ_state(o, jobs, parse_occ_log, orbital_energies, HARTREE_EV))
-            d["screenshot"] = shot("occ-1-quick-fixed-env")
+        d.update(_dusk_state(o, jobs, parse_scf_log, orbital_energies, HARTREE_EV))
+        d["screenshot"] = shot("dusk-1-quick")
         res["quick_epoxide"] = d
         # 2 Standard DFT on water with the maps afterwards
         water = scratch / "water" / "water.xyz"
@@ -467,35 +449,35 @@ def main():
         o.res.setValue(0.2)
         settle(0.3)
         d = {"atoms": len(o.structure().z), "view_atoms": len(m.scene.structure.z) if m.scene.structure is not None else None,
-             "estimate": o.estimate.text(), "follow_note": o.follow_note.text(), "problem": o.problem.text(), "run_enabled": o.run_btn.isEnabled()}
+             "estimate": o.estimate.text(), "problem": o.problem.text(), "run_enabled": o.run_btn.isEnabled()}
         nj = len(m.queue.jobs)
         QTest.mouseClick(o.run_btn, L)
         wait_for(lambda: len(m.queue.jobs) > nj, 5)
         wait_for(lambda: len(o.plot.its) >= 3 or all(x.get("ended") for x in m.queue.jobs[nj:]), 60)
-        d["running_screenshot"] = shot("occ-2-running")
+        d["running_screenshot"] = shot("dusk-2-running")
         d["running_plot_points"] = len(o.plot.its) if hasattr(o.plot, "its") else None
         wait_for(lambda: all(x.get("ended") for x in m.queue.jobs[nj:]) and len(m.queue.jobs) > nj, 240)
         settle(3)
         jobs = m.queue.jobs[nj:]
         d["jobs"] = [(x["title"], x["status"], x.get("error"), [Path(y["path"]).name for y in x["outputs"]]) for x in jobs]
-        d.update(_occ_state(o, jobs, parse_occ_log, orbital_energies, HARTREE_EV))
+        d.update(_dusk_state(o, jobs, parse_scf_log, orbital_energies, HARTREE_EV))
         d["scene_keys"] = list(m.scene.keys())
         d["centre_is_scene"] = m.centre.currentWidget() is m.scene
-        d["screenshot"] = shot("occ-2-dft-maps")
+        d["screenshot"] = shot("dusk-2-dft-maps")
         res["dft_water_maps"] = d
         return res
 
-    def _occ_state(o, jobs, parse_occ_log, orbital_energies, HARTREE_EV):
+    def _dusk_state(o, jobs, parse_scf_log, orbital_energies, HARTREE_EV):
         d = {"banner": o.banner.text(), "gap": o.gap.text(), "plot_visible": o.plot.isVisible(), "levels_visible": o.levels.isVisible()}
         d["plot_points"] = len(getattr(o.plot, "its", []) or [])
         d["table"] = [(o.table.item(i, 0).text(), o.table.item(i, 1).text()) for i in range(o.table.rowCount())]
         d["files"] = [Path(f["path"]).name for f in o.files]
-        occj = next((x for x in jobs if x["argv"][:1] == ["-occ"]), None)
-        if occj:  # independent: total energy from the OCC log, HOMO/LUMO from the fchk
-            cwd = Path(occj["cwd"])
-            txt = "\n".join(Path(f).read_text(errors="replace") for f in [cwd / "NoSpherA2_OCC.log", occj.get("log") or ""] if f and Path(f).is_file())
-            tot = re.findall(r"total\s+(-?\d+\.\d+)", txt, re.I)
-            d["occ_log_total_lines"] = tot[-3:]
+        job = next((x for x in jobs if x["argv"][:1] == ["-occ"]), None)
+        if job:  # independent: total energy from the DUSK log, HOMO/LUMO from the fchk
+            cwd = Path(job["cwd"])
+            txt = "\n".join(Path(f).read_text(errors="replace") for f in [cwd / "NoSpherA2_OCC.log", job.get("log") or ""] if f and Path(f).is_file())
+            tot = re.findall(r"E = (-?\d+\.\d+)", txt)
+            d["scf_log_energy_lines"] = tot[-3:]
             fchk = list(cwd.glob("*.owf.fchk"))
             d["fchk"] = [x.name for x in fchk]
             if fchk:
@@ -568,7 +550,7 @@ def main():
     order = sorted(m.workflows.values(), key=lambda w: (["Refinement", "Maps and surfaces", "Analysis", "Tools"].index(w["group"]), w["order"]))
     ids = [w["id"] for w in order]
     only = [x for x in args.only.split(",") if x]
-    todo = [x for x in ids + ["mistakes", "occ", "tours"] if not only or x in only]
+    todo = [x for x in ids + ["mistakes", "dusk", "tours"] if not only or x in only]
     rj = out / "results.json"
     allres = json.loads(rj.read_text()) if rj.is_file() and only else {}
     settle(1.5)
@@ -581,7 +563,7 @@ def main():
             if wid in m.workflows:
                 allres[wid] = run_task(ids.index(wid) + 1, wid)
             else:
-                allres[wid] = {"mistakes": mistakes, "occ": occ, "tours": tours}[wid]()
+                allres[wid] = {"mistakes": mistakes, "dusk": dusk, "tours": tours}[wid]()
         except Exception as e:
             code = 1
             allres[wid] = {"id": wid, "crash": traceback.format_exc()[-1500:]}

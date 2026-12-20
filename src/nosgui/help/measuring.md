@@ -11,7 +11,7 @@ Click into the 3D view first, so its keys work. **Esc** ends any tool.
 - **Ctrl + H** hides the selection, **Shift + H** shows only the selection, **Ctrl + Shift + H** shows everything again.
 
 A task that asks for atoms (*Pick in 3D* next to the field) takes clicked atoms, or the selection with **Use
-selection**; Esc or **Done** ends picking. OCC takes the selected atoms as its molecule.
+selection**; Esc or **Done** ends picking. DUSK takes the selected atoms as its molecule.
 
 ## Distances, angles, dihedrals
 

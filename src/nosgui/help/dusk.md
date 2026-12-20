@@ -1,0 +1,82 @@
+# Quantum chemistry with DUSK
+
+DUSK is NoSpherA2's own quantum-chemistry code. It computes a [wavefunction](term:wavefunction) for one molecule,
+which every other task can then use. Start page › *Run a quantum-chemical calculation (DUSK)*.
+**Help › Tours › Running a calculation with DUSK** walks through the panel.
+
+## 1 Molecule
+
+- **Choose .xyz…**, or open a structure in the 3D view first and click **Use the molecule shown in the 3D view**:
+  the selected atoms, or for a CIF the complete molecules of the asymmetric unit (written as `<name>_dusk.xyz` next to
+  it when you press Run).
+- Set the **charge** and the [multiplicity](term:multiplicity): 1 for a closed shell, 2 for one unpaired electron.
+  The line below counts the electrons; check it.
+
+For a refinement the molecule must sit exactly where the CIF puts it, hydrogens included.
+
+## 2 Method: which one?
+
+| Preset | Method / basis set | Good for |
+| --- | --- | --- |
+| **Quick look** | Hartree-Fock / def2-SVP | Checking the setup in seconds; not for results. |
+| **Standard DFT for HAR** | r²SCAN / def2-TZVP | The usual wavefunction for a Hirshfeld atom refinement and for maps. |
+| **Hybrid DFT** | PBE0 / def2-TZVP | Somewhat slower; often a little better for polar bonds. |
+| **Correlated** | CCSD / cc-pVTZ | Small molecules (about ten atoms); its natural orbitals are used like any wavefunction. |
+
+**Choose method and basis set yourself** offers every method and basis set DUSK can run; type to search, e.g.
+"b3lyp" or "tzvp". A functional DUSK has no name for can be given as libxc names, e.g. `gga_x_pbe,gga_c_pbe`. In plain
+words: the method decides how electron correlation is treated (Hartree-Fock: not at all; DFT: through a functional;
+MP2, CCSD: explicitly and expensively); the [basis set](term:basis-set) decides how flexible the orbitals are (SVP
+small, TZVP the usual size, larger sets for numbers you publish).
+
+**Basis functions and time.** Under the method the panel says e.g. *180 basis functions · expect seconds (rough
+guess)*. The cost of Hartree-Fock and DFT grows with about the third power of the number of basis functions, MP2 with
+the fifth, CCSD with the sixth: twice the molecule is about 8 times the DFT time and 64 times the CCSD time.
+
+**Restricted or unrestricted.** A closed shell (multiplicity 1) runs restricted: one orbital for both spins. Any
+multiplicity above 1 runs unrestricted (separate orbitals per spin) by itself; the line under the method says which.
+The method **UHF** (type it) is unrestricted Hartree-Fock for a singlet. Correlated methods also run on an open shell
+(UHF reference); CI and excited states need a closed shell.
+
+**Heavy elements.** Beyond krypton DUSK needs an effective core potential (ECP); it has them for def2-SVP and
+def2-TZVP. The electron count under the molecule leaves out the core electrons the ECP replaces.
+
+**Advanced**: a **fitting basis** makes the SCF faster for larger molecules (density fitting of Coulomb and
+exchange; *none* means exact integrals), the **DFT grid**, and the number of **threads**.
+
+**Spherical basis functions** are always used: DUSK refuses Cartesian ones, so the panel does not offer the choice.
+
+## Afterwards
+
+Tick what should run on the result:
+
+- **density and ESP maps** (grid spacing and margin below it),
+- **form factors for refinement**: give the CIF, and the `.hkl` or a d_min; the table is made in the same run,
+- **bonding analysis** (QTAIM and ELI-D basins).
+
+Maps and the bonding analysis start only when DUSK finished and wrote a new wavefunction; after a failure they are
+not started.
+
+## 3 Run
+
+Run stays disabled while the panel lists a problem (an impossible multiplicity, a basis set without functions for an
+element, …): fix what it says. **Show input file** shows what is sent to DUSK; **Save input…** keeps it, **Load
+input…** reads one back (lines DUSK does not read are left out, and the panel says which). The SCF is plotted while
+it runs.
+
+## 4 Results
+
+- The green line: iterations, the energy in Eh (hartree), time.
+- The **convergence plot** of the SCF (energy change and the DIIS error per iteration), the **energies** (switch the
+  unit; correlated methods add their correlation energy), the **natural occupations** of correlated, CI and excited
+  states, the **states** of CI and the **excitations** of CIS/TD-DFT with their oscillator strengths as a table and a
+  stick spectrum, and for Hartree-Fock and DFT the **orbital energies** as a level diagram with the HOMO-LUMO gap.
+- **Files**: Hartree-Fock, DFT and correlated methods write `<name>.owf.fchk` (correlated: the natural orbitals); CI
+  and excited states write `<name>.molden` with the natural orbitals of the chosen state.
+- **What next?**: form factors, maps or the bonding analysis with this wavefunction filled in.
+
+## Problems
+
+- **It takes long**: run *Quick look* first, then the larger method; see *Basis functions and time* above.
+- **It does not converge**: check charge and multiplicity; try another basis set or Hartree-Fock first.
+- **DUSK refuses the input**: see [DUSK refuses the input](help:problems#dusk-refuses-the-input).

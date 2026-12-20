@@ -1,13 +1,14 @@
-"""The OCC quantum-chemistry engine inside NoSpherA2 (`-occ <file.toml>`): its input, logs and outputs, and a guided panel.
+"""DUSK, NoSpherA2's own SCF and correlation code, run by `-occ <file.toml>` (flag and log name are still those of OCC,
+which DUSK replaced): its input, logs and outputs, and a guided panel.
 
-Read from .nosphera2 (occ/src/io/occ_input.cpp, Src/core/NoSpherA2.cpp, Src/core/wfn/ccsd_density.cpp) and checked by runs:
-- `output` must be an array: a plain string is ignored and only the default .owf.json is written.
-- HF and DFT write `<xyz stem>.owf.fchk` next to the xyz; CI/TD write `<toml stem>.molden`; MP2..CCSD(T) write no
-  wavefunction (their density feeds form factors chained with -cif in the same command only).
-- density fitting is always on for the SCF (occ's ri policy is not read from the TOML); `df-basis` only names the aux set.
-- `xdm` and `chelpg` are read but never evaluated on this path; `solvent_name` crashes the library (access violation).
-- the iterations go to NoSpherA2_OCC.log in the working directory (flushed live, rewritten per run); the correlation and
-  excitation energies go to the -out log."""
+Read from NoSpherA2 dusk-bite (Src/core/wfn/ccsd_density.cpp, wavefunction_from_toml) and checked by runs:
+- the TOML reader takes `key = value`, [tables], comments and double-quoted strings, no arrays; a key it does not read
+  stops the run. The keys, functionals, basis sets and ECPs are in dusk_data.json (tools/gen_dusk.py).
+- HF, DFT and correlated runs write <toml stem>.owf.fchk into the working folder only with output = "fchk" (correlated:
+  natural orbitals, occupations in place of orbital energies); CI and TD always write <toml stem>.molden beside the toml.
+- without df-basis the SCF uses exact integrals; df-basis is RI-J/K of the SCF only.
+- the iterations go to NoSpherA2_OCC.log in the working folder (rewritten per run); the correlation energies, CI states
+  and excitations go to the -out log."""
 import functools, json, math, os, re, time, tomllib
 from pathlib import Path
 import numpy as np
@@ -16,21 +17,21 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from nosgui.cube import ANGSTROM
 from nosgui.structure import BY_Z, load_structure
 
-DEFAULT_SHARE = Path(__file__).resolve().parents[2] / ".nosphera2" / "occ" / "share"
+DATA = Path(__file__).with_name("dusk_data.json")
 HARTREE_EV, HARTREE_KJ = 27.211386245988, 2625.4996394799
-OCC_LOG = "NoSpherA2_OCC.log"
+SCF_LOG = "NoSpherA2_OCC.log"
+# in the library, but fail on water with dusk-bite 9202b10: the Pople sets lack the p shells of their sp shells
+# ("orthogonalizer: no overlap eigenvalue above the threshold"), the x2c sets stop with "SAD: basis too small"
+BROKEN = {"6-31g(d,p)", "6-311g(d,p)", "6-311++g(2d,2p)", "x2c-svpall", "x2c-tzvpall", "x2c-tzvppall"}
 
 
-def share_dir(chosen="") -> Path | None:
-    """OCC's data folder for the panel and for the jobs: the one chosen in the window > OCC_DATA_PATH > the bundle's
-    (beside NOSGUI_LIB) > the development clone's; the first that holds basis/ and methods/. A stale OCC_DATA_PATH
-    left by another install is common: it is passed over, not handed to the jobs. None when none is valid."""
-    lib, repo = os.environ.get("NOSGUI_LIB"), os.environ.get("NOS_REPO")
-    for p in (chosen, os.environ.get("OCC_DATA_PATH"), lib and Path(lib).parent / "occ",
-              repo and Path(repo, "occ", "share"), DEFAULT_SHARE):
-        if p and Path(p, "basis").is_dir() and Path(p, "methods").is_dir():
-            return Path(p)
-    return None
+@functools.cache
+def data() -> dict:
+    return json.loads(DATA.read_text(encoding="utf-8"))
+
+
+def toml_keys() -> set[str]:
+    return {k.removeprefix("scf.") for k in data()["keys"]}
 
 
 # -- methods and basis sets
@@ -41,6 +42,11 @@ EXCITED = [("cis", "CIS (excited state)"), ("tda", "TD-DFT, Tamm-Dancoff"), ("td
            ("tddft", "TD-DFT (RPA)"), ("casci", "CASCI (active space)"), ("fci", "Full CI (tiny molecules only)")]
 KINDS = {"hf": "hf", "rhf": "hf", "uhf": "hf", **{k: "correlated" for k, _ in CORRELATED},
          **{k: "ci" for k in ("casci", "fci")}, **{k: "td" for k in ("cis", "tda", "tdhf", "tddft")}}
+LIBXC = re.compile(r"(hyb_)?(lda|gga|mgga)_\w+(,(hyb_)?(lda|gga|mgga)_\w+)*")  # DUSK takes any libxc name list
+
+
+def bare(method) -> str:
+    return re.sub(r"^(df|ri)-", "", (method or "").strip().lower())
 
 
 def method_name(method) -> str:
@@ -50,49 +56,39 @@ def method_name(method) -> str:
 
 def kind(method) -> str:
     """hf | dft | correlated | ci | td"""
-    m = re.sub(r"^(df|ri)-", "", (method or "").strip().lower())
-    return KINDS.get(m, "dft")
+    return KINDS.get(bare(method), "dft")
 
 
-def _family(comps):
-    ids = [c["id"] for c in comps]
-    hybrid = any(i.startswith("hyb_") for i in ids) or any("hfx" in c for c in comps)
+def _family(ids):
     meta = any("mgga" in i for i in ids)
     if any(k in i for i in ids for k in ("cam_", "wb97", "_lc_")):
         return "range-separated hybrid"
-    if hybrid:
+    if any(i.startswith("hyb_") for i in ids):
         return "hybrid meta-GGA" if meta else "hybrid GGA"
     return "meta-GGA" if meta else "LDA" if all(i.startswith("lda_") for i in ids) else "GGA"
 
 
-@functools.cache
-def _json(path):
-    return json.loads(Path(path).read_text(encoding="utf-8"))
-
-
-def functionals(share=None) -> dict:
-    """key -> {"family", "aliases"} of the usable functionals in dft_methods.json, aliases folded into the first name."""
+def functionals() -> dict:
+    """key -> {"family", "aliases"} of DUSK's named functionals; names for the same libxc functionals fold into the first."""
     out, seen = {}, {}
-    for key, d in _json(Path(share or share_dir(), "methods", "dft_methods.json"))["methods"].items():
-        ids = [c["id"] for c in d["components"]]
-        # r2scan-3c needs def2-mSVP, which occ does not ship; vwn5 is a correlation functional alone
-        if "basis_set" in d or not any(re.search(r"_xc?(_|$)", i) for i in ids):
-            continue
-        sig = json.dumps(d, sort_keys=True)
-        if sig in seen:
-            out[seen[sig]]["aliases"].append(key)
-            continue
-        seen[sig] = key
-        out[key] = {"family": _family(d["components"]), "aliases": []}
+    for key, xc in data()["functionals"].items():
+        if xc in seen:
+            out[seen[xc]]["aliases"].append(key)
+        else:
+            seen[xc], out[key] = key, {"family": _family(xc.split(",")), "aliases": []}
     return out
+
+
+def known_functional(m) -> bool:
+    return m in data()["functionals"] or bool(LIBXC.fullmatch(m))
 
 
 FAMILY_ORDER = ["LDA", "GGA", "meta-GGA", "hybrid GGA", "hybrid meta-GGA", "range-separated hybrid"]
 
 
-def methods(share=None) -> list[tuple[str, list[dict]]]:
+def methods() -> list[tuple[str, list[dict]]]:
     """[(group title, [{"key", "label", "family", "kind"}])]: HF, recommended DFT, DFT by family, correlated, CI/TD."""
-    f = functionals(share)
+    f = functionals()
 
     def dft(k):
         name = RECOMMENDED.get(k, k.upper())
@@ -103,85 +99,64 @@ def methods(share=None) -> list[tuple[str, list[dict]]]:
     for fam in FAMILY_ORDER:
         if items := [dft(k) for k in sorted(f) if f[k]["family"] == fam and k not in RECOMMENDED]:
             groups.append((f"DFT: {fam}", items))
-    groups.append(("Correlated (closed shell)", [{"key": k, "label": l, "family": "", "kind": "correlated"} for k, l in CORRELATED]))
+    groups.append(("Correlated", [{"key": k, "label": l, "family": "", "kind": "correlated"} for k, l in CORRELATED]))
     groups.append(("Excited states and CI (closed shell)", [{"key": k, "label": l, "family": "", "kind": kind(k)} for k, l in EXCITED]))
     return groups
 
 
 AUX = "Auxiliary (density fitting)"
-BASIS_ORDER = ["Minimal", "Pople", "def2 (Karlsruhe)", "Correlation-consistent (Dunning)", "pcseg (Jensen)", AUX]
+BASIS_ORDER = ["Minimal", "Pople", "def2 (Karlsruhe)", "Correlation-consistent (Dunning)", "Other", AUX]
 
 
 def _basis_group(n):
-    if any(k in n for k in ("jkfit", "rifit", "jfit", "-rij")):
+    if "optri" in n:  # F12 complementary (CABS) sets
+        return None
+    if any(k in n for k in ("jkfit", "rifit", "jfit", "xfit", "-rij")):
         return AUX
-    if n in ("sto-3g", "mini"):
+    if n == "sto-3g":
         return "Minimal"
     if n[0].isdigit():
         return "Pople"
     if n.startswith("def2"):
         return "def2 (Karlsruhe)"
-    if "cc-pv" in n:
+    if n.startswith("cc-pv"):
         return "Correlation-consistent (Dunning)"
-    if "pcseg" in n:
-        return "pcseg (Jensen)"
-    return None  # fitting_defaults, sap_grasp_*, thakkar_original: not basis sets for a calculation
+    if n.startswith(("jorge-", "ptb-")):
+        return "Other"
+    return None  # ADMM, minao, combo and test sets: not basis sets for a calculation
 
 
-def basis_sets(share=None) -> list[tuple[str, list[str]]]:
+def basis_sets() -> list[tuple[str, list[str]]]:
     groups = {}
-    for p in sorted(Path(share or share_dir(), "basis").glob("*.json")):
-        if g := _basis_group(p.stem):
-            groups.setdefault(g, []).append(p.stem)
+    for n in data()["basis"]:
+        if n not in BROKEN and (g := _basis_group(n)):
+            groups.setdefault(g, []).append(n)
     return [(g, groups[g]) for g in BASIS_ORDER if g in groups]
 
 
-def basis_elements(name, share=None) -> set[int] | None:
-    """Atomic numbers the basis covers; None when occ has no such basis."""
-    p = Path(share or share_dir(), "basis", f"{name.lower()}.json")
-    return {int(z) for z in _json(p)["elements"]} if p.is_file() else None
+def basis_elements(name) -> set[int] | None:
+    """Atomic numbers the basis covers; None when NoSpherA2's library has no such basis."""
+    d = data()["basis"].get((name or "").lower())
+    return None if d is None else {int(z) for z in d}
 
 
-def aux_default(basis, method, share=None, elements=None) -> str:
-    """The fitting basis occ takes for this basis (jk for SCF, corr for correlated), from fitting_defaults.json;
-    when that one lacks an element of `elements` (cc-pvdz-rifit has no O), the general default instead."""
-    d = _json(Path(share or share_dir(), "basis", "fitting_defaults.json"))
-    corr = kind(method) == "correlated"
-    default = d["corr_default"] if corr else d["scf_jk_default"]
-    aux = d["map"].get((basis or "").lower(), {}).get("corr" if corr else "jk", default)
-    if elements and not set(elements) <= (basis_elements(aux, share) or set()):
-        return default
-    return aux
-
-
-def solvents(share=None) -> list[str]:
-    return sorted(_json(Path(share or share_dir(), "solvent", "smd.json")))
+def ecp_sets() -> list[str]:
+    return [b for b, e in data()["ecp"].items() if e]
 
 
 # -- the input file
-TOP = ("threads", "verbosity")
-
-
 def _value(v):
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, (int, float)):
         return repr(v)
-    if isinstance(v, (list, tuple)):
-        return "[" + ", ".join(_value(x) for x in v) + "]"
-    return json.dumps(str(v))  # a JSON string is a TOML basic string
-
-
-def _key(k):
-    return k if re.fullmatch(r"[A-Za-z0-9_-]+", k) else json.dumps(k)
+    return f'"{v}"'  # DUSK takes what is between the quotes as it is: no escapes
 
 
 def format_input(settings: dict) -> str:
-    top = settings.get("_top", TOP)
-    lines = [f"{_key(k)} = {_value(v)}" for k, v in settings.items() if k in top and v is not None]
-    lines += ["", "[scf]"] + [f"{_key(k)} = {_value(v)}" for k, v in settings.items()
-                              if k not in top and k != "_top" and v is not None]
-    return "\n".join(lines).lstrip("\n") + "\n"
+    lines = [f"threads = {_value(settings['threads'])}", ""] if settings.get("threads") is not None else []
+    lines += ["[scf]"] + [f"{k} = {_value(v)}" for k, v in settings.items() if k != "threads" and v is not None]
+    return "\n".join(lines) + "\n"
 
 
 def write_input(path, settings: dict):
@@ -189,26 +164,20 @@ def write_input(path, settings: dict):
 
 
 def read_input(path) -> dict:
-    """Top-level keys and the [scf] table as one flat dict; `_top` names the top-level ones. ValueError for a table occ
-    refuses."""
+    """Top-level keys and the [scf] table as one flat dict. ValueError for another table, which DUSK does not read."""
     d = tomllib.loads(Path(path).read_text(encoding="utf-8"))
     tables = [k for k, v in d.items() if isinstance(v, dict) and k != "scf"]
     if tables:
-        raise ValueError(f"OCC reads only the [scf] table here, not [{tables[0]}].")
-    top = {k: v for k, v in d.items() if k != "scf"}
-    return {**top, **d.get("scf", {}), "_top": tuple(dict.fromkeys([*TOP, *top]))}
+        raise ValueError(f"DUSK reads only the [scf] table, not [{tables[0]}].")
+    return {**{k: v for k, v in d.items() if k != "scf"}, **d.get("scf", {})}
 
 
 # -- checks and estimates
-def electrons(structure, charge=0, basis=None, share=None) -> int:
-    """Electrons in the calculation: nuclear charges minus `charge`, minus the core electrons an ECP of `basis`
-    replaces (def2 sets carry 28 to 60 for the elements after Kr)."""
-    n = int(np.sum(structure.z)) - int(charge)
-    root = share or share_dir()
-    if basis and root and (p := Path(root, "basis", f"{basis.lower()}.json")).is_file():
-        els = _json(p)["elements"]
-        n -= sum(int(els.get(str(int(z)), {}).get("ecp_electrons", 0)) for z in structure.z)
-    return n
+def electrons(structure, charge=0, basis=None) -> int:
+    """Electrons in the calculation: nuclear charges minus `charge`, minus the core electrons the ECP of `basis`
+    replaces (DUSK's def2 files: 28 to 60 for the elements after Kr)."""
+    ecp = data()["ecp"].get((basis or "").lower(), {})
+    return int(np.sum(structure.z)) - int(charge) - sum(ecp.get(str(int(z)), 0) for z in structure.z)
 
 
 def spin_text(n, mult) -> str:
@@ -216,71 +185,75 @@ def spin_text(n, mult) -> str:
     return f"{n} electrons, {names.get(mult, f'{mult - 1} unpaired electrons')}"
 
 
+def _symbols(zs):
+    return ", ".join(BY_Z[z][0] for z in zs)
+
+
 def validate(settings: dict, structure) -> list[str]:
-    """Problems in plain sentences; empty means OCC should accept the input."""
-    out, share = [], settings.get("_share")
-    method, basis = str(settings.get("method", "")).lower(), str(settings.get("basis", "")).lower()
-    k = kind(method)
+    """Problems in plain sentences; empty means DUSK should accept the input."""
+    out = []
+    method, basis = str(settings.get("method", "hf")).lower(), str(settings.get("basis", "")).lower()
+    m, k = bare(method), kind(method)
     if structure is None:
         out.append("Choose a molecule: an .xyz file or the structure shown in the 3D view.")
-    if not settings.get("spherical", False):
-        out.append("OCC refuses Cartesian basis functions: 'spherical' must be true.")
-    if k == "dft" and method not in functionals(share) and not any(method in f["aliases"] for f in functionals(share).values()):
-        out.append(f"OCC does not know the method '{method}'.")
+    if unread := sorted(set(settings) - toml_keys()):
+        out.append(f"DUSK does not read {', '.join(unread)}: it would stop.")
+    if not settings.get("spherical", True):
+        out.append("DUSK refuses Cartesian basis functions: 'spherical' must be true.")
+    if k == "dft" and not known_functional(m):
+        out.append(f"DUSK does not know the method '{method}': choose one from the list, or give libxc names such as "
+                   "gga_x_pbe,gga_c_pbe.")
+    if m != method and k in ("correlated", "ci"):
+        out.append(f"{method} needs density-fitted correlation, which DUSK does not have yet; use {m}.")
     mult, charge = int(settings.get("multiplicity", 1)), int(settings.get("charge", 0))
-    unres = bool(settings.get("unrestricted", False)) or method == "uhf"
     if structure is not None:
-        n = electrons(structure, charge, basis, share)
+        n = electrons(structure, charge, basis)
         if n <= 0:
             out.append(f"A charge of {charge} leaves {n} electrons.")
         elif mult < 1 or (n + mult - 1) % 2 or mult - 1 > n:
             out.append(f"{n} electrons cannot have multiplicity {mult}: an {'even' if n % 2 == 0 else 'odd'} count needs an "
                        f"{'odd' if n % 2 == 0 else 'even'} multiplicity ({'1, 3, 5' if n % 2 == 0 else '2, 4, 6'} …).")
-    if mult > 1 and not unres and k in ("hf", "dft"):
-        out.append(f"Multiplicity {mult} needs an unrestricted calculation.")
-    if k in ("correlated", "ci", "td") and (mult != 1 or unres):
-        out.append(f"{method.upper()} here needs a closed shell: multiplicity 1, restricted.")
-    if method == "casci" and not (settings.get("ci_active_orbitals") and "ci_active_electrons" in settings):
+    if k in ("ci", "td") and mult != 1:
+        out.append(f"{m.upper()} here needs a closed shell: multiplicity 1.")
+    if settings.get("ccsd_local") and (m != "ccsd" or mult != 1):
+        out.append("Local CCSD is for CCSD of a closed shell only.")
+    if m == "casci" and not (settings.get("ci_active_orbitals") and "ci_active_electrons" in settings):
         out.append("CASCI needs the number of active orbitals and active electrons.")
-    if settings.get("solvent_name"):
-        out.append("Solvent models crash this NoSpherA2 build; remove 'solvent_name' and run in the gas phase.")
-    have = basis_elements(basis, share)
-    if have is None:
-        out.append(f"OCC has no basis set '{basis}'.")
+    for roots, root in (("ci_roots", "ci_root"), ("td_roots", "td_root")):
+        if root in settings and int(settings[root]) >= int(settings.get(roots, 1 if roots == "ci_roots" else 5)):
+            out.append("The state whose density is written must be one of the states computed.")
     zs = sorted(set(int(z) for z in structure.z)) if structure is not None else []
-    if have is not None and (miss := [z for z in zs if z not in have]):
-        out.append(f"{basis} has no functions for {', '.join(BY_Z[z][0] for z in miss)}; choose another basis set.")
-    fits = [("fitting basis", settings.get("df-basis") or aux_default(basis, "hf", share))]
-    if k == "correlated" and (settings.get("ccsd_backend") == "df" or method.startswith(("df-", "ri-"))):
-        fits.append(("RI basis", settings.get("ri-basis") or aux_default(basis, method, share)))
-    for what, aux in fits:
-        if (got := basis_elements(aux, share)) is None:
-            out.append(f"OCC has no {what} '{aux}'.")
+    have = basis_elements(basis)
+    if basis in BROKEN:
+        out.append(f"{basis} fails in this NoSpherA2 build (its basis-set data is incomplete); choose another basis set.")
+    elif have is None:
+        out.append(f"NoSpherA2 has no basis set '{basis}'.")
+    elif miss := [z for z in zs if z not in have]:
+        out.append(f"{basis} has no functions for {_symbols(miss)}; choose another basis set.")
+    if (heavy := [z for z in zs if z > 36]) and basis not in data()["ecp"]:
+        out.append(f"{_symbols(heavy)} need{'s' * (len(heavy) == 1)} an ECP, which DUSK has only for "
+                   f"{', '.join(ecp_sets())}; choose one of these.")
+    if (aux := settings.get("df-basis")) and k in ("hf", "dft", "td"):
+        if (got := basis_elements(aux)) is None:
+            out.append(f"NoSpherA2 has no fitting basis '{aux}'.")
         elif miss := [z for z in zs if z not in got]:
-            out.append(f"The {what} {aux} has no functions for {', '.join(BY_Z[z][0] for z in miss)}; choose another under Advanced.")
+            out.append(f"The fitting basis {aux} has no functions for {_symbols(miss)}; choose another under Advanced.")
     return out
 
 
-def basis_functions(structure, basis, share=None) -> int:
-    """Spherical basis functions of the molecule in this basis (an sp shell counts s + p)."""
-    els = _json(Path(share or share_dir(), "basis", f"{basis.lower()}.json"))["elements"]
-    per = {}
-    for z in set(int(z) for z in structure.z):
-        n = 0
-        for sh in els.get(str(z), {}).get("electron_shells", []):
-            am = sh["angular_momentum"]
-            n += len(sh["coefficients"]) * (2 * am[0] + 1) if len(am) == 1 else sum(2 * l + 1 for l in am)
-        per[z] = n
-    return sum(per[int(z)] for z in structure.z)
+def basis_functions(structure, basis) -> int:
+    """Spherical basis functions of the molecule in this basis."""
+    per = data()["basis"][basis.lower()]
+    return sum(per[str(int(z))] for z in structure.z)
 
 
-def estimate(structure, basis, method="hf", share=None) -> dict:
-    """{"functions", "seconds", "cost", "text"}. Rough: scaled from measured runs on one PC (sucrose r2SCAN/def2-SVP,
-    432 functions, 16 s; water MP2/cc-pVDZ 0.1 s) by n³ for SCF, n⁵ for MPn, n⁶ (n⁷ with triples) for coupled cluster."""
-    n = basis_functions(structure, basis, share)
-    m, k = method.lower(), kind(method)
-    if k == "correlated" or m in ("fci", "casci"):
-        power = 7 if "(t)" in m or m == "mp4" else 6 if "cc" in m or m in ("fci", "casci") else 5
+def estimate(structure, basis, method="hf") -> dict:
+    """{"functions", "seconds", "cost", "text"}. Rough: n³ for SCF, n⁵ for MPn, n⁶ (n⁷ with triples) for coupled
+    cluster, scaled from runs on one PC (sucrose r2SCAN/def2-SVP, 432 functions, 16 s; water MP2/cc-pVDZ 0.1 s)."""
+    n = basis_functions(structure, basis)
+    m, k = bare(method), kind(method)
+    if k == "correlated" or k == "ci":
+        power = 7 if "(t)" in m or m == "mp4" else 6 if "cc" in m or k == "ci" else 5
         s = 0.1 * (n / 24) ** power
     else:
         s = 16 * (n / 432) ** 3 * (2 if k == "td" else 1)
@@ -289,58 +262,43 @@ def estimate(structure, basis, method="hf", share=None) -> dict:
 
 
 # -- logs and outputs
-_ITER = re.compile(r"^\s*(\d+)\s+(-?\d+\.\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s*$")
-_COMP = re.compile(r"^([a-z][\w.]*)\s+(-?\d+\.\d+)\s*$")
-_FIELDS = {"method": r"^Method string\s+(.+)$", "basis": r"^Basis name\s+(.+)$", "guess": r"^Initial guess:\s*(.+)$",
-           "spin": r"^Spinorbital kind:\s*(.+)$", "functions": r"^Number of\s+basis functions:\s*(\d+)$",
-           "scf_seconds": r"converged after ([\d.]+) seconds"}
+_HEAD = re.compile(r"^DUSK SCF of .+?: (.+?), (.+?)(?:, RI with (.+?))?, grid level (\d+)$")
+_ITER = re.compile(r"^\s*(\d+)\s+(-?\d+\.\d+)\s+(\S+)\s+(\S+)( TRAH)?\s*$")
+_END = re.compile(r"^(NOT )?converged in (\d+) iterations, E = (-?\d+\.\d+)")
+_TD = re.compile(r"^root (\d+): ([\d.]+) Eh = ([\d.]+) eV, f = ([\d.]+)(\s+\(density\))?")
+_CI = re.compile(r"^root (\d+): E = (-?[\d.]+) Eh, <S\^2> = (-?[\d.]+)(\s+\(density\))?")
 
 
-def parse_occ_log(text: str) -> dict:
-    """NoSpherA2_OCC.log (optionally with the -out log appended): the last SCF's iterations [(n, E, |dE|/E,
-    max|FDS-SDF|, s)], converged, energy components (Hartree), total, method/basis/guess/spin/functions, scf_seconds,
-    fitting lines, stored files, correlation energies, excitations and the error text. Fine on a log still being written."""
+def parse_scf_log(text: str) -> dict:
+    """NoSpherA2_OCC.log (optionally with the -out log appended): the last SCF's iterations [(n, E, |ΔE|, error, TRAH)],
+    converged, total (Eh), method, basis, aux, grid, the E(...) lines, CI states, TD excitations, the natural
+    occupations line and the error text. Fine on a log still being written."""
     from nosgui.results import error_summary
-    r = {"iterations": [], "converged": False, "components": {}, "total": None, "fitting": [], "stored": [],
-         "correlation": {}, "excitations": [], "error": None, **{k: None for k in _FIELDS}}
-    in_table = False
+    r = {"iterations": [], "converged": False, "total": None, "method": None, "basis": None, "aux": None, "grid": None,
+         "correlation": {}, "states": [], "excitations": [], "occupations": None, "error": None}
     for line in text.splitlines():
         s = line.strip()
-        if "E (Hartrees)" in line:
-            r["iterations"], r["converged"], in_table = [], False, False
-            continue
-        if (m := _ITER.match(line)) and not r["converged"]:
+        if m := _HEAD.match(s):
+            r.update(iterations=[], converged=False, total=None, method=m[1], basis=m[2], aux=m[3], grid=int(m[4]))
+        elif (m := _ITER.match(line)) and r["total"] is None:
             try:
-                r["iterations"].append((int(m[1]), *map(float, m.group(2, 3, 4, 5))))
-            except ValueError:
+                r["iterations"].append((int(m[1]), float(m[2]), abs(float(m[3])), float(m[4]), bool(m[5])))
+            except ValueError:  # a line cut short while written
                 pass
-            continue
-        if "SCF energy converged" in line:
-            r["converged"] = True
-        if s.startswith("Component") and "Energy (Hartree)" in s:
-            r["components"], in_table = {}, True
-            continue
-        if in_table and (m := _COMP.match(s)):
-            if m[1] == "total":
-                r["total"], in_table = float(m[2]), False
-            else:
-                r["components"][m[1]] = float(m[2])
-        for key, pat in _FIELDS.items():
-            if m := re.search(pat, s):
-                r[key] = int(m[1]) if key == "functions" else float(m[1]) if key == "scf_seconds" else m[1].strip()
-        if s.startswith(("Coulomb  (J):", "Exchange (K):")):
-            r["fitting"].append(s)
-        if s.startswith("wavefunction stored in "):
-            r["stored"].append(s[23:].strip())
+        elif m := _END.match(s):
+            r["converged"], r["total"] = not m[1], float(m[3])
+        elif m := _TD.match(s):
+            r["excitations"].append({"root": int(m[1]), "hartree": float(m[2]), "ev": float(m[3]), "f": float(m[4]),
+                                     "density": bool(m[5])})
+        elif m := _CI.match(s):
+            r["states"].append({"root": int(m[1]), "hartree": float(m[2]), "s2": float(m[3]), "density": bool(m[4])})
         if m := re.search(r"E\(([^)]*(?:\([^)]*\))?[^)]*)\) = (-?\d+\.\d+)", s):
             r["correlation"][m[1]] = float(m[2])
-        if m := re.match(r"root (\d+): ([\d.]+) Eh = ([\d.]+) eV, f = ([\d.]+)", s):
-            r["excitations"].append({"root": int(m[1]), "hartree": float(m[2]), "ev": float(m[3]), "f": float(m[4])})
-        if m := re.search(r"stopped with an unhandled error: (.+)$", s):
+        if m := re.search(r"((?:active )?natural occupations.*)$", s):
+            r["occupations"] = m[1][0].upper() + m[1][1:]
+        if m := re.search(r"(?:^|\s)-occ: (.+)$", s):
             r["error"] = m[1].strip()
-        elif s.startswith("ERROR: ") and not r["error"]:
-            r["error"] = s[7:]
-    r["error"] = error_summary(text) or r["error"]
+    r["error"] = r["error"] or error_summary(text)
     return r
 
 
@@ -363,18 +321,11 @@ def _fchk_blocks(text):
 
 
 def orbital_energies(path) -> dict:
-    """From an .fchk or occ .json: alpha, beta (None when restricted) energies in Hartree, n_alpha, n_beta,
-    occupations (alpha, beta), homo, lumo (Hartree, None without virtuals) and gap_ev."""
-    p = Path(path)
-    if p.suffix.lower() == ".json":
-        d = json.loads(p.read_text(encoding="utf-8"))["molecular orbitals"]
-        e = np.ravel(np.array(d["orbital energies"], dtype=float))
-        na, nb = int(d["alpha electrons"]), int(d["beta electrons"])
-        alpha, beta = (e, None) if d["spinorbital kind"] == "restricted" else (e[:len(e) // 2], e[len(e) // 2:])
-    else:
-        b = _fchk_blocks(p.read_text(errors="replace"))
-        alpha, beta = b["Alpha Orbital Energies"], b.get("Beta Orbital Energies")
-        na, nb = int(b["Number of alpha electrons"]), int(b["Number of beta electrons"])
+    """From an .fchk: alpha, beta (None when restricted) energies in Hartree, n_alpha, n_beta, occupations (alpha, beta),
+    homo, lumo (Hartree, None without virtuals) and gap_ev."""
+    b = _fchk_blocks(Path(path).read_text(errors="replace"))
+    alpha, beta = b["Alpha Orbital Energies"], b.get("Beta Orbital Energies")
+    na, nb = int(b["Number of alpha electrons"]), int(b["Number of beta electrons"])
     spins = [(alpha, na)] + ([(beta, nb)] if beta is not None else [])
     occ = [e[:n] for e, n in spins]
     vir = [e[n:] for e, n in spins]
@@ -385,33 +336,26 @@ def orbital_energies(path) -> dict:
             "gap_ev": None if lumo is None else (lumo - homo) * HARTREE_EV}
 
 
-def wavefunction_path(settings, toml_path, xyz_path) -> Path | None:
-    """What the run writes for maps and analyses: .owf.fchk (HF, DFT), .molden (CI, TD), None (correlated)."""
-    k = kind(settings.get("method"))
-    if k == "correlated":
-        return None
-    if k in ("ci", "td"):
-        return Path(toml_path).with_suffix(".molden")
-    return Path(xyz_path).with_suffix(".solvated.owf.fchk" if settings.get("solvent_name") else ".owf.fchk")
+def wavefunction_path(settings, toml_path) -> Path | None:
+    """What the run writes for maps and analyses (run in the toml's folder): <stem>.molden (CI, TD), else
+    <stem>.owf.<output> when `output` is set, else nothing."""
+    toml = Path(toml_path)
+    if kind(settings.get("method")) in ("ci", "td"):
+        return toml.with_suffix(".molden")
+    return toml.with_name(f"{toml.stem}.owf.{settings['output']}") if settings.get("output") else None
 
 
 # -- the guided panel
 PRESETS = [("Quick look", "hf", "def2-svp", "HF / def2-SVP. Seconds for a small molecule; good for checking the setup."),
            ("Standard DFT for HAR", "r2scan", "def2-tzvp", "r²SCAN / def2-TZVP. The usual choice for Hirshfeld atom refinement."),
            ("Hybrid DFT", "pbe0", "def2-tzvp", "PBE0 / def2-TZVP. Somewhat slower; often a little better for polar bonds."),
-           ("Correlated", "ccsd", "cc-pvtz", "CCSD / cc-pVTZ. Small closed-shell molecules only (about ten atoms); "
-                                             "the density is used for form factors.")]
-GRIDS = [("Coarse (fast)", {"dft_grid_min_angular": 86, "dft_grid_max_angular": 110, "dft_grid_radial_precision": 1e-4}),
-         ("Normal", {}),
-         ("Fine", {"dft_grid_min_angular": 194, "dft_grid_max_angular": 590, "dft_grid_radial_precision": 1e-12})]
-GRID_KEYS = ("dft_grid_min_angular", "dft_grid_max_angular", "dft_grid_radial_precision")
-MANAGED = {"threads", "input", "method", "basis", "charge", "multiplicity", "unrestricted", "spherical", "output",
-           "df-basis", "ri-basis", "soscf", "orbital_smearing_sigma", "df_store_memory_mb", "ccsd_frozen_core",
-           "ccsd_backend", "ccsd_max_memory_gb", "ccsd_local", "ci_active_orbitals", "ci_active_electrons", "ci_roots",
-           "ci_root", "td_roots", "td_root", "td_triplet", "td_relaxed", "td_functional"}
-COMPONENTS = [("nuclear.repulsion", "Nuclear repulsion"), ("electronic.kinetic", "Kinetic energy"),
-              ("electronic.nuclear", "Electron–nucleus attraction"), ("electronic.2e", "Electron–electron repulsion"),
-              ("electronic.dft_xc", "  of which exchange–correlation (DFT)")]  # inside the 2e term: rows add up without it
+           ("Correlated", "ccsd", "cc-pvtz", "CCSD / cc-pVTZ. Small molecules only (about ten atoms); writes its "
+                                             "natural orbitals for form factors, maps and bonding analysis.")]
+GRIDS = [("Coarse (fast)", {"dft_grid_max_angular": 110}), ("Normal", {}), ("Fine", {"dft_grid_max_angular": 590})]
+GRID_KEYS = ("dft_grid_max_angular",)
+MANAGED = {"threads", "input", "method", "basis", "charge", "multiplicity", "spherical", "output", "df-basis",
+           "ccsd_frozen_core", "ccsd_local", "ci_active_orbitals", "ci_active_electrons", "ci_roots", "ci_root",
+           "td_roots", "td_root", "td_triplet", "td_relaxed", "td_functional"}
 UNITS = [("Hartree", 1.0, "{:.8f}"), ("kJ/mol", HARTREE_KJ, "{:.2f}"), ("eV", HARTREE_EV, "{:.4f}")]
 
 
@@ -446,6 +390,38 @@ def _form():
     return f
 
 
+def _table(name, columns):
+    t = QtWidgets.QTableWidget(0, columns, objectName=name)
+    t.verticalHeader().hide()
+    t.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+    t.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
+    for c in range(1, columns):
+        t.horizontalHeader().setSectionResizeMode(c, QtWidgets.QHeaderView.ResizeToContents)
+    t.setTabKeyNavigation(False)
+    return t
+
+
+def _fill(table, header, rows, bold=()):
+    """rows: [(label, (text, tooltip), ...)]; the table as high as its rows, hidden when empty."""
+    table.setRowCount(len(rows))
+    table.setHorizontalHeaderLabels(header)
+    for i, (label, *cells) in enumerate(rows):
+        items = [QtWidgets.QTableWidgetItem(label)]
+        for text, tip in cells:
+            items.append(QtWidgets.QTableWidgetItem(text))
+            items[-1].setTextAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+            items[-1].setToolTip(tip)
+        for c, x in enumerate(items):
+            if label in bold:
+                ft = x.font()
+                ft.setBold(True)
+                x.setFont(ft)
+            table.setItem(i, c, x)
+    h = table.horizontalHeader().height() + sum(table.rowHeight(i) for i in range(len(rows))) + 4
+    table.setFixedHeight(max(h, table.horizontalHeader().height() + 30))
+    table.setVisible(bool(rows))
+
+
 class Picker(QtWidgets.QComboBox):
     """Grouped choices with type-to-search (matches anywhere in the label); a typed name that is no item counts as is."""
     def __init__(self, groups, name):
@@ -454,7 +430,7 @@ class Picker(QtWidgets.QComboBox):
         self.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
         self.setMaxVisibleItems(20)
         for title, items in groups:
-            if title is None:  # items without a heading, e.g. "automatic"
+            if title is None:  # items without a heading, e.g. "none"
                 for key, label in items:
                     self.addItem(label, key)
                 continue
@@ -476,15 +452,6 @@ class Picker(QtWidgets.QComboBox):
         d = self.itemData(i) if i >= 0 else None
         return d if d is not None else self.currentText().strip().lower()
 
-    def rename(self, i, text):
-        """Relabel item i, and the shown text with it when it is the chosen one."""
-        current = self.currentText() == self.itemText(i)
-        self.setItemText(i, text)
-        if current:
-            self.blockSignals(True)
-            self.setEditText(text)
-            self.blockSignals(False)
-
     def set_key(self, key):
         i = self.findData(key)
         if i >= 0:
@@ -494,8 +461,8 @@ class Picker(QtWidgets.QComboBox):
 
 
 class ConvergencePlot(QtWidgets.QWidget):
-    """|dE|/E and max|FDS-SDF| per SCF iteration on a log axis."""
-    SERIES = (("|ΔE|/E", 2, "accent"), ("max|FDS−SDF|", 3, "warning"))
+    """|ΔE| and the DIIS error ‖FDS−SDF‖ per SCF iteration on a log axis."""
+    SERIES = (("|ΔE|", 2, "accent"), ("‖FDS−SDF‖", 3, "warning"))
 
     def __init__(self):
         super().__init__(objectName="plot")
@@ -564,9 +531,9 @@ class ConvergencePlot(QtWidgets.QWidget):
                 p.drawEllipse(q, 2.5, 2.5)
         if not self.its:
             p.setPen(t["text_muted"])
-            p.drawText(r, QtCore.Qt.AlignCenter, "The SCF iterations appear here while OCC runs.")
+            p.drawText(r, QtCore.Qt.AlignCenter, "The SCF iterations appear here while DUSK runs.")
         elif self.converged:
-            q = self._xy(r, self.its[-1][0], max(self.its[-1][2], 10.0 ** lo), lo, hi, n)
+            q = self._xy(r, self.its[-1][0], max(self.its[-1][3], 10.0 ** lo), lo, hi, n)
             p.setPen(QtGui.QPen(t["success"], 2))
             p.setBrush(QtCore.Qt.NoBrush)
             p.drawEllipse(q, 6, 6)
@@ -584,7 +551,7 @@ class ConvergencePlot(QtWidgets.QWidget):
         i = min(max(round((e.position().x() - r.left()) / r.width() * (n - 1)) + 1, 1), len(self.its))
         it = self.its[i - 1]
         QtWidgets.QToolTip.showText(e.globalPosition().toPoint(), f"Iteration {it[0]}\nE = {it[1]:.10f} Eh\n"
-                                    f"|ΔE|/E = {it[2]:.2e}\nmax|FDS−SDF| = {it[3]:.2e}\n{it[4]:.3g} s", self)
+                                    f"|ΔE| = {it[2]:.2e} Eh\n‖FDS−SDF‖ = {it[3]:.2e}" + ("\nsecond-order step (TRAH)" if it[4] else ""), self)
 
 
 class LevelDiagram(QtWidgets.QWidget):
@@ -698,29 +665,28 @@ class LevelDiagram(QtWidgets.QWidget):
         QtWidgets.QToolTip.hideText()
 
 
-class OccPanel(QtWidgets.QWidget):
-    """Guided OCC calculation: 1 Molecule, 2 Method, 3 Run, 4 Results. jobs() feeds the app's JobQueue."""
+class DuskPanel(QtWidgets.QWidget):
+    """Guided DUSK calculation: 1 Molecule, 2 Method, 3 Run, 4 Results. jobs() feeds the app's JobQueue."""
     runRequested = QtCore.Signal(list)
     showRequested = QtCore.Signal(dict)
     nextRequested = QtCore.Signal(str, dict)
     structureChanged = QtCore.Signal(object)  # the molecule (Structure or None) after an .xyz was picked or set
 
-    def __init__(self, share=None, parent=None):
+    def __init__(self, parent=None):
         super().__init__(parent)
-        self.share = Path(share or share_dir())
         self.mol, self.xyz, self.toml, self.extra, self.unsaved = None, None, None, {}, None
         self.started, self.outlog, self.files, self.ran = None, "", [], False
-        self.occ_text, self.occ_read = "", 0  # NoSpherA2_OCC.log as far as read
+        self.scf_text, self.scf_read = "", 0  # NoSpherA2_OCC.log as far as read
         scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
-        self.body = QtWidgets.QWidget(objectName="occPanel")
+        self.body = QtWidgets.QWidget(objectName="duskPanel")
         scroll.setWidget(self.body)
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(scroll)
         self.lay = QtWidgets.QVBoxLayout(self.body)
         self.lay.setSpacing(8)
-        title = QtWidgets.QLabel("Quantum chemistry with OCC", objectName="workflowTitle", wordWrap=True)
+        title = QtWidgets.QLabel("Quantum chemistry with DUSK", objectName="workflowTitle", wordWrap=True)
         f = title.font()
         f.setPointSizeF(f.pointSizeF() * 1.4)
         f.setBold(True)
@@ -766,14 +732,14 @@ class OccPanel(QtWidgets.QWidget):
         h.addWidget(browse, 0, QtCore.Qt.AlignTop)
         v.addWidget(self.slot)
         row = QtWidgets.QHBoxLayout()
-        self.charge = QtWidgets.QSpinBox(minimum=-20, maximum=20, objectName="occCharge")
-        self.mult = QtWidgets.QSpinBox(minimum=1, maximum=11, objectName="occMultiplicity")
+        self.charge = QtWidgets.QSpinBox(minimum=-20, maximum=20, objectName="duskCharge")
+        self.mult = QtWidgets.QSpinBox(minimum=1, maximum=11, objectName="duskMultiplicity")
         for text, w, tip in (("C&harge", self.charge, "Total charge of the molecule."),
                              ("&Multiplicity", self.mult, "2S + 1: 1 for a closed shell, 2 for one unpaired electron, 3 for two.")):
             l = QtWidgets.QLabel(text)
             l.setBuddy(w)
             w.setToolTip(tip)
-            w.valueChanged.connect(self._spin_changed)
+            w.valueChanged.connect(self._changed)
             row.addWidget(l)
             row.addWidget(w)
             row.addSpacing(12)
@@ -805,10 +771,9 @@ class OccPanel(QtWidgets.QWidget):
         self.preset_group.addButton(own, len(PRESETS))
         v.addWidget(own)
         form = _form()
-        self.method = Picker([(g, [(m["key"], m["label"]) for m in items]) for g, items in methods(self.share)], "occMethod")
-        self.method.setToolTip("Type to search, e.g. 'b3lyp' or 'hybrid'.")
-        orbital = [(g, [(n, n) for n in names]) for g, names in basis_sets(self.share) if g != AUX]
-        self.basis = Picker(orbital, "occBasis")
+        self.method = Picker([(g, [(m["key"], m["label"]) for m in items]) for g, items in methods()], "duskMethod")
+        self.method.setToolTip("Type to search, e.g. 'b3lyp' or 'hybrid'; libxc names such as gga_x_pbe,gga_c_pbe also work.")
+        self.basis = Picker([(g, [(n, n) for n in names]) for g, names in basis_sets() if g != AUX], "duskBasis")
         self.basis.setToolTip("Type to search, e.g. 'tzvp'. Larger sets are more accurate and slower.")
         for text, w in (("Me&thod", self.method), ("&Basis set", self.basis)):
             l = QtWidgets.QLabel(text)
@@ -831,41 +796,24 @@ class OccPanel(QtWidgets.QWidget):
         a = _form()
         a.setContentsMargins(0, 0, 0, 0)
         self.advanced.setLayout(a)
-        fit = [(g, [(n, n) for n in names]) for g, names in basis_sets(self.share) if g == AUX]
-        self.df = Picker([(None, [("", "automatic")])] + fit, "occFitBasis")
-        self.df.setToolTip("Auxiliary basis for the density-fitted Coulomb and exchange. OCC always fits the SCF; "
-                           "'automatic' takes its default for the basis set.")
-        self.ri = Picker([(None, [("", "automatic")])] + fit, "occRiBasis")
-        self.ri.setToolTip("Auxiliary basis for density-fitted MP2/CCSD (backend 'density fitted').")
-        self.grid = QtWidgets.QComboBox(objectName="occGrid")
+        fit = [(g, [(n, n) for n in names]) for g, names in basis_sets() if g == AUX]
+        self.df = Picker([(None, [("", "none: exact integrals")])] + fit, "duskFitBasis")
+        self.df.setToolTip("Auxiliary basis for density-fitted (RI) Coulomb and exchange in the SCF: faster for larger "
+                           "molecules, a small fitting error. def2-universal-jkfit suits the def2 sets.")
+        self.grid = QtWidgets.QComboBox(objectName="duskGrid")
         self.grid.addItems([g for g, _ in GRIDS])
         self.grid.setCurrentIndex(1)
         self.grid.setToolTip("DFT integration grid. Coarse is fine for a first look; Fine for final numbers of meta-GGAs.")
-        self.unrestricted = QtWidgets.QCheckBox("Unrestricted even for a singlet", objectName="occUnrestricted")
-        self.unrestricted.setToolTip("Multiplicity above 1 is always unrestricted; tick this for a broken-symmetry singlet.")
-        self.soscf = QtWidgets.QCheckBox("Second-order SCF (SOSCF) as soon as DIIS slows", objectName="occSoscf")
-        self.soscf.setToolTip("Helps difficult cases (metals, radicals). OCC already falls back to it when DIIS stalls.")
-        self.smear = QtWidgets.QDoubleSpinBox(decimals=4, maximum=0.1, singleStep=0.001, objectName="occSmearing",
-                                              specialValueText="off", suffix=" Eh")
-        self.smear.setToolTip("Fermi smearing of the orbital occupations; for systems with a tiny gap. Off by default.")
-        self.threads = QtWidgets.QSpinBox(minimum=1, maximum=256, value=max(1, (os.cpu_count() or 2) // 2), objectName="occThreads")
-        self.memory = QtWidgets.QDoubleSpinBox(decimals=1, maximum=1024, singleStep=1, objectName="occMemory",
-                                               specialValueText="automatic (half the free memory)", suffix=" GB")
-        self.memory.setToolTip("Memory for the stored density-fitting integrals; what does not fit is recomputed.")
-        for text, w in (("&Fitting basis", self.df), ("&RI basis", self.ri), ("DFT &grid", self.grid), (None, self.unrestricted),
-                        (None, self.soscf), ("Smea&ring", self.smear), ("Thr&eads", self.threads), ("Mem&ory", self.memory)):
-            if text:
-                l = QtWidgets.QLabel(text)
-                l.setBuddy(w)
-                a.addRow(l, w)
-            else:
-                a.addRow(w)
-        self.ri_label = a.labelForField(self.ri)
+        self.threads = QtWidgets.QSpinBox(minimum=1, maximum=256, value=max(1, (os.cpu_count() or 2) // 2), objectName="duskThreads")
+        for text, w in (("&Fitting basis", self.df), ("DFT &grid", self.grid), ("Thr&eads", self.threads)):
+            l = QtWidgets.QLabel(text)
+            l.setBuddy(w)
+            a.addRow(l, w)
+        self.df_label = a.labelForField(self.df)
         self.grid_label = a.labelForField(self.grid)
-        for w in (self.df, self.ri):
-            w.currentTextChanged.connect(self._changed)
-        for w in (self.grid, self.unrestricted, self.soscf, self.smear, self.threads, self.memory):
-            getattr(w, "currentIndexChanged", getattr(w, "toggled", getattr(w, "valueChanged", None))).connect(self._changed)
+        self.df.currentTextChanged.connect(self._changed)
+        self.grid.currentIndexChanged.connect(self._changed)
+        self.threads.valueChanged.connect(self._changed)
         v.addWidget(self.advanced)
         self.method_problem = _label("", "problemLabel")
         v.addWidget(self.method_problem)
@@ -890,26 +838,20 @@ class OccPanel(QtWidgets.QWidget):
         v.addWidget(box)
 
     def _correlated_box(self, v):
-        self.frozen = QtWidgets.QComboBox(objectName="occFrozenCore")
+        self.frozen = QtWidgets.QComboBox(objectName="duskFrozenCore")
         self.frozen.addItem("Chemical core (default)", -1)
         self.frozen.addItem("None: correlate all electrons", 0)
-        self.backend = QtWidgets.QComboBox(objectName="occBackend")
-        self.backend.addItem("Exact integrals (default)", "exact")
-        self.backend.addItem("Density fitted (faster, larger molecules)", "df")
-        self.cc_mem = QtWidgets.QDoubleSpinBox(decimals=1, minimum=0.5, maximum=1024, value=1.0, suffix=" GB", objectName="occCcMemory")
-        self.local = QtWidgets.QCheckBox("Local CCSD (cluster-in-molecule, larger molecules)", objectName="occLocal")
+        self.local = QtWidgets.QCheckBox("Local CCSD (larger molecules)", objectName="duskLocal")
         self._section(v, "correlated", "Correlated method", [
             ("Frozen core", self.frozen, "Core orbitals left out of the correlation treatment; NoSpherA2's default is the chemical core."),
-            ("Integrals", self.backend, "Exact four-centre integrals or density fitting with the RI basis under Advanced."),
-            ("Memory", self.cc_mem, "Integral and (T) buffer budget (ccsd_max_memory_gb)."),
-            (None, self.local, "CCSD and CCSD(T) only: one cluster per localised orbital.")],
-            "No wavefunction file is written: the correlated density is used for form factors in the same run.")
+            (None, self.local, "CCSD of a closed shell only: pair natural orbitals per localised orbital.")],
+            "Exact integrals. Writes the natural orbitals of the correlated density (<name>.owf.fchk).")
 
     def _ci_box(self, v):
-        self.ci_orb = QtWidgets.QSpinBox(maximum=64, objectName="occCiOrbitals", specialValueText="not set")
-        self.ci_el = QtWidgets.QSpinBox(maximum=128, objectName="occCiElectrons")
-        self.ci_roots = QtWidgets.QSpinBox(minimum=1, maximum=50, objectName="occCiRoots")
-        self.ci_root = QtWidgets.QSpinBox(maximum=49, objectName="occCiRoot")
+        self.ci_orb = QtWidgets.QSpinBox(maximum=64, objectName="duskCiOrbitals", specialValueText="not set")
+        self.ci_el = QtWidgets.QSpinBox(maximum=128, objectName="duskCiElectrons")
+        self.ci_roots = QtWidgets.QSpinBox(minimum=1, maximum=50, objectName="duskCiRoots")
+        self.ci_root = QtWidgets.QSpinBox(maximum=49, objectName="duskCiRoot")
         self._section(v, "ci", "Configuration interaction", [
             ("Active orbitals", self.ci_orb, "CASCI: orbitals in the active space (around the HOMO-LUMO gap)."),
             ("Active electrons", self.ci_el, "CASCI: electrons in the active space."),
@@ -918,13 +860,13 @@ class OccPanel(QtWidgets.QWidget):
             "Writes natural orbitals (<name>.molden) and the 2-RDM for bonding analysis.")
 
     def _td_box(self, v):
-        self.td_roots = QtWidgets.QSpinBox(minimum=1, maximum=50, value=3, objectName="occTdRoots")
-        self.td_root = QtWidgets.QSpinBox(maximum=49, objectName="occTdRoot")
-        self.td_triplet = QtWidgets.QCheckBox("Triplet excitations", objectName="occTdTriplet")
-        self.td_relaxed = QtWidgets.QCheckBox("Relaxed density (Z-vector)", objectName="occTdRelaxed")
-        self.td_func = QtWidgets.QComboBox(objectName="occTdFunctional")
+        self.td_roots = QtWidgets.QSpinBox(minimum=1, maximum=50, value=3, objectName="duskTdRoots")
+        self.td_root = QtWidgets.QSpinBox(maximum=49, objectName="duskTdRoot")
+        self.td_triplet = QtWidgets.QCheckBox("Triplet excitations", objectName="duskTdTriplet")
+        self.td_relaxed = QtWidgets.QCheckBox("Relaxed density (Z-vector)", objectName="duskTdRelaxed")
+        self.td_func = QtWidgets.QComboBox(objectName="duskTdFunctional")
         self.td_func.addItem("Hartree-Fock", "hf")
-        for k in functionals(self.share):
+        for k in functionals():
             self.td_func.addItem(RECOMMENDED.get(k, k.upper()), k)
         self._section(v, "td", "Excited states", [
             ("Excited states", self.td_roots, "How many excitations to compute."),
@@ -965,8 +907,6 @@ class OccPanel(QtWidgets.QWidget):
             w.valueChanged.connect(self._changed)
         for w in (self.cif, self.hkl):
             w.textChanged.connect(self._changed)
-        self.follow_note = _label("")
-        v.addWidget(self.follow_note)
         row = QtWidgets.QHBoxLayout()
         self.run_btn = QtWidgets.QPushButton("&Run", objectName="runButton", default=True)
         self.run_btn.setMinimumSize(110, 34)
@@ -1020,6 +960,7 @@ class OccPanel(QtWidgets.QWidget):
         return w
 
     def _results(self, v):
+        from nosgui.views import Plot
         self.banner = _label("After the run, its energies, convergence and orbitals appear here.", "banner")
         self.banner.setProperty("kind", "info")
         v.addWidget(self.banner)
@@ -1032,17 +973,19 @@ class OccPanel(QtWidgets.QWidget):
         self.unit = QtWidgets.QComboBox(objectName="energyUnit")
         self.unit.addItems([u for u, _, _ in UNITS])
         self.unit.setAccessibleName("Energy unit")
-        self.unit.currentIndexChanged.connect(self._fill_table)
+        self.unit.currentIndexChanged.connect(self._fill_tables)
         units.addWidget(self.unit)
         v.addLayout(units)
-        self.table = QtWidgets.QTableWidget(0, 2, objectName="energyTable")
-        self.table.setHorizontalHeaderLabels(["Component", "Energy"])
-        self.table.verticalHeader().hide()
-        self.table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
-        self.table.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeToContents)
-        self.table.setTabKeyNavigation(False)
+        self.table = _table("energyTable", 2)
         v.addWidget(self.table)
+        self.occupations = _label("")
+        v.addWidget(self.occupations)
+        self.states = _table("statesTable", 3)
+        v.addWidget(self.states)
+        self.spectrum = Plot("Excitation energy / eV", "Oscillator strength f")
+        self.spectrum.setMinimumHeight(170)
+        self.spectrum.setAccessibleName("Stick spectrum of the excitations")
+        v.addWidget(self.spectrum)
         self.levels_title = QtWidgets.QLabel("<b>Orbital energies</b>", objectName="groupHeading", visible=False)
         v.addWidget(self.levels_title)
         self.levels = LevelDiagram()
@@ -1052,37 +995,26 @@ class OccPanel(QtWidgets.QWidget):
         v.addWidget(self.gap)
         self.files_box = QtWidgets.QVBoxLayout()
         v.addLayout(self.files_box)
-        self.parsed = parse_occ_log("")
-        self._fill_table()
+        self.parsed = parse_scf_log("")
+        self._fill_tables()
 
     # -- state
     def settings(self) -> dict:
-        """The TOML values the form gives, unknown keys of a loaded file kept."""
+        """The TOML values the form gives, other keys DUSK reads from a loaded file kept."""
         m, b = self.method.key(), self.basis.key()
         k = kind(m)
         s = {"threads": self.threads.value(), **{x: y for x, y in self.extra.items() if x not in MANAGED}}
         s.update({"input": self._xyz_ref(), "method": m, "basis": b, "charge": self.charge.value(),
-                  "multiplicity": self.mult.value(), "spherical": True, "output": ["fchk"]})
-        if self.mult.value() > 1 or self.unrestricted.isChecked():
-            s["unrestricted"] = True
-        if self.df.key():
+                  "multiplicity": self.mult.value(), "spherical": True})
+        if k not in ("ci", "td"):  # CI and TD write their .molden anyway
+            s["output"] = "fchk"
+        if self.df.key() and k in ("hf", "dft", "td"):
             s["df-basis"] = self.df.key()
-        if k == "dft":
+        if k in ("dft", "td"):
             s.update(GRIDS[self.grid.currentIndex()][1])
-        if self.soscf.isChecked():
-            s["soscf"] = True
-        if self.smear.value() > 0:
-            s["orbital_smearing_sigma"] = self.smear.value()
-        if self.memory.value() > 0:
-            s["df_store_memory_mb"] = self.memory.value() * 1024
         if k == "correlated":
             s["ccsd_frozen_core"] = self.frozen.currentData()
-            if self.backend.currentData() == "df":
-                s["ccsd_backend"] = "df"
-                s["ri-basis"] = self.ri.key() or aux_default(b, m, self.share, self._zs())
-            if self.cc_mem.value() != 1.0:
-                s["ccsd_max_memory_gb"] = self.cc_mem.value()
-            if self.local.isChecked() and m in ("ccsd", "ccsd(t)"):
+            if self.local.isChecked() and bare(m) == "ccsd":
                 s["ccsd_local"] = True
         if k == "ci":
             if self.ci_orb.value():
@@ -1090,23 +1022,18 @@ class OccPanel(QtWidgets.QWidget):
             s.update(ci_roots=self.ci_roots.value(), ci_root=self.ci_root.value())
         if k == "td":
             s.update(td_roots=self.td_roots.value(), td_root=self.td_root.value())
-            if m in ("tda", "tddft"):
+            if bare(m) in ("tda", "tddft"):
                 s["td_functional"] = self.td_func.currentData()
             if self.td_triplet.isChecked():
                 s["td_triplet"] = True
             if self.td_relaxed.isChecked():
                 s["td_relaxed"] = True
-        if "_top" in self.extra:
-            s["_top"] = self.extra["_top"]
         return s
-
-    def _zs(self):
-        return sorted(set(int(z) for z in self.mol.z)) if self.mol is not None else None
 
     def _xyz_ref(self):
         if self.xyz is None:
             return ""
-        return self.xyz.name if self.toml is None or self.xyz.parent == self.toml.parent else str(self.xyz)
+        return self.xyz.name if self.toml is None or self.xyz.parent == self.toml.parent else self.xyz.as_posix()
 
     def toml_path(self):
         if self.toml is not None:
@@ -1116,11 +1043,10 @@ class OccPanel(QtWidgets.QWidget):
     def wavefunction(self):
         if self.xyz is None:
             return None
-        return wavefunction_path(self.settings(), self.toml_path(), self.xyz)
+        return wavefunction_path(self.settings(), self.toml_path())
 
     def problems(self) -> list[str]:
-        s = self.settings()
-        out = validate({**s, "_share": self.share}, self.mol)
+        out = validate(self.settings(), self.mol)
         if self.do_ff.isChecked():
             if not self.cif.text().strip():
                 out.append("Form factors need the crystal structure (.cif).")
@@ -1147,7 +1073,7 @@ class OccPanel(QtWidgets.QWidget):
             argv += ["-hkl", rel(self.hkl.text().strip())] if self.hkl.text().strip() else ["-dmin", f"{self.dmin.value():g}"]
             if s["charge"] or s["multiplicity"] != 1:
                 argv += ["-charge", str(s["charge"]), "-mult", str(s["multiplicity"])]
-        out = [{"title": f"OCC {tag}: {self.xyz.name}", "argv": argv + ["-out", f"{stem}_occ.log"], "cwd": cwd}]
+        out = [{"title": f"DUSK {tag}: {self.xyz.name}", "argv": argv + ["-out", f"{stem}_dusk.log"], "cwd": cwd}]
         wfn = self.wavefunction()
         if wfn is not None and self.do_maps.isChecked():
             out.append({"title": f"Density and ESP maps: {wfn.name}", "cwd": cwd, "needs": wfn,
@@ -1160,12 +1086,12 @@ class OccPanel(QtWidgets.QWidget):
 
     def set_structure(self, s, note="", whole=True, folder=None):
         """Use a structure the app shows (`note`: what it is, for the panel): a whole .xyz is taken as it is; anything
-        else (part of it, a crystal's molecule) becomes <stem>_occ.xyz next to its source (or in `folder`), written
+        else (part of it, a crystal's molecule) becomes <stem>_dusk.xyz next to its source (or in `folder`), written
         when the jobs are."""
         src = Path(s.source)
         if src.suffix.lower() == ".xyz" and folder is None and whole:
             return self.set_xyz(src, s, note)
-        self.set_xyz(Path(folder or src.parent) / f"{src.stem}_occ.xyz", s, note)
+        self.set_xyz(Path(folder or src.parent) / f"{src.stem}_dusk.xyz", s, note)
         self.unsaved = s
 
     def _write_xyz(self):
@@ -1193,13 +1119,15 @@ class OccPanel(QtWidgets.QWidget):
         return self.mol
 
     def load_input(self, path):
+        """Fills the panel from a TOML file; keys DUSK does not read are left out, and the banner names them."""
         s = read_input(path)
         path = Path(path)
-        self.extra = dict(s)
+        dropped = sorted(set(s) - toml_keys())
+        self.extra = {k: v for k, v in s.items() if k not in dropped}
         xyz = Path(s.get("input", ""))
         self.set_xyz(xyz if xyz.is_absolute() else path.parent / xyz)
         self.toml = path
-        w = [self.charge, self.mult, self.method, self.basis, self.df, self.ri, self.grid, self.threads]
+        w = [self.charge, self.mult, self.method, self.basis, self.df, self.grid, self.threads]
         for x in w:
             x.blockSignals(True)
         self.charge.setValue(int(s.get("charge", 0)))
@@ -1207,7 +1135,6 @@ class OccPanel(QtWidgets.QWidget):
         self.method.set_key(str(s.get("method", "hf")).lower())
         self.basis.set_key(str(s.get("basis", "def2-svp")).lower())
         self.df.set_key(s.get("df-basis", ""))
-        self.ri.set_key(s.get("ri-basis", ""))
         self.threads.setValue(int(s.get("threads", self.threads.value())))
         grid = {k: s[k] for k in GRID_KEYS if k in s}
         level = next((i for i, (_, g) in enumerate(GRIDS) if g == grid), None)
@@ -1217,13 +1144,7 @@ class OccPanel(QtWidgets.QWidget):
                 self.extra.pop(k)
         for x in w:
             x.blockSignals(False)
-        self.unrestricted.setChecked(bool(s.get("unrestricted")) and int(s.get("multiplicity", 1)) == 1)
-        self.soscf.setChecked(bool(s.get("soscf")))
-        self.smear.setValue(float(s.get("orbital_smearing_sigma", 0)))
-        self.memory.setValue(float(s.get("df_store_memory_mb", 0)) / 1024)
         self.frozen.setCurrentIndex(max(self.frozen.findData(int(s.get("ccsd_frozen_core", -1))), 0))
-        self.backend.setCurrentIndex(max(self.backend.findData(s.get("ccsd_backend", "exact")), 0))
-        self.cc_mem.setValue(float(s.get("ccsd_max_memory_gb", 1.0)))
         self.local.setChecked(bool(s.get("ccsd_local")))
         for key, wd in (("ci_active_orbitals", self.ci_orb), ("ci_active_electrons", self.ci_el), ("ci_roots", self.ci_roots),
                         ("ci_root", self.ci_root), ("td_roots", self.td_roots), ("td_root", self.td_root)):
@@ -1235,6 +1156,9 @@ class OccPanel(QtWidgets.QWidget):
             self.td_func.setCurrentIndex(max(self.td_func.findData(s["td_functional"]), 0))
         self.preset_group.button(len(PRESETS)).setChecked(True)
         self._changed()
+        if dropped:
+            self._banner("warning", f"Left out of {path.name}, because DUSK does not read {'it' if len(dropped) == 1 else 'them'}: "
+                         + ", ".join(dropped) + ".")
 
     def save_input(self, path):
         write_input(path, self.settings())
@@ -1243,24 +1167,24 @@ class OccPanel(QtWidgets.QWidget):
     def update_from_log(self, text=""):
         """While a run goes: `text` is new -out log output; the iterations come from NoSpherA2_OCC.log beside the job."""
         self.outlog += text
-        if self.started and (p := self.toml_path()) and (f := p.parent / OCC_LOG).is_file() and f.stat().st_mtime >= self.started - 1:
+        if self.started and (p := self.toml_path()) and (f := p.parent / SCF_LOG).is_file() and f.stat().st_mtime >= self.started - 1:
             with open(f, "rb") as h:
-                if h.seek(0, 2) < self.occ_read:  # rewritten by a new run
-                    self.occ_text, self.occ_read = "", 0
-                h.seek(self.occ_read)
+                if h.seek(0, 2) < self.scf_read:  # rewritten by a new run
+                    self.scf_text, self.scf_read = "", 0
+                h.seek(self.scf_read)
                 data = h.read()
-            self.occ_read += len(data)
-            self.occ_text += data.decode(errors="replace").replace("\r\n", "\n")
-        r = self.parsed = parse_occ_log(self.occ_text + "\n" + self.outlog)
+            self.scf_read += len(data)
+            self.scf_text += data.decode(errors="replace").replace("\r\n", "\n")
+        r = self.parsed = parse_scf_log(self.scf_text + "\n" + self.outlog)
         self.plot.set_data(r["iterations"], r["converged"])
         self.plot.show()
         if r["iterations"] and not r["error"]:
             n, e = r["iterations"][-1][:2]
             self._banner("info", f"Iteration {n}: E = {e:.8f} Eh" + (" · converged" if r["converged"] else ""))
-        self._fill_table()
+        self._fill_tables()
 
     def show_results(self, job: dict):
-        """A finished job record of the Runner/JobQueue: the OCC job fills energies, plot and orbitals; every job adds its files."""
+        """A finished job record of the Runner/JobQueue: the DUSK job fills energies, plot and orbitals; every job adds its files."""
         argv, failed = job.get("argv", []), bool(job.get("code") or job.get("crashed"))
         if argv[:1] == ["-occ"]:
             cwd = Path(job["cwd"])
@@ -1268,21 +1192,19 @@ class OccPanel(QtWidgets.QWidget):
                 out = Path(job["log"]).read_text(errors="replace") if job.get("log") else self.outlog
             except OSError:
                 out = self.outlog
-            occ = (cwd / OCC_LOG).read_text(errors="replace") if (cwd / OCC_LOG).is_file() else ""
-            r = self.parsed = parse_occ_log(occ + "\n" + out)
+            scf = (cwd / SCF_LOG).read_text(errors="replace") if (cwd / SCF_LOG).is_file() else ""
+            r = self.parsed = parse_scf_log(scf + "\n" + out)
             self.plot.set_data(r["iterations"], r["converged"])
-            self._fill_table()
+            self._fill_tables()
             if failed:
-                self._banner("error", "The calculation failed: " + (job.get("error") or r["error"] or "see the log."))
+                self._banner("error", "The calculation failed: " + (r["error"] or job.get("error") or "see the log."))
             else:
-                its = len(r["iterations"])
                 tot = f"E = {r['total']:.8f} Eh" if r["total"] is not None else "no SCF energy in the log"
-                self._banner("success", f"Converged in {its} iterations, {tot}"
-                             + (f" · {r['functions']} basis functions" if r["functions"] else "")
+                self._banner("success", f"SCF converged in {len(r['iterations'])} iterations, {tot}"
                              + (f" · {job['ended'] - job['started']:.1f} s" if job.get("ended") and job.get("started") else ""))
             wfn = self.wavefunction() if self.xyz else None
             d = None
-            if wfn is not None and wfn.suffix == ".fchk" and wfn.is_file() and not failed:
+            if kind(self.method.key()) in ("hf", "dft") and wfn is not None and wfn.suffix == ".fchk" and wfn.is_file() and not failed:
                 try:
                     d = orbital_energies(wfn)
                 except (OSError, KeyError, ValueError):
@@ -1308,29 +1230,25 @@ class OccPanel(QtWidgets.QWidget):
         self.banner.setText(text)
         _set_prop(self.banner, "kind", kind_)
 
-    def _fill_table(self, *_):
+    def _fill_tables(self, *_):
         r, (unit, f, fmt) = self.parsed, UNITS[self.unit.currentIndex()]
-        rows = [(label, r["components"][k]) for k, label in COMPONENTS if k in r["components"]]
-        if r["total"] is not None:
-            rows.append(("Total SCF energy", r["total"]))
+        rows = [("Total SCF energy", r["total"])] if r["total"] is not None else []
         rows += [(f"E({k})", v) for k, v in r["correlation"].items()]
-        rows += [(f"Excitation {x['root']} (f = {x['f']:.4f})", x["hartree"]) for x in r["excitations"]]
-        self.table.setRowCount(len(rows))
-        self.table.setHorizontalHeaderLabels(["Component", f"Energy ({unit})"])
-        for i, (label, v) in enumerate(rows):
-            a, b = QtWidgets.QTableWidgetItem(label), QtWidgets.QTableWidgetItem(fmt.format(v * f))
-            b.setTextAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
-            b.setToolTip(f"{v:.10f} Eh")
-            if label.startswith("Total"):
-                for x in (a, b):
-                    ft = x.font()
-                    ft.setBold(True)
-                    x.setFont(ft)
-            self.table.setItem(i, 0, a)
-            self.table.setItem(i, 1, b)
-        h = self.table.horizontalHeader().height() + sum(self.table.rowHeight(i) for i in range(len(rows))) + 4
-        self.table.setFixedHeight(max(h, self.table.horizontalHeader().height() + 30))
-        self.table.setVisible(bool(rows))
+        _fill(self.table, ["Component", f"Energy ({unit})"], [(label, (fmt.format(v * f), f"{v:.10f} Eh")) for label, v in rows],
+              bold=("Total SCF energy",))
+        self.occupations.setText(r["occupations"] or "")
+        self.occupations.setVisible(bool(r["occupations"]))
+        mark = lambda x: f"{x['root']}" + (" · density" if x["density"] else "")
+        if r["excitations"]:
+            _fill(self.states, ["Excitation (root)", f"Energy ({unit})", "Oscillator strength f"],
+                  [(mark(x), (fmt.format(x["hartree"] * f), f"{x['ev']:.4f} eV"), (f"{x['f']:.6f}", "")) for x in r["excitations"]])
+        else:
+            _fill(self.states, ["State (root)", f"Energy ({unit})", "⟨S²⟩"],
+                  [(mark(x), (fmt.format(x["hartree"] * f), f"{x['hartree']:.10f} Eh"), (f"{x['s2']:.4f}", "")) for x in r["states"]])
+        self.spectrum.clear()
+        for x in r["excitations"]:
+            self.spectrum.line([x["ev"], x["ev"]], [0, x["f"]], tips=[f"root {x['root']}: {x['ev']:.4f} eV, f = {x['f']:.4f}"] * 2)
+        self.spectrum.setVisible(bool(r["excitations"]))
 
     def _fill_files(self):
         while self.files_box.count():
@@ -1374,7 +1292,7 @@ class OccPanel(QtWidgets.QWidget):
             self.set_xyz(p)
 
     def _load_dialog(self):
-        p, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Load OCC input", "", "OCC input (*.toml)")
+        p, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Load DUSK input", "", "DUSK input (*.toml)")
         if p:
             try:
                 self.load_input(p)
@@ -1382,8 +1300,8 @@ class OccPanel(QtWidgets.QWidget):
                 self.problem.setText(f"Could not read {Path(p).name}: {e}")
 
     def _save_dialog(self):
-        start = str(self.toml_path() or "occ.toml")
-        p, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save OCC input", start, "OCC input (*.toml)")
+        start = str(self.toml_path() or "dusk.toml")
+        p, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save DUSK input", start, "DUSK input (*.toml)")
         if p:
             self.save_input(p)
 
@@ -1402,16 +1320,13 @@ class OccPanel(QtWidgets.QWidget):
         self.preset_group.button(match).setChecked(True)
         self._changed()
 
-    def _spin_changed(self, *_):
-        self._changed()
-
     def _emit_run(self):
         if self.problems():
             return
         jobs = self.jobs()
         self.started, self.outlog, self.files = time.time(), "", []
-        self.occ_text, self.occ_read = "", 0
-        self.parsed = parse_occ_log("")
+        self.scf_text, self.scf_read = "", 0
+        self.parsed = parse_scf_log("")
         self.plot.set_data([], False)
         self.levels.set_data(None)
         self._fill_files()
@@ -1423,24 +1338,22 @@ class OccPanel(QtWidgets.QWidget):
         k = kind(m)
         for key, box in self.sections.items():
             box.setVisible(key == k)
-        for w, on in ((self.ri, k == "correlated"), (self.ri_label, k == "correlated"), (self.grid, k == "dft"), (self.grid_label, k == "dft")):
+        for w, on in ((self.df, k in ("hf", "dft", "td")), (self.df_label, k in ("hf", "dft", "td")),
+                      (self.grid, k in ("dft", "td")), (self.grid_label, k in ("dft", "td"))):
             w.setVisible(on)
-        zs = self._zs()
-        self.df.rename(0, f"automatic ({aux_default(b, 'hf', self.share)})")
-        self.ri.rename(0, f"automatic ({aux_default(b, m, self.share, zs)})")
+        self.local.setEnabled(bare(m) == "ccsd")
         if self.mol is not None:
-            n = electrons(self.mol, self.charge.value(), b, self.share)
-            self.electrons.setText(spin_text(n, self.mult.value()))
+            self.electrons.setText(spin_text(electrons(self.mol, self.charge.value(), b), self.mult.value()))
         else:
             self.electrons.setText("")
-        unres = self.mult.value() > 1 or self.unrestricted.isChecked()
-        self.spin_note.setText(("Unrestricted (UHF/UKS): set from the multiplicity." if self.mult.value() > 1 else
-                                "Unrestricted, as ticked under Advanced." if unres else "Restricted: closed shell.")
-                               if k in ("hf", "dft") else "Closed-shell reference (restricted).")
+        mult = self.mult.value()
+        self.spin_note.setText({"hf": "Unrestricted (UHF/UKS): set from the multiplicity." if mult > 1 else
+                                      "Unrestricted Hartree-Fock (UHF)." if bare(m) == "uhf" else "Restricted: closed shell.",
+                                "correlated": "Unrestricted (UHF) reference: set from the multiplicity." if mult > 1 else
+                                              "Restricted (RHF) reference."}.get(k if k != "dft" else "hf", "Closed-shell reference (restricted)."))
         try:
-            self.estimate.setText(estimate(self.mol, b, m, self.share)["text"] if self.mol is not None
-                                  and basis_elements(b, self.share) is not None else "")
-        except (KeyError, ValueError):
+            self.estimate.setText(estimate(self.mol, b, m)["text"] if self.mol is not None and basis_elements(b) is not None else "")
+        except KeyError:  # an element the basis lacks: validate says so
             self.estimate.setText("")
         problems = self.problems()
         mol = [p for p in problems if "molecule" in p or "electron" in p or "multiplicity" in p.lower()]
@@ -1450,19 +1363,13 @@ class OccPanel(QtWidgets.QWidget):
         self.run_btn.setEnabled(not problems)
         _set_prop(self.slot, "state", "empty" if self.xyz is None else "problem" if self.mol is None or mol else "ok")
         wfn = self.wavefunction()
-        for cb in (self.do_maps, self.do_basins):
-            cb.setEnabled(k != "correlated")
-        self.follow_note.setText("A correlated density is used for form factors only: maps and bonding analysis need an "
-                                 "HF, DFT, CI or excited-state wavefunction." if k == "correlated" else "")
-        self.follow_note.setVisible(k == "correlated")
         if self.xyz is not None:
             what = {"hf": "Hartree-Fock", "dft": "DFT", "correlated": "correlated", "ci": "CI", "td": "excited-state"}[k]
-            text = f"OCC computes the {what} wavefunction of {self.xyz.name} with {method_name(m)}/{b}"
-            text += f" and writes {wfn.name}." if wfn else "; the density stays in memory."
+            text = f"DUSK computes the {what} wavefunction of {self.xyz.name} with {method_name(m)}/{b}"
+            text += f" and writes {wfn.name}." if wfn else "."
             if self.do_ff.isChecked():
                 text += " NoSpherA2 then computes the form factors (experimental.tscb) in the same run."
-            steps = [x for x, cb in (("density and ESP maps", self.do_maps), ("the bonding analysis", self.do_basins))
-                     if cb.isChecked() and cb.isEnabled()]
+            steps = [x for x, cb in (("density and ESP maps", self.do_maps), ("the bonding analysis", self.do_basins)) if cb.isChecked()]
             if steps:
                 text += " Afterwards: " + " and ".join(steps) + ", each as its own job."
             self.produce.setText(text)

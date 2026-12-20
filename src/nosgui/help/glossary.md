@@ -29,7 +29,7 @@ table in binary (smaller and faster to read). Olex2's refinement reads both.
 
 The result of a quantum-chemical calculation of a molecule: its orbitals and the basis set they are made of.
 From it every property of the electrons follows: the density, the potential, bonds. Programs such as ORCA,
-Gaussian or the bundled OCC compute it; NoSpherA2 reads it from a file (.gbw, .fchk, .wfx, .wfn, .molden).
+Gaussian or NoSpherA2's own DUSK compute it; NoSpherA2 reads it from a file (.gbw, .fchk, .wfx, .wfn, .molden).
 
 ## basis set
 
@@ -187,9 +187,9 @@ electron correlation.
 Density functional theory: a quantum-chemical method that includes electron correlation through a functional
 (r²SCAN, PBE0, B3LYP, ...). The usual choice for the wavefunction of a HAR.
 
-## OCC
+## DUSK
 
-The quantum-chemistry program bundled with NoSpherA2. It computes a wavefunction for a molecule from its
+NoSpherA2's own quantum chemistry (Hartree-Fock, DFT, correlated and excited states). It computes a wavefunction for a molecule from its
 coordinates, so you do not need ORCA or Gaussian for a first calculation.
 
 ## Fukui function

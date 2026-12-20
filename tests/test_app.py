@@ -199,12 +199,12 @@ def test_no_library_disables_run_with_the_reason(make):
         assert p.run_btn.isEnabled() and "library" not in w.expert_note.text()
 
 
-def test_occ_and_xcw_are_wired_when_present(make, tmp_path):
+def test_dusk_and_xcw_are_wired_when_present(make, tmp_path):
     w = make()
-    if w.OccPanel:
-        assert any(c.wf["id"] == "occ" for c in w.start.cards)
-        w.start.workflowChosen.emit("occ")
-        assert w.pages.currentWidget() is w.occ and not w.crumb.text()
+    if w.DuskPanel:
+        assert any(c.wf["id"] == "dusk" for c in w.start.cards)
+        w.start.workflowChosen.emit("dusk")
+        assert w.pages.currentWidget() is w.dusk and not w.crumb.text()
     if "xcw" in w.workflows:
         p = w.show_workflow("xcw")
         edit = p.findChild(QtWidgets.QPushButton, "editButton")  # the panel's own button once the window listens
@@ -303,21 +303,21 @@ def test_big_cubes_load_in_a_thread(make, tmp_path, monkeypatch):
     assert not w.banner.isVisibleTo(w) and w.tree.items_for(cube)[0].checkState(0) == QtCore.Qt.Checked
 
 
-def test_occ_and_the_3d_view_share_the_molecule(make, tmp_path):
+def test_dusk_and_the_3d_view_share_the_molecule(make, tmp_path):
     w = make()
-    if not w.OccPanel:
-        pytest.skip("no OCC panel")
+    if not w.DuskPanel:
+        pytest.skip("no DUSK panel")
     open_cif(w, cif(tmp_path))
-    o = w.show_workflow("occ")
+    o = w.show_workflow("dusk")
     assert len(o.structure().z) == 45 and o.structure().cell is None  # the grown molecule, whole
-    assert not w.occ_use.isVisibleTo(o)
+    assert not w.dusk_use.isVisibleTo(o)
     o.set_xyz(REPO / "tests/ccsd_water/water.xyz")  # chosen in the panel: the view shows it
     assert len(w.scene.structure.z) == 3 and w.tree.structure.child(0).text(0) == "water.xyz"
     open_cif(w, cif(tmp_path))
-    w.show_workflow("occ")
-    assert w.occ_use.isVisibleTo(o)
-    w.occ_use.click()
-    assert len(o.structure().z) == 45 and not w.occ_use.isVisibleTo(o) and w.scene.crystal is not None
+    w.show_workflow("dusk")
+    assert w.dusk_use.isVisibleTo(o)
+    w.dusk_use.click()
+    assert len(o.structure().z) == 45 and not w.dusk_use.isVisibleTo(o) and w.scene.crystal is not None
 
 
 def test_hirshfeld_inputs_made_from_the_crystal(make, tmp_path):
@@ -436,26 +436,19 @@ def test_a_rerun_shows_the_new_cube_and_replaces_the_earlier_run(make):
     assert w.scene.objs[key]["grid"].dimensions == shown
 
 
-def test_occ_without_data_says_so_and_offers_to_locate_it(make, tmp_path, monkeypatch):
-    from nosgui import occ
-    monkeypatch.setenv("OCC_DATA_PATH", str(tmp_path / "stale"))
-    monkeypatch.setenv("NOS_REPO", str(tmp_path / "no clone"))
-    monkeypatch.setattr(occ, "DEFAULT_SHARE", tmp_path / "no share")
+def test_jobs_get_dusks_basis_folder_beside_the_library(make, tmp_path, monkeypatch):
+    monkeypatch.delenv("DUSK_BASIS_DIR", raising=False)
+    lib = tmp_path / "lib" / "NoSpherA2.dll"
+    (lib.parent / "basis").mkdir(parents=True)
+    lib.write_bytes(b"MZ")
     w = make()
-    w.show_workflow("occ")
-    assert w.occ is None and w.banner.isVisibleTo(w) and "OCC" in w.banner.text.text()
-    assert w.banner.button.text() == "Locate OCC data…"
-    good = REPO / "occ" / "share"
-    monkeypatch.setattr(QtWidgets.QFileDialog, "getExistingDirectory", lambda *a, **k: str(good))
-    w.banner.button.click()
-    assert w.occ is not None and w.occ.share == good and w.settings.value("occ_data") == str(good)
-    assert w.queue.runner.proc.processEnvironment().value("OCC_DATA_PATH") == str(good)
-
+    w.set_library(lib)
+    assert w.queue.runner.proc.processEnvironment().value("DUSK_BASIS_DIR") == str(lib.parent / "basis")
 
 
 @needs_dll
 @pytest.mark.parametrize("first", ["fails", "cancelled", "writes no new wavefunction", "ok"])
-def test_occ_follow_ups_run_only_on_the_wavefunction_of_this_run(make, tmp_path, first):
+def test_dusk_follow_ups_run_only_on_the_wavefunction_of_this_run(make, tmp_path, first):
     w = make()
     shutil.copy(REPO / "tests/epoxide_gbw/epoxide.gbw", tmp_path)
     old = tmp_path / "epoxide_rho.cube"  # stands for the .owf.fchk an earlier run left
@@ -464,7 +457,7 @@ def test_occ_follow_ups_run_only_on_the_wavefunction_of_this_run(make, tmp_path,
     argv = {"fails": ["-wfn", "nope.gbw", "-rho"], "cancelled": ["-wfn", "epoxide.gbw", "-rho", "-resolution", "0.01", "-radius", "8"],
             "writes no new wavefunction": ["-wfn", "epoxide.gbw", "-MO", "5", "-resolution", "0.5"],
             "ok": ["-wfn", "epoxide.gbw", "-rho", "-resolution", "0.5"]}[first]
-    w._run_occ([{"title": "OCC", "cwd": tmp_path, "argv": argv + ["-out", "occ.log"]},
+    w._run_dusk([{"title": "DUSK", "cwd": tmp_path, "argv": argv + ["-out", "dusk.log"]},
                 {"title": "Maps", "cwd": tmp_path, "needs": old,
                  "argv": ["-wfn", "epoxide.gbw", "-esp", "-resolution", "0.5", "-out", "maps.log"]}])
     if first == "cancelled":
@@ -473,50 +466,31 @@ def test_occ_follow_ups_run_only_on_the_wavefunction_of_this_run(make, tmp_path,
     assert finished(w)
     wait(lambda: len(w.queue.jobs) > 1, 2000)  # a follow-up would be queued at once
     if first == "ok":
-        assert finished(w, 2) and [(j["title"], j["status"]) for j in w.queue.jobs] == [("OCC", "done"), ("Maps", "done")]
+        assert finished(w, 2) and [(j["title"], j["status"]) for j in w.queue.jobs] == [("DUSK", "done"), ("Maps", "done")]
     else:
         status = {"fails": "failed", "cancelled": "cancelled", "writes no new wavefunction": "done"}[first]
-        assert [(j["title"], j["status"]) for j in w.queue.jobs] == [("OCC", status)]
+        assert [(j["title"], j["status"]) for j in w.queue.jobs] == [("DUSK", status)]
     if first == "writes no new wavefunction":
         assert "epoxide_rho.cube" in w.banner.text.text() and "not started" in w.banner.text.text()
 
 
-def test_occ_log_poll_passes_no_text_and_only_runs_for_the_occ_job(make, tmp_path):
+def test_dusk_log_poll_passes_no_text_and_only_runs_for_the_dusk_job(make, tmp_path):
     w = make()
-    o = w.show_workflow("occ")
+    o = w.show_workflow("dusk")
     o.set_xyz(REPO / "tests/ccsd_water/water.xyz")
-    shutil.copy(DATA / "occ_alanine_pbe0.log", tmp_path / "NoSpherA2_OCC.log")
+    shutil.copy(DATA / "dusk_pbe_df.log", tmp_path / "NoSpherA2_OCC.log")
     o.toml = tmp_path / "water.toml"
     o.started = 1
     w.queue.current = {"id": 99, "cwd": tmp_path, "argv": ["-occ", "water.toml"]}
-    w.meta[99] = {"occ": True}
+    w.meta[99] = {"dusk": True}
     for _ in range(60):
-        w._poll_occ()
+        w._poll_dusk()
     assert o.outlog == "" and o.parsed["iterations"]
     w.queue.current = {"id": 98, "cwd": tmp_path, "argv": ["-wfn", "water.owf.fchk", "-rho"], "title": "Maps"}
-    w.meta[98] = {"occ": True}
+    w.meta[98] = {"dusk": True}
     w._job_started(w.queue.current)
-    assert not w.occ_timer.isActive()  # the maps after OCC leave the panel's banner alone
+    assert not w.dusk_timer.isActive()  # the maps after DUSK leave the panel's banner alone
     w.queue.current = None
-
-
-@needs_dll
-def test_occ_and_its_maps_run_with_a_stale_occ_data_path(make, tmp_path, monkeypatch):
-    monkeypatch.setenv("OCC_DATA_PATH", str(tmp_path / "gone" / "occ"))  # as on the owner's PC
-    shutil.copy(REPO / "tests/ccsd_water/water.xyz", tmp_path)
-    w = make()
-    o = w.show_workflow("occ")
-    o.set_xyz(tmp_path / "water.xyz")
-    o.method.set_key("hf")
-    o.basis.set_key("def2-svp")
-    o.do_maps.setChecked(True)
-    o.res.setValue(0.3)
-    o._changed()
-    assert not o.problems(), o.problems()
-    o.run_btn.click()
-    assert finished(w, 2), [j["status"] for j in w.queue.jobs]
-    assert [j["status"] for j in w.queue.jobs] == ["done", "done"], w.log.toPlainText()[-2000:]
-
 
 
 @needs_dll
@@ -561,21 +535,21 @@ def test_a_table_highlights_every_copy_of_its_atom_in_a_crystal(make, tmp_path):
 
 
 
-def test_occ_gets_the_molecule_not_the_packing_and_writes_nothing_before_run(make, tmp_path):
+def test_dusk_gets_the_molecule_not_the_packing_and_writes_nothing_before_run(make, tmp_path):
     w = make()
     path = cif(tmp_path)
     open_cif(w, path)
     w.scene.set_crystal_view("packing", n=(2, 2, 2), wait=True)
     assert len(w.scene.structure.z) > 45
-    o = w.show_workflow("occ")
+    o = w.show_workflow("dusk")
     assert len(o.structure().z) == 45 and o.structure().cell is None
     assert "45 atoms from sucrose.cif, one molecule" in o.slot_label.text()
-    xyz = path.with_name("sucrose_occ.xyz")
+    xyz = path.with_name("sucrose_dusk.xyz")
     assert not xyz.exists()  # written when Run is pressed, not on opening the panel
     o.jobs()
     assert xyz.is_file() and xyz.read_text().splitlines()[0] == "45"
     w.scene.select_atoms(list(range(5)))  # a selection is what the user means
-    w.occ_use.click()
+    w.dusk_use.click()
     assert len(o.structure().z) == 5 and "5 selected atoms from sucrose.cif" in o.slot_label.text()
 
 

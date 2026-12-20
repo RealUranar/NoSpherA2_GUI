@@ -85,7 +85,7 @@ class LogPane:
         self.tick.start()
         self._tick()
         if j["argv"][:1] == ["-occ"]:
-            self.occ_timer.start()
+            self.dusk_timer.start()
 
     def _append(self, text):
         self.log.moveCursor(QtGui.QTextCursor.End)
@@ -149,7 +149,7 @@ class LogPane:
 
     def _job_rerun(self, j=None):
         """"Run again with these settings": a task's job opens its task with the same files and settings (not run:
-        the user looks first); an "All options" or OCC job, which has no task panel to fill, is queued again."""
+        the user looks first); an "All options" or DUSK job, which has no task panel to fill, is queued again."""
         j = j or self._selected_job()
         if not j:
             return None

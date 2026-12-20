@@ -15,7 +15,7 @@ Unzip the archive for your system into a folder whose path you can write to, and
 - Linux: `nosphera2-gui` (the `README.txt` in the zip lists the system packages it needs)
 - macOS: `NoSpherA2-GUI.command`
 
-Nothing else is needed: Python, the NoSpherA2 library and the data of the bundled OCC program are inside the zip.
+Nothing else is needed: Python, the NoSpherA2 library and DUSK's basis-set files are inside the zip.
 
 ### First start
 
@@ -35,7 +35,7 @@ window except the control it talks about and moves on by itself when you have do
 for you has **Skip this step**; **Esc** (or **Skip tour**) ends the tour.
 
 **Help › Tours** has five: your first task, the 3D viewer, looking at a crystal, reading results, and running a
-calculation with OCC.
+calculation with DUSK.
 
 ![The tour points at one control at a time](user-guide/tour.png)
 
@@ -180,7 +180,7 @@ Keep the grid spacing at 0.05 Å or finer for basins: a coarser grid can invent 
 ### Tools
 
 Convert a wavefunction (to `.wfn`/`.wfx`, a Gaussian checkpoint, an NBO input), convert and evaluate cubes (with the
-fractal dimension of a residual map), and convert, merge or relabel form-factor tables. No wavefunction yet? OCC
+fractal dimension of a residual map), and convert, merge or relabel form-factor tables. No wavefunction yet? DUSK
 (section 12).
 
 ## 7 Reading the results
@@ -371,7 +371,7 @@ and drawn as cubes.
 ![Displacement ellipsoids at 50 %](user-guide/ellipsoids.png)
 
 For a Hirshfeld surface, **Make asu.xyz and pack.xyz** above the task writes the molecule and its neighbours within
-4 Å from the crystal shown. OCC takes the complete molecules of the asymmetric unit.
+4 Å from the crystal shown. DUSK takes the complete molecules of the asymmetric unit.
 
 ## 10 Measuring and selecting
 
@@ -392,9 +392,9 @@ For a Hirshfeld surface, **Make asu.xyz and pack.xyz** above the task writes the
 **3D view › Export 3D scene…** writes glTF, OBJ, VRML or POV-Ray for Blender and other programs. Plots have **Save
 image…** under them; tables **Export CSV…** in their right-click menu.
 
-## 12 Computing a wavefunction with OCC
+## 12 Computing a wavefunction with DUSK
 
-No ORCA or Gaussian at hand? Start page › **Run a quantum-chemical calculation (OCC)**.
+No ORCA or Gaussian at hand? Start page › **Run a quantum-chemical calculation (DUSK)**.
 
 1. **Molecule**: choose an `.xyz` file, or open a structure in 3D and click **Use the molecule shown in the 3D view**
    (the selected atoms, or a crystal's complete molecules). Set charge and multiplicity and check the electron count.
@@ -402,19 +402,20 @@ No ORCA or Gaussian at hand? Start page › **Run a quantum-chemical calculation
    (r²SCAN / def2-TZVP) is the usual choice for a refinement; *Hybrid DFT* (PBE0) is a little slower; *Correlated*
    (CCSD / cc-pVTZ) is for about ten atoms. The line below says how many basis functions that is and roughly how long
    it takes: DFT time grows with about the cube of that number, CCSD with its sixth power. Closed shells run
-   restricted, any multiplicity above 1 unrestricted. Spherical basis functions are always used, and there is no
-   solvent: the shipped library crashes with OCC's solvent models.
-3. **Afterwards**: tick maps, form factors or the bonding analysis; maps and the analysis start only if OCC succeeded.
+   restricted, any multiplicity above 1 unrestricted. Spherical basis functions are always used; there is no solvent
+   model. Beyond krypton only def2-SVP and def2-TZVP work (DUSK has their effective core potentials).
+3. **Afterwards**: tick maps, form factors or the bonding analysis; maps and the analysis start only if DUSK succeeded.
 4. **Run**. The panel lists problems first (an impossible multiplicity, a basis set without an element) and keeps Run
    off until they are fixed.
 
-![The OCC panel](user-guide/occ.png)
+![The DUSK panel](user-guide/dusk.png)
 
 After the run the panel shows the SCF convergence, the energies (switch the unit), the orbital levels with the
-HOMO-LUMO gap, and the files: Hartree-Fock and DFT write `<name>.owf.fchk` next to the `.xyz`. **What next?** opens
-form factors, maps or the bonding analysis with it.
+HOMO-LUMO gap (Hartree-Fock, DFT), the states or excitations of CI and excited-state methods (with a stick spectrum),
+and the files: Hartree-Fock, DFT and correlated methods write `<name>.owf.fchk` next to the `.xyz`, CI and excited
+states `<name>.molden`. **What next?** opens form factors, maps or the bonding analysis with it.
 
-![OCC after a quick look](user-guide/occ-result.png)
+![DUSK after a quick look](user-guide/dusk-result.png)
 
 For a refinement the molecule must sit exactly where the CIF puts it.
 
@@ -449,7 +450,7 @@ The most frequent ones:
 - *Unknown option* or *Did not understand the task*: the NoSpherA2 library is older than this window.
 - *needs orbitals*: a fitted (RI or SALTED) density has no orbitals; use the original wavefunction.
 - NBO or bond indices refuse a `.wfn` / `.wfx`: use the `.gbw`, `.fchk` or `.molden`.
-- *SCF did not converge* (OCC): check charge and multiplicity, then try SOSCF under Advanced.
+- *SCF did not converge* (DUSK): check charge and multiplicity, then try Hartree-Fock or another basis set first.
 - Maps miss electrons: raise *Margin around the molecule* for anions and heavy atoms.
 - Results vanished from the 3D view: they belong to another structure; open it again.
 
@@ -466,7 +467,7 @@ The most frequent ones:
 
 **.tsc**: The file that holds a table of form factors: one value per atom and reflection. `.tsc` is text, `.tscb` the same table in binary (smaller and faster to read). Olex2's refinement reads both.
 
-**wavefunction**: The result of a quantum-chemical calculation of a molecule: its orbitals and the basis set they are made of. From it every property of the electrons follows: the density, the potential, bonds. Programs such as ORCA, Gaussian or the bundled OCC compute it; NoSpherA2 reads it from a file (.gbw, .fchk, .wfx, .wfn, .molden).
+**wavefunction**: The result of a quantum-chemical calculation of a molecule: its orbitals and the basis set they are made of. From it every property of the electrons follows: the density, the potential, bonds. Programs such as ORCA, Gaussian or NoSpherA2's own DUSK compute it; NoSpherA2 reads it from a file (.gbw, .fchk, .wfx, .wfn, .molden).
 
 **basis set**: The set of functions centred on the atoms from which a calculation builds its orbitals, named like def2-SVP or def2-TZVP. Larger sets are more accurate and slower. Some analyses (NBO, bond indices) need the basis set itself, which .wfn and .wfx files do not keep.
 
@@ -530,7 +531,7 @@ The most frequent ones:
 
 **DFT**: Density functional theory: a quantum-chemical method that includes electron correlation through a functional (r²SCAN, PBE0, B3LYP, ...). The usual choice for the wavefunction of a HAR.
 
-**OCC**: The quantum-chemistry program bundled with NoSpherA2. It computes a wavefunction for a molecule from its coordinates, so you do not need ORCA or Gaussian for a first calculation.
+**DUSK**: NoSpherA2's own quantum chemistry (Hartree-Fock, DFT, correlated and excited states). It computes a wavefunction for a molecule from its coordinates, so you do not need ORCA or Gaussian for a first calculation.
 
 **Fukui function**: How the density changes when an electron is added (f+) or removed (f-): large values show where a molecule is attacked by nucleophiles or electrophiles.
 

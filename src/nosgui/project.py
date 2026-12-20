@@ -46,11 +46,11 @@ def settings_for(scope=None):
     return s, None if not scope else Path(QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.GenericDataLocation)) / "AKL" / scope
 
 
-def job_env(occ_data=""):
-    """OCC's data folder for jobs, by occ.share_dir's rule (the one the OCC panel checks against)."""
-    from nosgui.occ import share_dir
-    share = share_dir(occ_data)
-    return {"OCC_DATA_PATH": share} if share else {}
+def job_env(lib):
+    """DUSK's .gbs basis files (ECPs of -occ, -eqc_basis) for jobs: the folder basis/ beside the library, unless
+    DUSK_BASIS_DIR is set. DUSK itself looks beside the executable, which is python.exe here."""
+    d = lib and Path(lib).parent / "basis"
+    return {"DUSK_BASIS_DIR": str(d)} if d and d.is_dir() and not os.environ.get("DUSK_BASIS_DIR") else {}
 
 
 def example_root(folder, data_dir):

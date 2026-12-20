@@ -13,7 +13,7 @@ from nosgui.app_results import VIEWABLE, ResultsHost
 from nosgui.app_scene import SceneGlue
 from nosgui.forms import SCHEMA, FlagForm, build_argv
 from nosgui.help import HelpPane, context as help_context, for_error, shortcut_table
-from nosgui.occ import OccPanel, share_dir
+from nosgui.dusk import DuskPanel
 from nosgui.project import (REPO, STRUCTURE_EXT, ProjectTree, duration, example_root, find_library, is_library,
                             job_env, settings_for)
 from nosgui.results import classify
@@ -23,9 +23,10 @@ from nosgui.views import view_for
 from nosgui.workflow import WorkflowPanel, command_line, declared, input_problem, load_workflows
 
 ONE_SHOT = {f["flag"] for f in SCHEMA if f["one_shot"]}
-OCC_CARD = {"id": "occ", "title": "Run a quantum-chemical calculation (OCC)", "group": "Tools", "order": 5,
+DUSK_CARD = {"id": "dusk", "title": "Run a quantum-chemical calculation (DUSK)", "group": "Tools", "order": 5,
             "icon": "wavefunction", "inputs": [],
-            "summary": "Compute a wavefunction for a molecule with the bundled OCC program; the other tasks take it from there."}
+            "summary": "Compute a wavefunction for a molecule with DUSK, NoSpherA2's own quantum chemistry; the other tasks "
+                       "take it from there."}
 SHORTCUTS = [("Ctrl+O", "Open a file"), ("Alt+Home", "Back to all tasks"), ("Ctrl+E", "All options (expert page)"),
              ("Ctrl+Enter", "Run the task shown"), ("Alt+R", "Run or cancel (in the panel)"),
              ("Ctrl+1 / Ctrl+2 / Ctrl+3", "Task, Display, Help"), ("Esc", "Stop picking atoms; end a tour"),
@@ -132,12 +133,12 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.data_dir = Path(data_dir or QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.AppDataLocation))
         self.dll = find_library(self.settings.value("dll", "")) if library == "" else library and Path(library)
         self.workflows = {w["id"]: w for w in load_workflows()}
-        self.OccPanel, self.view_for = OccPanel, view_for
+        self.DuskPanel, self.view_for = DuskPanel, view_for
         self.panels, self.meta, self.icons, self.keys = {}, {}, [], {}
         self.panel_jobs, self._task_structures = {}, set()  # task id -> its latest job; structures tasks showed
-        self.picking, self.occ, self.build_line, self._revealed = None, None, "", set()
-        self.queue = JobQueue(self, job_env(self.settings.value("occ_data", "")))
-        self.occ_timer = QtCore.QTimer(self, interval=1000, timeout=self._poll_occ)
+        self.picking, self.dusk, self.build_line, self._revealed = None, None, "", set()
+        self.queue = JobQueue(self)
+        self.dusk_timer = QtCore.QTimer(self, interval=1000, timeout=self._poll_dusk)
         self.scene, self._scene_waiting = None, []
         self._centre()
         self._task_dock()
@@ -269,7 +270,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         display.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         display.setWidget(QtWidgets.QLabel("Preparing the 3D view…", alignment=QtCore.Qt.AlignCenter,
                                            objectName="hintLabel"))
-        self.side = QtWidgets.QTabWidget(documentMode=True, minimumWidth=360)  # the widest panel (OCC) fits beside Help
+        self.side = QtWidgets.QTabWidget(documentMode=True, minimumWidth=360)  # the widest panel (DUSK) fits beside Help
         self.side.addTab(task, "Task")
         self.side.addTab(display, "Display")
         self.task_dock = self._dock("Task", "taskDock", self.side, QtCore.Qt.RightDockWidgetArea)
@@ -525,7 +526,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.recent_menu.setEnabled(bool(files))
 
     def _recent_chosen(self, r):
-        if r.get("workflow") in self.workflows or r.get("workflow") == "occ":
+        if r.get("workflow") in self.workflows or r.get("workflow") == "dusk":
             self.reopen_task(r["workflow"], r.get("inputs", {}), r.get("values", {}))
         else:
             self.open_path(r["path"])
@@ -635,6 +636,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.dll = Path(path) if path and Path(path).is_file() and is_library(path) else None
         if path and self.dll:
             self.settings.setValue("dll", str(self.dll))
+        self.queue.runner.set_env(job_env(self.dll))
         self.lib_edit.setText(str(self.dll or path or ""))
         if self.dll:
             self.banner.clear("library")
@@ -658,7 +660,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
 
     # ---- navigation --------------------------------------------------------------------------------------
     def _cards(self):
-        return list(self.workflows.values()) + ([OCC_CARD] if self.OccPanel else [])
+        return list(self.workflows.values()) + ([DUSK_CARD] if self.DuskPanel else [])
 
     def _crumb(self, text=None):
         """None hides the bar (start page); a task's title is not repeated: the page shows it in large type."""
@@ -680,7 +682,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
 
     @needs_scene
     def run_current(self):
-        """Ctrl+Enter: Run on the page shown (task, OCC or All options); never its Cancel."""
+        """Ctrl+Enter: Run on the page shown (task, DUSK or All options); never its Cancel."""
         b = self.pages.currentWidget().findChild(QtWidgets.QPushButton, "runButton")
         if b is not None and b.isEnabled() and b.text().replace("&", "").startswith("Run"):
             b.click()
@@ -702,8 +704,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
     def show_workflow(self, wid, inputs=None, example=False, carry=None):
         """Opens a task; inputs: files set into it (as dropped), carry: the panel is cleared and given only these
         (WorkflowPanel.apply_carry: "What next?", "Run again with these settings")."""
-        if wid == "occ":
-            return self._show_occ()
+        if wid == "dusk":
+            return self._show_dusk()
         if wid not in self.workflows:
             return self.banner.say(f"There is no task called “{wid}”.", "error")
         p = self.panels.get(wid) or self._make_panel(self.workflows[wid])
@@ -781,7 +783,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self._task_structures.add(full)
         self.load_structure(path)
 
-    # ---- XCW and OCC (modules of their own) ---------------------------------------------------------------
+    # ---- XCW and DUSK (modules of their own) ---------------------------------------------------------------
     def edit_xcw(self, p, key):
         from nosgui.xcw import XcwEditor
         dlg = QtWidgets.QDialog(self, windowTitle="XCW settings")
@@ -804,42 +806,26 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             ed.save(path)
             p.set_input(key, path)
 
-    def _show_occ(self):
-        if self.occ is None:
-            if (share := share_dir(self.settings.value("occ_data", ""))) is None:
-                return self.banner.say("OCC's data folder (basis sets and methods) was not found, so OCC cannot run. "
-                                       "Choose the folder that holds “basis” and “methods” (occ/share in a NoSpherA2 "
-                                       "folder).", "error", "Locate OCC data…", self._pick_occ_data, "occdata")
-            self.banner.clear("occdata")
-            self.occ = self.OccPanel(share)
-            self.pages.addWidget(self.occ)
-            self.occ.runRequested.connect(self._run_occ)
-            self.occ.showRequested.connect(self.show_output)
-            self.occ.nextRequested.connect(lambda wid, inputs: self.show_workflow(wid, carry={"inputs": inputs, "options": {}}))
-            self._occ_wire(self.occ)
-        if self.scene.structure is not None and self.occ.xyz is None:
-            self._occ_use_view()  # the molecule on screen is the one to compute
-        self._occ_offer()
-        self.pages.setCurrentWidget(self.occ)
+    def _show_dusk(self):
+        if self.dusk is None:
+            self.dusk = self.DuskPanel()
+            self.pages.addWidget(self.dusk)
+            self.dusk.runRequested.connect(self._run_dusk)
+            self.dusk.showRequested.connect(self.show_output)
+            self.dusk.nextRequested.connect(lambda wid, inputs: self.show_workflow(wid, carry={"inputs": inputs, "options": {}}))
+            self._dusk_wire(self.dusk)
+        if self.scene.structure is not None and self.dusk.xyz is None:
+            self._dusk_use_view()  # the molecule on screen is the one to compute
+        self._dusk_offer()
+        self.pages.setCurrentWidget(self.dusk)
         self._crumb("")
-        return self.occ
+        return self.dusk
 
-    def _pick_occ_data(self):
-        path = QtWidgets.QFileDialog.getExistingDirectory(self, "OCC data folder (holds basis and methods)", str(Path.home()))
-        if not path:
-            return
-        if share_dir(path) != Path(path):
-            return self.banner.say(f"{path} holds no “basis” and “methods” folders: it is not OCC's data folder.", "error",
-                                   "Locate OCC data…", self._pick_occ_data, "occdata")
-        self.settings.setValue("occ_data", path)
-        self.queue.runner.set_env(job_env(path))
-        self._show_occ()
-
-    def _run_occ(self, jobs):
-        """The OCC job now; the jobs on its wavefunction once it ended well and wrote that file anew (_job_finished)."""
+    def _run_dusk(self, jobs):
+        """The DUSK job now; the jobs on its wavefunction once it ended well and wrote that file anew (_job_finished)."""
         first, *then = jobs
-        if id := self._queue(first["cwd"], first["argv"], first.get("title") or "OCC"):
-            self.meta[id].update({"occ": True, "workflow": "occ", "inputs": {}, "then": then})
+        if id := self._queue(first["cwd"], first["argv"], first.get("title") or "DUSK"):
+            self.meta[id].update({"dusk": True, "workflow": "dusk", "inputs": {}, "then": then})
 
     def _follow_up(self, j, then):
         if j["status"] != "done":
@@ -852,12 +838,12 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                                    "not started (they would have used an earlier run's file).", "warning", tag="job")
         for x in then:
             if id := self._queue(x["cwd"], x["argv"], x["title"]):
-                self.meta[id].update({"occ": True, "workflow": "occ", "inputs": {}})
+                self.meta[id].update({"dusk": True, "workflow": "dusk", "inputs": {}})
 
-    def _poll_occ(self):
+    def _poll_dusk(self):
         j = self.queue.current
-        if j and j["argv"][:1] == ["-occ"] and self.occ is not None:
-            self.occ.update_from_log()  # the panel reads NoSpherA2_OCC.log itself, from where it stopped
+        if j and j["argv"][:1] == ["-occ"] and self.dusk is not None:
+            self.dusk.update_from_log()  # the panel reads NoSpherA2_OCC.log itself, from where it stopped
 
     # ---- running -----------------------------------------------------------------------------------------
     def _queue(self, cwd, argv, title):
@@ -949,9 +935,9 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
 
     def _job_finished(self, j):
         self.tick.stop()
-        if self.meta.get(j["id"], {}).get("occ"):
-            self.occ_timer.stop()
-            self._poll_occ()
+        if self.meta.get(j["id"], {}).get("dusk"):
+            self.dusk_timer.stop()
+            self._poll_dusk()
         ok, secs = j["status"] == "done", (j["ended"] or time.time()) - j["started"]
         self.bar.hide()
         self.cancel_btn.setEnabled(False)
@@ -981,8 +967,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                             page and ("What does this mean?", lambda: self.show_help(*page.split("#"))))
         if p is not None:
             p.show_results(outs, ok, msg)  # it scrolls step 4 into view itself
-        if meta.get("occ") and self.occ is not None:
-            self.occ.show_results(j)
+        if meta.get("dusk") and self.dusk is not None:
+            self.dusk.show_results(j)
         if ok:
             self.replace_earlier(j, outs)
             self.show_plan(p.display_plan(outs)) if p is not None else self.auto_show(outs)

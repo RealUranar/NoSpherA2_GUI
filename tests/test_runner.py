@@ -184,9 +184,9 @@ def test_a_second_table_run_keeps_the_first_table_under_a_numbered_name(tmp_path
 
 
 def test_env_is_merged_into_the_childs_environment():
-    r = Runner(env={"OCC_DATA_PATH": "x/share"})
+    r = Runner(env={"DUSK_BASIS_DIR": "x/basis"})
     e = r.proc.processEnvironment()
-    assert e.value("OCC_DATA_PATH") == "x/share" and e.contains("PATH")
+    assert e.value("DUSK_BASIS_DIR") == "x/basis" and e.contains("PATH")
 
 
 def test_only_jobs_that_write_a_table_set_the_earlier_one_aside(tmp_path):

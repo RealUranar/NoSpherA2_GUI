@@ -1,0 +1,21 @@
+DUSK SCF of job.toml: hf, cc-pvdz, grid level 3
+   1      -75.9873305453  -7.599e+01   8.259e-02
+   2      -76.0172383944  -2.991e-02   5.635e-02
+   3      -76.0265687710  -9.330e-03   5.327e-03
+   4      -76.0267569167  -1.881e-04   1.449e-03
+   5      -76.0267715165  -1.460e-05   2.636e-04
+   6      -76.0267720397  -5.232e-07   3.935e-05
+   7      -76.0267720532  -1.352e-08   4.048e-06
+   8      -76.0267720534  -1.811e-10   1.051e-06
+   9      -76.0267720534  -1.442e-11   1.277e-07
+converged in 9 iterations, E = -76.0267720534
+E(mp2) = -76.2284380195
+
+Calculating WFN from input file:                                     job.toml
+MP2 density (relaxed, Z-vector), exact integrals
+  correlated: 4 occupied, 19 virtual; frozen core: 1 orbitals
+  E(MP2 correlation) = -0.2016659661
+  natural occupations: 2.000003 1.987065 1.974150 1.970614 1.968641 0.023069 0.020856 0.017283 ...
+  sum of occupations: 10.00000000, smallest 3.035e-05
+ done!
+Number of atoms in Wavefunction file: 3 Number of MOs: 24

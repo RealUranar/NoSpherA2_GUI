@@ -1,0 +1,20 @@
+DUSK SCF of job.toml: b3lyp, cc-pvdz, grid level 3
+   1      -76.3324559455  -7.633e+01   1.443e-01
+   2      -76.3697479223  -3.729e-02   2.155e-02
+   3      -76.4203215112  -5.057e-02   3.429e-03
+   4      -76.4203685280  -4.702e-05   2.694e-04
+   5      -76.4203689250  -3.970e-07   6.022e-05
+   6      -76.4203689358  -1.078e-08   1.222e-06
+   7      -76.4203689358  -2.255e-11   3.759e-07
+converged in 7 iterations, E = -76.4203689358
+E(tddft, root 1) = -76.0722116611
+
+Calculating WFN from input file:                                     job.toml
+RPA singlet excitations of b3lyp (5 x 19 pairs, dense):
+  root 0: 0.27966590 Eh = 7.6101 eV, f = 0.023319
+  root 1: 0.34815727 Eh = 9.4738 eV, f = 0.000000  (density)
+  root 2: 0.36520345 Eh = 9.9377 eV, f = 0.080324
+  relaxed (Z-vector, 234 response products in all) density of root 1, natural occupations either side of the ground state's gap: 1.004411 0.986203
+  natural orbitals in job.molden, the transition and difference densities in job.td_dens
+ done!
+Number of atoms in Wavefunction file: 3 Number of MOs: 24

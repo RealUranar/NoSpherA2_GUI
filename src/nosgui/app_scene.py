@@ -1,5 +1,5 @@
 """The main window's glue around the 3D scene: structures, cubes and surfaces read off the GUI thread, the scene kept
-per structure between sessions, crystal contacts and Hirshfeld inputs, atoms picked for a task, OCC's molecule."""
+per structure between sessions, crystal contacts and Hirshfeld inputs, atoms picked for a task, DUSK's molecule."""
 import json
 from pathlib import Path
 from PySide6 import QtCore, QtWidgets
@@ -70,7 +70,7 @@ class SceneGlue:
         self.file_labels = s.labels
         for p in self.panels.values():
             self._atom_labels(p)
-        self._occ_offer()
+        self._dusk_offer()
         self._task_hints()
         self.restore_scene(path)
         for o in pending:
@@ -272,20 +272,20 @@ class SceneGlue:
         if self.picking and self.banner.tag == "pick":
             self.banner.extra.setEnabled(bool(sel))
 
-    # ---- OCC's molecule --------------------------------------------------------------------------------------
-    def _occ_wire(self, occ):
-        occ.structureChanged.connect(self._occ_structure)
-        self.occ_use = QtWidgets.QPushButton("Use the molecule shown in the 3D view", visible=False)
-        self.occ_use.setToolTip("Uses the selected atoms, or the whole molecule of the structure shown; written as an "
+    # ---- DUSK's molecule --------------------------------------------------------------------------------------
+    def _dusk_wire(self, panel):
+        panel.structureChanged.connect(self._dusk_structure)
+        self.dusk_use = QtWidgets.QPushButton("Use the molecule shown in the 3D view", visible=False)
+        self.dusk_use.setToolTip("Uses the selected atoms, or the whole molecule of the structure shown; written as an "
                                 ".xyz file next to its source when you press Run.")
-        self.occ_use.clicked.connect(self._occ_use_view)
-        lay = occ.slot.parentWidget().layout()
-        lay.insertWidget(lay.indexOf(occ.slot) + 1, self.occ_use, 0, QtCore.Qt.AlignLeft)
+        self.dusk_use.clicked.connect(self._dusk_use_view)
+        lay = panel.slot.parentWidget().layout()
+        lay.insertWidget(lay.indexOf(panel.slot) + 1, self.dusk_use, 0, QtCore.Qt.AlignLeft)
 
     def _view_molecule(self):
-        """OCC's molecule from the view and how it was chosen: the selected atoms; else for a crystal the complete
+        """DUSK's molecule from the view and how it was chosen: the selected atoms; else for a crystal the complete
         molecule(s) of its asymmetric unit (never a cell, packing or cluster); else the structure shown. Whole
-        molecules no longer carry the cell (which makes OCC warn about an incomplete asymmetric unit)."""
+        molecules no longer carry the cell (which makes DUSK warn about an incomplete asymmetric unit)."""
         s, sc = self.scene.structure, self.scene
         name, sel = Path(s.source).name, sc.selected_atoms()
         if sel:
@@ -297,24 +297,24 @@ class SceneGlue:
                     f"{len(m.z)} atoms from {name}, {'one molecule' if k == 1 else f'{k} molecules'}")
         return s, f"{len(s.z)} atoms from {name}"
 
-    def _occ_offer(self):
-        if self.occ is not None:
-            s, mine, sel = self.scene.structure, self.occ.structure(), self.scene.selected_atoms()
-            self.occ_use.setVisible(s is not None and (mine is None or Path(mine.source) != Path(s.source)
+    def _dusk_offer(self):
+        if self.dusk is not None:
+            s, mine, sel = self.scene.structure, self.dusk.structure(), self.scene.selected_atoms()
+            self.dusk_use.setVisible(s is not None and (mine is None or Path(mine.source) != Path(s.source)
                                                        or bool(sel) and len(sel) != len(mine.z)))
 
-    def _occ_use_view(self):
+    def _dusk_use_view(self):
         try:
             self._handing = True
-            self.occ.set_structure(*self._view_molecule(), whole=not self.scene.selected_atoms())
+            self.dusk.set_structure(*self._view_molecule(), whole=not self.scene.selected_atoms())
         except OSError as e:
-            self.banner.say(f"Could not hand the structure to OCC: {e}", "warning")
+            self.banner.say(f"Could not hand the structure to DUSK: {e}", "warning")
         finally:
             self._handing = False
-        self._occ_offer()
+        self._dusk_offer()
 
-    def _occ_structure(self, s):
-        """OCC's molecule changed (an .xyz chosen there): the 3D view shows it."""
+    def _dusk_structure(self, s):
+        """DUSK's molecule changed (an .xyz chosen there): the 3D view shows it."""
         if s is not None and not self._handing and s is not self.scene.structure and len(s.z):
             self.save_scene()
             self.scene.set_structure(s)
@@ -322,4 +322,4 @@ class SceneGlue:
             self._show_scene()
             self.tree.set_structure(s.source, len(s.z))
             self.file_labels = s.labels
-        self._occ_offer()
+        self._dusk_offer()

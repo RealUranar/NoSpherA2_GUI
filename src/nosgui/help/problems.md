@@ -82,7 +82,7 @@ your current CIF. Check that the CIF has an atom loop with fractional coordinate
 malformed or an option is missing".
 
 **Do:** open each input in a text editor (or in this window's 3D view): a file cut short, an empty file or the wrong
-kind of file under a name that looks right are the usual causes. For OCC, check the basis set and method names.
+kind of file under a name that looks right are the usual causes. For DUSK, check the basis set and method names.
 
 ## The density has no orbitals
 
@@ -113,26 +113,27 @@ density gradient need them. The Laplacian is still exact; ELI-D is an approximat
 
 **You see:** "SCF did not converge", or a localisation that "did not converge".
 
-**Do:** check charge and multiplicity first. In OCC, under **Advanced** tick **Second-order SCF (SOSCF)** or set a
-small orbital smearing. For EQC, an ORCA `.gbw` computed restricted open-shell (ROHF/ROKS) does not converge:
-compute it unrestricted (UHF/UKS).
+**Do:** check charge and multiplicity first; for DUSK, try another basis set or Hartree-Fock first. For EQC, an ORCA
+`.gbw` computed restricted open-shell (ROHF/ROKS) does not converge: compute it unrestricted (UHF/UKS).
 
-## OCC cannot find its data
+## DUSK has no ECP for a heavy atom
 
-**You see:** "OCC's data folder (basis sets and methods) was not found, so OCC cannot run."
+**You see:** "I needs an ECP, which DUSK has only for def2-svp, def2-tzvp", or in the log "DUSK has no file for
+basis ..., so the ECP of its atoms beyond Kr is not known".
 
-**Do:** click **Locate OCC data…** and choose the folder that holds `basis` and `methods` (`occ/share` in a
-NoSpherA2 folder). A stale `OCC_DATA_PATH` from another installation is passed over by itself.
+**Do:** choose def2-SVP or def2-TZVP. If the log says so although you chose one of them, DUSK did not find its basis
+files: the folder `basis` beside the NoSpherA2 library (the window points DUSK at it), or the folder named by the
+environment variable `DUSK_BASIS_DIR`.
 
-## OCC refuses the input
+## DUSK refuses the input
 
-**You see**, in the OCC panel: "Multiplicity 2 needs an unrestricted calculation", "18 electrons cannot have
-multiplicity 2", "def2-SVP has no functions for …", "OCC refuses Cartesian basis functions", "Solvent models crash
-this NoSpherA2 build".
+**You see**, in the DUSK panel: "18 electrons cannot have multiplicity 2", "def2-svp has no functions for …",
+"DUSK refuses Cartesian basis functions", "DUSK does not know the method …", "DUSK does not read …"; or in the log
+"… is not read by the DUSK driver", "… not available yet".
 
 **Do:** what the line says: an even electron count needs an odd multiplicity (1, 3, …) and an odd count an even one;
-pick a basis set that covers every element; a loaded input file with `spherical = false` or a `solvent_name` must
-lose those lines.
+pick a basis set that covers every element; a loaded input file loses the lines DUSK does not read (the panel says
+which). Density-fitted correlation (df-mp2, df-ccsd) and ROHF are not in DUSK yet: use mp2, ccsd or UHF.
 
 ## The working folder is missing
 

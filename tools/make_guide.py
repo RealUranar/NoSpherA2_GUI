@@ -2,7 +2,7 @@
 glossary, and copies the guide into the package (Help › User guide reads it from there).
 
     uv run python tools/make_guide.py                      # every screenshot, on the real desktop
-    uv run python tools/make_guide.py --only occ,crystal   # some of them
+    uv run python tools/make_guide.py --only dusk,crystal   # some of them
     uv run python tools/make_guide.py --out some/folder    # elsewhere than docs/user-guide
     uv run python tools/make_guide.py --text               # only the shortcut table, glossary and packaged copy
     uv run python tools/make_guide.py --list               # the screenshots and what each shows
@@ -44,8 +44,8 @@ The screenshots, as the guide uses them (docs/user-guide/<name>.png):
 | crystal | The epoxide crystal packed, with hydrogen bonds, Display on the crystal controls |
 | ellipsoids | The same crystal as 50 % displacement ellipsoids |
 | measure | Complete molecules with labels and two measured distances |
-| occ | The OCC panel before a run |
-| occ-result | OCC after a quick-look run: convergence plot, energies, orbital levels, What next? |
+| dusk | The DUSK panel before a run |
+| dusk-result | DUSK after a quick-look run: convergence plot, energies, orbital levels, What next? |
 | expert | The All options page |
 """
 import argparse, os, re, shutil, sys, tempfile, time
@@ -63,7 +63,7 @@ SHOTS = [r for r in re.findall(r"^\| ([a-z-]+) \| (.+) \|$", __doc__, re.M) if r
 def parse_args(argv=None):
     names = [n for n, _ in SHOTS]
     a = argparse.ArgumentParser(description="Regenerate the user guide's screenshots (see the table in this file).")
-    a.add_argument("--only", default="", help="comma-separated screenshot names, e.g. occ,crystal (default: all)")
+    a.add_argument("--only", default="", help="comma-separated screenshot names, e.g. dusk,crystal (default: all)")
     a.add_argument("--out", type=Path, default=IMAGES, help=f"folder for the PNGs (default: {IMAGES})")
     a.add_argument("--text", action="store_true", help="only update the shortcut table, glossary and packaged guide")
     a.add_argument("--list", action="store_true", help="print the screenshots and what each shows, then stop")
@@ -383,27 +383,27 @@ def _measure(g):
         s.add_measurement(pair)
 
 
-def _occ(g):
-    g.m.show_workflow("occ")
+def _dusk(g):
+    g.m.show_workflow("dusk")
 
 
-def _occ_result(g):
+def _dusk_result(g):
     from PySide6 import QtWidgets
     m = g.m
-    occ = m.show_workflow("occ")
-    if occ is None:
-        raise RuntimeError("OCC's data folder was not found (set OCC_DATA_PATH)")
-    if "occ" not in g.ran:
-        folder = m.data_dir / "occ_example"
+    panel = m.show_workflow("dusk")
+    if panel is None:
+        raise RuntimeError("the DUSK panel did not open")
+    if "dusk" not in g.ran:
+        folder = m.data_dir / "dusk_example"
         folder.mkdir(parents=True, exist_ok=True)
         xyz = shutil.copy(ROOT / "src" / "nosgui" / "examples" / "epoxide_pairs" / "epoxide_b.xyz", folder / "epoxide.xyz")
-        occ.set_xyz(xyz)
-        occ.preset_group.button(0).click()  # Quick look
+        panel.set_xyz(xyz)
+        panel.preset_group.button(0).click()  # Quick look
         g.settle()
-        occ.run_btn.click()
-        g.wait_jobs("the OCC quick look")
-        g.ran["occ"] = occ
-    sa = occ.findChild(QtWidgets.QScrollArea)
+        panel.run_btn.click()
+        g.wait_jobs("the DUSK quick look")
+        g.ran["dusk"] = panel
+    sa = panel.findChild(QtWidgets.QScrollArea)
     sa.verticalScrollBar().setValue(sa.verticalScrollBar().maximum())  # the results at the panel's end
     m.show_bottom(0)
 
@@ -429,7 +429,7 @@ PREPARE = {
     "fractal-result": _view("cube_tools"),
     "fingerprint-result": _view("hirshfeld_surface"),
     "crystal": _crystal, "ellipsoids": lambda g: _crystal(g, "molecules", "ellipsoids"), "measure": _measure,
-    "occ": _occ, "occ-result": _occ_result, "expert": _expert}
+    "dusk": _dusk, "dusk-result": _dusk_result, "expert": _expert}
 
 
 def main(argv=None):

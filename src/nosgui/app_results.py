@@ -122,7 +122,7 @@ class ResultsHost:
                 self.display(o)
 
     def auto_show(self, outs):
-        """For a job without a task definition (OCC and its maps, All options): the density (coloured by the ESP when
+        """For a job without a task definition (DUSK and its maps, All options): the density (coloured by the ESP when
         both were made), else the first map, surface or critical points; and the first table or plot in Results."""
         cubes = [o for o in outs if o["kind"] == "cube"]
         rho = next((o for o in cubes if re.search(r"_rho(_WFN)?\.cubeb?$", str(o["path"]))), None)

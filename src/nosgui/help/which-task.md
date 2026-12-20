@@ -4,8 +4,8 @@ Find your goal, then click the task. Each link opens the task; its help page (F1
 
 ## I have no wavefunction yet
 
-- I have the molecule as `.xyz` (or a structure open in 3D): [compute one with OCC](task:occ). Every other task takes its `.owf.fchk`.
-- I have a CIF only: open it, then start [OCC](task:occ): it takes the complete molecules of the asymmetric unit (or the atoms you selected).
+- I have the molecule as `.xyz` (or a structure open in 3D): [compute one with DUSK](task:dusk). Every other task takes its `.owf.fchk`.
+- I have a CIF only: open it, then start [DUSK](task:dusk): it takes the complete molecules of the asymmetric unit (or the atoms you selected).
 - I have a trained SALTED model instead: [form factors from a machine-learned density](task:tsc_salted).
 
 ## I want to refine with aspherical form factors (HAR)
