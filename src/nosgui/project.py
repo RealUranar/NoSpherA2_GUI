@@ -209,8 +209,9 @@ class ProjectTree(QtWidgets.QTreeWidget):
 
     def _output(self, parent, o, can_show):
         name = Path(o["path"]).name
-        text = o.get("declared") or (name if o["kind"] in ("log", "other") else o["label"])  # the task's words first
-        it = QtWidgets.QTreeWidgetItem(parent, [text])
+        short = name if o["kind"] in ("log", "other") else o["label"]
+        text = o.get("declared") or short  # the task's words first; in a group the node says them, its files are short
+        it = QtWidgets.QTreeWidgetItem(parent, [short if o.get("group") else text])
         it.setToolTip(0, f"{text}\n{o['path']}")
         it.setData(0, ROLE, ("output", o))
         self._icon(it, KIND_ICON.get(o["kind"], "file"))

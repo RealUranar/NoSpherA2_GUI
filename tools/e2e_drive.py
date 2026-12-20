@@ -652,10 +652,32 @@ def main():
         settle(0.5)
         res["casci"] = {"monitor": isinstance(w, XcwMonitor), "rows": len(w.model.rows) if isinstance(w, XcwMonitor) else 0,
                         "screenshot": shot("xcw-casci")}
+        # stopped at a target the third step reaches (GooF 5.60, 4.53, 4.11, … in the example)
         m.task_dock.show()
+        m.settings.setValue("xcw/target_goof", 4.2)
+        m.settings.setValue("xcw/stop_at_target", True)
+        p.set_input("settings", Path(p.files["settings"]).with_name("test_settings.txt"))
+        settle(0.5)
+        nj = len(m.queue.jobs)
+        QTest.mouseClick(p.run_btn, L)
+        wait_panel(nj)
+        j = m.queue.jobs[nj] if len(m.queue.jobs) > nj else {}
+        node = m.tree.jobs.get(j.get("id"))
+        steps = [node.child(i) for i in range(node.childCount()) if node.child(i).text(0).startswith("λ")] if node else []
+        if steps:
+            steps[-1].setExpanded(True)  # the last completed step's files
+            m.tree.scrollToItem(node, QtWidgets.QAbstractItemView.PositionAtTop)
+        mon = m._xcw_live
+        mon.select(len(mon.model.rows) - 1)
+        settle(0.8)
+        res["stopped"] = {"status": j.get("status"), "note": j.get("stopped"), "rows": len(mon.model.rows),
+                          "files": sorted(Path(o["path"]).name for o in j.get("outputs", []) if "NA2_" in str(o["path"])),
+                          "screenshot": shot("xcw-stopped-at-target")}
+        m.settings.setValue("xcw/stop_at_target", False)
         res["ok"] = bool(res["live"]["rows"] and res["live"]["running"] and res["done"]["rows"] == 6
                          and res["difference"]["drawn"] and any(k.startswith("NA2_0000000_diff") for k in res["difference"]["keys"])
-                         and res["reflections"]["points"] == 402 and res["halt"]["lam_star"] and res["casci"]["rows"] == 4)
+                         and res["reflections"]["points"] == 402 and res["halt"]["lam_star"] and res["casci"]["rows"] == 4
+                         and res["stopped"]["status"] == "stopped" and res["stopped"]["rows"] == 3)
         return res
 
     # ---------------------------------------------------------------------------------------------------------

@@ -293,12 +293,13 @@ class XcwMonitor(QWidget):
         self.show_crit.setToolTip("Also plot the Criterion the fit minimises (GooF² for the plain fit, a weighted sum with "
                                   "“weighted”).")
         self.show_crit.toggled.connect(self.redraw)
-        top = QHBoxLayout()
+        top, stops = QHBoxLayout(), QHBoxLayout()  # two short rows: the Results dock is often narrow
         top.addWidget(self.target)
-        top.addWidget(self.stop_at)
         top.addWidget(self.show_crit)
         top.addStretch(1)
-        top.addWidget(self.stop_btn)
+        stops.addWidget(self.stop_at)
+        stops.addWidget(self.stop_btn)
+        stops.addStretch(1)
         self.larger = QToolButton(text="Larger", checkable=True, toolTip="Gives the monitor nearly the whole height of the "
                                   "window; “Smaller” gives it half again.")
         self.larger.toggled.connect(lambda on: (self.larger.setText("Smaller" if on else "Larger"),
@@ -317,6 +318,7 @@ class XcwMonitor(QWidget):
         top.addWidget(exp)
         v.addWidget(self.status)
         v.addLayout(top)
+        v.addLayout(stops)
         self.fit = Plot("λ (lambda)", "GooF", zoomable=True)
         self.fit.setAccessibleName("Goodness of fit against lambda")
         self.details = QLabel(wordWrap=True, objectName="xcwDetails")
