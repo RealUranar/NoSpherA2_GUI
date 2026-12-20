@@ -237,7 +237,7 @@ def test_make_guide_state_machine_offscreen(tmp_path, monkeypatch):
         m.close()
     assert g.taken == names and all((tmp_path / "shots" / f"{n}.png").stat().st_size > 1000 for n in names)
     assert {"maps", "tsc_hkl", "basins", "nbo", "charges", "rgbi", "eqc", "interaction_energy", "polarizability",
-            "properties", "cube_tools", "hirshfeld_surface"} == set(ran)
+            "properties", "cube_tools", "hirshfeld_surface", "xcw"} == set(ran)
     assert not m.queue.jobs  # nothing was queued, nothing left running
 
 

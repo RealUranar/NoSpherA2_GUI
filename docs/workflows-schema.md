@@ -155,7 +155,7 @@ What the window shows first after a run, in order of preference: `{"output": <ou
 | `iso`, `both_signs` | Starting isovalue; draw the negative lobe too (differences, orbitals, Laplacian). |
 | `range`, `cmap`, `centre` | Colour range `[low, high]` (numbers, or `"{option}"` / `"-{option}"`), a matplotlib colour map name, the value drawn in the middle colour (white for `bwr_r`, d_norm 0). |
 | `pick` | Which file of a `*` pattern: `first` (default, file-name order), `last` (the final lambda step), `all`, or a file name with `{key}`s (`{wfn.stem}_HDEF_{atom}.cube`: the atom the user chose). |
-| `view` | A hint for the host which table to make of a log or plain file (`critical_points`, `npa`, `dipoles`, `charges`, `rgbi`, `eqc`, `pair_energies`, `interaction_energy`, `polarizabilities`, `fukui`, `fractal`, `bond_laplacian`, `bond_paths`, `bond_path_lengths`, `nci_scatter`, `fingerprint`, `xcw_lambda`). |
+| `view` | A hint for the host which table to make of a log or plain file (`critical_points`, `npa`, `dipoles`, `charges`, `rgbi`, `eqc`, `pair_energies`, `interaction_energy`, `polarizabilities`, `fukui`, `fractal`, `bond_laplacian`, `bond_paths`, `bond_path_lengths`, `nci_scatter`, `fingerprint`, `xcw_lambda`: the XCW monitor, built from the job folder's `SCF.log` and the run log). |
 
 Outputs the run did not make are skipped (a `colour_by` that is missing leaves the surface plain).
 `WorkflowPanel.display_plan(outputs)` returns the resolved list: `{"key", "path", "as", "label", "primary", "output"}`
