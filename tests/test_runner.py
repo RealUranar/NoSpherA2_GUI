@@ -374,3 +374,41 @@ def test_the_queue_does_not_start_a_job_in_a_folder_where_a_job_beside_it_runs(t
         QtCore.QCoreApplication.processEvents()
     assert q.jobs[2]["status"] == "running"
 
+
+def test_a_finished_job_writes_its_run_record(tmp_path, monkeypatch):
+    import hashlib, json
+    from nosgui.runner import library_sha256, methods_sentence, record_path
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    (tmp_path / "s.txt").write_text("basis def2-svp\n")
+    q = JobQueue()
+    id = q.add(DLL, tmp_path, ["-XCW_settings", "s.txt", "-cif", "a.cif", "-do_XCW"], "XCW fit")
+    q.jobs[0]["task"] = {"id": "xcw", "title": "X-ray constrained wavefunction", "inputs": {"cif": "a.cif"}, "options": {}}
+    (tmp_path / "NoSpherA2.log").write_text("banner\nThis Executable was built on: Dec 21 2026 dusk-bite\nrest\n")
+    q.runner.end(0)
+    j = next(j for j in q.jobs if j["id"] == id)
+    assert j["record"] == record_path(tmp_path / "NoSpherA2.log") == tmp_path / "NoSpherA2.run.json"
+    rec = json.loads(j["record"].read_text(encoding="utf-8"))
+    assert rec["argv"][:5] == ["-XCW_settings", "s.txt", "-cif", "a.cif", "-do_XCW"] and rec["cwd"] == str(tmp_path)
+    assert rec["status"] == "done" and rec["code"] == 0 and rec["started"] and rec["ended"] and rec["gui_version"]
+    assert rec["task"]["id"] == "xcw" and rec["xcw_settings"] == "basis def2-svp\n" and "dusk_toml" not in rec
+    assert rec["library"] == str(DLL) and rec["library_build"] == "Dec 21 2026 dusk-bite"
+    assert rec["library_sha256"] == library_sha256(DLL) == hashlib.sha256(DLL.read_bytes()).hexdigest()
+    assert methods_sentence(rec) == ("“X-ray constrained wavefunction” was run with NoSpherA2 (Dec 21 2026 dusk-bite, "
+                                     f"library SHA-256 {rec['library_sha256'][:16]}).")
+
+
+def test_the_methods_sentence_says_only_what_the_record_holds():
+    from nosgui.runner import methods_sentence
+    tsc = {"title": "Form factors", "argv": ["-wfn", "m.r2scan.owf.fchk", "-cif", "m.cif", "-hkl", "m.hkl", "-acc", "2"],
+           "library_sha256": "ab" * 32, "task": {"title": "Form factors for a refinement", "options": {
+               "source": "dusk", "dusk_method": "r2scan", "dusk_basis": "def2-tzvp", "partition": "hirshfeld"}}}
+    assert methods_sentence(tsc) == ("Aspherical form factors were computed with NoSpherA2 (library SHA-256 "
+                                     "abababababababab), from a r2scan/def2-tzvp wavefunction computed with DUSK, "
+                                     "Hirshfeld partition, integration accuracy 2.")
+    # no task (All options): no Hirshfeld claim without the task's choice, the file named instead of DUSK
+    bare = {"title": "All options", "argv": ["-wfn", "x/m.gbw", "-cif", "m.cif", "-dmin", "0.8", "-mbis", "-twin", "1 0 0"]}
+    assert methods_sentence(bare) == ("Aspherical form factors were computed with NoSpherA2, from the wavefunction m.gbw, "
+                                      "MBIS partition, with twin laws.")
+    scf = {"title": "DUSK", "argv": ["-occ", "m.toml"], "dusk_toml": '[scf]\nmethod = "pbe0"\nbasis = "def2-svp"\n'}
+    assert methods_sentence(scf) == "The wavefunction was computed at the pbe0/def2-svp level with DUSK in NoSpherA2."
+

@@ -40,6 +40,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui.forms import build_argv
+from nosgui.runner import copy_methods
 from nosgui import presets as P
 from nosgui import source as SRC
 
@@ -1098,6 +1099,7 @@ class WorkflowPanel(QtWidgets.QWidget):
     cancelRequested = QtCore.Signal()         # "Cancel" while this panel's job is queued or running
     structureRequested = QtCore.Signal(object)  # the task's structure file, or None (see structure())
     backRequested = QtCore.Signal()
+    record = None  # the run record of the job step 4 shows (the host sets it before show_results)
     showRequested = QtCore.Signal(dict)
     adjustRequested = QtCore.Signal(dict)     # an output drawn in 3D whose isovalue, colours, opacity the user wants
     editRequested = QtCore.Signal(str, str)   # input key, editor name ("xcw")
@@ -2109,6 +2111,12 @@ class WorkflowPanel(QtWidgets.QWidget):
                 hv.addLayout(self._output_row(o, decl))
             more.toggled.connect(hidden.setVisible)
             v.addWidget(hidden)
+        if ok and self.record:
+            cite = QtWidgets.QPushButton("Copy for methods", objectName="methodsButton")
+            cite.setToolTip("Puts one sentence for a paper's methods section on the clipboard: the program, its library's "
+                            "SHA-256 and the settings of this run, from " + Path(self.record).name)
+            cite.clicked.connect(lambda _=False, r=self.record: copy_methods(r))
+            v.addWidget(cite, 0, QtCore.Qt.AlignLeft)
         self.offered = []
         if ok:
             for x in self.wf.get("next", []):

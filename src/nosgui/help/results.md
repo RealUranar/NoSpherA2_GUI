@@ -8,6 +8,10 @@ When a job ends, step 4 says *Finished* (or why it failed) and lists what it mad
 - **Adjust the look** (maps and surfaces) shows it and opens its isovalue, colours and slice in the **Display** tab.
 - **Other files (n)** unfolds logs and helper files.
 - *Expected but not made* names files the task should have written; the log says why.
+- **Copy for methods** puts one sentence for a paper's methods section on the clipboard, made from the run record
+  (below): the program, its library's build and SHA-256, and the settings this run used, e.g. *Aspherical form
+  factors were computed with NoSpherA2 (library SHA-256 …), from a r2scan/def2-tzvp wavefunction computed with DUSK,
+  Hirshfeld partition, integration accuracy 2.* It says only what the record holds; add the rest yourself.
 - **What next?** opens a follow-up task with this run's files (and only those) filled in.
 
 Steps 1 and 2 fold into one line each (the files, and *Default settings* or what you changed). Click a line to see
@@ -19,8 +23,8 @@ The structure on screen, the files the current task uses, and one entry per job 
 
 - **Tick** a map or surface to draw it, untick to hide it. **Click** a drawn one to adjust it under **Display**.
 - **Double-click** a table, charges, basins, NBO, fingerprint or form-factor result to open it under **Results**.
-- **Right-click a job**: *Show in folder*, *Open log*, *Run again with these settings…*, *Copy command*, and for a
-  job that has ended (also a failed one) *Remove from this list*: it leaves the tree, the 3D view and the job list.
+- **Right-click a job**: *Show in folder*, *Open log*, *Run again with these settings…*, *Copy command*, *Copy for
+  methods* (a job that finished), and for a job that has ended (also a failed one) *Remove from this list*: it leaves the tree, the 3D view and the job list.
   Its files stay in their folder.
 - **Right-click a file**: *Show in folder*, *Remove from view*, *Open table or text*; a file under **Opened files**
   also has *Remove from this list*.
@@ -56,3 +60,11 @@ read it:
 Every task writes into its working folder: the folder of its first input file, unless you chose another one under
 **Advanced settings › Working folder**. Example data are copied into your user folder before they run, so the
 originals stay untouched; right-click the job › *Show in folder* finds them.
+
+## The run record
+
+Every job that ends (also a failed or cancelled one) writes `<log name>.run.json` next to its log, e.g.
+`NoSpherA2.run.json`: the command line and folder, the task and its inputs and settings, the version of this
+program, the library's path, build line and SHA-256, start and end time, exit code and status, and the text of the
+XCW settings file or the DUSK `.toml` the run read. Keep it with your data: it says exactly what made a result.
+Like the log, it is replaced by the next job in the same folder that writes the same log.

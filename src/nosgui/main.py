@@ -910,6 +910,9 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             return p.set_job_state("idle")  # not queued (no library, a bad folder): the banner says why
         self.panel_jobs[p.wf["id"]] = id
         self.meta[id].update({"panel": p, "workflow": p.wf["id"], **snap})
+        if not first:  # the run record names the task; DUSK's SCF before it is described by its own .toml
+            next(j for j in self.queue.jobs if j["id"] == id)["task"] = {
+                "id": p.wf["id"], "title": p.wf["title"], "inputs": snap["inputs"], "options": snap["values"]}
         if first:
             self.meta[id].update({"step": first["title"], "makes": first.get("makes"),
                                   "then_task": {**job, "before": later, "snap": snap}})
@@ -1031,6 +1034,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         if meta.get("dusk") and self.dusk is not None and not (self.dusk.started and j["started"] < self.dusk.started - 1):
             self.dusk.show_results(j)  # not a run the panel has since been started again over
         if p is not None and not (task and ok):
+            p.record = j.get("record")
             p.show_results(outs, ok, msg if not task or msg == "Cancelled." else f"Calculating the wavefunction (DUSK) failed: {msg}")
         if ok:
             self.replace_earlier(j, outs)

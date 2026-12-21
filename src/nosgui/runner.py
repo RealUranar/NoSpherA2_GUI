@@ -1,4 +1,4 @@
-import json, os, shutil, time
+import datetime, functools, hashlib, json, os, re, shutil, subprocess, time
 from pathlib import Path
 from PySide6 import QtCore
 
@@ -50,6 +50,129 @@ def set_aside(cwd, argv):
             p.rename(k)
             moved[p] = k
     return moved
+
+
+_sha = {}
+
+
+def library_sha256(path):
+    """SHA-256 of the library, hashed once per file version (85 MB take about 0.05 s); None when it cannot be read."""
+    try:
+        st = os.stat(path)
+        key = (os.path.normcase(os.path.abspath(path)), st.st_mtime_ns, st.st_size)
+        if key not in _sha:
+            with open(path, "rb") as f:
+                _sha[key] = hashlib.file_digest(f, "sha256").hexdigest()
+        return _sha[key]
+    except OSError:
+        return None
+
+
+@functools.cache
+def gui_version():
+    """`git describe` of a source checkout, else the installed package's version."""
+    root = Path(__file__).resolve().parents[2]
+    if (root / ".git").exists():
+        try:
+            out = subprocess.run(["git", "describe", "--always", "--dirty", "--tags"], cwd=root, capture_output=True,
+                                 text=True, timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if out.returncode == 0 and out.stdout.strip():
+                return out.stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+    try:
+        from importlib.metadata import version
+        return version("nosgui")
+    except Exception:
+        return None
+
+
+def record_path(log):
+    return Path(log).with_name(Path(log).stem + ".run.json")
+
+
+def run_record(j):
+    """What a finished queue job ran, with what, and how it ended: the record behind "Copy for methods"."""
+    argv, cwd = j["argv"], Path(j["cwd"])
+
+    def text(flag):  # an input file the run read, kept verbatim: the record holds what the run saw
+        if flag in argv[:-1]:
+            try:
+                return Path(cwd, argv[argv.index(flag) + 1]).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                return None
+
+    def when(t):
+        return t and datetime.datetime.fromtimestamp(t).astimezone().isoformat(timespec="seconds")
+    try:
+        with open(j["log"], "rb") as f:
+            build = re.search(r"This Executable was built on: *(.*\S)", f.read(16384).decode(errors="replace"))
+    except (OSError, TypeError):
+        build = None
+    rec = {"title": j["title"], "argv": list(argv), "cwd": str(cwd), "status": j["status"], "code": j.get("code"),
+           "error": j.get("error"), "stopped": j.get("stopped"), "started": when(j.get("started")),
+           "ended": when(j.get("ended")), "gui_version": gui_version(), "library": str(j["dll"]),
+           "library_sha256": library_sha256(j["dll"]), "library_build": build and build.group(1)}
+    if j.get("task"):
+        rec["task"] = j["task"]
+    for key, flag in (("xcw_settings", "-XCW_settings"), ("dusk_toml", "-occ")):
+        if (t := text(flag)) is not None:
+            rec[key] = t
+    return rec
+
+
+def write_record(j):
+    """Writes "<log stem>.run.json" next to the job's log; returns its path, or None when there is no log folder."""
+    if not j.get("log"):
+        return None
+    p = record_path(j["log"])
+    p.write_text(json.dumps(run_record(j), indent=1, default=str), encoding="utf-8")
+    return p
+
+
+PARTITIONS = {"-becke": "Becke", "-tfvc": "TFVC", "-mbis": "MBIS", "-embis": "EMBIS"}
+
+
+def methods_sentence(rec):
+    """One sentence for a paper's methods section, from what the record holds and nothing else."""
+    argv, task = rec["argv"], rec.get("task") or {}
+    opts = task.get("options") or {}
+    arg = lambda f: argv[argv.index(f) + 1] if f in argv[:-1] else None
+    lib = [x for x in (rec.get("library_build"), rec.get("library_sha256") and f"library SHA-256 {rec['library_sha256'][:16]}") if x]
+    nos = f"NoSpherA2 ({', '.join(lib)})" if lib else "NoSpherA2"
+    if (toml := rec.get("dusk_toml")) is not None:
+        m = dict(re.findall(r'^\s*(method|basis)\s*=\s*"([^"]*)"', toml, re.M))
+        level = f" at the {m['method']}/{m['basis']} level" if len(m) == 2 else ""
+        return f"The wavefunction was computed{level} with DUSK in {nos}."
+    table = makes_table(argv)
+    parts = []
+    if opts.get("source") == "dusk" and opts.get("dusk_method") and opts.get("dusk_basis"):
+        parts.append(f"from a {opts['dusk_method']}/{opts['dusk_basis']} wavefunction computed with DUSK")
+    elif w := arg("-wfn"):
+        parts.append(f"from the wavefunction {Path(w).name}")
+    if part := next((v for f, v in PARTITIONS.items() if f in argv), None):
+        parts.append(f"{part} partition")
+    elif table and opts.get("partition") == "hirshfeld":  # Hirshfeld has no flag: only the task's choice says it
+        parts.append("Hirshfeld partition")
+    if acc := arg("-acc"):
+        parts.append(f"integration accuracy {acc}")
+    if "-twin" in argv:
+        parts.append("with twin laws")
+    if "-ED" in argv:
+        parts.append("for electron diffraction")
+    what = "Aspherical form factors were computed" if table else f"“{task.get('title') or rec['title']}” was run"
+    return f"{what} with {nos}" + "".join(f", {p}" for p in parts) + "."
+
+
+def copy_methods(path):
+    """Puts the methods sentence of the record at path on the clipboard; returns it (None: the record is unreadable)."""
+    from PySide6 import QtGui
+    try:
+        text = methods_sentence(json.loads(Path(path).read_text(encoding="utf-8")))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    QtGui.QGuiApplication.clipboard().setText(text)
+    return text
 
 
 class Runner(QtCore.QObject):
@@ -381,6 +504,10 @@ class JobQueue(QtCore.QObject):
         j["status"] = "cancelled" if status == "cancelled" else "failed" if record["error"] or record["crashed"] or \
             record["code"] and not record["stopped"] else "stopped" if record["stopped"] else "done"
         self._repoint({k: p for p, k in record.get("set_aside", {}).items() if p.exists() and not k.exists()}, j)  # put back
+        try:
+            j["record"] = write_record(j)
+        except OSError:  # a read-only or vanished folder: the job's own result counts, not its record
+            j["record"] = None
         self.finishing = True
         try:
             self.jobFinished.emit(j)

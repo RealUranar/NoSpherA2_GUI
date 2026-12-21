@@ -6,6 +6,7 @@ import shiboken6
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui.results import critical_points_for, read_face_values
+from nosgui.runner import copy_methods
 from nosgui.workflow import command_line
 
 VIEWABLE = {"salted_distance", "nbo", "fingerprint", "tsc", "table", "log", "charges", "bond_indices", "eqc", "interaction", "frequencies",
@@ -394,6 +395,9 @@ class ResultsHost:
                 m.addAction("Open log", lambda: self.open_view({"kind": "log", "path": j["log"], "label": "Log"}) if j.get("log") else None)
                 m.addAction("Run again with these settings…", lambda: self._job_rerun(j))
                 m.addAction("Copy command", lambda: QtWidgets.QApplication.clipboard().setText(command_line(j["argv"])))
+                if j["status"] in ("done", "stopped") and j.get("record"):
+                    m.addAction("Copy for methods", lambda: copy_methods(j["record"]) or self.statusBar().showMessage(
+                        f"The run record {j['record'].name} could not be read.", 15000))
             if j is not None and j["status"] in ("queued", "running"):
                 m.addAction("Cancel", lambda: self.queue.cancel(j["id"]))
             else:

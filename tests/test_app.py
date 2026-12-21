@@ -80,6 +80,12 @@ def test_example_run_fills_project_scene_and_panel(make, wid):
     names = {node.child(i).toolTip(0).split("\n")[-1] for i in range(node.childCount())}
     assert {str(o["path"]) for o in j["outputs"]} <= names
     assert p.result_box is not None and p.ran
+    assert json.loads(j["record"].read_text(encoding="utf-8"))["task"]["id"] == wid
+    p.findChild(QtWidgets.QPushButton, "methodsButton").click()
+    said = QtWidgets.QApplication.clipboard().text()
+    assert said.endswith(".") and "library SHA-256" in said
+    if wid == "tsc_hkl":
+        assert said.startswith("Aspherical form factors were computed with NoSpherA2") and "Hirshfeld partition" in said
     if wid == "maps":
         assert wait(lambda: any(k.endswith("epoxide_rho.cube") for k in w.scene.keys()), 30000)  # big cubes: read in a thread
         assert w.centre.currentWidget() is w.scene
