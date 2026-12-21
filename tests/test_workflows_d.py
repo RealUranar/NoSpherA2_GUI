@@ -220,3 +220,14 @@ def test_hirshfeld_surface_takes_its_potential_from_a_prediction(tmp_path):
     assert a[a.index("-SALTED") + 1] == str(MODEL) and a[a.index("-hirshfeld_surface"):][:3] == ["-hirshfeld_surface", "asu.xyz", "pack.xyz"]
     assert "esp_salted" in [o["key"] for o in W.expected_outputs(p.wf, p.state())]
     assert "ESP on the surface from" in run(p)  # run() checks every expected output, the potential's surface too
+
+
+def test_xcw_passes_the_grown_molecule_and_the_solvent_mask(tmp_path):
+    p = panel("xcw", tmp_path)
+    assert "-xyz" not in p.argv() and "-mask" not in p.argv()  # both optional: the settings decide
+    (p.cwd() / "grown.xyz").write_text("1\n\nO 0 0 0\n")
+    (p.cwd() / "mask.fab").write_text("0 0 0 0 0\n")
+    p.set_input("xyz", p.cwd() / "grown.xyz")
+    p.set_input("mask", p.cwd() / "mask.fab")
+    a = p.argv()
+    assert a[a.index("-xyz") + 1].endswith("grown.xyz") and a[a.index("-mask") + 1].endswith("mask.fab")

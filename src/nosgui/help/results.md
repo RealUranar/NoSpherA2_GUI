@@ -19,8 +19,11 @@ The structure on screen, the files the current task uses, and one entry per job 
 
 - **Tick** a map or surface to draw it, untick to hide it. **Click** a drawn one to adjust it under **Display**.
 - **Double-click** a table, charges, basins, NBO, fingerprint or form-factor result to open it under **Results**.
-- **Right-click a job**: *Show in folder*, *Open log*, *Run again with these settings…*, *Copy command*.
-- **Right-click a file**: *Show in folder*, *Remove from view*, *Open table or text*.
+- **Right-click a job**: *Show in folder*, *Open log*, *Run again with these settings…*, *Copy command*, and for a
+  job that has ended (also a failed one) *Remove from this list*: it leaves the tree, the 3D view and the job list.
+  Its files stay in their folder.
+- **Right-click a file**: *Show in folder*, *Remove from view*, *Open table or text*; a file under **Opened files**
+  also has *Remove from this list*.
 
 ## Results belong to their structure
 

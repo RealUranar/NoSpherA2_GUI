@@ -182,6 +182,24 @@ class ProjectTree(QtWidgets.QTreeWidget):
         for i in [i for i, it in self.jobs.items() if i not in ids and it.text(1) == "queued"]:
             self.takeTopLevelItem(self.indexOfTopLevelItem(self.jobs.pop(i)))
 
+    def remove_node(self, it):
+        """Takes a job's node or an opened file out of the list; returns the outputs that were under it."""
+        outs, todo = [], [it]
+        while todo:
+            x = todo.pop()
+            d = x.data(0, ROLE)
+            if d and d[0] == "output":
+                outs.append(d[1])
+            todo += [x.child(i) for i in range(x.childCount())]
+        d = it.data(0, ROLE)
+        if d and d[0] == "job":
+            self.jobs.pop(d[1], None)
+        (it.parent() or self.invisibleRootItem()).removeChild(it)
+        if self.opened is not None and not self.opened.childCount():
+            self.invisibleRootItem().removeChild(self.opened)
+            self.opened = None
+        return outs
+
     def set_outputs(self, j, outputs, displayable):
         it = self.update_job(j)
         it.takeChildren()

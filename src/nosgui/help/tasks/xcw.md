@@ -4,6 +4,10 @@ The settings file is a short text file of keywords and values (basis set, the la
 it opens an editor for it, and the example has one to start from. No wavefunction file is needed: the fit computes
 its own from the basis set named there, for the molecule of the CIF.
 
+Two more files are needed only when the settings ask for them: **Grown molecule** (an .xyz file of the complete
+molecule) when *Grown molecule* is ticked, and **Solvent mask** (a .fab file) when *Solvent mask* is ticked. Without
+the file the fit stops at once and says which one is missing.
+
 ## Using the results
 
 The **XCW monitor** opens under **Results** as soon as the fit starts and fills in while it runs: the goodness of fit

@@ -584,7 +584,9 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             self._draw_vectors(key, o)
         elif o["kind"] == "surface":
             m = o["mesh"]
-            if o["has_values"]:
+            if o.get("plain"):  # "Colour by: None": the bare shape
+                self._mesh(key, "surf", m, color="#c8c8c8", opacity=self._opacity(o), **SURF)
+            elif o["has_values"]:
                 a = self._mesh(key, "surf", m, scalars="values", cmap=o.get("cmap") or DIVERGING,
                                clim=o.get("clim") or _symmetric(m["values"]), show_scalar_bar=False,
                                opacity=self._opacity(o), **SURF)
@@ -807,7 +809,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.c_iso_box.editingFinished.connect(lambda: self._edit(self.sel, iso=float(self.c_iso_box.text())))
         self.c_pm.toggled.connect(lambda on: self._edit(self.sel, pm=on))
         self.c_opacity.valueChanged.connect(lambda v: self._edit(self.sel, opacity=v / 100))
-        self.c_cb.currentIndexChanged.connect(lambda i: self._edit(self.sel, colour_by=self.c_cb.itemData(i)))
+        self.c_cb.currentIndexChanged.connect(self._pick_colour)
         self.c_slice.toggled.connect(lambda on: self._edit(self.sel, slice=on))
         self.c_axis.currentTextChanged.connect(lambda a: self._edit(self.sel, axis=a))
         self.c_contours.toggled.connect(lambda on: self._edit(self.sel, contours=on))
@@ -815,6 +817,13 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.c_interval.editingFinished.connect(
             lambda: self._edit(self.sel, interval=float(self.c_interval.text()) if self.c_interval.text() else None))
         self._sync()
+
+    def _pick_colour(self, i):
+        """Colour by: another cube for an isosurface; for a surface that brings colours, these or none."""
+        if self.objs.get(self.sel, {}).get("kind") == "surface":
+            self._edit(self.sel, plain=self.c_cb.itemData(i) is None)
+        else:
+            self._edit(self.sel, colour_by=self.c_cb.itemData(i))
 
     def _refine(self):
         """Iso slider released: the coarse preview drawn while dragging is replaced by the refined surface."""
@@ -865,6 +874,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         ws = (self.c_iso, self.c_iso_box, self.c_pm, self.c_cb, self.c_slice, self.c_axis, self.c_contours, self.c_interval)
         for w in ws:
             w.setEnabled(cube)
+        coloured = o is not None and o["kind"] == "surface" and (o["has_values"] or "rgb" in o["mesh"].point_data)
+        self.c_cb.setEnabled(cube or coloured)
         points = o is not None and o["kind"] == "points"
         self.controls.layout().setRowVisible(self.c_nuclear, points)
         ws += (self.c_opacity, self.c_nuclear)
@@ -874,6 +885,9 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.c_title.setText(self.sel or "Nothing selected")
         self.c_cb.clear()
         self.c_cb.addItem("None", None)
+        if coloured:
+            self.c_cb.addItem(o["title"] or "Its own colours", "own")
+            self.c_cb.setCurrentIndex(0 if o.get("plain") else 1)
         if o is not None:
             self.c_opacity.setValue(round(o["opacity"] * 100))
         if cube:

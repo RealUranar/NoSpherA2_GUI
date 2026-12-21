@@ -20,7 +20,8 @@ The keys work while the 3D view has the focus: click into it first.
 
 1. **Selected result**, on top: the map or surface you clicked in the Project tree (or opened with *Adjust the
    look* in step 4). [Isovalue](term:isovalue) (slider or a number and Enter), **±** to show the negative lobe too
-   (orbitals, difference maps), **Opacity**, **Colour by** another map of the same run (the ESP on the density),
+   (orbitals, difference maps), **Opacity**, **Colour by** another map of the same run (the ESP on the density;
+   for a surface that brings its own colours, such as the ESP surface, **None** shows the bare shape),
    a **Slice plane** with contour lines, and for critical points whether nuclear points are shown.
 2. **Molecule and crystal**, below (click its title to fold it): style, atom and bond size, labels, colouring by
    element or by molecule, hydrogens, the list of measurements, and for a CIF the [crystal tools](help:crystal).

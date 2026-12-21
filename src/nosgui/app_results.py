@@ -12,6 +12,7 @@ VIEWABLE = {"salted_distance", "nbo", "fingerprint", "tsc", "table", "log", "cha
             "polarizability", "bond_profile", "fractal", "critical_points", "basins"}
 POINTS = ("log", "critical_points", "basins")  # outputs whose critical points the 3D view draws
 VECTORS = "Atomic dipole arrows"  # the scene key of the arrows a table asks for
+REMOVE = "Remove from this list"  # Project tree menu: the files stay on disk
 
 
 def points_of(o):
@@ -333,6 +334,16 @@ class ResultsHost:
         elif d and d[0] == "job":
             self.show_bottom(1)
 
+    def _tree_remove(self, it):
+        """A finished job or an opened file leaves the Project tree, the 3D view and the job list; its files stay."""
+        d = it.data(0, QtCore.Qt.UserRole)
+        for o in self.tree.remove_node(it):
+            if not self.tree.items_for(o["path"]) and (key := self.key(o)) in self.scene.keys():
+                self.scene.remove(key)
+        if d[0] == "job" and (j := next((x for x in self.queue.jobs if x["id"] == d[1]), None)):
+            self.queue.jobs.remove(j)
+            self.queue.changed.emit()
+
     def _tree_menu(self, pos):
         it = self.tree.itemAt(pos)
         d = it and it.data(0, QtCore.Qt.UserRole)
@@ -341,14 +352,15 @@ class ResultsHost:
         m = QtWidgets.QMenu(self)
         if d[0] == "job":
             j = next((x for x in self.queue.jobs if x["id"] == d[1]), None)
-            if j is None:
-                return
-            m.addAction("Show in folder", lambda: show_in_folder(j["cwd"]))
-            m.addAction("Open log", lambda: self.open_view({"kind": "log", "path": j["log"], "label": "Log"}) if j.get("log") else None)
-            m.addAction("Run again with these settings…", lambda: self._job_rerun(j))
-            m.addAction("Copy command", lambda: QtWidgets.QApplication.clipboard().setText(command_line(j["argv"])))
-            if j["status"] in ("queued", "running"):
+            if j is not None:  # None: taken out of the job list ("Clear finished"), its node stayed
+                m.addAction("Show in folder", lambda: show_in_folder(j["cwd"]))
+                m.addAction("Open log", lambda: self.open_view({"kind": "log", "path": j["log"], "label": "Log"}) if j.get("log") else None)
+                m.addAction("Run again with these settings…", lambda: self._job_rerun(j))
+                m.addAction("Copy command", lambda: QtWidgets.QApplication.clipboard().setText(command_line(j["argv"])))
+            if j is not None and j["status"] in ("queued", "running"):
                 m.addAction("Cancel", lambda: self.queue.cancel(j["id"]))
+            else:
+                m.addAction(REMOVE, lambda: self._tree_remove(it))
         else:
             o = d[1] if d[0] == "output" else {"path": d[1]}
             m.addAction("Show in folder", lambda: show_in_folder(o["path"]))
@@ -357,6 +369,8 @@ class ResultsHost:
                 if key in self.scene.keys():
                     m.addAction("Remove from view", lambda: (self.scene.remove(key), self.tree.set_checked(o["path"], False)))
                 m.addAction("Open table or text", lambda: self.open_view(o, text=True))
+                if it.parent() is self.tree.opened:
+                    m.addAction(REMOVE, lambda: self._tree_remove(it))
         m.exec(self.tree.viewport().mapToGlobal(pos))
 
 

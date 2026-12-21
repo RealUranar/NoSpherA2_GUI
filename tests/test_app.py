@@ -870,3 +870,35 @@ def test_closing_while_a_job_waits_asks_first_and_stays_on_no(make):
     w.closeEvent(e)
     assert asked and not e.isAccepted() and w.queue.jobs[-1]["status"] == "queued"
     w.queue.jobs.clear()
+
+
+def test_a_node_taken_out_of_the_project_tree_gives_back_its_outputs():
+    from nosgui.project import ProjectTree
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    t = ProjectTree()
+    outs = [{"kind": "cube", "path": Path("/x/a.cube"), "label": "Density"},
+            {"kind": "log", "path": Path("/x/N.log"), "label": "Log", "group": "Details"}]
+    t.set_outputs({"id": 1, "title": "Maps", "status": "failed", "started": 0}, outs, lambda o: True)
+    opened = t.add_opened(outs[0], True)
+    assert sorted(str(o["path"]) for o in t.remove_node(t.jobs[1])) == sorted(str(o["path"]) for o in outs)
+    assert 1 not in t.jobs and t.items_for(outs[0]["path"]) == [opened] and not t.items_for(outs[1]["path"])
+    t.remove_node(opened)
+    assert t.opened is None and not t.items_for(outs[0]["path"])
+    t.add_opened(outs[0], True)  # the heading comes back with the next opened file
+    assert t.opened is not None and len(t.items_for(outs[0]["path"])) == 1
+
+
+@needs_dll
+def test_a_finished_job_removed_from_the_tree_leaves_view_and_job_list_but_keeps_its_files(make, tmp_path):
+    w = make()
+    shutil.copy(REPO / "tests/epoxide_gbw/epoxide.gbw", tmp_path)
+    w.folder_edit.setText(str(tmp_path))
+    w.extra.setText("-wfn epoxide.gbw -rho -resolution 0.5")
+    j = w.run_expert()
+    assert finished(w)
+    cube = tmp_path / "epoxide_rho.cube"
+    w.display({"kind": "cube", "path": cube, "label": "Density"})
+    assert "epoxide_rho.cube" in w.scene.keys()
+    w._tree_remove(w.tree.jobs[j])
+    assert j not in w.tree.jobs and all(x["id"] != j for x in w.queue.jobs) and not w.jobs.topLevelItemCount()
+    assert "epoxide_rho.cube" not in w.scene.keys() and cube.exists()

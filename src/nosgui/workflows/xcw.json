@@ -21,7 +21,15 @@
      "ext": [".txt"],
      "missing": "Make a settings file with “Edit…”, or choose one.",
      "needs": "Basis set, charge, multiplicity and the lambda steps. Make or change it with “Edit…”.",
-     "help": "A text file of keywords. The fit builds its own wavefunction from the basis set named in it, so no wavefunction file is needed."}
+     "help": "A text file of keywords. The fit builds its own wavefunction from the basis set named in it, so no wavefunction file is needed."},
+    {"key": "xyz", "label": "Grown molecule", "flag": "-xyz",
+     "ext": [".xyz"],
+     "needs": "Only with “Grown molecule” in the settings: the complete, grown molecule as an .xyz file.",
+     "help": "When the molecule lies on a symmetry element the CIF holds only part of it. With “Grown molecule” ticked in the settings the fit runs on the complete molecule, and this file gives its atoms (NoSpherA2's -xyz). Leave it empty otherwise."},
+    {"key": "mask", "label": "Solvent mask", "flag": "-mask",
+     "ext": [".fab"],
+     "needs": "Only with “Solvent mask” in the settings: the .fab file of the mask.",
+     "help": "The solvent contribution to every reflection, as written by a solvent-mask routine (NoSpherA2's -mask). It is added to the calculated structure factors when “Solvent mask” is ticked in the settings. Leave it empty otherwise."}
   ],
   "options": [
     {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2",

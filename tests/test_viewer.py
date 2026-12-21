@@ -835,3 +835,15 @@ def test_export_image_dialog_saves_and_copies_at_the_chosen_size(w, tmp_path):
     img = QtGui.QImage(str(tmp_path / "v.png"))
     assert img.width() == 3 * max(w.width(), 200) and img.hasAlphaChannel() and "v.png" in dlg.note.text()
     dlg.close()
+
+
+def test_a_surface_with_colours_can_be_shown_bare(w, tmp_path):
+    obj = tmp_path / "t.obj"
+    obj.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+    w.add_surface("t", obj, values=[0.5], title="ESP")
+    assert w.c_cb.isEnabled() and [w.c_cb.itemText(i) for i in range(w.c_cb.count())] == ["None", "ESP"]
+    assert w.c_cb.currentIndex() == 1 and "t:surf" in w.bars
+    w.c_cb.setCurrentIndex(0)  # Colour by: None
+    assert w.objs["t"]["plain"] and "t:surf" not in w.bars and "t:surf" in names(w) and w.c_cb.currentIndex() == 0
+    w.c_cb.setCurrentIndex(1)
+    assert not w.objs["t"]["plain"] and "t:surf" in w.bars
