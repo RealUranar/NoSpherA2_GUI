@@ -253,7 +253,7 @@ class XcwMonitor(QWidget):
     progress = Signal(str, float)
     stopRequested = Signal(str)
     roomRequested = Signal(float)  # the share of the window's height the monitor's dock should get
-    targetReached = Signal(str)  # once per followed run: "Target GooF 1.0 reached at λ 0.37"
+    targetReached = Signal(str)  # once per followed run: "Target GooF 1.00 reached at λ 0.37"
 
     def __init__(self, folder, run_log=None, settings=None, cif=None, since=None, parent=None, excited=False):
         super().__init__(parent, objectName="xcwMonitor")
@@ -360,7 +360,7 @@ class XcwMonitor(QWidget):
             return
         if hit := next((r for r in self.model.table() if r["goof"] <= t), None):
             self._told = True
-            self.targetReached.emit(f"Target GooF {t:g} reached at λ {hit['lam']:g}")
+            self.targetReached.emit(f"Target GooF {t:.2f} reached at λ {hit['lam']:g}")
 
     def _stop_after(self, on):
         self._after = self.model.running() if on else None

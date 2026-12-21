@@ -325,7 +325,7 @@ def test_target_reached_is_told_once_per_followed_run(tmp_path):
     w.refresh()
     (d / "SCF.log").write_text("".join(lines[:203]))
     w.refresh()
-    assert got == ["Target GooF 4.2 reached at λ 0.02"]
+    assert got == ["Target GooF 4.20 reached at λ 0.02"]
 
 
 def test_halt_casci_and_excited_views(tmp_path):

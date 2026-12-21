@@ -46,9 +46,9 @@ memory, and both get slower.
 
 When a job finishes, fails or is stopped while the window is in the background or minimised, a system notification
 names the job, how it ended and how long it took; clicking it brings the window back. An XCW scan also tells you once
-when its GooF reaches the target (*Target GooF 1.0 reached at λ 0.37*). Where the system has no notification area,
-the taskbar entry flashes instead. A job you cancelled yourself tells nothing. Turn them off with **View → Notify
-when a job ends**.
+when its GooF reaches the target (*Target GooF 1.00 reached at λ 0.37*). The taskbar entry flashes as well, until
+you come back to the window; where the system has no notification area, that is all you get. A job you cancelled
+yourself tells nothing. Turn them off with **View → Notify when a job ends**.
 
 ## Good to know
 

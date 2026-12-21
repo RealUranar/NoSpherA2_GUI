@@ -254,6 +254,40 @@ def test_notification_flashes_the_taskbar_without_a_tray_and_the_setting_turns_i
     assert not make(library=None, ini="s.ini").a_notify.isChecked()  # remembered
 
 
+def test_a_cancelled_job_and_dusks_scf_step_send_no_notification(make, tmp_path, monkeypatch):
+    from test_runner import FakeRunner
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    shutil.copy(Path(__file__).parents[1] / "src/nosgui/examples/alanine/alanine.xyz", tmp_path)
+    w = make()
+    told = []
+    w.notify = lambda title, text: told.append((title, text))
+    p = w.show_workflow("charges")
+    p.set_option("source", "dusk")
+    p.set_input("xyz", tmp_path / "alanine.xyz")
+    p.run_btn.click()
+    q = w.queue
+    Path(w.meta[q.jobs[0]["id"]]["makes"]).write_text("wavefunction")
+    q.runner.end(0)  # DUSK's SCF: the task follows, nothing to tell yet
+    assert wait(lambda: len(q.jobs) == 2 and q.jobs[1]["status"] == "running", 5000) and told == []
+    q.runner.end(0)
+    assert wait(lambda: told, 5000) and len(told) == 1 and told[0][1].startswith("Finished after")
+    p.run_btn.click()  # the wavefunction is there now: the task runs at once, and is cancelled
+    assert wait(lambda: q.jobs[-1]["status"] == "running", 5000)
+    q.cancel(q.jobs[-1]["id"])
+    assert wait(lambda: q.jobs[-1]["status"] == "cancelled", 5000) and len(told) == 1
+
+
+def test_the_tray_icon_goes_when_the_window_is_activated(make, monkeypatch):
+    w = make(library=None)
+    monkeypatch.setattr(QtWidgets.QSystemTrayIcon, "isSystemTrayAvailable", staticmethod(lambda: True))
+    flashed = []
+    monkeypatch.setattr(QtWidgets.QApplication, "alert", lambda win, ms=0: flashed.append(win))
+    assert w.notify("Maps", "Finished after 3 s.") == "tray" and flashed == [w] and w._tray.isVisible()
+    monkeypatch.setattr(w, "isActiveWindow", lambda: True)
+    QtWidgets.QApplication.sendEvent(w, QtCore.QEvent(QtCore.QEvent.ActivationChange))
+    assert not w._tray.isVisible()
+
+
 def test_no_library_disables_run_with_the_reason(make):
     w = make(library=None)
     assert w.banner.isVisibleTo(w) and "library" in w.banner.text.text()

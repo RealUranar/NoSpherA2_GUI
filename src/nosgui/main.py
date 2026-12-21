@@ -1063,18 +1063,21 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         system tray. Returns how it told ("tray", "alert") or None."""
         if not self.a_notify.isChecked() or (self.isActiveWindow() and not self.isMinimized()):
             return None
+        QtWidgets.QApplication.alert(self)  # the taskbar entry flashes until the window is activated
         if not QtWidgets.QSystemTrayIcon.isSystemTrayAvailable():
-            QtWidgets.QApplication.alert(self)
             return "alert"
         if self._tray is None:
             icon = self.windowIcon()
             self._tray = QtWidgets.QSystemTrayIcon(theme.icon("queue") if icon.isNull() else icon, self)
-            self._tray_off = QtCore.QTimer(self, singleShot=True, interval=15000, timeout=self._tray.hide)
             self._tray.messageClicked.connect(lambda: (self.showNormal(), self.raise_(), self.activateWindow()))
-        self._tray.show()
+        self._tray.show()  # until the window is next activated (changeEvent): hiding it removes its toast
         self._tray.showMessage(title, text, self._tray.icon(), 10000)
-        self._tray_off.start()  # hidden again later: the program keeps no icon in the tray
         return "tray"
+
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if e.type() == QtCore.QEvent.ActivationChange and self.isActiveWindow() and self._tray is not None:
+            self._tray.hide()  # the user is back: the program keeps no icon in the tray
 
     # ---- files -------------------------------------------------------------------------------------------
     def open_dialog(self):
