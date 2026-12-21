@@ -15,7 +15,8 @@ def names(d, st):
 
 def test_hirshfeld_surface_takes_the_wavefunction_for_the_esp(tmp_path):
     d = load("hirshfeld_surface")
-    st = {"asu": str(tmp_path / "asu.xyz"), "pack": str(tmp_path / "pack.xyz"), "wfn": "", "esp": True, "res": 0.1}
+    st = {"asu": str(tmp_path / "asu.xyz"), "pack": str(tmp_path / "pack.xyz"), "wfn": "", "esp": True, "res": 0.1,
+          "esp_from": "file", "salted_model": ""}
     assert flat(W.chosen_for(d, st, tmp_path)) == {"-hirshfeld_surface": "asu.xyz pack.xyz"}
     assert "Hirshfeld_surface_esp.obj" not in names(d, st)
     st["wfn"] = str(tmp_path / "mol.gbw")
@@ -24,6 +25,9 @@ def test_hirshfeld_surface_takes_the_wavefunction_for_the_esp(tmp_path):
     st["esp"] = False
     assert flat(W.chosen_for(d, st, tmp_path)) == {"-hirshfeld_surface": "asu.xyz pack.xyz"}
     assert "Hirshfeld_surface_esp.obj" not in names(d, st)
+    st.update(esp=True, esp_from="salted", salted_model=str(tmp_path / "Model"))  # the wavefunction is then hidden
+    assert flat(W.chosen_for(d, st, tmp_path)) == {"-hirshfeld_surface": "asu.xyz pack.xyz", "-SALTED": "Model"}
+    assert "Hirshfeld_surface_esp.obj" in names(d, st)
 
 
 def test_nci_wavefunction_and_quick_method(tmp_path):

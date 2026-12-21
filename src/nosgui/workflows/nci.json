@@ -7,7 +7,7 @@
   "order": 23,
   "icon": "isosurface",
   "inputs": [
-    {"key": "wfn", "label": "Wavefunction", "structure": true, "required": true, "show_if": {"method": "wfn"},
+    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk", "salted"], "structure": true, "required": true, "show_if": {"method": "wfn"},
      "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn"],
      "missing": "Choose a wavefunction file, or switch the method under Settings to the quick one from two .xyz files.",
      "needs": "With orbitals: .gbw, .fchk, .wfx, .wfn or .molden. For a quick estimate from two .xyz files, choose that method under Settings.",
@@ -67,6 +67,10 @@
     {"text": "Put numbers on the contacts: critical points and basins", "workflow": "basins", "carry": {"wfn": "wfn"}},
     {"text": "See all contacts of the molecule: Hirshfeld surface", "workflow": "hirshfeld_surface", "carry": {"asu": "unit", "pack": "surround", "wfn": "wfn"}}
   ],
+  "source_examples": {
+    "dusk": {"folder": "alanine", "inputs": {"xyz": "alanine.xyz"}, "options": {"res": 0.5}, "verified": "DUSK r2SCAN/def2-SVP of alanine, then this task; tests/test_workflow_sources.py runs both steps through the library and checks every declared output and what is drawn."},
+    "salted": {"folder": "alanine", "inputs": {"xyz": "alanine.xyz"}, "options": {"res": 0.5}, "verified": "Predicted with the SALTED model of NoSpherA2's tests/SALTED/Model (H C N O S); tests/test_workflow_sources.py runs it through the library and checks every declared output and what is drawn."}
+  },
   "example": {
     "folder": "intermolecular_nci",
     "inputs": {"unit": "unit.xyz", "surround": "surrounding.xyz"},

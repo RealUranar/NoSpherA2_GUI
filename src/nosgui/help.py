@@ -13,30 +13,32 @@ HELP = Path(__file__).with_name("help")
 GUIDE_DIR = Path(__file__).resolve().parent / "help"  # user-guide.md and its screenshots (user-guide/*.png)
 CHAPTERS = [  # (heading on the contents page, general pages under it)
     ("Start here", ["overview", "which-task", "user-guide"]),
-    ("Working with the program", ["files", "presets", "queue", "results", "viewer", "measuring", "crystal", "figures",
-                                  "occ", "expert"]),
+    ("Working with the program", ["files", "sources", "presets", "queue", "results", "viewer", "measuring", "crystal", "figures",
+                                  "dusk", "expert"]),
     ("When something goes wrong", ["problems", "glossary"])]
 GENERAL = [p for _, ps in CHAPTERS for p in ps]
 VIEWS = {  # result kind (results.classify, views.view_for) -> page on how to read its table or plot (help/views/)
     "charges": "view-charges", "nbo": "view-nbo", "basins": "view-basins", "critical_points": "view-critical-points",
     "fingerprint": "view-fingerprint", "tsc": "view-tsc", "bond_indices": "view-bond-indices", "eqc": "view-eqc",
     "interaction": "view-interaction", "polarizability": "view-polarizability", "bond_profile": "view-bond-profile",
-    "fractal": "view-fractal", "log": "view-log"}
+    "fractal": "view-fractal", "salted_distance": "view-salted-distance", "scf": "view-scf", "log": "view-log", "xcw": "view-xcw"}
 VIEW_CLASSES = {  # widget class of a result view -> its page, for F1 in the Results tab
     "AtomValuesView": "view-charges", "ChargesView": "view-charges", "NboView": "view-nbo", "BasinsView": "view-basins",
     "CriticalPointsView": "view-critical-points", "FingerprintView": "view-fingerprint", "TscView": "view-tsc",
     "BondIndicesView": "view-bond-indices", "EqcView": "view-eqc", "InteractionView": "view-interaction",
     "PairEnergyView": "view-interaction", "PolarizabilityView": "view-polarizability",
-    "BondProfileView": "view-bond-profile", "FractalView": "view-fractal"}
+    "BondProfileView": "view-bond-profile", "FractalView": "view-fractal", "XcwMonitor": "view-xcw"}
 ERRORS = [  # (pattern of NoSpherA2's or the window's failure message, anchor in problems.md); first match wins
     (r"being used by another process", "a-file-is-in-use"),
     (r"No wavefunction specified", "options-in-the-wrong-order"),
     (r"SCATTERER_IDS", "a-table-cannot-be-relabelled"),
     (r"did not converge", "the-calculation-did-not-converge"),
+    (r"SALTED model does not cover", "the-salted-model-does-not-know-an-element"),
     (r"unhandled error|malformed", "an-input-file-cannot-be-read"),
-    (r"OCC's data folder|holds no .basis. and .methods.", "occ-cannot-find-its-data"),
-    (r"Cartesian basis functions|needs an unrestricted|cannot have multiplicity|needs a closed shell|"
-     r"OCC has no|has no functions for|Solvent models crash", "occ-refuses-the-input"),
+    (r"has no file for basis|needs? an ECP", "dusk-has-no-ecp-for-a-heavy-atom"),
+    (r"Cartesian basis functions|cannot have multiplicity|needs a closed shell|DUSK does not|not read by the DUSK|"
+     r"NoSpherA2 has no (fitting )?basis|has no functions for|in DUSK, not available|fails in this NoSpherA2 build",
+     "dusk-refuses-the-input"),
     (r"is not a NoSpherA2 library|library was not found|Run needs the NoSpherA2 library", "the-library-was-not-found"),
     (r"working folder does not exist|-out needs a file name", "the-working-folder-is-missing"),
     (r"does not exist|Could not open|is not there", "a-file-is-missing"),
@@ -119,13 +121,17 @@ def option_anchor(o):
 
 def page_for(wf):
     """The help page of a task: its definition's texts, with where-from, how-to-use and problems from tasks/<id>.md."""
-    from nosgui.workflow import default  # late: workflow pulls in Qt widgets and the schema
+    from nosgui.workflow import default, source_slot  # late: workflow pulls in Qt widgets and the schema
     extra, seen, origins = sections(_read(f"tasks/{wf['id']}")), set(), files()
     L = link_terms
     md = [f"# {wf['title']}", "", L(wf["when"], seen), "",
           f"[Start this task](task:{wf['id']})" + (f" · [Try it with the example data](task:{wf['id']}?example)" if wf.get("example") else "")]
     if extra.get("In short"):
         md += ["", extra["In short"]]
+    if slot := source_slot(wf):
+        how = " or predicted by a SALTED model" if "salted" in slot["sources"] else ""
+        md += ["", f"**Density from** in step 1: give a wavefunction file, or let the density be calculated now (DUSK){how} "
+                   "from the molecule alone; [where the density comes from](help:sources) says which to choose."]
     if wf["inputs"]:
         md += ["", "## What you need"]
         for i in wf["inputs"]:
@@ -160,7 +166,8 @@ def page_for(wf):
     if wf.get("outputs"):
         md += ["", "## What you get", ""]
         md += [f"- **{o['label']}**: `{o['pattern']}`" for o in wf["outputs"]]
-        md += ["", "`{wfn.stem}` stands for the name of the wavefunction file without its extension, `*` for a number. "
+        md += ["", "`{wfn.stem}` stands for the name of the wavefunction file without its extension (`{xyz.stem}`: of the "
+                   "molecule's), `*` for a number. "
                    "The files are written in the working folder (the folder of the first input) and listed in the "
                    "Project tree when the job ends."]
     if extra.get("Using the results"):
@@ -250,8 +257,8 @@ def context(w):
         cls = type(w).__name__
         if cls in VIEW_CLASSES:
             return VIEW_CLASSES[cls], None
-        if cls == "OccPanel":
-            return "occ", None
+        if cls == "DuskPanel":
+            return "dusk", None
         if cls in ("SceneView", "CubeViewer") or name == "emptyScene":
             return "viewer", None
         if cls == "ProjectTree" or name in ("bottomDock", "projectDock"):

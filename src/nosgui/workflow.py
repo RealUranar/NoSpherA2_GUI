@@ -35,12 +35,13 @@ Host API (what the main window calls and connects; everything else is the panel'
                               same ("" for none) whenever it changes. The settings of each task's last run are remembered
                               (in the app's data folder) and restored when the task is opened again.
 """
-import contextlib, fnmatch, functools, json, os, re, shlex, shutil, subprocess, tempfile, time
+import contextlib, copy, fnmatch, functools, json, os, re, shlex, shutil, subprocess, tempfile, time
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui.forms import build_argv
 from nosgui import presets as P
+from nosgui import source as SRC
 
 HERE = Path(__file__).parent
 WORKFLOWS, EXAMPLES = HERE / "workflows", HERE / "examples"
@@ -51,15 +52,16 @@ NUM = (int, float)
 # kind -> (required fields, optional fields); a field not listed is a typo and refused
 SPEC = {
     "workflow": ({"id", "title", "summary", "when", "group", "order", "inputs", "outputs"},
-                 {"icon", "options", "fixed", "requires", "next", "example", "display", "structure_from"}),
-    "input": ({"key", "label"}, {"ext", "kind", "required", "help", "structure", "needs", "flag", "missing", "show_if", "editor"}),
+                 {"icon", "options", "fixed", "requires", "next", "example", "display", "structure_from", "source_examples"}),
+    "input": ({"key", "label"}, {"ext", "kind", "required", "help", "structure", "needs", "flag", "missing", "show_if", "editor",
+                                 "sources"}),
     "option": ({"key", "label", "type"}, {"help", "default", "advanced", "flag", "flags", "emit_default", "show_if",
                                           "min", "max", "step", "unit", "decimals", "choices", "items", "base", "sep",
-                                          "columns", "ext", "required", "placeholder", "match", "min_text", "ranges"}),
-    "choice": ({"value", "label"}, {"flags", "help", "show_if"}),
+                                          "columns", "ext", "required", "placeholder", "match", "min_text", "ranges", "needs"}),
+    "choice": ({"value", "label"}, {"flags", "help", "show_if", "needs"}),
     "column": ({"key", "label"}, {"type", "flag", "ext", "help", "default", "base", "sep", "ranges", "choices", "minus"}),
-    "output": ({"pattern", "kind", "label"}, {"show_if", "key"}),
-    "next": ({"text", "workflow"}, {"carry", "options", "show_if"}),
+    "output": ({"pattern", "kind", "label"}, {"show_if", "key", "needs"}),
+    "next": ({"text", "workflow"}, {"carry", "options", "show_if", "needs"}),
     "example": ({"folder", "inputs"}, {"options", "test", "differs", "verified"}),
     "requires": ({"any", "message"}, set()),
     "display": ({"output", "as"}, {"colour_by", "iso", "values", "primary", "pick", "range", "cmap", "centre", "both_signs", "view"}),
@@ -68,8 +70,18 @@ FIELD = {"order": NUM, "min": NUM, "max": NUM, "step": NUM, "decimals": int, "ba
          "required": (bool, dict), "structure": bool, "advanced": bool, "emit_default": bool, "ranges": bool,
          "inputs": list, "options": list, "outputs": list, "next": list, "requires": list, "ext": list,
          "choices": list, "items": list, "columns": list, "any": list, "display": list, "range": list,
-         "iso": NUM, "centre": NUM, "primary": bool, "both_signs": bool,
-         "flags": dict, "fixed": dict, "show_if": dict, "carry": dict, "example": dict, "differs": dict}
+         "iso": NUM, "centre": NUM, "primary": bool, "both_signs": bool, "sources": list,
+         "flags": dict, "fixed": dict, "show_if": dict, "carry": dict, "example": dict, "differs": dict,
+         "source_examples": dict}
+# where the density comes from (an input with "sources"): the slot's file, or made from a molecule by DUSK or SALTED
+SOURCES = {"file": "A wavefunction file", "dusk": "Calculate it now (DUSK)", "salted": "Predict it with a SALTED model"}
+SOURCE_KEYS = ("source", "xyz", "salted_model", "dusk_method", "dusk_basis", "dusk_charge", "dusk_mult")
+SOURCE_HELP = {"file": "A wavefunction you calculated before with another program (ORCA, Gaussian, ...).",
+               "dusk": "NoSpherA2 calculates the wavefunction of the molecule first, with its own SCF program DUSK; "
+                       "seconds for small molecules. Choose method and basis set below.",
+               "salted": "A machine-learning model predicts the density of the molecule in a fraction of a second. It "
+                         "has no orbitals, so orbital-based results are not offered, and it is only as good as the "
+                         "molecules it was trained on: check that with “Check a SALTED model against my molecule”."}
 KIND_FIELD = {"example": {"inputs": dict, "options": dict}, "next": {"options": dict}}
 AS = ("isosurface", "surface", "points", "table", "none")
 DRAWN = ("isosurface", "surface", "points")
@@ -121,9 +133,107 @@ def column_default(c):
     return c.get("default", [] if t == "atoms" else c["choices"][0]["value"] if t == "choice" else "")
 
 
+def source_slot(d):
+    """The input whose density can come from elsewhere ("sources"), or None."""
+    return next((i for i in d["inputs"] if "sources" in i), None)
+
+
+def _expand(d, name):
+    """A definition with a "sources" input gets the inputs and options of the sources (SOURCE_KEYS): the "Density from"
+    choice, the molecule, the SALTED model, DUSK's method, basis set, charge and multiplicity. Returns a copy."""
+    slot = source_slot(d) if isinstance(d.get("inputs"), list) and all(isinstance(i, dict) for i in d["inputs"]) else None
+    if slot is None:
+        return d
+    keys = {x.get("key") for x in [*d["inputs"], *d.get("options", [])]}
+    srcs = slot["sources"]
+    if set(SOURCE_KEYS) <= keys:
+        return d  # expanded before
+    where = f"{name}: input '{slot.get('key')}'"
+    if used := sorted(keys & set(SOURCE_KEYS)):
+        raise WorkflowError(f"{where}: {', '.join(used)} are keys of the density sources; name yours differently")
+    if not isinstance(srcs, list) or not srcs or len(set(srcs)) != len(srcs) or set(srcs) - set(SOURCES) - {"file"} or "file" in srcs:
+        raise WorkflowError(f"{where}: sources is a list of 'dusk' and/or 'salted' (the file is always offered), not {json.dumps(srcs)}")
+    if sum("sources" in i for i in d["inputs"]) > 1:
+        raise WorkflowError(f"{name}: only one input can have sources")
+    d, cond = copy.deepcopy(d), slot.get("show_if", {})
+    at = next(n for n, i in enumerate(d["inputs"]) if "sources" in i)
+    d["inputs"][at:at] = [
+        {"key": "xyz", "label": "Molecule", "ext": [".xyz"], "required": True, "structure": True, "show_if": {"source": srcs},
+         "missing": "Choose the molecule (an .xyz file) first.", "needs": "An .xyz file: the atoms and their positions in Å.",
+         "help": "The molecule whose density is " + " or ".join(
+             {"dusk": "calculated (DUSK)", "salted": "predicted (SALTED)"}[x] for x in srcs) + "."},
+        *([{"key": "salted_model", "label": "SALTED model", "kind": "folder", "ext": [".salted"], "required": True,
+            "show_if": {"source": "salted"}, "missing": "Choose the SALTED model: a folder of models or one .salted file.",
+            "needs": "A folder of SALTED models or one .salted file; it must know every element of the molecule.",
+            "help": "The trained model that predicts the density."}] if "salted" in srcs else [])]
+    choices = [{"value": s, "label": SOURCES[s], "help": SOURCE_HELP[s]} for s in ["file", *srcs]]
+    for c in choices:
+        if c["value"] == "salted":
+            c["flags"] = {"-SALTED": "{salted_model}"}
+    dusk = {"show_if": {"source": "dusk"}}
+    d["options"] = [
+        {"key": "source", "label": "Density from", "type": "choice", "default": "file", "choices": choices,
+         "help": "Where the electron density for this task comes from.", **({"show_if": cond} if cond else {})},
+        *([{"key": "dusk_method", "label": "Method", "type": "choice", "default": "r2scan", **dusk,
+            "choices": [{"value": v, "label": t} for t, v in SRC.DUSK_METHODS],
+            "help": "r2SCAN and PBE0 are good for densities; Hartree-Fock has no electron correlation and is the fastest."},
+           {"key": "dusk_basis", "label": "Basis set", "type": "choice", "default": "def2-svp", **dusk,
+            "choices": [{"value": v, "label": t} for t, v in SRC.DUSK_BASES],
+            "help": "def2-SVP is quick and fine for a first look; def2-TZVP for numbers you publish (slower)."},
+           {"key": "dusk_charge", "label": "Charge", "type": "int", "default": 0, "min": -10, "max": 10, **dusk,
+            "help": "The molecule's total charge: 0 for a neutral molecule, -1 for an anion."},
+           {"key": "dusk_mult", "label": "Multiplicity", "type": "int", "default": 1, "min": 1, "max": 9, **dusk,
+            "help": "1 when all electrons are paired; 2 for a radical with one unpaired electron."}] if "dusk" in srcs else []),
+        *d.get("options", [])]
+    if "salted" in srcs:  # a prediction is only as good as the model's training: offer the check first
+        d["next"] = [{"text": "Check how well the SALTED model knows this molecule", "workflow": "salted_check",
+                      "carry": {"xyz": "xyz", "model": "salted_model"}, "show_if": {"source": "salted"}}, *d.get("next", [])]
+    return d
+
+
+def lacks(x, state):
+    """x (an option, choice, check item, output or next entry) needs orbitals, and the density is a SALTED prediction."""
+    return x.get("needs") == "orbitals" and state.get("source") == "salted"
+
+
+def sourced(i, state):
+    """The input is the source slot, and the density does not come from its file."""
+    return "sources" in i and state.get("source", "file") != "file"
+
+
+def effective(d, state, cwd=None):
+    """The state with the source slot's path what the chosen source makes of it: the slot's file, the wavefunction DUSK
+    writes (<cwd>/<source.dusk_name>.owf.fchk) or the molecule SALTED predicts the density of. Templates, outputs and the
+    command use this path; the slot itself is then hidden and not checked."""
+    slot, src = source_slot(d), state.get("source", "file")
+    if slot is None or src == "file":
+        return state
+    xyz = state.get("xyz")
+    if xyz and src == "dusk":
+        xyz = str(SRC.dusk_wfn(xyz, state["dusk_method"], state["dusk_basis"], state["dusk_charge"], state["dusk_mult"], cwd))
+    return {**state, slot["key"]: xyz or ""}
+
+
+def _check_example(ex, d, keys, inputs, at):
+    _fields(ex, "example", at)
+    if bad := [k for k in ex["inputs"] if k not in inputs] + [k for k in ex.get("options", {}) if k not in keys or k in inputs]:
+        raise WorkflowError(f"{at} names unknown inputs/options {bad}")
+    if ("test" in ex) == ("verified" in ex) or ("differs" in ex and "test" not in ex):
+        raise WorkflowError(f"{at} needs either 'test' (a tests.toml case, with 'differs') or 'verified' "
+                            "(one line on how it was checked)")
+    opts = {o["key"]: o for o in d.get("options", [])}
+    named = [*ex["inputs"].values(), *(v for k, v in ex.get("options", {}).items() if opts[k]["type"] == "file" and v)]
+    named += [row[c["key"]] for k, v in ex.get("options", {}).items() if opts[k]["type"] == "rows"
+              for row in v for c in opts[k]["columns"] if c.get("type") == "file" and row.get(c["key"])]
+    if missing := [f for f in named if not (EXAMPLES / ex["folder"] / f).exists()]:
+        raise WorkflowError(f"{at}: files missing from examples/{ex['folder']}: {missing}")
+
+
 def validate(d, name="workflow"):
-    """Raises WorkflowError with a message that names the file, the place and what is wrong."""
+    """Raises WorkflowError with a message that names the file, the place and what is wrong. Returns the definition,
+    with the inputs and options of its density sources added (see _expand)."""
     _fields(d, "workflow", name)
+    d = _expand(d, name)
     w = f"{name} ({d['id']})"
     if d["group"] not in GROUPS:
         raise WorkflowError(f"{w}: group '{d['group']}' is not one of {', '.join(GROUPS)}")
@@ -212,9 +322,18 @@ def validate(d, name="workflow"):
             check(x["required"], f"'{x['key']}': required", x["key"])
         for c in x.get("choices", []):
             check(c.get("show_if", {}), f"'{x['key']}': choice '{c['value']}'")
+    slot = source_slot(d)
     for o in d.get("options", []):
-        if o["type"] in ("int", "float", "text", "file", "atoms") and "flag" not in o and o["key"] not in used:
+        if o["type"] in ("int", "float", "text", "file", "atoms") and "flag" not in o and o["key"] not in used \
+                and not (slot and o["key"] in SOURCE_KEYS):  # DUSK's settings go into its input file
             raise WorkflowError(f"{w}: option '{o['key']}' has no flag and no template uses it, so it would do nothing")
+    marked = [(f"'{o['key']}'", o) for o in d.get("options", [])] + \
+        [(f"'{o['key']}': {c['value']}", c) for o in d.get("options", []) for c in o.get("choices", []) + o.get("items", [])] + \
+        [(f"outputs[{n}]", o) for n, o in enumerate(d["outputs"])] + [(f"next[{n}]", x) for n, x in enumerate(d.get("next", []))]
+    for where, x in marked:
+        if "needs" in x and (x["needs"] != "orbitals" or not slot or "salted" not in slot["sources"]):
+            raise WorkflowError(f"{w}: {where}: needs is 'orbitals', and only in a task whose density can come from "
+                                f"SALTED, not {json.dumps(x['needs'])}")
     for n, o in enumerate(d["outputs"]):
         _fields(o, "output", f"{w}: outputs[{n}]")
         if bad := [k for k in o.get("show_if", {}) if k not in keys]:
@@ -253,18 +372,14 @@ def validate(d, name="workflow"):
     if (sf := d.get("structure_from")) and sf != "none" and sf not in inputs:
         raise WorkflowError(f"{w}: structure_from is an input key or 'none', not '{sf}'")
     if ex := d.get("example"):
-        _fields(ex, "example", f"{w}: example")
-        if bad := [k for k in ex["inputs"] if k not in inputs] + [k for k in ex.get("options", {}) if k not in keys or k in inputs]:
-            raise WorkflowError(f"{w}: example names unknown inputs/options {bad}")
-        if ("test" in ex) == ("verified" in ex) or ("differs" in ex and "test" not in ex):
-            raise WorkflowError(f"{w}: example needs either 'test' (a tests.toml case, with 'differs') or 'verified' "
-                                "(one line on how it was checked)")
-        opts = {o["key"]: o for o in d.get("options", [])}
-        named = [*ex["inputs"].values(), *(v for k, v in ex.get("options", {}).items() if opts[k]["type"] == "file" and v)]
-        named += [row[c["key"]] for k, v in ex.get("options", {}).items() if opts[k]["type"] == "rows"
-                  for row in v for c in opts[k]["columns"] if c.get("type") == "file" and row.get(c["key"])]
-        if missing := [f for f in named if not (EXAMPLES / ex["folder"] / f).exists()]:
-            raise WorkflowError(f"{w}: example files missing from examples/{ex['folder']}: {missing}")
+        _check_example(ex, d, keys, inputs, f"{w}: example")
+    for src, ex in d.get("source_examples", {}).items():
+        at = f"{w}: source_examples '{src}'"
+        if not slot or src not in slot["sources"]:
+            raise WorkflowError(f"{at}: the task offers no such source")
+        _check_example(ex, d, keys, inputs, at)
+        if "source" in ex.get("options", {}) or "salted_model" in ex["inputs"]:
+            raise WorkflowError(f"{at}: the source is the key, and the SALTED model comes from NoSpherA2's tests")
     return d
 
 
@@ -293,7 +408,7 @@ def load_workflows(folder=WORKFLOWS):
             d = json.loads(p.read_text(encoding="utf-8"))
         except json.JSONDecodeError as e:
             raise WorkflowError(f"{p.name}: not valid JSON: {e}") from None
-        validate(d, p.name)
+        d = validate(d, p.name)
         if d["id"] != p.stem:
             raise WorkflowError(f"{p.name}: id '{d['id']}' must match the file name")
         defs.append(d)
@@ -369,11 +484,11 @@ def matches(value, want):
 def holds(d, cond, state):
     """Every condition holds, and every input or option it names is itself shown."""
     items = {x["key"]: x for x in [*d["inputs"], *d.get("options", [])]}
-    return all(matches(state.get(k), v) and holds(d, items[k].get("show_if", {}), state) for k, v in cond.items())
+    return all(matches(state.get(k), v) and visible(d, items[k], state) for k, v in cond.items())
 
 
 def visible(d, o, state):
-    return holds(d, o.get("show_if", {}), state)
+    return holds(d, o.get("show_if", {}), state) and not lacks(o, state)
 
 
 def required(d, x, state):
@@ -490,11 +605,11 @@ def chosen_for(d, state, cwd=None):
             put(o.get("flags") or {o["flag"]: ""})
         elif t == "choice":
             c = next(c for c in o["choices"] if c["value"] == v)
-            if holds(d, c.get("show_if", {}), state):
+            if holds(d, c.get("show_if", {}), state) and not lacks(c, state):
                 put(c.get("flags", {}))
         elif t == "checks":
             for it in o["items"]:
-                if it["value"] in v:
+                if it["value"] in v and not lacks(it, state):
                     put(it.get("flags", {}))
         elif t == "rows":
             main, per = [], {}
@@ -517,8 +632,11 @@ def ext_ok(exts, path):
 
 def file_problem(label, exts, path, folder=False):
     p = Path(path)
-    if folder:
-        return None if p.is_dir() else f"The folder {p.name} for “{label}” does not exist (any more)."
+    if folder:  # a folder slot with extensions takes such a file too (a SALTED model: a folder or one .salted file)
+        if p.is_dir() or (exts and p.is_file() and ext_ok(exts, p)):
+            return None
+        return f"{p.name} for “{label}” is neither a folder nor a {', '.join(exts)} file." if exts and p.exists() else \
+            f"The folder {p.name} for “{label}” does not exist (any more)."
     if not p.is_file():
         return f"{p.name} for “{label}” does not exist (any more)."
     if not ext_ok(exts, p):
@@ -563,7 +681,7 @@ def problems_for(d, state, errors=None):
     out = []
     for i in d["inputs"]:
         p = state.get(i["key"])
-        if not visible(d, i, state):
+        if not visible(d, i, state) or sourced(i, state):
             continue
         if not p:
             if required(d, i, state):
@@ -587,7 +705,9 @@ def problems_for(d, state, errors=None):
         elif o["type"] == "choice" and (c := next((c for c in o["choices"] if c["value"] == v), None)) \
                 and not holds(d, c.get("show_if", {}), state):
             out.append(f"“{c['label']}” needs {unmet(d, c['show_if'], state)}.")
-    items = {x["key"]: x for x in [*d["inputs"], *d.get("options", [])]}
+        elif o["type"] == "choice" and c and lacks(c, state):
+            out.append(f"“{c['label']}” needs orbitals, which a density predicted by SALTED does not have.")
+    items ={x["key"]: x for x in [*d["inputs"], *d.get("options", [])]}
     for r in d.get("requires", []):
         shown = [k for k in r["any"] if visible(d, items[k], state)]
         if shown and not any(state.get(k) for k in shown):
@@ -604,7 +724,7 @@ def output_name(o, d, state):
 
 
 def expected_outputs(d, state):
-    return [o for o in d["outputs"] if holds(d, o.get("show_if", {}), state)]
+    return [o for o in d["outputs"] if holds(d, o.get("show_if", {}), state) and not lacks(o, state)]
 
 
 def declared(d, state, path):
@@ -662,7 +782,7 @@ def structure_for(d, state):
     """The file the 3D view should show for this task: the first shown structure input that is set, else the input
     named by "structure_from" (a .job: the CIF it names); None when there is none. A file its slot refuses (wrong
     extension) is none: the slot says what is wrong, the view does not try to read it."""
-    shown = [i for i in d["inputs"] if state.get(i["key"]) and visible(d, i, state)
+    shown = [i for i in d["inputs"] if state.get(i["key"]) and visible(d, i, state) and not sourced(i, state)
              and (i.get("kind") == "folder" or ext_ok(i["ext"], state[i["key"]]))]
     p = next((state[i["key"]] for i in shown if i.get("structure")), None)
     if p is None and d.get("structure_from", "none") != "none":
@@ -697,7 +817,7 @@ def next_missing(x, carry):
     if not t:
         return []
     st = {**{o["key"]: default(o) for o in t.get("options", [])}, **carry["options"], **carry["inputs"]}
-    missing = [i for i in t["inputs"] if required(t, i, st) and not st.get(i["key"])]
+    missing = [i for i in t["inputs"] if required(t, i, st) and not st.get(i["key"]) and not sourced(i, st)]
     return None if any(i["key"] in x.get("carry", {}) for i in missing) else [i["label"].lower() for i in missing]
 
 
@@ -778,6 +898,13 @@ class Slot(QtWidgets.QFrame):
             self.edit.setToolTip("Make or change this file in an editor.")
             self.edit.clicked.connect(lambda: panel.editRequested.emit(spec["key"], spec["editor"]))
             buttons.addWidget(self.edit)
+        self.view, self.note = None, ""
+        if spec["key"] == "xyz":  # the density source's molecule: the host shows it while the 3D view has a structure
+            self.view = QtWidgets.QPushButton("From 3D view", objectName="viewMoleculeButton", visible=False)
+            self.view.setToolTip("Writes the molecule shown in the 3D view (the selected atoms, or a crystal's whole "
+                                 "molecule) as an .xyz file into the working folder and uses it here.")
+            self.view.clicked.connect(panel.viewMoleculeRequested)
+            buttons.addWidget(self.view)
         lay.addLayout(buttons, 1, 1)
         row = QtWidgets.QHBoxLayout()
         row.addWidget(self.icon, 0, QtCore.Qt.AlignTop)
@@ -801,17 +928,27 @@ class Slot(QtWidgets.QFrame):
         icon = {"problem": QtWidgets.QStyle.SP_MessageBoxWarning, "ok": QtWidgets.QStyle.SP_DialogApplyButton}.get(kind)
         self.icon.setPixmap(self.style().standardIcon(icon).pixmap(16, 16) if icon else QtGui.QPixmap())
         self.icon.setVisible(bool(icon))
-        self.state.setText(problem or ("Ready." if path else f"Drop a {self.what} here or use Browse…"))
+        self.state.setText(problem or ((self.note or "Ready.") if path else f"Drop a {self.what} here or use Browse…"))
         self.state.setForegroundRole(QtGui.QPalette.WindowText if path else QtGui.QPalette.PlaceholderText)
         self.style().polish(self)
 
     def _browse(self):
         start = self.panel.files.get(self.spec["key"]) or str(self.panel.cwd() or "")
+        if self.folder and self.spec.get("ext"):  # a folder, or one file of these extensions
+            exts = " ".join(f"*{e}" for e in self.spec["ext"])
+            menu = QtWidgets.QMenu(self)
+            menu.addAction("A &folder…", lambda: self._chosen(QtWidgets.QFileDialog.getExistingDirectory(self, self.spec["label"], start)))
+            menu.addAction(f"One &file ({exts})…", lambda: self._chosen(QtWidgets.QFileDialog.getOpenFileName(
+                self, self.spec["label"], start, f"{self.spec['label']} ({exts});;All files (*)")[0]))
+            return menu.exec(self.browse.mapToGlobal(QtCore.QPoint(0, self.browse.height())))
         if self.folder:
             path = QtWidgets.QFileDialog.getExistingDirectory(self, self.spec["label"], start)
         else:
             exts = " ".join(f"*{e}" for e in self.spec["ext"])
             path, _ = QtWidgets.QFileDialog.getOpenFileName(self, self.spec["label"], start, f"{self.spec['label']} ({exts});;All files (*)")
+        self._chosen(path)
+
+    def _chosen(self, path):
         if path:
             self.panel.set_input(self.spec["key"], path)
 
@@ -880,6 +1017,7 @@ class WorkflowPanel(QtWidgets.QWidget):
     exampleRequested = QtCore.Signal()        # before the example is loaded: the host may prepare examples_root
     logRequested = QtCore.Signal()            # "Show log" after a failed run
     presetChanged = QtCore.Signal(str)        # current_preset() or ""
+    viewMoleculeRequested = QtCore.Signal()   # "From 3D view" on the molecule slot
 
     def __init__(self, workflow, parent=None, examples_root=None):
         super().__init__(parent, acceptDrops=True)
@@ -897,6 +1035,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         self._clock = QtCore.QTimer(self, interval=10_000, timeout=self._changed)  # keeps "Finished 12 s ago" true
         self._tick = QtCore.QTimer(self, interval=1000, timeout=self._changed)  # the running time
         self.labels, self.examples_root, self.blocked_reason = [], examples_root, None
+        self.checks, self.reused, self._source_seen = {}, False, "file"  # check boxes per item; see _emit_run, _fit_source
         self.scroll = scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         body = QtWidgets.QWidget(objectName="workflowPanel")
@@ -931,8 +1070,9 @@ class WorkflowPanel(QtWidgets.QWidget):
         when = QtWidgets.QLabel(self.wf["when"], objectName="workflowWhen", wordWrap=True)
         for w in (back, title, when):
             self.lay.addWidget(w, 0, QtCore.Qt.AlignLeft if w is back else QtCore.Qt.Alignment())
+        self.example_btn = None
         if "example" in self.wf:
-            ex = QtWidgets.QPushButton("Try with &example data", objectName="exampleButton")
+            ex = self.example_btn = QtWidgets.QPushButton("Try with &example data", objectName="exampleButton")
             ex.setToolTip("Copies a small bundled example into a new temporary folder and fills in the inputs.")
             ex.clicked.connect(self._try_example)
             self.lay.addWidget(ex, 0, QtCore.Qt.AlignLeft)
@@ -964,11 +1104,57 @@ class WorkflowPanel(QtWidgets.QWidget):
 
     def _inputs(self, v):
         self.slots = {}
+        if source_slot(self.wf):
+            self._source_box(v)
         for i in self.wf["inputs"]:
             self.slots[i["key"]] = Slot(i, self)
             v.addWidget(self.slots[i["key"]])
+            if i["key"] == "xyz" and "dusk_method" in self.opts:
+                self._dusk_box(v)
         self.drop_note = QtWidgets.QLabel(objectName="dropNote", wordWrap=True, visible=False)
         v.addWidget(self.drop_note)
+
+    def _source_box(self, v):
+        """“Density from”: one radio button per source, at the top of step 1."""
+        o = self.opts["source"]
+        box = QtWidgets.QGroupBox("Density from", objectName="option_source")
+        box.setAccessibleName("Density from")
+        col = QtWidgets.QVBoxLayout(box)
+        col.setSpacing(2)
+        buttons = {}
+        for c in o["choices"]:
+            b = buttons[c["value"]] = QtWidgets.QRadioButton(c["label"], objectName=f"source_{c['value']}")
+            b.setToolTip(c["help"])
+            b.toggled.connect(lambda on, val=c["value"]: on and self._set("source", val))
+            col.addWidget(b)
+
+        def set_(val):
+            for b in buttons.values():
+                b.blockSignals(True)
+            buttons[val].setChecked(True)
+            for b in buttons.values():
+                b.blockSignals(False)
+        self.setters["source"], self.rows["source"] = set_, (None, box, QtWidgets.QLabel())
+        v.addWidget(box)
+
+    def _dusk_box(self, v):
+        """DUSK's method and basis set, then charge and multiplicity on one line, under the molecule."""
+        box = QtWidgets.QWidget(objectName="duskBox")
+        grid = QtWidgets.QGridLayout(box)
+        grid.setContentsMargins(8, 0, 0, 4)
+        at = {"dusk_method": (0, 0, 3), "dusk_basis": (1, 0, 3), "dusk_charge": (2, 0, 1), "dusk_mult": (2, 2, 1)}
+        for key, (r, c, span) in at.items():
+            o, row = self.opts[key], QtWidgets.QHBoxLayout()
+            self.setters[key] = self._control(o, row)
+            w = row.itemAt(0).widget()
+            w.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)  # fits the 380 px panel
+            w.setMinimumWidth(50)
+            grid.addWidget(QtWidgets.QLabel(o["label"], objectName="optionLabel", buddy=w), r, c)
+            grid.addLayout(row, r, c + 1, 1, span)
+            self.rows[key] = (None, box, QtWidgets.QLabel())
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(3, 1)
+        v.addWidget(box)
 
     def _form(self):
         f = QtWidgets.QFormLayout()
@@ -977,8 +1163,9 @@ class WorkflowPanel(QtWidgets.QWidget):
         return f
 
     def _settings(self, v):
-        common = [o for o in self.opts.values() if not o.get("advanced")]
-        advanced = [o for o in self.opts.values() if o.get("advanced")]
+        own = [o for o in self.opts.values() if not (source_slot(self.wf) and o["key"] in SOURCE_KEYS)]  # the source's are in step 1
+        common = [o for o in own if not o.get("advanced")]
+        advanced = [o for o in own if o.get("advanced")]
         self.common_form, self.adv_form = self._form(), self._form()
         if self.opts:
             self._preset_row(v)
@@ -1013,6 +1200,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         row = QtWidgets.QWidget(objectName="presetRow")
         h = QtWidgets.QHBoxLayout(row)
         h.setContentsMargins(0, 0, 0, 4)
+        h.setSpacing(3)  # at the default 380 px "Default settings" needs the room the gaps took
         combo = self.preset_combo = QtWidgets.QComboBox(objectName="presetCombo")
         combo.setAccessibleName("Settings preset")
         combo.setAccessibleDescription("Settings saved under a name; choosing one sets the options below.")
@@ -1028,6 +1216,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         more = QtWidgets.QToolButton(text="⋯", objectName="presetMenu", popupMode=QtWidgets.QToolButton.InstantPopup)
         more.setAccessibleName("More preset actions")
         more.setStyleSheet("QToolButton::menu-indicator { image: none; width: 0; }")  # the arrow made it too wide at 380 px
+        more.setFixedWidth(24)
         more.setToolTip("Rename, delete, export, import; reset to defaults")
         menu = QtWidgets.QMenu(more)
         rename = menu.addAction("&Rename…", self._rename_dialog)
@@ -1148,7 +1337,7 @@ class WorkflowPanel(QtWidgets.QWidget):
             grid = QtWidgets.QVBoxLayout(box)
             grid.setContentsMargins(0, 0, 0, 0)
             grid.setSpacing(2)
-            checks = {}
+            checks = self.checks[key] = {}
             for it in o["items"]:
                 c = QtWidgets.QCheckBox(it["label"], toolTip=it.get("help", ""))
                 c.setAccessibleName(it["label"])
@@ -1347,14 +1536,23 @@ class WorkflowPanel(QtWidgets.QWidget):
         return self.job == "done"
 
     def state(self):
-        return {**self.files, **self.values}
+        """Input paths and option values; the source slot holds what its source makes (see effective)."""
+        return effective(self.wf, {**self.files, **self.values}, self.cwd())
 
     def cwd(self):
         if self.folder.text().strip():
             return Path(self.folder.text().strip())
-        st = self.state()
-        main = next((self.files[i["key"]] for i in self.wf["inputs"] if self.files[i["key"]] and visible(self.wf, i, st)), "")
+        st = {**self.files, **self.values}
+        main = next((self.files[i["key"]] for i in self.wf["inputs"] if self.files[i["key"]] and visible(self.wf, i, st)
+                     and not sourced(i, st)), "")
         return Path(main).resolve().parent if main else None
+
+    def dusk_stage(self):
+        """The DUSK calculation this run needs first (source.dusk_stage), or None."""
+        st = self.state()
+        if st.get("source") != "dusk" or not visible(self.wf, self.opts["source"], st) or not st.get("xyz") or not self.cwd():
+            return None
+        return SRC.dusk_stage(st["xyz"], st["dusk_method"], st["dusk_basis"], st["dusk_charge"], st["dusk_mult"], self.cwd())
 
     def chosen(self):
         return chosen_for(self.wf, self.state(), self.cwd())
@@ -1368,6 +1566,9 @@ class WorkflowPanel(QtWidgets.QWidget):
             out.append("The working folder under Advanced settings does not exist.")
         elif not out and self.cwd() is None:
             out.append("Choose a working folder under Advanced settings: no input file says where to run.")
+        elif not out and (stage := self.dusk_stage()) and SRC.foreign_toml(stage):
+            out.append(f"{stage['path'].name} in the working folder is not one this app wrote, and DUSK's input would replace "
+                       "it. Move it, or choose another working folder under Advanced settings.")
         if self.blocked_reason:
             out.append(self.blocked_reason)
         return out
@@ -1389,11 +1590,18 @@ class WorkflowPanel(QtWidgets.QWidget):
                 with QtCore.QSignalBlocker(self.findChild(QtWidgets.QWidget, f"option_{k}")):
                     self.setters[k](self.values[k])
 
-    def set_input(self, key, path):
+    def set_input(self, key, path, note=""):
+        """note: shown in the slot in place of "Ready." (what a file made for it holds)."""
         self.files[key] = str(path)
+        self.slots[key].note = note
         self._touched()
         self._changed()
         self.inputChanged.emit(key, str(path))
+
+    def offer_view_molecule(self, on):
+        """Show "From 3D view" on the molecule slot (the host has a structure to give)."""
+        if (s := self.slots.get("xyz")) is not None:
+            s.view.setVisible(on)
 
     def set_option(self, key, value):
         self.values[key] = value
@@ -1623,10 +1831,13 @@ class WorkflowPanel(QtWidgets.QWidget):
         """Each file to the first empty shown slot that takes it, else the first that takes it. Returns {key: path}."""
         got, unused, st = {}, [], self.state()
         for p in paths:
-            fits = sorted((i for i in self.wf["inputs"] if (Path(p).is_dir() if i.get("kind") == "folder" else ext_ok(i["ext"], p))),
-                          key=lambda i: not visible(self.wf, i, st))
+            fits = sorted((i for i in self.wf["inputs"] if (Path(p).is_dir() or i.get("ext") and Path(p).is_file() and ext_ok(i["ext"], p)
+                                                            if i.get("kind") == "folder" else ext_ok(i["ext"], p))),
+                          key=lambda i: not visible(self.wf, i, st) or sourced(i, st))
             fits = [i["key"] for i in fits]
             key = next((k for k in fits if not self.files[k] and k not in got), fits[0] if fits else None)
+            if key and sourced(next(i for i in self.wf["inputs"] if i["key"] == key), st):
+                self.set_option("source", "file")  # a wavefunction file dropped while DUSK or SALTED was chosen
             if key:
                 got[key] = p
                 self.set_input(key, p)
@@ -1671,10 +1882,27 @@ class WorkflowPanel(QtWidgets.QWidget):
         self._batch = False
         self._changed()
 
+    def source(self):
+        """Where the density comes from: "file", "dusk" or "salted" ("file" in a task without sources)."""
+        return self.values["source"] if source_slot(self.wf) else "file"
+
+    def example(self):
+        """The example "Try with example data" loads: the one of the chosen density source; None when that source has
+        none here (or it is SALTED's and NoSpherA2's test model is not on this computer)."""
+        src = self.source()
+        ex = self.wf.get("example") if src == "file" else self.wf.get("source_examples", {}).get(src)
+        return ex if ex and (not self._example_model_slots(ex) or SRC.example_model()) else None
+
+    def _example_model_slots(self, ex):
+        """The SALTED model slots the example leaves to NoSpherA2's test model (28 MB, not bundled)."""
+        src = self.source()
+        return [i["key"] for i in self.wf["inputs"] if i.get("kind") == "folder" and ".salted" in i.get("ext", []) and i["key"] not in ex["inputs"]
+                and (src == "salted" or not source_slot(self.wf))]
+
     def load_example(self, examples_root):
-        ex = self.wf["example"]
+        ex, src = self.example(), self.source()
         folder = Path(examples_root) / ex["folder"]
-        options = {}
+        options = {} if src == "file" else {"source": src}
         for k, v in ex.get("options", {}).items():
             o = self.opts[k]
             if o["type"] == "file" and v:
@@ -1683,7 +1911,9 @@ class WorkflowPanel(QtWidgets.QWidget):
                 v = [{c["key"]: str(folder / row[c["key"]]) if c.get("type") == "file" and row.get(c["key"]) else row.get(c["key"], column_default(c))
                       for c in o["columns"]} for row in v]
             options[k] = v
-        self._fill({k: str(folder / name) for k, name in ex["inputs"].items()}, options, results=False)
+        inputs = {k: str(folder / name) for k, name in ex["inputs"].items()}
+        inputs.update({k: str(SRC.example_model()) for k in self._example_model_slots(ex)})
+        self._fill(inputs, options, results=False)
         self._preset_values = dict(self.values)  # the example's own values are its starting point, not a modification
         self._sync_preset()
 
@@ -1757,6 +1987,8 @@ class WorkflowPanel(QtWidgets.QWidget):
             r.addWidget(log)
             r.addWidget(QtWidgets.QLabel("Fix what it says and press Run again.", wordWrap=True), 1)
             v.addLayout(r)
+        if st.get("source") == "dusk" and (ok or outputs):
+            v.addLayout(self._output_row(self._scf_output(st), None))
         made = {Path(o["path"]).name for o in outputs}
         missing = [f"{o['label']} ({output_name(o, self.wf, st).replace('*', '<n>')})" for o in expected_outputs(self.wf, st)
                    if o["kind"] != "log" and not any(fnmatch.fnmatch(n, output_name(o, self.wf, st)) for n in made)]
@@ -1786,7 +2018,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.offered = []
         if ok:
             for x in self.wf.get("next", []):
-                if not holds(self.wf, x.get("show_if", {}), st):
+                if not holds(self.wf, x.get("show_if", {}), st) or lacks(x, st):
                     continue
                 c = self.carry(x)
                 missing = next_missing(x, c)
@@ -1806,6 +2038,24 @@ class WorkflowPanel(QtWidgets.QWidget):
             self._collapse()
         self._changed()
         QtCore.QTimer.singleShot(0, self._reveal_results)
+
+    def _scf_output(self, st):
+        """The wavefunction DUSK made for this run, as an output row: how its SCF went (from NoSpherA2_OCC.log)."""
+        from nosgui.results import parse_scf, read_log
+        wfn = Path(st[source_slot(self.wf)["key"]])
+        names ={v: t.split(" (")[0] for t, v in SRC.DUSK_METHODS + SRC.DUSK_BASES}
+        log = wfn.parent / "NoSpherA2_OCC.log"
+        scf = parse_scf(read_log(log)) if log.is_file() else {}
+        how = f"{names[st['dusk_method']]}/{names[st['dusk_basis']]}"
+        if scf.get("toml") != wfn.name.removesuffix(".owf.fchk") + ".toml" or scf.get("energy") is None:  # the log of another calculation
+            text = f"Wavefunction calculated with DUSK ({how})"
+        else:
+            n = scf["converged"]
+            text = (f"Wavefunction calculated with DUSK ({how}): " + (f"converged in {n} iterations" if n else
+                    f"NOT converged after {len(scf['iterations'])} iterations") + f", E = {scf['energy']:.6f} Eh")
+        if self.reused:
+            text = "Using the wavefunction calculated before. " + text
+        return {"kind": "wavefunction", "path": wfn, "label": text, **({"scf_log": log} if scf.get("iterations") else {})}
 
     def _output_row(self, o, decl):
         r = QtWidgets.QHBoxLayout()
@@ -1837,8 +2087,12 @@ class WorkflowPanel(QtWidgets.QWidget):
     def _collapse(self):
         st = self.state()
         ins = [f"{i['label']}: {Path(self.files[i['key']]).name}" for i in self.wf["inputs"]
-               if self.files[i["key"]] and visible(self.wf, i, st)]
-        changed = [o["label"] for k, o in self.opts.items() if visible(self.wf, o, st) and self.values[k] != default(o)]
+               if self.files[i["key"]] and visible(self.wf, i, st) and not sourced(i, st)]
+        if st.get("source") == "dusk":
+            word = lambda k: next(c["label"] for c in self.opts[k]["choices"] if c["value"] == st[k]).split(" (")[0]
+            ins.insert(1, f"DUSK {word('dusk_method')}/{word('dusk_basis')}")
+        changed = [o["label"] for k, o in self.opts.items() if visible(self.wf, o, st) and self.values[k] != default(o)
+                   and not (source_slot(self.wf) and k in SOURCE_KEYS)]
         texts = [" · ".join(ins) or "No input files",
                  f"{len(changed)} setting{'s' * (len(changed) != 1)} changed: {', '.join(changed[:3])}{', …' if len(changed) > 3 else ''}"
                  if changed else "Default settings"]
@@ -1861,15 +2115,20 @@ class WorkflowPanel(QtWidgets.QWidget):
         target = _definitions().get(x["workflow"])
         tin = {i["key"]: i for i in target["inputs"]} if target else {}
         mine = {i["key"]: i for i in self.wf["inputs"]}
-        inputs = {}
+        inputs, options, slot = {}, dict(x.get("options", {})), source_slot(self.wf)
         for k, src in x.get("carry", {}).items():
+            if slot and src == slot["key"] and st.get("source") == "salted":  # the prediction goes on as molecule + model
+                if "salted" in tin.get(k, {}).get("sources", []):
+                    inputs.update(xyz=st["xyz"], salted_model=st["salted_model"])
+                    options["source"] = "salted"
+                continue
             if src.startswith("output:"):
                 p = carried(src, self.outputs)
             else:
                 p = st.get(src, "") if src in mine and visible(self.wf, mine[src], st) else ""
             if p and (k not in tin or tin[k].get("kind") == "folder" or ext_ok(tin[k]["ext"], p)):
                 inputs[k] = str(p)
-        return {"target": x["workflow"], "inputs": inputs, "options": dict(x.get("options", {}))}
+        return {"target": x["workflow"], "inputs": inputs, "options": options}
 
     # -- reactions
     def _touched(self):
@@ -1918,36 +2177,74 @@ class WorkflowPanel(QtWidgets.QWidget):
             return self.load_example(self.examples_root)
         if not getattr(self, "_tmp_examples", None):  # one copy per panel, removed with it
             self._tmp_examples = root = Path(tempfile.mkdtemp(prefix=f"nosgui-{self.wf['id']}-"))
-            shutil.copytree(EXAMPLES / self.wf["example"]["folder"], root / self.wf["example"]["folder"])
             self.destroyed.connect(lambda _=None, r=root: shutil.rmtree(r, ignore_errors=True))
+        if not (self._tmp_examples / (folder := self.example()["folder"])).exists():  # each source's folder, once
+            shutil.copytree(EXAMPLES / folder, self._tmp_examples / folder)
         self.load_example(self._tmp_examples)
 
     def _emit_run(self):
         if self.job in BUSY:
             return self.cancelRequested.emit()
         if not self.problems():
+            job = {"workflow": self.wf["id"], "argv": self.argv(), "cwd": self.cwd(), "title": self.wf["title"], "before": []}
+            stage, self.reused = self.dusk_stage(), False
+            if stage:  # the SCF first, as one job to the user (the host chains them); skipped when its result is there
+                self.reused = SRC.reusable(stage, self.files["xyz"])
+                if not self.reused:
+                    try:
+                        SRC.write_stage(stage)
+                    except OSError as e:
+                        return self.show_results([], False, f"Could not write DUSK's input {stage['path']}: {e.strerror or e}.")
+                    job["before"] =[{"argv": stage["argv"], "title": "Calculating the wavefunction (DUSK)…", "makes": str(stage["wfn"])}]
             self.run_state, self.finished = dict(self.state()), None
-            job = {"workflow": self.wf["id"], "argv": self.argv(), "cwd": self.cwd(), "title": self.wf["title"]}
             self.set_job_state("queued")
             self.runRequested.emit(job)
             with contextlib.suppress(OSError):  # not remembering the settings must not stop the run
                 P.save_last(self.wf, self.values, self._preset)
         self._changed()  # a file gone since it was chosen: Run turns off and the sentence says which
 
+    def _fit_source(self):
+        """A SALTED density has no orbitals: a choice that needs them moves to the first one that does not."""
+        st = self.state()
+        for k, o in self.opts.items():
+            c = next((c for c in o.get("choices", []) if c["value"] == self.values[k]), None) if o["type"] == "choice" else None
+            if c and lacks(c, st) and (ok := next((c for c in o["choices"] if not lacks(c, st)), None)):
+                self.set_option(k, ok["value"])
+
     def _changed(self):
+        if not self._batch and self.source() != self._source_seen:
+            self._source_seen = self.source()
+            self._fit_source()
         state, probs = self.state(), self.problems()
         for i in self.wf["inputs"]:
             p, shown = self.files[i["key"]], visible(self.wf, i, state)
             slot = self.slots[i["key"]]
-            slot.setVisible(shown)
+            slot.setVisible(shown and not sourced(i, state))
             slot.show_state(p, p and input_problem(i, p), required(self.wf, i, state))
             if slot.edit:  # shown only once the host listens
                 slot.edit.setVisible(self.receivers(QtCore.SIGNAL("editRequested(QString,QString)")) > 0)
         for k, o in self.opts.items():
             form, field, err = self.rows[k]
-            form.setRowVisible(field, visible(self.wf, o, state))
+            if form is None:  # the source's own controls in step 1
+                field.setVisible(visible(self.wf, o, state))
+            else:
+                form.setRowVisible(field, visible(self.wf, o, state))
             err.setText(self.errors.get(k) or "")
             err.setVisible(bool(self.errors.get(k)))
+            if o["type"] == "choice" and any("needs" in c for c in o["choices"]):
+                w = self.findChild(QtWidgets.QComboBox, f"option_{k}")
+                for n, c in enumerate(o["choices"]):
+                    w.view().setRowHidden(n, lacks(c, state))
+            for it in o.get("items", []) if k in self.checks else []:
+                self.checks[k][it["value"]].setVisible(not lacks(it, state))
+        if self.example_btn and bool(self.example()) != self.example_btn.isEnabled():  # the tooltip is the host's otherwise
+            b, has = self.example_btn, bool(self.example())
+            if not has:
+                b.setProperty("tip", b.toolTip())
+            b.setToolTip(b.property("tip") if has else "No example for this source of the density" + (
+                " here: it takes the SALTED model of NoSpherA2's tests, which is not on this computer."
+                if self.source() == "salted" else "."))
+            b.setEnabled(has)
         self.folder.setPlaceholderText(f"Automatic: {self.cwd()}" if self.cwd() and not self.folder.text() else "Automatic: the folder of the first input")
         outs = expected_outputs(self.wf, state)
         self.produce.setText("This will produce:\n" + "\n".join(
@@ -1980,7 +2277,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         from nosgui import theme  # late: theme pulls in the icon machinery
         theme.set_prop(self.problem, "state", "problem" if (probs or self.job == "failed") and not busy else "ok")
         self.command.setPlainText(command_line(self.argv()))
-        n_in = sum(1 for i in self.wf["inputs"] for p in [self.files[i["key"]]] if visible(self.wf, i, state)
+        n_in = sum(1 for i in self.wf["inputs"] for p in [self.files[i["key"]]] if visible(self.wf, i, state) and not sourced(i, state)
                    and ((not p and required(self.wf, i, state)) or (p and input_problem(i, p))))
         done = [n_in == 0, n_in == 0 and not probs, self.job == "done", self.result_box is not None and self.job == "done"]
         current = done.index(False) if False in done else None

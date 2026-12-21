@@ -10,7 +10,7 @@ ran the calculation for a HAR, it is usually in the `olex2/Wfn_job` folder next 
 ## .fchk .fch
 
 **.fchk**: Gaussian writes a binary checkpoint (`.chk`); its `formchk` utility turns it into a formatted `.fchk`.
-The bundled OCC writes `<name>.owf.fchk` for Hartree-Fock and DFT, and the task *Convert a wavefunction* can make one.
+NoSpherA2's own DUSK writes `<name>.owf.fchk` for Hartree-Fock and DFT, and the task *Convert a wavefunction* can make one.
 
 ## .wfx .wfn
 
@@ -67,5 +67,5 @@ template.
 
 ## .toml
 
-**.toml**: the input file of an OCC calculation. The OCC panel writes it when you press Run (**Save input…** keeps a
+**.toml**: the input file of a DUSK calculation. The DUSK panel writes it when you press Run (**Save input…** keeps a
 copy) and reads one with **Load input…**.

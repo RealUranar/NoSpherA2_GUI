@@ -1,6 +1,6 @@
 """Build self-contained zips of the GUI for Windows, Linux or macOS from any host: a relocatable
 CPython (python-build-standalone) with the locked dependencies installed, the NoSpherA2 library
-you supply (occ's data and NoSpherA2's licence beside it), a launcher and a README.txt. Users unpack the zip and
+you supply (DUSK's basis files and NoSpherA2's licence beside it), a launcher and a README.txt. Users unpack the zip and
 start the launcher; they need neither uv nor Python. uv is needed only here.
 
 Nothing is unpacked onto the build host's disk except the wheels (installed with
@@ -9,8 +9,8 @@ Linux/macOS symlinks, executable bits and case-sensitive names survive a Windows
 
 usage: python tools/make_bundle.py [--target windows|linux|macos] [--lib-dir .nos-bin/<target>]
                                    [--nos-version TEXT] [--out dist]
---lib-dir holds everything of NoSpherA2 that ships: the library, its OpenMP runtime, occ/ (the contents of
-occ/share in the NoSpherA2 source: basis/, methods/, ...) and LICENSE. No NoSpherA2 clone or build is needed.
+--lib-dir holds everything of NoSpherA2 that ships: the library, its OpenMP runtime, basis/ (DUSK's .gbs files:
+bin/basis of a build, dusk/data/basis of the source) and LICENSE. No NoSpherA2 clone or build is needed.
 macos writes two zips (arm64, x86_64), each with the universal dylib.
 """
 import argparse, io, json, re, shutil, stat, subprocess, sys, tarfile, tempfile, urllib.request, zipfile
@@ -51,7 +51,8 @@ Start: {launcher}
 Nothing needs to be installed; the folder can live anywhere and be moved.
 
   python/      a private Python {pyver} with the GUI and its packages (PySide6, PyVista, VTK, numpy)
-  nosphera2/   the NoSpherA2 library the GUI runs, its runtime library, occ's data and NoSpherA2's licence
+  nosphera2/   the NoSpherA2 library the GUI runs, its runtime library, DUSK's basis sets (basis/) and
+               NoSpherA2's licence
 
 Jobs run in a separate process that loads the library, so a crash or Cancel never takes
 the window down. The library can be changed in the window (DLL field).
@@ -179,10 +180,10 @@ def build(variant, a, wheel, req, cache):
     arch = variant.split("-", 1)[1]
     name = f"nosgui-{variant}"
     lib_dir = Path(a.lib_dir) if a.lib_dir else ROOT / ".nos-bin" / {"windows": "win"}.get(target, target)
-    occ = lib_dir / "occ"
     for f in LIBS[target]:
         assert (lib_dir / f).is_file(), f"{lib_dir / f} missing (see README, Building the zips)"
-    assert (occ / "basis").is_dir() and (occ / "methods").is_dir(), f"{occ} must hold occ's data (basis/, methods/, ...: occ/share of the NoSpherA2 source)"
+    # DUSK's .gbs files (ECPs of -occ, -eqc_basis); the GUI points jobs at nosphera2/basis (project.job_env)
+    assert any((lib_dir / "basis").glob("*.gbs")), f"{lib_dir / 'basis'} must hold DUSK's .gbs files (bin/basis of a NoSpherA2 build)"
     assert (lib_dir / "LICENSE").is_file(), f"{lib_dir / 'LICENSE'} missing: NoSpherA2's licence has to ship with its library"
 
     tar, pyver = python_tarball(variant, a.python, cache)
@@ -206,7 +207,7 @@ def build(variant, a, wheel, req, cache):
         add_tree(z, site, f"{name}/{site_rel}", skip_dirs=("bin", "Scripts"), exec_magic=target != "windows")
         for f in LIBS[target]:
             z.file(f"{name}/nosphera2/{f}", (lib_dir / f).read_bytes(), 0o755)
-        add_tree(z, occ, f"{name}/nosphera2/occ")
+        add_tree(z, lib_dir / "basis", f"{name}/nosphera2/basis")
         z.file(f"{name}/nosphera2/LICENSE", (lib_dir / "LICENSE").read_bytes())
         z.file(f"{name}/{launcher}", text.encode(), 0o755)
         z.file(f"{name}/README.txt", README.format(launcher=launcher, pyver=pyver, gui=gui, nos=a.nos_version,
@@ -220,7 +221,7 @@ def build(variant, a, wheel, req, cache):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--target", choices=VARIANTS, default=HOST)
-    ap.add_argument("--lib-dir", help="folder with the NoSpherA2 library, OpenMP runtime, occ/ and LICENSE (default .nos-bin/win, linux or macos)")
+    ap.add_argument("--lib-dir", help="folder with the NoSpherA2 library, OpenMP runtime, basis/ and LICENSE (default .nos-bin/win, linux or macos)")
     ap.add_argument("--nos-version", default="version not recorded", help="what the zip's README.txt says about the library, e.g. a commit hash")
     ap.add_argument("--out", default=ROOT / "dist", type=Path)
     ap.add_argument("--python", default="3.12")

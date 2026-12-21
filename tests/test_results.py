@@ -283,19 +283,19 @@ def test_rgbi():
 def test_eqc():
     # the eqc example (tests.toml case eqc_ethane): -eqc ethane.gbw -eqc_frag 0,2-4 0 2 1,5-7 0 2
     log = text("ethane.eqc_log")
-    assert "  Delta E               -3.694453" in log and "  Covalency (%)         59.479440" in log
+    assert "  Delta E               -3.694453" in log and "  Covalency (%)         59.479403" in log
     d = parse_eqc(log)
     assert [w["name"] for w in d["wavefunctions"]] == ["parent", "fragment 1", "fragment 2"]
     assert d["wavefunctions"][1] == {"name": "fragment 1", "n": 9, "E": -1075.383066, "nX": -732.470244,
-                                     "Vnn": 261.375641, "Eee": 604.288463, "iter": 16,
-                                     "source": "occ HF, seeded from the parent"}
+                                     "Vnn": 261.375641, "Eee": 604.288463, "iter": 15,
+                                     "source": "DUSK HF, seeded from the parent"}
     t = d["terms"]
     assert (t["dE"], t["dnX"], t["dV"], t["covalency"], t["ionicity"], t["Q"]) == (
-        -3.694453, -2.19744, -1.497013, 59.47944, 40.52056, 0.189589)
-    assert t["dnX"] + t["dV"] == pytest.approx(t["dE"], abs=1e-6) and len(t) == 12
+        -3.694453, -2.197439, -1.497015, 59.479403, 40.520597, 0.189588)
+    assert t["dnX"] + t["dV"] == pytest.approx(t["dE"], abs=1.5e-6) and len(t) == 12  # three values rounded to 1e-6
     assert d["title"].startswith("EQC analysis, Mode 1: ethane.gbw")
     good = parse_eqc((REPO / "tests/eqc_water_fg/eqc_water_fg.good").read_text()) if REPO.exists() else None
-    assert good is None or good["terms"]["covalency"] == 6.807593 and good["wavefunctions"][2]["n"] == 1
+    assert good is None or good["terms"]["covalency"] == 6.807585 and good["wavefunctions"][2]["n"] == 1
     with pytest.raises(ValueError, match="No EQC energy terms"):
         parse_eqc(text("npa.log"))
 

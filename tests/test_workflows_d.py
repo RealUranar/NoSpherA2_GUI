@@ -10,11 +10,16 @@ from test_worker import DLL, REPO, run_worker
 from nosgui import workflow as W
 from test_workflow import flat
 from nosgui.cube import read_cube
+from nosgui import source as SRC
+from nosgui.dusk import write_xyz
+from nosgui.structure import gbw_structure
 
-IDS = ["convert_wfn", "cube_tools", "xcw", "interaction_energy", "properties", "polarizability"]
+IDS = ["convert_wfn", "cube_tools", "xcw", "interaction_energy", "properties", "polarizability", "hirshfeld_surface"]
 DEFS = {i: W.validate(json.loads((W.WORKFLOWS / f"{i}.json").read_text(encoding="utf-8")), f"{i}.json") for i in IDS}
 SCHEMA = {f["flag"] for f in json.loads((W.HERE / "flags.json").read_text(encoding="utf-8"))}
 needs_dll = pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+MODEL = SRC.example_model()
+needs_model = pytest.mark.skipif(not DLL.exists() or MODEL is None, reason="no DLL or no SALTED model of NoSpherA2's tests")
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -169,3 +174,49 @@ def test_polarisabilities_need_the_field_they_were_made_with(tmp_path):
     a = [float(l.split()[-1]) for l in run(p).splitlines() if l.lstrip().startswith("sum")]
     b = [float(l.split()[-1]) for l in run(panel("polarizability", tmp_path)).splitlines() if l.lstrip().startswith("sum")]
     assert a and a == pytest.approx([x / 2 for x in b], rel=1e-3)  # twice the field, half the polarisability
+
+
+@needs_dll
+def test_dispersion_takes_the_chosen_functionals_d4_parameters(tmp_path):
+    npy = str(tmp_path / "epoxide_pairs/epoxide.npy")
+    p = panel("interaction_energy", tmp_path, inputs={"job": "", "a": "epoxide.gbw", "b": "epoxide_b.xyz"}, mode="pair",
+              coef_a=npy, coef_b=npy)
+    assert "-d4" not in p.argv()  # PBE is NoSpherA2's own default
+    disp = lambda log: next(l for l in log.splitlines() if l.strip().startswith("dispersion D4"))
+    pbe = disp(run(p))
+    p.set_option("d4", "pbe0")
+    a = p.argv()
+    assert a[a.index("-d4") + 1] == "pbe0" and a.index("-d4") < a.index("-interaction_energy")  # it must come first
+    assert disp(run(p)) != pbe
+
+
+@needs_model
+def test_a_salted_prediction_gives_both_densities_of_a_pair(tmp_path):
+    p = panel("interaction_energy", tmp_path, inputs={"job": "", "a": "epoxide.gbw", "b": "epoxide_b.xyz"}, mode="salted")
+    p.set_input("salted_model", MODEL)
+    assert p.problems() == ["“Two molecules, densities predicted by a SALTED model” needs a .xyz file as “First molecule”."]
+    a = tmp_path / "epoxide_pairs/epoxide_a.xyz"
+    write_xyz(gbw_structure(tmp_path / "epoxide_pairs/epoxide.gbw", DLL), a)  # the same molecule, as atoms only
+    p.set_input("a", a)
+    p.set_option("charge_b", 1)
+    argv = p.argv()
+    assert argv[argv.index("-interaction_energy"):] == ["-interaction_energy", "epoxide_a.xyz", "epoxide_b.xyz", "1"]
+    assert argv[argv.index("-SALTED") + 1] == str(MODEL) and "-ri_fit" not in argv
+    p.set_option("charge_b", 0)
+    log = run(p)
+    assert log.count("SALTED charge correction") == 2 and "-> 24.0000 electrons on 7 atoms" in log
+    total = next(float(l.split()[1]) for l in log.splitlines() if l.strip().startswith("total "))
+    assert -0.01 < total < 0  # an attractive contact, as from the wavefunction (-0.0018 Eh)
+
+
+@needs_model
+def test_hirshfeld_surface_takes_its_potential_from_a_prediction(tmp_path):
+    p = panel("hirshfeld_surface", tmp_path, esp_from="salted")
+    assert Path(p.files["salted_model"]) == MODEL and not p.problems()  # the example gets the tests' model
+    p.set_input("salted_model", "")
+    assert p.problems() == ["Choose the SALTED model: a folder of models or one .salted file."]
+    p.set_input("salted_model", MODEL)
+    a = p.argv()
+    assert a[a.index("-SALTED") + 1] == str(MODEL) and a[a.index("-hirshfeld_surface"):][:3] == ["-hirshfeld_surface", "asu.xyz", "pack.xyz"]
+    assert "esp_salted" in [o["key"] for o in W.expected_outputs(p.wf, p.state())]
+    assert "ESP on the surface from" in run(p)  # run() checks every expected output, the potential's surface too

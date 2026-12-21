@@ -7,16 +7,20 @@
   "order": 44,
   "icon": "pairs",
   "inputs": [
-    {"key": "a", "label": "First molecule", "structure": true, "required": true, "show_if": {"mode": "pair"},
+    {"key": "a", "label": "First molecule", "structure": true, "required": true, "show_if": {"mode": ["pair", "salted"]},
      "missing": "Choose the first molecule.",
      "ext": [".gbw", ".fchk", ".fch", ".molden", ".xyz"],
-     "needs": "For two molecules: a calculation with its basis set (.gbw, .fchk, .molden), at its position next to the second one. An .xyz only together with a coefficient file.",
+     "needs": "For two molecules: a calculation with its basis set (.gbw, .fchk, .molden), at its position next to the second one. An .xyz only together with a coefficient file or a SALTED model.",
      "help": "One molecule of the pair, in the coordinates in which it touches the other."},
-    {"key": "b", "label": "Second molecule", "required": true, "show_if": {"mode": "pair"},
+    {"key": "b", "label": "Second molecule", "required": true, "show_if": {"mode": ["pair", "salted"]},
      "missing": "Choose the second molecule.",
      "ext": [".gbw", ".fchk", ".fch", ".molden", ".xyz"],
      "needs": "Like the first; both must sit where they are in the dimer or crystal.",
      "help": "The partner, in the same coordinate frame as the first molecule."},
+    {"key": "salted_model", "label": "SALTED model", "kind": "folder", "ext": [".salted"], "required": true, "show_if": {"mode": "salted"},
+     "missing": "Choose the SALTED model: a folder of models or one .salted file.",
+     "needs": "A folder of SALTED models or one .salted file; it must know every element of both molecules.",
+     "help": "The trained model that predicts both densities from the two .xyz files."},
     {"key": "job", "label": "Crystal job file", "required": true, "show_if": {"mode": "crystal"},
      "missing": "Choose the crystal job file.",
      "ext": [".job", ".txt"],
@@ -25,26 +29,46 @@
   ],
   "options": [
     {"key": "mode", "label": "What to compute", "type": "choice", "default": "pair", "emit_default": true,
-     "help": "Two molecules you place yourself, or every contact in a crystal from a job file.",
+     "help": "Two molecules you place yourself (from calculations, or predicted by a SALTED model), or every contact in a crystal from a job file.",
      "choices": [
        {"value": "pair", "label": "Two molecules", "flags": {"-interaction_energy": "{a} [{coef_a}] {b} [{coef_b}]"},
         "help": "Give the first and the second molecule above. The energy terms go into the run log, in kcal/mol, with a breakdown by atom pair."},
        {"value": "crystal", "label": "Every pair in a crystal", "flags": {"-interaction_energies": "{job}"},
-        "help": "Give the job file above. Writes a table of all contacting pairs with their symmetry operation, distance and energy terms in kJ/mol, and the lattice energy if the job file asks for it."}
+        "help": "Give the job file above. Writes a table of all contacting pairs with their symmetry operation, distance and energy terms in kJ/mol, and the lattice energy if the job file asks for it."},
+       {"value": "salted", "label": "Two molecules, densities predicted by a SALTED model",
+        "flags": {"-SALTED": "{salted_model}", "-interaction_energy": "{a} [{charge_a}] {b} [{charge_b}]"},
+        "show_if": {"a": {"ext": [".xyz"]}, "b": {"ext": [".xyz"]}},
+        "help": "Give both molecules as .xyz files and a SALTED model: no calculation needed, each density is predicted in seconds. As good as the model's training."}
      ]},
-    {"key": "aux", "label": "Fitting basis", "type": "choice", "default": "combo", "emit_default": true,
+    {"key": "aux", "label": "Fitting basis", "type": "choice", "default": "combo", "emit_default": true, "show_if": {"mode": ["pair", "crystal"]},
      "help": "The set of atom-centred functions each density is fitted with. Keep the combined set; with coefficient files choose the set they were fitted in.",
      "choices": [
        {"value": "combo", "label": "Combined set (recommended)", "flags": {"-ri_fit": "combo_basis_fit"}},
        {"value": "def2", "label": "def2-universal-JKfit", "flags": {"-ri_fit": "def2-universal-jkfit"}},
        {"value": "auto", "label": "Generated from the orbital basis", "flags": {"-ri_fit": "auto_aux"}}
      ]},
+    {"key": "charge_a", "label": "Charge of the first molecule", "type": "int", "default": 0, "min": -10, "max": 10, "show_if": {"mode": "salted"},
+     "help": "Its total charge: the predicted density is corrected to this many electrons. 0 for a neutral molecule."},
+    {"key": "charge_b", "label": "Charge of the second molecule", "type": "int", "default": 0, "min": -10, "max": 10, "show_if": {"mode": "salted"},
+     "help": "The partner's total charge."},
     {"key": "coef_a", "label": "Coefficients of the first molecule", "type": "file", "ext": [".npy"], "advanced": true,
      "show_if": {"mode": "pair"},
      "help": "Rarely needed: a density fit made earlier (e.g. a SALTED prediction), used instead of fitting now, in the fitting basis chosen above. The first molecule may then be a plain .xyz. Give both or neither."},
     {"key": "coef_b", "label": "Coefficients of the second molecule", "type": "file", "ext": [".npy"], "advanced": true,
      "show_if": {"mode": "pair"},
      "help": "The second molecule's fit, in the same fitting basis. One file can serve both copies of the same molecule: coefficients do not change when a molecule is only shifted (not rotated)."},
+    {"key": "d4", "label": "Dispersion (D4) parameters of", "type": "choice", "default": "pbe", "advanced": true,
+     "help": "The dispersion energy is DUSK's D4 correction; its damping depends on a functional. Choose the one your wavefunctions were calculated with; for SALTED predictions or other fitted densities keep PBE.",
+     "choices": [
+       {"value": "pbe", "label": "PBE", "flags": {"-d4": "pbe"}},
+       {"value": "pbe0", "label": "PBE0", "flags": {"-d4": "pbe0"}},
+       {"value": "r2scan", "label": "r2SCAN", "flags": {"-d4": "r2scan"}},
+       {"value": "b3lyp", "label": "B3LYP", "flags": {"-d4": "b3lyp"}},
+       {"value": "wb97x", "label": "ωB97X", "flags": {"-d4": "wb97x"}},
+       {"value": "tpss", "label": "TPSS", "flags": {"-d4": "tpss"}},
+       {"value": "blyp", "label": "BLYP", "flags": {"-d4": "blyp"}},
+       {"value": "hf", "label": "Hartree-Fock", "flags": {"-d4": "hf"}}
+     ]},
     {"key": "repulsion", "label": "Repulsion model", "type": "choice", "default": "gk", "advanced": true,
      "help": "How the short-range repulsion between overlapping densities is estimated. The density-based model needs no parameter; the overlap model is one fitted constant times the overlap of the two densities.",
      "choices": [
@@ -66,7 +90,7 @@
      "help": "Repulsion in Hartree = this constant times the overlap integral of the two densities (in e²/bohr³). 0.1 is the value of NoSpherA2's own example; fit it to reference dimer energies for serious work."}
   ],
   "outputs": [
-    {"key": "pair", "pattern": "NoSpherA2.log", "kind": "log", "label": "Energy terms and the breakdown by atom pair, in the run log", "show_if": {"mode": "pair"}},
+    {"key": "pair", "pattern": "NoSpherA2.log", "kind": "log", "label": "Energy terms and the breakdown by atom pair, in the run log", "show_if": {"mode": ["pair", "salted"]}},
     {"key": "crystal", "pattern": "interaction_energies.txt", "kind": "table", "label": "Energy terms of every contacting pair in kJ/mol, plus the lattice energy if asked", "show_if": {"mode": "crystal"}}
   ],
   "display": [

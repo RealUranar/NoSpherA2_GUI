@@ -96,7 +96,7 @@ class Runner(QtCore.QObject):
             self.log = Path(cwd, "NoSpherA2.log")
             argv = [*argv, "-out", str(self.log)]
         self.job = {"title": title, "argv": argv, "cwd": Path(cwd), "log": self.log, "started": time.time(),
-                    "ended": None, "code": None, "crashed": None, "outputs": [], "error": None}
+                    "ended": None, "code": None, "crashed": None, "outputs": [], "error": None, "stopped": None}
         # the previous run's log stays until NoSpherA2 rewrites it; stream only once it has changed
         self.old = self._stamp()
         self.pos, self.stdout, self.bar, self.kept = 0, "", None, {}
@@ -120,6 +120,13 @@ class Runner(QtCore.QObject):
             self.proc.kill()
         elif self.job and self.job["ended"] is None:
             self._fail("Cancelled before the worker started.")
+
+    def stop(self, reason):
+        """Ends the worker like cancel, but the job counts as finished: its outputs are collected, `reason` says why.
+        NoSpherA2 has no stop of its own, so what the step running then had begun is lost."""
+        if self.running():
+            self.job["stopped"] = reason
+            self.proc.kill()
 
     def _error(self, error):
         if error == QtCore.QProcess.FailedToStart:  # no `finished` follows
@@ -193,10 +200,12 @@ class Runner(QtCore.QObject):
         if self.job["ended"] is not None:  # already given up on (start timeout)
             return
         self.timer.stop()
-        crashed = status != QtCore.QProcess.NormalExit
         j = self.job
+        if status == QtCore.QProcess.NormalExit:
+            j["stopped"] = None  # it ended on its own before the stop reached it
+        crashed = status != QtCore.QProcess.NormalExit and not j["stopped"]
         try:
-            j["outputs"] = self._collect(code, crashed)
+            j["outputs"] = self._collect(0 if j["stopped"] else code, crashed)
         except Exception as e:  # whatever goes wrong here, the job ends and the queue moves on
             j["error"] = f"The job ended (exit code {code}), but its results could not be read: {e!r}"
         finally:
@@ -243,17 +252,20 @@ class JobQueue(QtCore.QObject):
         self.runner.output.connect(self.output)
         self.runner.progress.connect(self.progress)
         self.runner.finished.connect(self._finished)
-        self.jobs, self.current, self.next_id = [], None, 0
+        self.jobs, self.current, self.next_id, self.finishing = [], None, 0, False
 
-    def add(self, dll, cwd, argv, title=""):
-        """Raises ValueError for an -out without a file name or a missing folder, before queueing."""
+    def add(self, dll, cwd, argv, title="", first=False):
+        """Raises ValueError for an -out without a file name or a missing folder, before queueing. first: ahead of
+        every waiting job (a task after the SCF that made its wavefunction)."""
         if problem := folder_problem(cwd, log_path(cwd, argv)):
             raise ValueError(problem)
         self.next_id += 1
-        self.jobs.append({"id": self.next_id, "dll": dll, "cwd": Path(cwd), "argv": list(argv), "title": title,
-                          "status": "queued"})
+        at = next((i for i, j in enumerate(self.jobs) if j["status"] == "queued"), len(self.jobs)) if first else len(self.jobs)
+        self.jobs.insert(at, {"id": self.next_id, "dll": dll, "cwd": Path(cwd), "argv": list(argv), "title": title,
+                              "status": "queued"})
         self.changed.emit()
-        self._next()
+        if not self.finishing:  # added from a jobFinished slot: _finished starts the next once every slot has run
+            self._next()
         return self.next_id
 
     def cancel(self, id):
@@ -264,6 +276,11 @@ class JobQueue(QtCore.QObject):
         elif j is self.current:
             j["status"] = "cancelled"
             self.runner.cancel()
+
+    def stop(self, id, reason):
+        """Ends the running job `id` as finished ("stopped", with `reason`), not as cancelled."""
+        if self.current and self.current["id"] == id:
+            self.runner.stop(reason)
 
     def clear_finished(self):
         self.jobs = [j for j in self.jobs if j["status"] in ("queued", "running")]
@@ -284,9 +301,14 @@ class JobQueue(QtCore.QObject):
         j, self.current = self.current, None
         status = j["status"]
         j.update(record)
-        j["status"] = "cancelled" if status == "cancelled" else "failed" if record["code"] or record["crashed"] or record["error"] else "done"
+        j["status"] = "cancelled" if status == "cancelled" else "failed" if record["error"] or record["crashed"] or \
+            record["code"] and not record["stopped"] else "stopped" if record["stopped"] else "done"
         self._repoint({k: p for p, k in record.get("set_aside", {}).items() if p.exists() and not k.exists()}, j)  # put back
-        self.jobFinished.emit(j)
+        self.finishing = True
+        try:
+            self.jobFinished.emit(j)
+        finally:
+            self.finishing = False
         self.changed.emit()
         QtCore.QTimer.singleShot(0, self._next)  # not from inside the QProcess's own finished handler
 

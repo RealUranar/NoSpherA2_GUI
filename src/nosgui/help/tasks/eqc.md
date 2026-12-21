@@ -12,5 +12,5 @@ The bond energy and its covalent and electrostatic parts open under **Results** 
 
 - **A fragment does not converge**, or converges to the wrong state: tick **Also start each fragment from scratch**;
   check its charge and multiplicity.
-- **"restricted open-shell, which occ does not converge"**: compute the molecule unrestricted (UHF/UKS) in ORCA.
+- **"restricted open-shell, which DUSK does not converge yet"**: compute the molecule unrestricted (UHF/UKS) in ORCA.
 - **Fragment charges must add up** to the molecule's charge.

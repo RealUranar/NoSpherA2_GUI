@@ -6,7 +6,10 @@ needs OpenGL; Qt's offscreen platform has none).
 For each task: click its card, "Try with example data", read the step states, press Run, wait for the job, record what
 the Results step, the Project tree, the 3D view, the Results dock and the Log show, cross-check a few numbers against
 the files with an independent parse, follow the first "What next?" and check the carried inputs, and save a 1400 x 900
-screenshot with the 3D view composited. Extra scenarios (ids usable with --only): mistakes, occ, tours.
+screenshot with the 3D view composited. A task whose density can come from DUSK or SALTED also runs as
+<task>@<source> (maps@dusk, maps@salted, esp_surface@salted: "Density from" clicked, then that source's example; the
+DUSK one is run a second time to see the wavefunction reused). Extra scenarios (ids usable with --only): mistakes, dusk
+(the DUSK panel), tours, xcw_monitor (the XCW monitor: live rows, a clicked step drawn, gaussian_halt, CASCI).
 Writes <out>/<nn>-<id>.png and <out>/results.json. Runs under a throw-away settings scope (NOSGUI_SETTINGS); every job
 it starts has ended when it quits. One failing task is recorded and the rest go on."""
 import argparse, glob, json, os, re, shutil, sys, tempfile, time, traceback
@@ -26,8 +29,6 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix="nosgui-e2e-"))
     os.environ["NOSGUI_SETTINGS"] = str(scratch / "settings.ini")
-    # the owner's machine has a stale OCC_DATA_PATH (report B1): the app must run OCC all the same
-    os.environ["OCC_DATA_PATH"] = str(scratch / "no-such-occ-data" / "share" / "occ")
     os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "0"
     sys.path.insert(0, str(ROOT / "src"))
     from PySide6 import QtCore, QtGui, QtWidgets
@@ -152,14 +153,35 @@ def main():
         QTest.mouseClick(card, L)
         settle(0.3)
 
-    def run_task(n, wid):
+    def drawn():
+        """Share of the 3D view's pixels that differ from its corner (background): 0 means an empty view."""
+        a = m.scene.image(scale=1)[..., :3].astype(int)
+        return round(float((abs(a - a[0, 0]).sum(axis=2) > 30).mean()), 4)
+
+    def wait_panel(nj, secs=JOB_TIMEOUT):
+        """Until every job since nj ended and none follows (a DUSK stage queues the task when it ends)."""
+        ok = True
+        for _ in range(3):
+            ok = wait_for(lambda: len(m.queue.jobs) > nj and idle(), secs)
+            settle(1.5)
+            if idle():
+                break
+        return ok
+
+    def run_task(n, wid, source=None):
         wf = m.workflows[wid]
-        r = {"id": wid, "title": wf["title"], "group": wf["group"]}
+        r = {"id": wid, "title": wf["title"], "group": wf["group"], "source": source}
         t0 = time.time()
         clean()
         click_card(wid)
         p = m.current_panel()
         r["opened"] = p is not None and p.wf["id"] == wid
+        if source:  # "Density from": the radio button, as a user clicks it
+            rb = p.findChild(QtWidgets.QRadioButton, f"source_{source}")
+            r["source_button"] = rb is not None and rb.isVisible()
+            QTest.mouseClick(rb, L)
+            settle(0.3)
+            r["source_chosen"] = p.source()
         ex = p.findChild(QtWidgets.QPushButton, "exampleButton")
         r["example_button"] = bool(ex and ex.isVisible())
         p.findChild(QtWidgets.QScrollArea).ensureWidgetVisible(ex)
@@ -181,7 +203,7 @@ def main():
         r["problem_text"] = p.problem.text()
         r["command"] = p.command.toPlainText()
         r["produce"] = p.produce.text()
-        shot(f"{n:02d}-{wid}-ready")
+        shot(f"{n}-ready")
         nj = len(m.queue.jobs)
         p.findChild(QtWidgets.QScrollArea).ensureWidgetVisible(p.run_btn)
         QTest.mouseClick(p.run_btn, L)
@@ -191,13 +213,14 @@ def main():
         if not started:
             r["verdict_hint"] = "Run did not queue a job"
             r["seconds"] = round(time.time() - t0, 1)
-            shot(f"{n:02d}-{wid}")
+            shot(f"{n}")
             return r
+        if not wait_panel(nj):
+            for x in m.queue.jobs[nj:]:
+                m.queue.cancel(x["id"])
+            wait_for(idle, 20)
         j = m.queue.jobs[-1]
-        ended = wait_for(lambda: j.get("ended"), JOB_TIMEOUT)
-        if not ended:
-            m.queue.cancel(j["id"])
-            wait_for(lambda: j.get("ended"), 20)
+        r["jobs"] = [(x["title"], x["status"], x["argv"][:1], round((x.get("ended") or 0) - (x.get("started") or 0), 1)) for x in m.queue.jobs[nj:]]
         r["job_seconds"] = round(time.time() - t1, 1)
         settle(2.0)
         r["status"], r["error"], r["code"] = j["status"], j.get("error"), j.get("code")
@@ -235,7 +258,15 @@ def main():
             r["checks"] = checks.check(wid, j, cwd, r)
         except Exception as e:
             r["checks"] = [f"check crashed: {e!r}"]
-        r["screenshot"] = shot(f"{n:02d}-{wid}")
+        r["drawn"] = drawn() if r["centre_is_scene"] else None
+        r["atoms_coloured"] = getattr(m.scene, "atom_values", None) is not None
+        r["screenshot"] = shot(f"{n}")
+        if source == "dusk" and j["status"] == "done":  # Run again, nothing changed: the wavefunction is reused
+            nj2 = len(m.queue.jobs)
+            QTest.mouseClick(p.run_btn, L)
+            wait_for(lambda: len(m.queue.jobs) > nj2, 5) and wait_panel(nj2)
+            r["rerun"] = {"jobs": [(x["title"], x["status"], x["argv"][:1]) for x in m.queue.jobs[nj2:]],
+                          "outputs": result_box(p).get("outputs", [])[:3]}
         # a user who sees no table clicks "Show" on the first non-log output of step 4
         if p.result_box and not r["results_dock"]:
             for lab, b in zip(p.result_box.findChildren(QtWidgets.QLabel, "outputLabel"), p.result_box.findChildren(QtWidgets.QPushButton, "showButton")):
@@ -247,7 +278,7 @@ def main():
                                          "view": [type(m.results.widget(i)).__name__ for i in range(n0, m.results.count())],
                                          "banner": m.banner.text.text() if m.banner.isVisibleTo(m) else ""}
                     if m.results.count() > n0:
-                        r["show_clicked"]["screenshot"] = shot(f"{n:02d}-{wid}-show")
+                        r["show_clicked"]["screenshot"] = shot(f"{n}-show")
                     break
         # What next? the first suggestion, and what it carries
         nb = p.result_box.findChildren(QtWidgets.QPushButton, "nextButton") if p.result_box else []
@@ -409,26 +440,26 @@ def main():
         return res
 
     # ---------------------------------------------------------------------------------------------------------
-    def occ():
+    def dusk():
         from nosgui.project import example_root
-        from nosgui.occ import orbital_energies, parse_occ_log, HARTREE_EV
+        from nosgui.dusk import orbital_energies, parse_scf_log, HARTREE_EV
         res = {}
         clean()
-        if not m.OccPanel:
-            return {"error": "no OCC panel"}
+        if not m.DuskPanel:
+            return {"error": "no DUSK panel"}
         # 1 quick look on the epoxide: open it in the 3D view, then the card
         ep = example_root("epoxide", m.data_dir) / "epoxide" / "epoxide.gbw"
         m.open_path(ep, remember=False)
         wait_for(lambda: m.scene.structure is not None and Path(m.scene.structure.source).name == "epoxide.gbw", 40)
         settle(0.5)
-        click_card("occ")
-        o = m.occ
+        click_card("dusk")
+        o = m.dusk
         d = {"opened": m.pages.currentWidget() is o, "atoms": len(o.structure().z) if o.structure() is not None else None,
              "slot": o.slot_label.text(), "electrons": o.electrons.text(), "problem": o.problem.text(), "run_enabled": o.run_btn.isEnabled()}
         o.preset_group.button(0).click()
         settle(0.3)
         d["estimate"] = o.estimate.text()
-        d["ready_screenshot"] = shot("occ-1-ready")
+        d["ready_screenshot"] = shot("dusk-1-ready")
         nj = len(m.queue.jobs)
         QTest.mouseClick(o.run_btn, L)
         wait_for(lambda: len(m.queue.jobs) > nj, 5)
@@ -437,24 +468,8 @@ def main():
         settle(2)
         jobs = m.queue.jobs[nj:]
         d["jobs"] = [(x["title"], x["status"], x.get("error")) for x in jobs]
-        d.update(_occ_state(o, jobs, parse_occ_log, orbital_energies, HARTREE_EV))
-        d["screenshot"] = shot("occ-1-quick")
-        res["quick_epoxide_inherited_env"] = {"OCC_DATA_PATH": os.environ.get("OCC_DATA_PATH"), **d}
-        if any(x["status"] != "done" for x in jobs):  # e.g. a stale OCC_DATA_PATH: rerun as after fixing it
-            from nosgui.occ import DEFAULT_SHARE
-            e = QtCore.QProcessEnvironment.systemEnvironment()
-            e.insert("OCC_DATA_PATH", str(DEFAULT_SHARE))
-            m.queue.runner.proc.setProcessEnvironment(e)
-            d = {"env_fixed_to": str(DEFAULT_SHARE)}
-            nj = len(m.queue.jobs)
-            QTest.mouseClick(o.run_btn, L)
-            wait_for(lambda: len(m.queue.jobs) > nj, 5)
-            wait_for(lambda: all(x.get("ended") for x in m.queue.jobs[nj:]), JOB_TIMEOUT)
-            settle(2)
-            jobs = m.queue.jobs[nj:]
-            d["jobs"] = [(x["title"], x["status"], x.get("error")) for x in jobs]
-            d.update(_occ_state(o, jobs, parse_occ_log, orbital_energies, HARTREE_EV))
-            d["screenshot"] = shot("occ-1-quick-fixed-env")
+        d.update(_dusk_state(o, jobs, parse_scf_log, orbital_energies, HARTREE_EV))
+        d["screenshot"] = shot("dusk-1-quick")
         res["quick_epoxide"] = d
         # 2 Standard DFT on water with the maps afterwards
         water = scratch / "water" / "water.xyz"
@@ -467,35 +482,36 @@ def main():
         o.res.setValue(0.2)
         settle(0.3)
         d = {"atoms": len(o.structure().z), "view_atoms": len(m.scene.structure.z) if m.scene.structure is not None else None,
-             "estimate": o.estimate.text(), "follow_note": o.follow_note.text(), "problem": o.problem.text(), "run_enabled": o.run_btn.isEnabled()}
+             "estimate": o.estimate.text(), "problem": o.problem.text(), "run_enabled": o.run_btn.isEnabled()}
         nj = len(m.queue.jobs)
         QTest.mouseClick(o.run_btn, L)
         wait_for(lambda: len(m.queue.jobs) > nj, 5)
         wait_for(lambda: len(o.plot.its) >= 3 or all(x.get("ended") for x in m.queue.jobs[nj:]), 60)
-        d["running_screenshot"] = shot("occ-2-running")
+        d["running_screenshot"] = shot("dusk-2-running")
         d["running_plot_points"] = len(o.plot.its) if hasattr(o.plot, "its") else None
         wait_for(lambda: all(x.get("ended") for x in m.queue.jobs[nj:]) and len(m.queue.jobs) > nj, 240)
         settle(3)
         jobs = m.queue.jobs[nj:]
         d["jobs"] = [(x["title"], x["status"], x.get("error"), [Path(y["path"]).name for y in x["outputs"]]) for x in jobs]
-        d.update(_occ_state(o, jobs, parse_occ_log, orbital_energies, HARTREE_EV))
+        d.update(_dusk_state(o, jobs, parse_scf_log, orbital_energies, HARTREE_EV))
         d["scene_keys"] = list(m.scene.keys())
         d["centre_is_scene"] = m.centre.currentWidget() is m.scene
-        d["screenshot"] = shot("occ-2-dft-maps")
+        d["drawn"] = drawn() if d["centre_is_scene"] else None
+        d["screenshot"] = shot("dusk-2-dft-maps")
         res["dft_water_maps"] = d
         return res
 
-    def _occ_state(o, jobs, parse_occ_log, orbital_energies, HARTREE_EV):
+    def _dusk_state(o, jobs, parse_scf_log, orbital_energies, HARTREE_EV):
         d = {"banner": o.banner.text(), "gap": o.gap.text(), "plot_visible": o.plot.isVisible(), "levels_visible": o.levels.isVisible()}
         d["plot_points"] = len(getattr(o.plot, "its", []) or [])
         d["table"] = [(o.table.item(i, 0).text(), o.table.item(i, 1).text()) for i in range(o.table.rowCount())]
         d["files"] = [Path(f["path"]).name for f in o.files]
-        occj = next((x for x in jobs if x["argv"][:1] == ["-occ"]), None)
-        if occj:  # independent: total energy from the OCC log, HOMO/LUMO from the fchk
-            cwd = Path(occj["cwd"])
-            txt = "\n".join(Path(f).read_text(errors="replace") for f in [cwd / "NoSpherA2_OCC.log", occj.get("log") or ""] if f and Path(f).is_file())
-            tot = re.findall(r"total\s+(-?\d+\.\d+)", txt, re.I)
-            d["occ_log_total_lines"] = tot[-3:]
+        job = next((x for x in jobs if x["argv"][:1] == ["-occ"]), None)
+        if job:  # independent: total energy from the DUSK log, HOMO/LUMO from the fchk
+            cwd = Path(job["cwd"])
+            txt = "\n".join(Path(f).read_text(errors="replace") for f in [cwd / "NoSpherA2_OCC.log", job.get("log") or ""] if f and Path(f).is_file())
+            tot = re.findall(r"E = (-?\d+\.\d+)", txt)
+            d["scf_log_energy_lines"] = tot[-3:]
             fchk = list(cwd.glob("*.owf.fchk"))
             d["fchk"] = [x.name for x in fchk]
             if fchk:
@@ -565,10 +581,111 @@ def main():
         return res
 
     # ---------------------------------------------------------------------------------------------------------
+    def xcw_monitor():
+        """The XCW example: the monitor shows rows while it runs, a clicked step's change against lambda 0 is drawn, then
+        a gaussian_halt scan, and an earlier CASCI fit reopened from its SCF.log."""
+        from nosgui.xcw_monitor import XcwMonitor
+        res = {}
+
+        def tabs_in_view(mon):  # the Results page scrolls: bring the monitor's tabs into view
+            a = mon.parentWidget()
+            while a is not None and not isinstance(a, QtWidgets.QScrollArea):
+                a = a.parentWidget()
+            if a is not None:
+                a.ensureWidgetVisible(mon.tabs, 0, 0)
+        clean()
+        p = m.show_workflow("xcw", example=True)
+        settle(1)
+        nj = len(m.queue.jobs)
+        QTest.mouseClick(p.run_btn, L)
+        wait_for(lambda: len(m.queue.jobs) > nj, 5)
+        wait_for(lambda: isinstance(getattr(m, "_xcw_live", None), XcwMonitor) and len(m._xcw_live.model.rows) >= 3 or idle(), 60)
+        live = m._xcw_live
+        m.resizeDocks([m.bottom_dock], [600], QtCore.Qt.Vertical)  # room for the monitor
+        settle(0.3)
+        res["live"] = {"rows": len(live.model.rows), "running": not idle(), "status": live.status.text(),
+                       "panel": p.status_text() if hasattr(p, "status_text") else m.step.text(), "screenshot": shot("xcw-live")}
+        wait_panel(nj)
+        mon = next(m.results.widget(i) for i in range(m.results.count()) if isinstance(m.results.widget(i), XcwMonitor))
+        mon.select(len(mon.model.rows) - 1)
+        m.task_dock.hide()  # the monitor gets the window's width for the pictures
+        m.resizeDocks([m.bottom_dock], [600], QtCore.Qt.Vertical)
+        settle(0.5)
+        res["done"] = {"rows": len(mon.model.rows), "status": mon.status.text(), "details": mon.details.text(),
+                       "tabs": [mon.tabs.tabText(i) for i in range(mon.tabs.count())], "screenshot": shot("xcw-done")}
+        nj = len(m.queue.jobs)
+        QTest.mouseClick(mon.buttons["difference"], L)
+        wait_panel(nj)
+        m.resizeDocks([m.bottom_dock], [330], QtCore.Qt.Vertical)  # room for the 3D view
+        settle(2)
+        res["difference"] = {"jobs": [(x["title"], x["status"]) for x in m.queue.jobs[nj:]], "keys": list(m.scene.keys()),
+                             "drawn": drawn() if m.centre.currentWidget() is m.scene else None, "screenshot": shot("xcw-step-difference")}
+        mon.tabs.setCurrentIndex(mon.tabs.count() - 1)
+        m.resizeDocks([m.bottom_dock], [600], QtCore.Qt.Vertical)
+        settle(0.5)
+        tabs_in_view(mon)
+        settle(0.3)
+        res["reflections"] = {"points": len(mon.fofc.lines[1]["x"]) if len(mon.fofc.lines) > 1 else 0, "screenshot": shot("xcw-reflections")}
+        # gaussian_halt: the same example with the keyword, run again
+        halt = Path(p.files["settings"]).with_name("test_settings_halt.txt")
+        halt.write_text(Path(p.files["settings"]).read_text().strip() + " gaussian_halt\n")
+        p.set_input("settings", halt)
+        settle(0.5)
+        nj = len(m.queue.jobs)
+        QTest.mouseClick(p.run_btn, L)
+        wait_panel(nj)
+        mon = next(m.results.widget(i) for i in range(m.results.count()) if isinstance(m.results.widget(i), XcwMonitor))
+        tabs = [mon.tabs.tabText(i) for i in range(mon.tabs.count())]
+        if "A² (gaussian_halt)" in tabs:
+            mon.tabs.setCurrentIndex(tabs.index("A² (gaussian_halt)"))
+        settle(0.5)
+        tabs_in_view(mon)
+        settle(0.3)
+        res["halt"] = {"rows": len(mon.model.rows), "lam_star": mon.model.lam_star, "extra": mon.model.extra, "tabs": tabs,
+                       "status": [(x["title"], x["status"]) for x in m.queue.jobs[nj:]], "screenshot": shot("xcw-halt")}
+        # an earlier CASCI fit, reopened from its SCF.log
+        w = m.open_view({"kind": "log", "path": ROOT / "tests/data/xcw/casci/SCF.log", "label": "SCF.log"})
+        if isinstance(w, XcwMonitor):
+            w.tabs.setCurrentIndex([w.tabs.tabText(i) for i in range(w.tabs.count())].index("CASCI"))
+            settle(0.5)
+            tabs_in_view(w)
+        settle(0.5)
+        res["casci"] = {"monitor": isinstance(w, XcwMonitor), "rows": len(w.model.rows) if isinstance(w, XcwMonitor) else 0,
+                        "screenshot": shot("xcw-casci")}
+        # stopped at a target the third step reaches (GooF 5.60, 4.53, 4.11, … in the example)
+        m.task_dock.show()
+        m.settings.setValue("xcw/target_goof", 4.2)
+        m.settings.setValue("xcw/stop_at_target", True)
+        p.set_input("settings", Path(p.files["settings"]).with_name("test_settings.txt"))
+        settle(0.5)
+        nj = len(m.queue.jobs)
+        QTest.mouseClick(p.run_btn, L)
+        wait_panel(nj)
+        j = m.queue.jobs[nj] if len(m.queue.jobs) > nj else {}
+        node = m.tree.jobs.get(j.get("id"))
+        steps = [node.child(i) for i in range(node.childCount()) if node.child(i).text(0).startswith("λ")] if node else []
+        if steps:
+            steps[-1].setExpanded(True)  # the last completed step's files
+            m.tree.scrollToItem(node, QtWidgets.QAbstractItemView.PositionAtTop)
+        mon = m._xcw_live
+        mon.select(len(mon.model.rows) - 1)
+        settle(0.8)
+        res["stopped"] = {"status": j.get("status"), "note": j.get("stopped"), "rows": len(mon.model.rows),
+                          "files": sorted(Path(o["path"]).name for o in j.get("outputs", []) if "NA2_" in str(o["path"])),
+                          "screenshot": shot("xcw-stopped-at-target")}
+        m.settings.setValue("xcw/stop_at_target", False)
+        res["ok"] = bool(res["live"]["rows"] and res["live"]["running"] and res["done"]["rows"] == 6
+                         and res["difference"]["drawn"] and any(k.startswith("NA2_0000000_diff") for k in res["difference"]["keys"])
+                         and res["reflections"]["points"] == 402 and res["halt"]["lam_star"] and res["casci"]["rows"] == 4
+                         and res["stopped"]["status"] == "stopped" and res["stopped"]["rows"] == 3)
+        return res
+
+    # ---------------------------------------------------------------------------------------------------------
     order = sorted(m.workflows.values(), key=lambda w: (["Refinement", "Maps and surfaces", "Analysis", "Tools"].index(w["group"]), w["order"]))
     ids = [w["id"] for w in order]
+    sourced = ["maps@dusk", "maps@salted", "esp_surface@salted"]  # task@density source: the source's example
     only = [x for x in args.only.split(",") if x]
-    todo = [x for x in ids + ["mistakes", "occ", "tours"] if not only or x in only]
+    todo = [x for x in ids + sourced + ["mistakes", "dusk", "tours", "xcw_monitor"] if not only or x in only]
     rj = out / "results.json"
     allres = json.loads(rj.read_text()) if rj.is_file() and only else {}
     settle(1.5)
@@ -579,9 +696,12 @@ def main():
         t0 = time.time()
         try:
             if wid in m.workflows:
-                allres[wid] = run_task(ids.index(wid) + 1, wid)
+                allres[wid] = run_task(f"{ids.index(wid) + 1:02d}-{wid}", wid)
+            elif wid in sourced:
+                task, src = wid.split("@")
+                allres[wid] = run_task(f"s{sourced.index(wid) + 1}-{task}-{src}", task, src)
             else:
-                allres[wid] = {"mistakes": mistakes, "occ": occ, "tours": tours}[wid]()
+                allres[wid] = {"mistakes": mistakes, "dusk": dusk, "tours": tours, "xcw_monitor": xcw_monitor}[wid]()
         except Exception as e:
             code = 1
             allres[wid] = {"id": wid, "crash": traceback.format_exc()[-1500:]}
@@ -592,11 +712,11 @@ def main():
         allres[wid]["wall"] = round(time.time() - t0, 1)
         print("   ", allres[wid].get("status", ""), allres[wid]["wall"], "s", flush=True)
         rj.write_text(json.dumps(allres, indent=1, default=str), encoding="utf-8")
-    for wid in ids:
+    for wid in ids + sourced:
         if wid in allres and "crash" not in allres[wid]:
             allres[wid]["verdict"], allres[wid]["fails"] = verdict(allres[wid])
     rj.write_text(json.dumps(allres, indent=1, default=str), encoding="utf-8")
-    for wid in ids:
+    for wid in ids + sourced:
         if wid in allres:
             print(f"{wid:20s} {allres[wid].get('verdict', 'crash'):8s} {'; '.join(allres[wid].get('fails', []))}")
     for j in m.queue.jobs:
@@ -633,6 +753,19 @@ def verdict(r):
         soft.append(f"checks: {bad}")
     if r.get("banner"):
         soft.append(f"banner: {r['banner'][:120]}")
+    if r.get("source") and r.get("source_chosen") != r["source"]:
+        hard.append(f"source {r['source']} not chosen ({r.get('source_chosen')})")
+    occ = [x for x in r.get("jobs", []) if x[2] == ["-occ"]]
+    if r.get("source") == "dusk" and not (occ and occ[0][1] == "done"):
+        hard.append(f"no DUSK stage before the task: {r.get('jobs')}")
+    if r.get("source") == "salted" and occ:
+        hard.append("a SALTED run started DUSK")
+    if (rr := r.get("rerun")) and any(x[2] == ["-occ"] for x in rr["jobs"]):
+        soft.append("Run again with nothing changed recalculated the wavefunction")
+    if r.get("centre_is_scene") and not r.get("drawn"):
+        soft.append("the 3D view is empty")
+    if r.get("id") == "salted_check" and not r.get("atoms_coloured"):
+        soft.append("atoms not coloured by novelty")
     if nx := r.get("next"):
         if nx.get("opened") != nx.get("to"):
             soft.append(f"next opened {nx.get('opened')} not {nx.get('to')}")
@@ -750,6 +883,12 @@ def check(wid, j, cwd, r):
             n = _cif_atoms(cif) if cif else None
             say(shown.get("rows") == len(s["scatterers"]), f"{tb.name}: {len(s['scatterers'])} scatterers, {s['reflections']} reflections; "
                 f"table shows {shown.get('rows')} rows; CIF {cif.name if cif else '-'} has {n} atom rows")
+    if wid == "salted_check":
+        a = json.loads(next(cwd.glob("*_salted_distance.json")).read_text())["atoms"]
+        worst = max((x for x in a if x["nov0"] is not None), key=lambda x: x["nov0"])
+        shown = next((t for res in r["results_dock"] for t in res["tables"] if "rows" in t), {})
+        say(shown.get("rows") == len(a) == r.get("atoms"), f"{len(a)} atoms in the json, {shown.get('rows')} table rows, "
+            f"{r.get('atoms')} in 3D; most novel {worst['element']}{worst['atom']} {worst['nov0']:.3f}")
     if wid == "hirshfeld_surface":
         from nosgui.results import read_face_values
         cols = read_face_values(cwd / "Hirshfeld_surface.dat")

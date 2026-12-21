@@ -7,7 +7,7 @@
   "order": 30,
   "icon": "basins",
   "inputs": [
-    {"key": "wfn", "label": "Wavefunction", "required": true, "structure": true,
+    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk", "salted"], "required": true, "structure": true,
      "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn"],
      "missing": "Choose a wavefunction file first.",
      "needs": "With orbitals: .gbw, .fchk, .wfx, .wfn or .molden. A fitted density (.npy) has none.",
@@ -17,11 +17,11 @@
     {"key": "analysis", "label": "What to compute", "type": "choice", "default": "basins", "emit_default": true,
      "help": "Critical points take seconds and need no settings. The basin integrations take longer and give charges and populations.",
      "choices": [
-       {"value": "basins", "label": "QTAIM and ELI-D basins", "flags": {"-eli_analysis": "{wfn} [{res} {radius}]"},
+       {"value": "basins", "needs": "orbitals", "label": "QTAIM and ELI-D basins", "flags": {"-eli_analysis": "{wfn} [{res} {radius}]"},
         "help": "Atomic charges, volumes and delocalisation indices, plus the electron count of every bond, lone pair and core."},
        {"value": "qtaim", "label": "QTAIM basins only", "flags": {"-qtaim": "{wfn} [{res} {radius}]"},
         "help": "Atomic charges, volumes and delocalisation indices, without the ELI-D part."},
-       {"value": "topology", "label": "Critical points only", "flags": {"-topology": "{wfn}"},
+       {"value": "topology", "needs": "orbitals", "label": "Critical points only", "flags": {"-topology": "{wfn}"},
         "help": "Every nuclear, bond, ring and cage critical point with its density and Laplacian, and a check that none is missing."}
      ]},
     {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2", "show_if": {"analysis": ["basins", "qtaim"]},
@@ -47,8 +47,8 @@
   ],
   "outputs": [
     {"key": "qtaim", "pattern": "{wfn.stem}.qtaim_log", "kind": "table", "label": "QTAIM table: charges, volumes, delocalisation indices", "show_if": {"analysis": ["basins", "qtaim"]}},
-    {"key": "eli", "pattern": "{wfn.stem}.eli_log", "kind": "table", "label": "ELI-D table: bond, lone-pair and core populations", "show_if": {"analysis": "basins"}},
-    {"key": "log", "pattern": "NoSpherA2.log", "kind": "log", "label": "Critical points of the density, in the run log"}
+    {"key": "eli", "needs": "orbitals", "pattern": "{wfn.stem}.eli_log", "kind": "table", "label": "ELI-D table: bond, lone-pair and core populations", "show_if": {"analysis": "basins"}},
+    {"key": "log", "needs": "orbitals", "pattern": "NoSpherA2.log", "kind": "log", "label": "Critical points of the density, in the run log"}
   ],
   "display": [
     {"output": "log", "as": "points", "view": "critical_points", "primary": true},
@@ -58,6 +58,10 @@
   "next": [
     {"text": "Draw the density, Laplacian or ELI-D as maps", "workflow": "maps", "carry": {"wfn": "wfn"}}
   ],
+  "source_examples": {
+    "dusk": {"folder": "alanine", "inputs": {"xyz": "alanine.xyz"}, "options": {"acc": "1"}, "verified": "DUSK r2SCAN/def2-SVP of alanine, then this task; tests/test_workflow_sources.py runs both steps through the library and checks every declared output and what is drawn."},
+    "salted": {"folder": "alanine", "inputs": {"xyz": "alanine.xyz"}, "options": {"analysis": "qtaim", "acc": "1"}, "verified": "Predicted with the SALTED model of NoSpherA2's tests/SALTED/Model (H C N O S); tests/test_workflow_sources.py runs it through the library and checks every declared output and what is drawn."}
+  },
   "example": {
     "folder": "epoxide",
     "inputs": {"wfn": "epoxide.gbw"},

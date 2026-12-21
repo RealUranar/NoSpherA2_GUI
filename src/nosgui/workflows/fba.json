@@ -7,7 +7,7 @@
   "order": 32,
   "icon": "basins",
   "inputs": [
-    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
+    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk"], "flag": "-wfn", "required": true, "structure": true,
      "ext": [".gbw", ".fchk", ".fch", ".molden"],
      "missing": "Choose a wavefunction file first.",
      "needs": "Needs the basis set of the calculation: ORCA .gbw, Gaussian .fchk or .molden. The orbital parts need a closed shell.",
@@ -50,6 +50,9 @@
     {"text": "Draw the density, Laplacian or ELI-D as maps", "workflow": "maps", "carry": {"wfn": "wfn"}},
     {"text": "Draw chosen bond orbitals in 3D", "workflow": "nbo", "carry": {"wfn": "wfn"}}
   ],
+  "source_examples": {
+    "dusk": {"folder": "alanine", "inputs": {"xyz": "alanine.xyz"}, "options": {"no_spin_eli": true, "acc": "1"}, "verified": "DUSK r2SCAN/def2-SVP of alanine, then this task; tests/test_workflow_sources.py runs both steps through the library and checks every declared output and what is drawn."}
+  },
   "example": {
     "folder": "epoxide",
     "inputs": {"wfn": "epoxide.gbw"},

@@ -82,7 +82,7 @@ your current CIF. Check that the CIF has an atom loop with fractional coordinate
 malformed or an option is missing".
 
 **Do:** open each input in a text editor (or in this window's 3D view): a file cut short, an empty file or the wrong
-kind of file under a name that looks right are the usual causes. For OCC, check the basis set and method names.
+kind of file under a name that looks right are the usual causes. For DUSK, check the basis set and method names.
 
 ## The density has no orbitals
 
@@ -91,7 +91,42 @@ kind of file under a name that looks right are the usual causes. For OCC, check 
 **Why:** a fitted or machine-learned density (RI fit, SALTED) has no orbitals. ELF, single orbitals and the reduced
 density gradient need them. The Laplacian is still exact; ELI-D is an approximation.
 
-**Do:** use the wavefunction of the quantum-chemical calculation instead of the fitted density.
+**Do:** use the wavefunction of the quantum-chemical calculation instead of the fitted density. In a task whose
+**Density from** is *Predict it with a SALTED model*, the choices that need orbitals are hidden; choose *Calculate it
+now (DUSK)* or a wavefunction file to get them back ([where the density comes from](help:sources)).
+
+## The SALTED model does not know an element
+
+**You see:** "The SALTED model does not cover every atom of mol.xyz" (your molecule's name in place of mol).
+
+**Why:** a SALTED model can predict the density only around elements it was trained on; the molecule has at least
+one other (a model trained on organic molecules may know H, C, N, O and S, but not Cl).
+
+**Do:** use a model, or a folder of models, that covers every element of the molecule; ask whoever trained it which
+elements it knows. Otherwise calculate the density instead (*Density from › Calculate it now (DUSK)*).
+
+## The molecule is not an .xyz file
+
+**You see**, next to Run: "mol.cif is a .cif file; “Molecule” takes .xyz." (or another extension).
+
+**Why:** with *Calculate it now (DUSK)* or *Predict it with a SALTED model*, and in *Check a SALTED model*, the
+molecule is read from a plain `.xyz` file: the atoms and their positions in Å, nothing else.
+
+**Do:** write the molecule as `.xyz`. From a CIF: open it, and the DUSK panel writes the complete molecules of the
+asymmetric unit as `<name>_dusk.xyz` when it runs; the Hirshfeld-surface task makes `asu.xyz` from an open CIF.
+Molecule editors and Olex2 save `.xyz` too. From a wavefunction file you already have, choose
+*A wavefunction file* instead: then no molecule is needed.
+
+## DUSK's input file is yours
+
+**You see**, next to Run: "mol_r2scan_def2-svp.toml in the working folder is not one this app wrote, and DUSK's
+input would replace it."
+
+**Why:** *Calculate it now (DUSK)* writes DUSK's input as `<molecule>_<method>_<basis>.toml` beside the molecule
+(see [where the density comes from](help:sources)). A file of that name
+that this window did not write (one you wrote for DUSK yourself) is never overwritten.
+
+**Do:** move or rename your `.toml`, or choose another working folder under Advanced settings.
 
 ## This analysis needs the basis set
 
@@ -113,26 +148,31 @@ density gradient need them. The Laplacian is still exact; ELI-D is an approximat
 
 **You see:** "SCF did not converge", or a localisation that "did not converge".
 
-**Do:** check charge and multiplicity first. In OCC, under **Advanced** tick **Second-order SCF (SOSCF)** or set a
-small orbital smearing. For EQC, an ORCA `.gbw` computed restricted open-shell (ROHF/ROKS) does not converge:
-compute it unrestricted (UHF/UKS).
+With *Density from › Calculate it now (DUSK)* the message reads "the DUSK SCF of mol_r2scan_def2-svp.toml did not converge in
+… iterations", and the task itself did not run.
 
-## OCC cannot find its data
+**Do:** check charge and multiplicity first (a task's DUSK starts at charge 0, multiplicity 1, whatever the
+molecule is). Then try another basis set, or Hartree-Fock (in the task's method list, or in the DUSK panel). For EQC, an ORCA `.gbw` computed restricted open-shell (ROHF/ROKS) does not converge: compute it unrestricted
+(UHF/UKS).
 
-**You see:** "OCC's data folder (basis sets and methods) was not found, so OCC cannot run."
+## DUSK has no ECP for a heavy atom
 
-**Do:** click **Locate OCC data…** and choose the folder that holds `basis` and `methods` (`occ/share` in a
-NoSpherA2 folder). A stale `OCC_DATA_PATH` from another installation is passed over by itself.
+**You see:** "I needs an ECP, which DUSK has only for def2-svp, def2-tzvp", or in the log "DUSK has no file for
+basis ..., so the ECP of its atoms beyond Kr is not known".
 
-## OCC refuses the input
+**Do:** choose def2-SVP or def2-TZVP. If the log says so although you chose one of them, DUSK did not find its basis
+files: the folder `basis` beside the NoSpherA2 library (the window points DUSK at it), or the folder named by the
+environment variable `DUSK_BASIS_DIR`.
 
-**You see**, in the OCC panel: "Multiplicity 2 needs an unrestricted calculation", "18 electrons cannot have
-multiplicity 2", "def2-SVP has no functions for …", "OCC refuses Cartesian basis functions", "Solvent models crash
-this NoSpherA2 build".
+## DUSK refuses the input
+
+**You see**, in the DUSK panel: "18 electrons cannot have multiplicity 2", "def2-svp has no functions for …",
+"DUSK refuses Cartesian basis functions", "DUSK does not know the method …", "DUSK does not read …"; or in the log
+"… is not read by the DUSK driver", "… not available yet".
 
 **Do:** what the line says: an even electron count needs an odd multiplicity (1, 3, …) and an odd count an even one;
-pick a basis set that covers every element; a loaded input file with `spherical = false` or a `solvent_name` must
-lose those lines.
+pick a basis set that covers every element; a loaded input file loses the lines DUSK does not read (the panel says
+which). Density-fitted correlation (df-mp2, df-ccsd) and ROHF are not in DUSK yet: use mp2, ccsd or UHF.
 
 ## The working folder is missing
 

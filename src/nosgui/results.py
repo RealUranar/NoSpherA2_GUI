@@ -569,6 +569,26 @@ def parse_eqc(text: str) -> dict:
     return {"wavefunctions": wfns, "terms": terms, "title": title}
 
 
+def parse_scf(text: str) -> dict:
+    """NoSpherA2_OCC.log of a DUSK SCF: {"toml": its input, "settings": "r2scan, def2-svp, ...", "iterations":
+    [(n, E, dE, commutator)], "converged": the iteration count or None, "energy": the last E in Eh or None}."""
+    head = re.search(r"^DUSK SCF of (\S+): (.*)$", text, re.M)
+    its = [(int(m[1]), float(m[2]), float(m[3]), float(m[4]))
+           for m in re.finditer(rf"^\s*(\d+)\s+({_NUM})\s+({_NUM})\s+({_NUM})\s*$", text, re.M)]
+    done = re.search(rf"(NOT )?converged in (\d+) iterations, E = ({_NUM})", text)
+    return {"toml": head and head[1], "settings": head and head[2].strip(), "iterations": its,
+            "converged": int(done[2]) if done and not done[1] else None,
+            "energy": float(done[3]) if done else its[-1][1] if its else None}
+
+
+def read_salted_distance(path) -> list[dict]:
+    """<stem>_salted_distance.json of -SALTED_distance: per atom {atom (from 1), label ("C1"), element, nov0, kmax0,
+    cosine, status, model (file name)}; nov0 is 0 inside the model's training span and towards 1 outside it."""
+    rows = json.loads(read_text(path))["atoms"]
+    return [{"atom": r["atom"], "label": f"{r['element']}{r['atom']}", "element": r["element"], "nov0": r["nov0"],
+             "kmax0": r["kmax0"], "cosine": r["cosine"], "status": r["status"], "model": Path(r["model"]).name} for r in rows]
+
+
 def read_interaction_energies(path) -> dict:
     """interaction_energies.txt of -interaction_energies: {"pairs": [{A, B, symop, n [3], R (Å), a, b (centroids, Å),
     E_elst ... E_total (kJ/mol)}], "energies": [column names], "lattice": {R, pairs, E_...} | None}."""
@@ -772,6 +792,8 @@ def _classify(p: Path) -> tuple[str, str]:
         return "critical_points", "Critical points"
     if name.endswith(".basins.json"):
         return "basins", "Atomic and ELI-D basins"
+    if name.endswith("_salted_distance.json"):
+        return "salted_distance", "How far each atom lies outside the SALTED model"
     if name == "Hirshfeld_surface.dat":
         return "fingerprint", "Fingerprint plot"
     if name in _NAMED or ext in _NAMED:

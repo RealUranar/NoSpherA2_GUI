@@ -1,7 +1,7 @@
 """Result widgets: tables and plots of parsed NoSpherA2 output, linked to the 3D view only through signals.
 
 Common signals: atomsSelected(list) 0-based atoms to highlight, pointSelected(object) xyz in bohr to centre on,
-colourAtomsRequested(object, str) per-atom values (None restores element colours) and their title."""
+colourAtomsRequested(object, str[, bool]) per-atom values (None restores element colours), their title and whether the scale runs from 0."""
 import csv
 import math
 import re
@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QAbstractTableModel, QPointF, QRectF, QSortFilterProxyModel, Qt, Signal
+from PySide6.QtCore import QAbstractTableModel, QPointF, QRectF, QSortFilterProxyModel, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QPainter, QPalette, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QListWidget, QMenu, QPushButton, QSplitter, QStyledItemDelegate,
@@ -21,7 +21,7 @@ from .structure import ELEMENTS
 from .results import (basins_for, bond_elements, critical_points_for, error_summary, json_labels, parse_dipoles, parse_eqc,
                       parse_npa, parse_pair_energy, parse_rgbi, read_basins_json, read_bond_profile, read_face_values,
                       read_fingerprint, read_fractal, read_interaction_energies, read_log, read_nbo, read_partition_log,
-                      read_polarizabilities, read_topology_json, read_xyzq, tensor, tsc_summary)
+                      read_polarizabilities, read_salted_distance, read_topology_json, read_xyzq, tensor, tsc_summary)
 
 BOHR3 = ANGSTROM ** 3  # bohr³ per Å³
 DEBYE = 2.541746473  # D per e bohr
@@ -111,7 +111,7 @@ class _Model(QAbstractTableModel):
     def data(self, index, role=Qt.DisplayRole):
         row, (key, _, fmt, *_rest) = self.rows[index.row()], self.cols[index.column()]
         if role == Qt.DisplayRole:
-            return _fmt(row.get(key), fmt)
+            return row.get("_text", {}).get(key) or _fmt(row.get(key), fmt)  # _text: words in place of a missing number
         if role == Qt.UserRole:
             return _value(row.get(key))
         if role == Qt.TextAlignmentRole:
@@ -320,18 +320,20 @@ class AtomValuesView(QWidget):
     view can colour atoms by (several: a choice next to the tick box); vectors: (xyz in bohr, or None for the atoms of
     the shown structure in file order, (n, 3) vectors, title) behind a "Show dipole arrows" tick box."""
     atomsSelected = Signal(list)
-    colourAtomsRequested = Signal(object, str)
+    colourAtomsRequested = Signal(object, str, bool)  # (values, title, sequential: 0 to the largest, not around 0)
     vectorsRequested = Signal(object, object, str)  # (None, None, "") removes the arrows
 
-    def __init__(self, rows, cols, note, colour=(), vectors=None, bars=(), totals=(), parent=None):
+    def __init__(self, rows, cols, note, colour=(), vectors=None, bars=(), totals=(), parent=None, colour_text="Colour atoms by charge",
+                 sequential=False):
         super().__init__(parent)
+        self.sequential = sequential
         self.table = DataTable(rows, cols, totals=totals)
         for k in bars:
             self.table.set_bars(k, signed=True)
         self.table.rowsSelected.connect(lambda rs: self.atomsSelected.emit([r["atom"] - 1 for r in rs]))
         ordered = sorted(rows, key=lambda r: r["atom"])
-        self.colours = {title: [r[key] for r in ordered] for key, title in colour}
-        self.colour = QCheckBox("Colour atoms by charge", enabled=bool(rows))
+        self.colours = {title: [np.nan if r[key] is None else r[key] for r in ordered] for key, title in colour}
+        self.colour = QCheckBox(colour_text, enabled=bool(rows))
         self.scheme = QComboBox()
         self.scheme.addItems(list(self.colours))
         self.colour.toggled.connect(self._colour)
@@ -355,7 +357,7 @@ class AtomValuesView(QWidget):
         return self.colours.get(self.scheme.currentText())
 
     def _colour(self, on):
-        self.colourAtomsRequested.emit(self.values if on else None, self.scheme.currentText() if on else "")
+        self.colourAtomsRequested.emit(self.values if on else None, self.scheme.currentText() if on else "", self.sequential)
 
 
 class ChargesView(AtomValuesView):
@@ -411,6 +413,29 @@ def partition_view(d):
                           "electron density between atoms; they differ, so compare charges of one scheme only."
                           + (f" Electrons counted: {counted}." if counted else ""),
                           colour=[(k, f"{k} charge / e") for k in s], bars=s, totals=s)
+
+
+def salted_distance_view(rows):
+    """-SALTED_distance: per atom how far its surroundings lie outside what the model was trained on."""
+    cols = [("label", "Atom", "", "", "Element and number, as labelled in the 3D view."),
+            ("nov0", "Novelty", ".3f", "", "0: the model has seen surroundings like this atom's; towards 1: it has not, "
+             "and its predicted density there is a guess."),
+            ("cosine", "Similarity", ".3f", "", "How close the atom's surroundings come to the nearest ones the model was "
+             "trained on (1 = the same)."),
+            ("status", "Status", "", "", "ok, or why the model cannot describe this atom."),
+            ("model", "Model", "", "", "The model file used for this atom.")]
+    unknown = [r for r in rows if r["nov0"] is None]  # an element the model does not know: NoSpherA2 writes null
+    for r in unknown:
+        r["_text"] = {k: "not covered by the model" if k == "nov0" else "" for k in ("nov0", "cosine")}
+    known = [r for r in rows if r["nov0"] is not None]
+    worst = max(known, key=lambda r: r["nov0"], default=None)
+    w = AtomValuesView(rows, cols, "How far each atom lies outside what the SALTED model was trained on. Atoms close to "
+                       + (f"0 are safe; the furthest out is {worst['label']} ({worst['nov0']:.3f}). " if worst else "0 are safe. ")
+                       + "Atoms well above the rest are where the predicted density is least reliable."
+                       + (f" No model covers {', '.join(r['label'] for r in unknown)}: no value, grey in the 3D view." if unknown else ""),
+                       colour=[("nov0", "Novelty")], bars=["nov0"], colour_text="Colour atoms by novelty", sequential=True)
+    QTimer.singleShot(0, w, lambda: w.colour.setChecked(True))  # the colours are the point; after the host connected
+    return w
 
 
 def dipoles_view(rows):
@@ -1039,24 +1064,91 @@ def plot_colours(widget):
     return c
 
 
+SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+
 class Plot(_Plot):
     """Lines (optionally with dots), rectangles (bars), marked points and reference lines on axes with round ticks.
-    Hovering shows the nearest point's values. Colours: an index into the series colours or a plot_colours key."""
-    def __init__(self, xlabel="", ylabel="", parent=None):
+    Hovering shows the nearest point's values, clicking one sends clicked(line, index). Colours: an index into the
+    series colours or a plot_colours key. logy: a logarithmic y axis. zoomable: the wheel zooms, dragging pans,
+    a double-click shows everything again."""
+    clicked = Signal(int, int)
+
+    def __init__(self, xlabel="", ylabel="", parent=None, logy=False, zoomable=False):
         super().__init__()
         self.setParent(parent)
-        self.xlabel, self.ylabel = xlabel, ylabel
+        self.xlabel, self.ylabel, self.logy, self.zoomable = xlabel, ylabel, logy, zoomable
         self.xlim = self.ylim = self.yticks = None  # yticks: [(value, text)] instead of numbers
+        self.view, self.press = None, None  # view: zoomed (xlo, xhi, ylo, yhi), y on the axis' own scale
         self.clear()
         self.setMinimumSize(320, 220)
+
+    def _ty(self, y):
+        """y on the axis' scale: log10 on a log axis (nan for y <= 0)."""
+        if not self.logy:
+            return np.asarray(y, float)
+        y = np.asarray(y, float)
+        with np.errstate(all="ignore"):
+            return np.where(y > 0, np.log10(np.where(y > 0, y, 1.0)), np.nan)
+
+    def _yticks(self, ylo, yhi, n=6):
+        if self.yticks:
+            return self.yticks
+        if self.logy and yhi - ylo >= 1:
+            step = max(1, math.ceil((yhi - ylo) / n))
+            return [(float(v), "10" + str(v).translate(SUPERSCRIPT)) for v in range(math.ceil(ylo), math.floor(yhi) + 1, step)]
+        t, s = nice_ticks(ylo, yhi, n)
+        return [(v, f"{10 ** v:.2g}") for v in t] if self.logy else [(v, tick_text(v, s)) for v in t]
+
+    def _frame(self):
+        """(axes rect, x -> px, y -> py) as drawn now."""
+        r, (xlo, xhi), (ylo, yhi) = self.plot_rect(), self._range(0), self._range(1)
+        return r, (lambda x: r.left() + (x - xlo) / (xhi - xlo) * r.width()), \
+            (lambda y: r.bottom() - (float(self._ty(y)) - ylo) / (yhi - ylo) * r.height())
+
+    def mousePressEvent(self, e):
+        self.press = (e.position(), (*self._range(0), *self._range(1))) if e.button() == Qt.LeftButton else None
+
+    def mouseMoveEvent(self, e):
+        if self.zoomable and self.press and e.buttons() & Qt.LeftButton:
+            (p0, (xlo, xhi, ylo, yhi)), r = self.press, self.plot_rect()
+            dx = (e.position().x() - p0.x()) / r.width() * (xhi - xlo)
+            dy = (e.position().y() - p0.y()) / r.height() * (yhi - ylo)
+            if self.view or abs(e.position().x() - p0.x()) + abs(e.position().y() - p0.y()) > 4:
+                self.view = (xlo - dx, xhi - dx, ylo + dy, yhi + dy)
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if self.press and (e.position() - self.press[0]).manhattanLength() <= 4:
+            r, px, py = self._frame()
+            if (hit := self._nearest(px, py, e.position())) is not None:
+                self.clicked.emit(hit[1], hit[2])
+        self.press = None
+
+    def mouseDoubleClickEvent(self, e):
+        if self.zoomable:
+            self.view = None
+            self.update()
+
+    def wheelEvent(self, e):
+        if not self.zoomable:
+            return super().wheelEvent(e)
+        r, (xlo, xhi), (ylo, yhi) = self.plot_rect(), self._range(0), self._range(1)
+        f = 0.8 ** (e.angleDelta().y() / 120)
+        fx = (e.position().x() - r.left()) / r.width()
+        fy = (r.bottom() - e.position().y()) / r.height()
+        x, y = xlo + fx * (xhi - xlo), ylo + fy * (yhi - ylo)
+        self.view = (x - fx * (xhi - xlo) * f, x + (1 - fx) * (xhi - xlo) * f, y - fy * (yhi - ylo) * f, y + (1 - fy) * (yhi - ylo) * f)
+        self.update()
 
     def clear(self):
         self.lines, self.rects, self.marks, self.rules = [], [], [], []
         self.update()
 
-    def line(self, x, y, name="", colour=0, dots=False, tips=None):
+    def line(self, x, y, name="", colour=0, dots=False, tips=None, join=True):
+        """join=False: the points only (a scatter plot)."""
         self.lines.append({"x": np.asarray(x, float), "y": np.asarray(y, float), "name": name, "colour": colour,
-                           "dots": dots, "tips": tips})
+                           "dots": dots or not join, "tips": tips, "join": join})
         self.update()
 
     def rect(self, x0, x1, y0, y1, name="", colour=0, tip=""):
@@ -1074,13 +1166,16 @@ class Plot(_Plot):
         self.update()
 
     def _range(self, axis):
+        if self.view:
+            return self.view[2 * axis:2 * axis + 2]
         lim = self.xlim if axis == 0 else self.ylim
         if lim:
-            return lim
+            return lim if axis == 0 or not self.logy else tuple(self._ty(lim))
         v = [l["x" if axis == 0 else "y"] for l in self.lines]
         v += [np.array(r["r"][2 * axis:2 * axis + 2]) for r in self.rects]
         v += [np.array([m[axis]]) for m in self.marks]
         v = np.concatenate(v) if v else np.zeros(0)
+        v = self._ty(v) if axis else v
         v = v[np.isfinite(v)]
         lo, hi = (float(v.min()), float(v.max())) if v.size else (0.0, 1.0)
         pad = (hi - lo) * 0.05 or abs(hi) * 0.1 or 1.0
@@ -1092,7 +1187,7 @@ class Plot(_Plot):
     def plot_rect(self):
         fm = self.fontMetrics()
         (ylo, yhi), legend = self._range(1), any(s["name"] for s in self.lines + self.rects)
-        texts = [t for _, t in self.yticks] if self.yticks else [tick_text(v, s) for t, s in [nice_ticks(ylo, yhi)] for v in t]
+        texts = [t for _, t in self._yticks(ylo, yhi)]
         left = 14 + fm.height() + max((fm.horizontalAdvance(t) for t in texts), default=20)
         top = 10 + (fm.height() + 8 if legend or any(x is not None and t for x, _, t in self.rules) else 0)
         return QRectF(left, top, max(self.width() - left - 18, 40), max(self.height() - top - 2 * fm.height() - 16, 40))
@@ -1100,14 +1195,14 @@ class Plot(_Plot):
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        c, fm, r = plot_colours(self), self.fontMetrics(), self.plot_rect()
+        c, fm = plot_colours(self), self.fontMetrics()
         (xlo, xhi), (ylo, yhi) = self._range(0), self._range(1)
-        px = lambda x: r.left() + (x - xlo) / (xhi - xlo) * r.width()
-        py = lambda y: r.bottom() - (y - ylo) / (yhi - ylo) * r.height()
+        r, px, py = self._frame()
+        pys = lambda y: r.bottom() - (y - ylo) / (yhi - ylo) * r.height()  # y already on the axis' scale
         p.fillRect(r, c["surface"])
         # grid and ticks
         xt, xs = nice_ticks(xlo, xhi, max(2, int(r.width() / 90)))
-        yt = self.yticks or [(v, tick_text(v, s)) for t, s in [nice_ticks(ylo, yhi, max(2, int(r.height() / 50)))] for v in t]
+        yt = self._yticks(ylo, yhi, max(3, int(r.height() / 50)))
         for v in xt:
             x = px(v)
             p.setPen(QPen(c["divider"], 1, Qt.DotLine))
@@ -1116,7 +1211,7 @@ class Plot(_Plot):
             s = tick_text(v, xs)
             p.drawText(QPointF(x - fm.horizontalAdvance(s) / 2, r.bottom() + 4 + fm.ascent()), s)
         for v, s in yt:
-            y = py(v)
+            y = pys(v)
             p.setPen(QPen(c["divider"], 1, Qt.DotLine))
             p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y))
             p.setPen(c["text_muted"])
@@ -1147,10 +1242,11 @@ class Plot(_Plot):
             p.drawRect(box)
         for s in self.lines:
             col = self._colour(s["colour"], c)
-            ok = np.isfinite(s["x"]) & np.isfinite(s["y"])
+            ok = np.isfinite(s["x"]) & np.isfinite(self._ty(s["y"]))
             pts = [QPointF(px(x), py(y)) for x, y in zip(s["x"][ok], s["y"][ok])]
             p.setPen(QPen(col, 2))
-            p.drawPolyline(pts)
+            if s["join"]:
+                p.drawPolyline(pts)
             if s["dots"]:
                 p.setBrush(col)
                 for q in pts:
@@ -1165,6 +1261,7 @@ class Plot(_Plot):
                                            r.right() - fm.horizontalAdvance(text)), r.top() - 3), text)
                 else:
                     p.drawText(QPointF(r.right() - fm.horizontalAdvance(text) - 4, py(y) - 4), text)
+        data = self._pixels(px, py)
         for x, y, text in self.marks:
             q = QPointF(px(x), py(y))
             if not r.contains(q):
@@ -1172,7 +1269,12 @@ class Plot(_Plot):
             p.setPen(QPen(c["text"], 2))
             p.setBrush(c["surface"])
             p.drawEllipse(q, 5, 5)
-            self._label(p, q + QPointF(9, -9), text, c, r)
+            box = self._place(q, text, fm, r, data)
+            near = QPointF(min(max(q.x(), box.left()), box.right()), min(max(q.y(), box.top()), box.bottom()))
+            if math.hypot(near.x() - q.x(), near.y() - q.y()) > 16:  # set off from its point: a leader line to it
+                p.setPen(QPen(c["text_muted"], 1))
+                p.drawLine(q, near)
+            self._label(p, box.topLeft(), text, c, r)
         p.setPen(c["text"])
         p.setBrush(Qt.NoBrush)
         p.drawRect(r)
@@ -1193,6 +1295,36 @@ class Plot(_Plot):
                 self._label(p, self.mouse + QPointF(14, 14), text, c, r)
         p.end()
 
+    def _pixels(self, px, py):
+        """Every drawn point of the lines in pixels, joined lines also along their segments (what a label must not hide)."""
+        out = []
+        for s in self.lines:
+            ok = np.isfinite(s["x"]) & np.isfinite(self._ty(s["y"]))
+            xy = np.array([(px(x), py(y)) for x, y in zip(s["x"][ok], s["y"][ok])]).reshape(-1, 2)
+            if s["join"] and len(xy) > 1:
+                t = np.linspace(0, 1, 8)[:, None, None]
+                xy = np.concatenate([xy, (xy[:-1] + t * (xy[1:] - xy[:-1])).reshape(-1, 2)])
+            out.append(xy)
+        return np.concatenate(out) if out else np.zeros((0, 2))
+
+    def _place(self, q, text, fm, r, data):
+        """The box of a marked point's label: beside the point, further off, or in a corner of the axes, the first place
+        that covers no data point or line."""
+        lines = text.split("\n")
+        w, h = max(fm.horizontalAdvance(l) for l in lines) + 10, len(lines) * fm.height() + 6
+        spots = [QPointF(q.x() + dx, q.y() + dy) for d in (10, 34, 64)
+                 for dx, dy in ((d, -d - h), (-d - w, -d - h), (d, d), (-d - w, d))]
+        spots += [QPointF(r.left() + 4, r.top() + 4), QPointF(r.right() - w - 4, r.top() + 4),
+                  QPointF(r.left() + 4, r.bottom() - h - 4), QPointF(r.right() - w - 4, r.bottom() - h - 4)]
+        inner = r.adjusted(2, 2, -2, -2)
+        for at in spots:
+            box = QRectF(at.x(), at.y(), w, h)
+            pad = box.adjusted(-4, -4, 4, 4)
+            if inner.contains(box) and not np.any((data[:, 0] >= pad.left()) & (data[:, 0] <= pad.right())
+                                                  & (data[:, 1] >= pad.top()) & (data[:, 1] <= pad.bottom())):
+                return box
+        return QRectF(spots[0].x(), spots[0].y(), w, h)
+
     def _label(self, p, at, text, c, r):
         """Text in a box at `at`, moved inside the axes."""
         fm = p.fontMetrics()
@@ -1206,21 +1338,26 @@ class Plot(_Plot):
         p.setPen(c["text"])
         p.drawText(box.adjusted(5, 3, -5, -3), Qt.AlignLeft | Qt.AlignTop, text)
 
-    def _hover(self, px, py):
-        """(point to ring or None, text) of what the mouse is over: the nearest point within 24 px, else a rectangle."""
-        m, best = self.mouse, (24.0, None)
-        for s in self.lines:
-            ok = np.flatnonzero(np.isfinite(s["x"]) & np.isfinite(s["y"]))
+    def _nearest(self, px, py, m):
+        """(distance, line, index) of the point nearest to m within 24 px, or None."""
+        best = None
+        for n, s in enumerate(self.lines):
+            ok = np.flatnonzero(np.isfinite(s["x"]) & np.isfinite(self._ty(s["y"])))
             if not ok.size:
                 continue
             d = np.hypot(np.array([px(x) for x in s["x"][ok]]) - m.x(), np.array([py(y) for y in s["y"][ok]]) - m.y())
             k = int(d.argmin())
-            if d[k] < best[0]:
-                i = int(ok[k])
-                text = s["tips"][i] if s["tips"] else (f"{self.xlabel}: {s['x'][i]:.4g}\n{self.ylabel}: {s['y'][i]:.4g}")
-                best = (d[k], (QPointF(px(s["x"][i]), py(s["y"][i])), text))
-        if best[1]:
-            return best[1]
+            if d[k] < (best[0] if best else 24.0):
+                best = (d[k], n, int(ok[k]))
+        return best
+
+    def _hover(self, px, py):
+        """(point to ring or None, text) of what the mouse is over: the nearest point within 24 px, else a rectangle."""
+        m = self.mouse
+        if hit := self._nearest(px, py, m):
+            s, i = self.lines[hit[1]], hit[2]
+            text = s["tips"][i] if s["tips"] else (f"{self.xlabel}: {s['x'][i]:.4g}\n{self.ylabel}: {s['y'][i]:.4g}")
+            return QPointF(px(s["x"][i]), py(s["y"][i])), text
         for s in self.rects:
             x0, x1, y0, y1 = s["r"]
             if QRectF(QPointF(px(x0), py(y1)), QPointF(px(x1), py(y0))).contains(m) and s["tip"]:
@@ -1774,6 +1911,12 @@ def log_labels(log, basins=None):
 def view_for(output: dict) -> QWidget | None:
     """The view for one classify_outputs entry, or None when there is nothing to show as a table or plot."""
     kind, path = output["kind"], Path(output["path"])
+    from .xcw_monitor import XcwMonitor, is_xcw_log
+    if output.get("view") == "xcw_lambda" or kind == "log" and is_xcw_log(path):
+        kind = "xcw"
+    if kind == "xcw":  # an XCW fit's SCF.log or run log: the lambda scan (xcw.json's view "xcw_lambda")
+        return XcwMonitor(path.parent, None if path.name == "SCF.log" else path, output.get("settings"), output.get("cif"),
+                          output.get("since"))
     if kind == "nbo":
         d = read_nbo(path)
         w = ResultTabs()
@@ -1781,6 +1924,8 @@ def view_for(output: dict) -> QWidget | None:
             w.add(ChargesView(d["npa"]), "Charges")
         w.add(NboView(d), "Orbitals")
         return w
+    if kind == "salted_distance":
+        return salted_distance_view(read_salted_distance(path))
     if kind == "fingerprint":
         return FingerprintView(*read_fingerprint(path), read_face_values(path))
     if kind == "tsc":
@@ -1791,6 +1936,11 @@ def view_for(output: dict) -> QWidget | None:
         return BondIndicesView(parse_rgbi(read_log(path)))
     if kind == "eqc":
         return EqcView(parse_eqc(read_log(path)))
+    if kind == "scf":  # NoSpherA2_OCC.log: the iterations of a DUSK SCF
+        from nosgui.dusk import ConvergencePlot, parse_scf_log
+        r, w = parse_scf_log(read_log(path)), ConvergencePlot()
+        w.set_data(r["iterations"], r["converged"])
+        return w
     if kind == "interaction":
         return InteractionView(read_interaction_energies(path))
     if kind == "polarizability":

@@ -1,0 +1,448 @@
+ _   _   __ __    _____               __ ___  
+| | / | / /   |  / ___/_   __  ____  /_/ __ \___ 
+| |/  |/ / /| | / /__/  | /  |/ __ \__/ /_/ / _ \ 
+|  / |  / __  |/ /__/ /||//| / /_/ / / __  /  __/ 
+|_/  |_/_/  |_/____/_/ |_/ |/ .___/_/_/  |_\___/ 
+                           /_/				
+Wavefunction Augmentation through Emprirical Restraints 
+is part of the NoSpherA2 project developed by Florian Kleemiss. 
+
+XCW orbital basis set: sto-3g-basis
+XCW model: 23 asymmetric unit atoms, 0 grown, 23 in the calculation; 1 symmetry operations
+Asymmetric unit:
+    0 S1    S     1.21552  -0.04501   0.41382  site multiplicity 1/1
+    1 S2    S     0.60744  -0.20724   0.96400  site multiplicity 1/1
+    2 Cl3   Cl    0.28033   0.29627   0.85425  site multiplicity 1/1
+    3 C4    C     0.68691  -0.01923   0.78490  site multiplicity 1/1
+    4 C5    C     0.89920  -0.08926   0.68658  site multiplicity 1/1
+    5 H5    H     1.00100  -0.25400   0.72050  site multiplicity 1/1
+    6 o6    O     1.09210  -0.17611   0.34282  site multiplicity 1/1
+    7 O7    O     0.31156  -0.20120   0.98673  site multiplicity 1/1
+    8 n8    N     0.91162   0.40733   0.36198  site multiplicity 1/1
+    9 H8    H     0.83000   0.56900   0.34050  site multiplicity 1/1
+   10 C9    C     0.96985   0.05087   0.54466  site multiplicity 1/1
+   11 o10   O     1.46329  -0.14632   0.48941  site multiplicity 1/1
+   12 C11   C     0.83490   0.26487   0.50092  site multiplicity 1/1
+   13 o12   O     0.77737  -0.41000   0.96238  site multiplicity 1/1
+   14 N13   N     0.70466  -0.12165   1.09920  site multiplicity 1/1
+   15 C14   C     0.54674   0.19546   0.73979  site multiplicity 1/1
+   16 n15   N     1.28467   0.17035   0.28112  site multiplicity 1/1
+   17 C16   C     1.12930   0.35841   0.26654  site multiplicity 1/1
+   18 H16   H     1.18600   0.49620   0.16680  site multiplicity 1/1
+   19 C18   C     0.62090   0.33670   0.60011  site multiplicity 1/1
+   20 H18   H     0.50900   0.50510   0.56840  site multiplicity 1/1
+   21 H13a  H     0.58100   0.00640   1.12350  site multiplicity 1/1
+   22 H13b  H     0.90800  -0.10950   1.08950  site multiplicity 1/1
+ADPs used (Angstrom^2, U11 U22 U33 U12 U13 U23 or Uiso); grown atoms take their parent's, rotated by its operation
+  S1       0.021440   0.022020   0.018390  -0.003980   0.002890  -0.005150
+  S2       0.018590   0.027680   0.017880  -0.003170   0.003040  -0.003400
+  Cl3      0.042060   0.037590   0.041900   0.009640   0.012550  -0.014620
+  C4       0.020600   0.022100   0.019500   0.000200   0.001400  -0.005200
+  C5       0.022500   0.018800   0.017400   0.000900   0.002800  -0.001800
+  H5       0.063000   0.027000   0.027000   0.003000   0.004000  -0.006000
+  o6       0.042200   0.065400   0.048500  -0.021500   0.011400  -0.039700
+  O7       0.020800   0.043800   0.031500  -0.008100   0.003000  -0.006000
+  n8       0.046500   0.020900   0.033400   0.000000   0.007500   0.004400
+  H8       0.101000   0.048000   0.076000   0.027000   0.012000  -0.022000
+  C9       0.022200   0.017100   0.017300  -0.001300   0.001600  -0.002800
+  o10      0.025400   0.041200   0.033700   0.003000  -0.000800  -0.004700
+  C11      0.032000   0.017100   0.023300  -0.000700   0.002900  -0.000700
+  o12      0.034200   0.027000   0.030000  -0.000800   0.006000  -0.001600
+  N13      0.027000   0.046400   0.023200  -0.003700  -0.000500  -0.011200
+  C14      0.029300   0.023700   0.025700   0.003600   0.003500  -0.006700
+  n15      0.044600   0.034200   0.029100   0.000400   0.014700   0.005000
+  C16      0.043900   0.027700   0.029900  -0.003500   0.008700   0.006200
+  H16      0.096000   0.043000   0.045000  -0.010000   0.022000   0.016000
+  C18      0.040200   0.019600   0.033500   0.005400   0.006200  -0.003800
+  H18      0.089000   0.046000   0.067000   0.035000   0.027000   0.011000
+  H13a     0.031000   0.058000   0.068000   0.009000  -0.009000  -0.026000
+  H13b     0.044000   0.070000   0.032000  -0.009000  -0.009000   0.003000
+Operations F_calc sums over (1):  x,y,z
+sym_fact:
+  S1    1.0000  S2    1.0000  Cl3   1.0000  C4    1.0000  C5    1.0000  H5    1.0000  o6    1.0000  O7    1.0000
+  n8    1.0000  H8    1.0000  C9    1.0000  o10   1.0000  C11   1.0000  o12   1.0000  N13   1.0000  C14   1.0000
+  n15   1.0000  C16   1.0000  H16   1.0000  C18   1.0000  H18   1.0000  H13a  1.0000  H13b  1.0000
+
+XCW SCF backend: dusk
+XCW J/K builder: dusk (the device is switched off)
+Starting XCW SCF solver with lambda = 0.00000
+____________________________________________________________________________________________________
+ Iteration	Criterion	GooF(F^2)	R1(gt)		wR2			Total Energy		Perturbation	Target quantity
+									(%)						(Eh)				(a. u.)			(a. u.)
+____________________________________________________________________________________________________
+ 1			81.8911		9.1522		0.02946		0.08067		-1961.210155815		0.000			-1961.210155815
+ 2			53.7887		7.3850		0.02689		0.06510		-1961.565340013		0.000			-1961.565340013
+ 3			41.5283		6.4782		0.02589		0.05710		-1961.742397757		0.000			-1961.742397757
+ 4			36.0048		6.0278		0.02549		0.05313		-1961.831645126		0.000			-1961.831645126
+ 5			33.4635		5.8102		0.02535		0.05121		-1961.877098642		0.000			-1961.877098642
+ 6			32.2723		5.7058		0.02531		0.05029		-1961.900565405		0.000			-1961.900565405
+ 7			31.5406		5.6410		0.02531		0.04972		-1961.915806940		0.000			-1961.915806940
+ 8			31.5579		5.6426		0.02531		0.04974		-1961.925074117		0.000			-1961.925074117
+ 9			30.9933		5.5917		0.02528		0.04929		-1961.925477338		0.000			-1961.925477338
+ 10			31.0774		5.5997		0.02531		0.04936		-1961.925572347		0.000			-1961.925572347
+ 11			31.1402		5.6053		0.02533		0.04941		-1961.925587160		0.000			-1961.925587160
+ 12			31.1258		5.6040		0.02533		0.04940		-1961.925588999		0.000			-1961.925588999
+ 13			31.1191		5.6034		0.02533		0.04939		-1961.925589500		0.000			-1961.925589500
+ 14			31.1165		5.6031		0.02532		0.04939		-1961.925589577		0.000			-1961.925589577
+ 15			31.1165		5.6031		0.02532		0.04939		-1961.925589589		0.000			-1961.925589589
+ 16			31.1165		5.6031		0.02532		0.04939		-1961.925589591		0.000			-1961.925589591
+ 17			31.1165		5.6031		0.02532		0.04939		-1961.925589591		0.000			-1961.925589591
+ 18			31.1165		5.6031		0.02532		0.04939		-1961.925589591		0.000			-1961.925589591
+                            ***SCF converged in 18 iterations (dusk)***                            
+dusk: E -1961.9255895908 Eh, lambda criterion 0.0000000000, criterion 31.1165164113, 18 perturbation evaluations, 19 Fock builds, 0 response builds
+Gaussian halting criterion at lambda=0.00000:
+  n_used=395/402 (|F|/sigma >= 3.00000), sigma_scale=4.13463
+  A^2=20.64347 (rejects N(0,1) at 5%)
+  probability-plot slope=0.92201 intercept=-0.01810
+  skewness=0.42170 excess_kurtosis=5.27250 Jarque-Bera=469.23616
+  resolution-binned <z^2> trend: slope=-0.41677 spearman_r=-0.98788 [FLAGGED]
+  |F|-binned <z^2> trend: slope=0.26418 spearman_r=0.81818 [FLAGGED]
+XCW lambda row: 0.00000	31.1165		5.6031		0.02532		-1961.925589591		0.000			-1961.925589591		30.0548		0.02575		0.04939		0.04940		20.6435
+XCW lambda 0.00000 to all digits: criterion 3.111651641131e+01 GooF2 5.603138007508e+00 energy -1.961925589591e+03 target -1.961925589591e+03
+Creating .tscb file from converged SCF calculation...
+[NoSpherA2] Kleemiss et al., Chem. Sci. 12 (2021) 1675, DOI 10.1039/D0SC05526C
+[HAR] Jayatilaka & Dittrich, Acta Cryst. A 64 (2008) 383, DOI 10.1107/S0108767308005709
+[HAR] Capelli et al., IUCrJ 1 (2014) 361, DOI 10.1107/S2052252514014845
+Number of protons: 150
+Number of electrons: 150.000000000000
+Reading:                                "P1_test.cif" done!
+[Becke grid] Becke, J. Chem. Phys. 88 (1988) 2547, DOI 10.1063/1.454033
+[Hirshfeld] Hirshfeld, Theor. Chim. Acta 44 (1977) 129, DOI 10.1007/BF00549096
+There are:
+  23 atoms read from the wavefunction, of which 
+  23 are identified as asymmetric unit atoms!
+
+Selected accuracy: 2
+Making Integration Grids...
+GridManager: Setting up prototype grids for atom types...
+GridManager: Generating integration grids for atoms...
+GridManager: Generated total of 99070 grid points.
+GridManager: Grid pruned from 99070 to 93600 points (94%)
+Table of Charges in electrons
+      Atom Hirshfeld
+        S1     0.886
+        S2     0.878
+       Cl3    -0.074
+        C4    -0.078
+        C5     0.011
+        H5     0.092
+        o6    -0.452
+        O7    -0.449
+        n8    -0.123
+        H8     0.161
+        C9    -0.075
+       o10    -0.455
+       C11     0.076
+       o12    -0.454
+       N13    -0.250
+       C14     0.053
+       n15    -0.263
+       C16     0.139
+       H16     0.083
+       C18    -0.049
+       H18     0.070
+      H13a     0.139
+      H13b     0.134
+Total number of electrons:
+ Hirshfeld: 149.999073
+Time to prepare: 53 ms
+
+[                Calculating Scattering Factors               ]
+[=============================================================] 100% 
+
+
+----------------------------- Time Breakdown! -----------------------------
+                                     mm:ss:ms
+... for cif reading                : 00:00:001  (1.18%)
+... for k-points preparation       : 00:00:000  (0.01%)
+... for Prototype Grid setup       : 00:00:014  (16.04%)
+... for Atomic Grid setup          : 00:00:003  (3.68%)
+... for Hirshfeld Weights          : 00:00:008  (9.55%)
+... for Grid Pruning               : 00:00:003  (3.81%)
+... for WFN evaluation on grid     : 00:00:020  (21.80%)
+... for calculate charges          : 00:00:000  (0.13%)
+... for combined density vectors   : 00:00:000  (1.01%)
+... for Fourier transform          : 00:00:039  (42.40%)
+... for tsc calculation            : 00:00:000  (0.37%)
+Total Time                         : 00:00:093
+---------------------------------------------------------------------------
+XCW grid tscb: max |f_grid - f_tsc| / max |f| 3.02e-07, later steps write the tscb from the grid
+Starting XCW SCF solver with lambda = 0.01000
+____________________________________________________________________________________________________
+ Iteration	Criterion	GooF(F^2)	R1(gt)		wR2			Total Energy		Perturbation	Target quantity
+									(%)						(Eh)				(a. u.)			(a. u.)
+____________________________________________________________________________________________________
+ 1			31.1165		5.6031		0.02532		0.04939		-1961.925589591		0.311			-1961.614424823
+ 2			20.2161		4.5236		0.02345		0.03987		-1961.885365844		0.202			-1961.683204765
+ 3			20.2367		4.5266		0.02345		0.03990		-1961.885951554		0.202			-1961.683584328
+ 4			20.2394		4.5269		0.02346		0.03990		-1961.885978726		0.202			-1961.683584926
+ 5			20.2394		4.5269		0.02346		0.03990		-1961.885978726		0.202			-1961.683584926
+                             ***SCF converged in 5 iterations (dusk)***                            
+dusk: E -1961.8859787255 Eh, lambda criterion 0.2023937995, criterion 20.2393799523, 5 perturbation evaluations, 5 Fock builds, 8 response builds
+Gaussian halting criterion at lambda=0.01000:
+  n_used=395/402 (|F|/sigma >= 3.00000), sigma_scale=3.33462
+  A^2=13.78190 (rejects N(0,1) at 5%)
+  probability-plot slope=0.94952 intercept=-0.02975
+  skewness=0.53480 excess_kurtosis=3.47222 Jarque-Bera=217.25622
+  resolution-binned <z^2> trend: slope=-0.36760 spearman_r=-0.98788 [FLAGGED]
+  |F|-binned <z^2> trend: slope=0.21117 spearman_r=0.80606 [FLAGGED]
+XCW lambda row: 0.01000	20.2394		4.5269		0.02346		-1961.885978726		0.202			-1961.683584926		19.5619		0.02386		0.03990		0.03992		13.7819
+XCW lambda 0.01000 to all digits: criterion 2.023937995235e+01 GooF2 4.526927895784e+00 energy -1.961885978726e+03 target -1.961683584926e+03
+Creating .tscb file from converged SCF calculation...
+Starting XCW SCF solver with lambda = 0.02000
+____________________________________________________________________________________________________
+ Iteration	Criterion	GooF(F^2)	R1(gt)		wR2			Total Energy		Perturbation	Target quantity
+									(%)						(Eh)				(a. u.)			(a. u.)
+____________________________________________________________________________________________________
+ 1			20.2394		4.5269		0.02346		0.03990		-1961.885978901		0.405			-1961.481190986
+ 2			16.6969		4.1153		0.02256		0.03627		-1961.834692272		0.334			-1961.500753400
+ 3			16.6715		4.1116		0.02252		0.03624		-1961.834456835		0.333			-1961.501026897
+ 4			16.6734		4.1119		0.02252		0.03625		-1961.834497637		0.333			-1961.501030474
+ 5			16.6734		4.1119		0.02252		0.03625		-1961.834498154		0.333			-1961.501030358
+ 6			16.6734		4.1119		0.02252		0.03625		-1961.834498154		0.333			-1961.501030358
+                             ***SCF converged in 6 iterations (dusk)***                            
+dusk: E -1961.8344981537 Eh, lambda criterion 0.3334677957, criterion 16.6733897836, 6 perturbation evaluations, 6 Fock builds, 9 response builds
+Gaussian halting criterion at lambda=0.02000:
+  n_used=395/402 (|F|/sigma >= 3.00000), sigma_scale=3.02665
+  A^2=11.44982 (rejects N(0,1) at 5%)
+  probability-plot slope=0.95731 intercept=-0.04002
+  skewness=0.65454 excess_kurtosis=3.36595 Jarque-Bera=214.67062
+  resolution-binned <z^2> trend: slope=-0.34340 spearman_r=-0.98788 [FLAGGED]
+  |F|-binned <z^2> trend: slope=0.19006 spearman_r=0.70909 [FLAGGED]
+XCW lambda row: 0.02000	16.6734		4.1119		0.02252		-1961.834498154		0.333			-1961.501030358		16.1208		0.02290		0.03625		0.03626		11.4498
+XCW lambda 0.02000 to all digits: criterion 1.667338978356e+01 GooF2 4.111929888885e+00 energy -1.961834498154e+03 target -1.961501030358e+03
+Creating .tscb file from converged SCF calculation...
+Starting XCW SCF solver with lambda = 0.03000
+____________________________________________________________________________________________________
+ Iteration	Criterion	GooF(F^2)	R1(gt)		wR2			Total Energy		Perturbation	Target quantity
+									(%)						(Eh)				(a. u.)			(a. u.)
+____________________________________________________________________________________________________
+ 1			13.9018		3.7579		0.02160		0.03312		-1961.758746943		0.417			-1961.341692655
+ 2			14.6326		3.8527		0.02184		0.03396		-1961.784249325		0.439			-1961.345271015
+ 3			14.6274		3.8519		0.02184		0.03395		-1961.784105185		0.439			-1961.345283582
+ 4			14.6275		3.8520		0.02184		0.03395		-1961.784107740		0.439			-1961.345283642
+ 5			14.6275		3.8520		0.02184		0.03395		-1961.784107740		0.439			-1961.345283642
+                             ***SCF converged in 5 iterations (dusk)***                            
+dusk: E -1961.7841077404 Eh, lambda criterion 0.4388240980, criterion 14.6274699337, 5 perturbation evaluations, 5 Fock builds, 6 response builds
+Gaussian halting criterion at lambda=0.03000:
+  n_used=395/402 (|F|/sigma >= 3.00000), sigma_scale=2.83490
+  A^2=10.27697 (rejects N(0,1) at 5%)
+  probability-plot slope=0.96050 intercept=-0.04867
+  skewness=0.75326 excess_kurtosis=3.56517 Jarque-Bera=246.54623
+  resolution-binned <z^2> trend: slope=-0.32615 spearman_r=-0.97576 [FLAGGED]
+  |F|-binned <z^2> trend: slope=0.17741 spearman_r=0.64848 [FLAGGED]
+XCW lambda row: 0.03000	14.6275		3.8520		0.02184		-1961.784107740		0.439			-1961.345283642		14.1462		0.02221		0.03395		0.03397		10.2770
+XCW lambda 0.03000 to all digits: criterion 1.462746993371e+01 GooF2 3.851964077527e+00 energy -1.961784107740e+03 target -1.961345283642e+03
+Creating .tscb file from converged SCF calculation...
+Starting XCW SCF solver with lambda = 0.04000
+____________________________________________________________________________________________________
+ Iteration	Criterion	GooF(F^2)	R1(gt)		wR2			Total Energy		Perturbation	Target quantity
+									(%)						(Eh)				(a. u.)			(a. u.)
+____________________________________________________________________________________________________
+ 1			12.8750		3.6142		0.02119		0.03186		-1961.720298532		0.515			-1961.205299045
+ 2			13.2382		3.6639		0.02131		0.03230		-1961.735859371		0.530			-1961.206329860
+ 3			13.2407		3.6642		0.02132		0.03230		-1961.735961145		0.530			-1961.206331286
+ 4			13.2406		3.6642		0.02132		0.03230		-1961.735956720		0.530			-1961.206331383
+ 5			13.2406		3.6642		0.02132		0.03230		-1961.735956720		0.530			-1961.206331383
+                             ***SCF converged in 5 iterations (dusk)***                            
+dusk: E -1961.7359567205 Eh, lambda criterion 0.5296253377, criterion 13.2406334426, 5 perturbation evaluations, 5 Fock builds, 6 response builds
+Gaussian halting criterion at lambda=0.04000:
+  n_used=395/402 (|F|/sigma >= 3.00000), sigma_scale=2.69718
+  A^2=9.58304 (rejects N(0,1) at 5%)
+  probability-plot slope=0.96185 intercept=-0.05614
+  skewness=0.83445 excess_kurtosis=3.83973 Jarque-Bera=288.49394
+  resolution-binned <z^2> trend: slope=-0.31234 spearman_r=-0.97576 [FLAGGED]
+  |F|-binned <z^2> trend: slope=0.16851 spearman_r=0.64848 [FLAGGED]
+XCW lambda row: 0.04000	13.2406		3.6642		0.02132		-1961.735956720		0.530			-1961.206331383		12.8075		0.02167		0.03230		0.03232		9.5830
+XCW lambda 0.04000 to all digits: criterion 1.324063344261e+01 GooF2 3.664224425501e+00 energy -1.961735956720e+03 target -1.961206331383e+03
+Creating .tscb file from converged SCF calculation...
+____________________________________________________________________________
+Gaussian halting criterion: progress update after 5 lambda steps
+Recommended halting lambda* = 0.04000 (A^2=9.5830) -- WARNING: binned <z^2> trend test flagged at this lambda; residuals may be spatially correlated, inspect before trusting lambda*.
+  candidate fit: degree=2 RSS=1.7441 R^2=0.9783 AIC=2.7339 [chosen]
+  candidate fit: degree=4 -- not enough points yet (need >= degree+3 evaluated lambda steps)
+WARNING: A^2 is still falling at the last evaluated lambda (0.04000); this is a scan-boundary value, not a confirmed interior minimum. Extend the scan (larger max_value in -do_XCW stepsize max_value) to find the true optimum. The degree-2 fit places its minimum at lambda ~= 0.03332, inside the range already scanned, which contradicts A^2 still falling at the last step; the trend is too flat here to extrapolate from, only further steps can decide it.
+Starting XCW SCF solver with lambda = 0.05000
+____________________________________________________________________________________________________
+ Iteration	Criterion	GooF(F^2)	R1(gt)		wR2			Total Energy		Perturbation	Target quantity
+									(%)						(Eh)				(a. u.)			(a. u.)
+____________________________________________________________________________________________________
+ 1			12.0014		3.4877		0.02081		0.03074		-1961.678910557		0.600			-1961.078839976
+ 2			12.2158		3.5184		0.02089		0.03101		-1961.690066146		0.611			-1961.079274689
+ 3			12.2170		3.5186		0.02089		0.03102		-1961.690127389		0.611			-1961.079275641
+ 4			12.2170		3.5186		0.02089		0.03102		-1961.690125273		0.611			-1961.079275458
+ 5			12.2170		3.5186		0.02089		0.03102		-1961.690125273		0.611			-1961.079275458
+                             ***SCF converged in 5 iterations (dusk)***                            
+dusk: E -1961.6901252732 Eh, lambda criterion 0.6108498156, criterion 12.2169963125, 5 perturbation evaluations, 5 Fock builds, 6 response builds
+Gaussian halting criterion at lambda=0.05000:
+  n_used=395/402 (|F|/sigma >= 3.00000), sigma_scale=2.59083
+  A^2=9.14830 (rejects N(0,1) at 5%)
+  probability-plot slope=0.96233 intercept=-0.06269
+  skewness=0.90066 excess_kurtosis=4.11607 Jarque-Bera=332.24123
+  resolution-binned <z^2> trend: slope=-0.30060 spearman_r=-0.97576 [FLAGGED]
+  |F|-binned <z^2> trend: slope=0.16164 spearman_r=0.66061 [FLAGGED]
+XCW lambda row: 0.05000	12.2170		3.5186		0.02089		-1961.690125273		0.611			-1961.079275458		11.8194		0.02124		0.03102		0.03103		9.1483
+XCW lambda 0.05000 to all digits: criterion 1.221699631250e+01 GooF2 3.518575732300e+00 energy -1.961690125273e+03 target -1.961079275458e+03
+Creating .tscb file from converged SCF calculation...
+XCW: A^2 is still falling at lambda 0.05000, so the minimum is outside the requested range - extending the scan to lambda 0.06000 (extra step 1 of at most 6)
+Starting XCW SCF solver with lambda = 0.06000
+____________________________________________________________________________________________________
+ Iteration	Criterion	GooF(F^2)	R1(gt)		wR2			Total Energy		Perturbation	Target quantity
+									(%)						(Eh)				(a. u.)			(a. u.)
+____________________________________________________________________________________________________
+ 1			11.2802		3.3796		0.02047		0.02979		-1961.637826250		0.677			-1960.961015892
+ 2			11.4196		3.4004		0.02053		0.02997		-1961.646416399		0.685			-1960.961238733
+ 3			11.4207		3.4005		0.02053		0.02997		-1961.646482859		0.685			-1960.961239901
+ 4			11.4207		3.4005		0.02053		0.02997		-1961.646483055		0.685			-1960.961239888
+ 5			11.4207		3.4005		0.02053		0.02997		-1961.646483055		0.685			-1960.961239888
+                             ***SCF converged in 5 iterations (dusk)***                            
+dusk: E -1961.6464830555 Eh, lambda criterion 0.6852431674, criterion 11.4207194567, 5 perturbation evaluations, 5 Fock builds, 13 response builds
+Gaussian halting criterion at lambda=0.06000:
+  n_used=395/402 (|F|/sigma >= 3.00000), sigma_scale=2.50499
+  A^2=8.85680 (rejects N(0,1) at 5%)
+  probability-plot slope=0.96247 intercept=-0.06851
+  skewness=0.95417 excess_kurtosis=4.36807 Jarque-Bera=373.96295
+  resolution-binned <z^2> trend: slope=-0.29028 spearman_r=-0.97576 [FLAGGED]
+  |F|-binned <z^2> trend: slope=0.15599 spearman_r=0.64848 [FLAGGED]
+XCW lambda row: 0.06000	11.4207		3.4005		0.02053		-1961.646483055		0.685			-1960.961239888		11.0507		0.02087		0.02997		0.02999		8.8568
+XCW lambda 0.06000 to all digits: criterion 1.142071945666e+01 GooF2 3.400535045893e+00 energy -1.961646483055e+03 target -1.960961239888e+03
+Creating .tscb file from converged SCF calculation...
+XCW: A^2 is still falling at lambda 0.06000, so the minimum is outside the requested range - extending the scan to lambda 0.07000 (extra step 2 of at most 6)
+Starting XCW SCF solver with lambda = 0.07000
+____________________________________________________________________________________________________
+ Iteration	Criterion	GooF(F^2)	R1(gt)		wR2			Total Energy		Perturbation	Target quantity
+									(%)						(Eh)				(a. u.)			(a. u.)
+____________________________________________________________________________________________________
+ 1			10.6807		3.2869		0.02016		0.02897		-1961.597866468		0.748			-1960.850220088
+ 2			10.7782		3.3019		0.02021		0.02911		-1961.604825200		0.754			-1960.850350147
+ 3			10.7787		3.3020		0.02021		0.02911		-1961.604859530		0.755			-1960.850350072
+ 4			10.7787		3.3020		0.02021		0.02911		-1961.604859530		0.755			-1960.850350072
+                             ***SCF converged in 4 iterations (dusk)***                            
+dusk: E -1961.6048595299 Eh, lambda criterion 0.7545094580, criterion 10.7787065435, 4 perturbation evaluations, 4 Fock builds, 3 response builds
+Gaussian halting criterion at lambda=0.07000:
+  n_used=395/402 (|F|/sigma >= 3.00000), sigma_scale=2.43357
+  A^2=8.62595 (rejects N(0,1) at 5%)
+  probability-plot slope=0.96258 intercept=-0.07371
+  skewness=0.99697 excess_kurtosis=4.58726 Jarque-Bera=411.76564
+  resolution-binned <z^2> trend: slope=-0.28100 spearman_r=-0.97576 [FLAGGED]
+  |F|-binned <z^2> trend: slope=0.15116 spearman_r=0.64848 [FLAGGED]
+XCW lambda row: 0.07000	10.7787		3.3020		0.02021		-1961.604859530		0.755			-1960.850350072		10.4309		0.02054		0.02911		0.02912		8.6260
+XCW lambda 0.07000 to all digits: criterion 1.077870654349e+01 GooF2 3.301998153464e+00 energy -1.961604859530e+03 target -1.960850350072e+03
+Creating .tscb file from converged SCF calculation...
+XCW: A^2 is still falling at lambda 0.07000, so the minimum is outside the requested range - extending the scan to lambda 0.08000 (extra step 3 of at most 6)
+Starting XCW SCF solver with lambda = 0.08000
+____________________________________________________________________________________________________
+ Iteration	Criterion	GooF(F^2)	R1(gt)		wR2			Total Energy		Perturbation	Target quantity
+									(%)						(Eh)				(a. u.)			(a. u.)
+____________________________________________________________________________________________________
+ 1			10.1755		3.2066		0.01989		0.02826		-1961.559257201		0.814			-1960.745216693
+ 2			10.2472		3.2179		0.01993		0.02837		-1961.565071055		0.820			-1960.745298718
+ 3			10.2473		3.2180		0.01993		0.02837		-1961.565084204		0.820			-1960.745298895
+ 4			10.2473		3.2180		0.01993		0.02837		-1961.565084204		0.820			-1960.745298895
+                             ***SCF converged in 4 iterations (dusk)***                            
+dusk: E -1961.5650842041 Eh, lambda criterion 0.8197853092, criterion 10.2473163650, 4 perturbation evaluations, 4 Fock builds, 4 response builds
+Gaussian halting criterion at lambda=0.08000:
+  n_used=395/402 (|F|/sigma >= 3.00000), sigma_scale=2.37283
+  A^2=8.44931 (rejects N(0,1) at 5%)
+  probability-plot slope=0.96267 intercept=-0.07840
+  skewness=1.03076 excess_kurtosis=4.77236 Jarque-Bera=444.79115
+  resolution-binned <z^2> trend: slope=-0.27253 spearman_r=-0.97576 [FLAGGED]
+  |F|-binned <z^2> trend: slope=0.14689 spearman_r=0.64848 [FLAGGED]
+XCW lambda row: 0.08000	10.2473		3.2180		0.01993		-1961.565084204		0.820			-1960.745298895		9.9179		0.02026		0.02837		0.02838		8.4493
+XCW lambda 0.08000 to all digits: criterion 1.024731636496e+01 GooF2 3.217954150189e+00 energy -1.961565084204e+03 target -1.960745298895e+03
+Creating .tscb file from converged SCF calculation...
+XCW: A^2 is still falling at lambda 0.08000, so the minimum is outside the requested range - extending the scan to lambda 0.09000 (extra step 4 of at most 6)
+Starting XCW SCF solver with lambda = 0.09000
+____________________________________________________________________________________________________
+ Iteration	Criterion	GooF(F^2)	R1(gt)		wR2			Total Energy		Perturbation	Target quantity
+									(%)						(Eh)				(a. u.)			(a. u.)
+____________________________________________________________________________________________________
+ 1			9.7442		3.1362		0.01966		0.02764		-1961.522048590		0.877			-1960.645074256
+ 2			9.7986		3.1451		0.01969		0.02772		-1961.527003084		0.882			-1960.645128879
+ 3			9.7987		3.1451		0.01969		0.02772		-1961.527007957		0.882			-1960.645128872
+ 4			9.7987		3.1451		0.01969		0.02772		-1961.527007957		0.882			-1960.645128872
+                             ***SCF converged in 4 iterations (dusk)***                            
+dusk: E -1961.5270079565 Eh, lambda criterion 0.8818790844, criterion 9.7986564937, 4 perturbation evaluations, 4 Fock builds, 4 response builds
+Gaussian halting criterion at lambda=0.09000:
+  n_used=395/402 (|F|/sigma >= 3.00000), sigma_scale=2.32031
+  A^2=8.31792 (rejects N(0,1) at 5%)
+  probability-plot slope=0.96274 intercept=-0.08264
+  skewness=1.05699 excess_kurtosis=4.92505 Jarque-Bera=472.76591
+  resolution-binned <z^2> trend: slope=-0.26473 spearman_r=-0.97576 [FLAGGED]
+  |F|-binned <z^2> trend: slope=0.14303 spearman_r=0.64848 [FLAGGED]
+XCW lambda row: 0.09000	9.7987		3.1451		0.01969		-1961.527007957		0.882			-1960.645128872		9.4847		0.02002		0.02772		0.02774		8.3179
+XCW lambda 0.09000 to all digits: criterion 9.798656493735e+00 GooF2 3.145102122419e+00 energy -1.961527007957e+03 target -1.960645128872e+03
+Creating .tscb file from converged SCF calculation...
+XCW: A^2 is still falling at lambda 0.09000, so the minimum is outside the requested range - extending the scan to lambda 0.10000 (extra step 5 of at most 6)
+____________________________________________________________________________
+Gaussian halting criterion: progress update after 10 lambda steps
+Recommended halting lambda* = 0.09000 (A^2=8.3179) -- WARNING: binned <z^2> trend test flagged at this lambda; residuals may be spatially correlated, inspect before trusting lambda*.
+  candidate fit: degree=2 RSS=13.3368 R^2=0.8980 AIC=10.8794
+  candidate fit: degree=4 RSS=0.6424 R^2=0.9951 AIC=-15.4506 [chosen]
+WARNING: A^2 is still falling at the last evaluated lambda (0.09000); this is a scan-boundary value, not a confirmed interior minimum. Extend the scan (larger max_value in -do_XCW stepsize max_value) to find the true optimum. The degree-4 fit places its minimum at lambda ~= 0.08266, inside the range already scanned, which contradicts A^2 still falling at the last step; the trend is too flat here to extrapolate from, only further steps can decide it.
+Starting XCW SCF solver with lambda = 0.10000
+____________________________________________________________________________________________________
+ Iteration	Criterion	GooF(F^2)	R1(gt)		wR2			Total Energy		Perturbation	Target quantity
+									(%)						(Eh)				(a. u.)			(a. u.)
+____________________________________________________________________________________________________
+ 1			9.3712		3.0740		0.01945		0.02710		-1961.486197873		0.937			-1960.549075228
+ 2			9.4135		3.0811		0.01947		0.02716		-1961.490464725		0.941			-1960.549113588
+ 3			9.4138		3.0811		0.01947		0.02716		-1961.490495246		0.941			-1960.549113468
+ 4			9.4138		3.0811		0.01947		0.02716		-1961.490495246		0.941			-1960.549113468
+                             ***SCF converged in 4 iterations (dusk)***                            
+dusk: E -1961.4904952464 Eh, lambda criterion 0.9413817788, criterion 9.4138177878, 4 perturbation evaluations, 4 Fock builds, 4 response builds
+Gaussian halting criterion at lambda=0.10000:
+  n_used=395/402 (|F|/sigma >= 3.00000), sigma_scale=2.27430
+  A^2=8.22034 (rejects N(0,1) at 5%)
+  probability-plot slope=0.96280 intercept=-0.08649
+  skewness=1.07687 excess_kurtosis=5.04825 Jarque-Bera=495.78242
+  resolution-binned <z^2> trend: slope=-0.25748 spearman_r=-0.97576 [FLAGGED]
+  |F|-binned <z^2> trend: slope=0.13950 spearman_r=0.61212 [FLAGGED]
+XCW lambda row: 0.10000	9.4138		3.0811		0.01947		-1961.490495246		0.941			-1960.549113468		9.1132		0.01981		0.02716		0.02718		8.2203
+XCW lambda 0.10000 to all digits: criterion 9.413817787824e+00 GooF2 3.081138122985e+00 energy -1.961490495246e+03 target -1.960549113468e+03
+Creating .tscb file from converged SCF calculation...
+XCW: A^2 is still falling at lambda 0.10000, so the minimum is outside the requested range - extending the scan to lambda 0.11000 (extra step 6 of at most 6)
+Starting XCW SCF solver with lambda = 0.11000
+____________________________________________________________________________________________________
+ Iteration	Criterion	GooF(F^2)	R1(gt)		wR2			Total Energy		Perturbation	Target quantity
+									(%)						(Eh)				(a. u.)			(a. u.)
+____________________________________________________________________________________________________
+ 1			9.0454		3.0186		0.01927		0.02661		-1961.451651643		0.995			-1960.456657058
+ 2			9.0792		3.0244		0.01928		0.02666		-1961.455401232		0.999			-1960.456684757
+ 3			9.0795		3.0244		0.01928		0.02666		-1961.455426889		0.999			-1960.456684739
+ 4			9.0795		3.0244		0.01928		0.02666		-1961.455426889		0.999			-1960.456684739
+                             ***SCF converged in 4 iterations (dusk)***                            
+dusk: E -1961.4554268894 Eh, lambda criterion 0.9987421508, criterion 9.0794740983, 4 perturbation evaluations, 4 Fock builds, 3 response builds
+Gaussian halting criterion at lambda=0.11000:
+  n_used=395/402 (|F|/sigma >= 3.00000), sigma_scale=2.23355
+  A^2=8.14247 (rejects N(0,1) at 5%)
+  probability-plot slope=0.96285 intercept=-0.09001
+  skewness=1.09144 excess_kurtosis=5.14519 Jarque-Bera=514.12450
+  resolution-binned <z^2> trend: slope=-0.25070 spearman_r=-0.96364 [FLAGGED]
+  |F|-binned <z^2> trend: slope=0.13622 spearman_r=0.52727 [FLAGGED]
+XCW lambda row: 0.11000	9.0795		3.0244		0.01928		-1961.455426889		0.999			-1960.456684739		8.7904		0.01962		0.02666		0.02668		8.1425
+XCW lambda 0.11000 to all digits: criterion 9.079474098277e+00 GooF2 3.024395334121e+00 energy -1.961455426889e+03 target -1.960456684739e+03
+Creating .tscb file from converged SCF calculation...
+XCW: A^2 is still falling at lambda 0.11000, so the minimum is outside the requested range - stopping anyway, the scan has already been extended by its limit of 6 steps; raise max_value in -do_XCW to continue
+
+____________________________________________________________________________
+Gaussian halting criterion summary (tests/P1_test/XCW_plan.md)
+ Lambda		A^2	reject5%	pp_slope	pp_intercept	skew	kurt	res_trend_r	int_trend_r	n_used
+	0.00000	20.6435	yes		0.9220		-0.0181	0.4217	5.2725	-0.9879		0.8182	395
+	0.01000	13.7819	yes		0.9495		-0.0297	0.5348	3.4722	-0.9879		0.8061	395
+	0.02000	11.4498	yes		0.9573		-0.0400	0.6545	3.3659	-0.9879		0.7091	395
+	0.03000	10.2770	yes		0.9605		-0.0487	0.7533	3.5652	-0.9758		0.6485	395
+	0.04000	9.5830	yes		0.9619		-0.0561	0.8344	3.8397	-0.9758		0.6485	395
+	0.05000	9.1483	yes		0.9623		-0.0627	0.9007	4.1161	-0.9758		0.6606	395
+	0.06000	8.8568	yes		0.9625		-0.0685	0.9542	4.3681	-0.9758		0.6485	395
+	0.07000	8.6260	yes		0.9626		-0.0737	0.9970	4.5873	-0.9758		0.6485	395
+	0.08000	8.4493	yes		0.9627		-0.0784	1.0308	4.7724	-0.9758		0.6485	395
+	0.09000	8.3179	yes		0.9627		-0.0826	1.0570	4.9251	-0.9758		0.6485	395
+	0.10000	8.2203	yes		0.9628		-0.0865	1.0769	5.0483	-0.9758		0.6121	395
+	0.11000	8.1425	yes		0.9629		-0.0900	1.0914	5.1452	-0.9636		0.5273	395
+____________________________________________________________________________
+Recommended halting lambda* = 0.11000 (A^2=8.1425) -- WARNING: binned <z^2> trend test flagged at this lambda; residuals may be spatially correlated, inspect before trusting lambda*.
+  candidate fit: degree=2 RSS=19.1003 R^2=0.8666 AIC=13.5775
+  candidate fit: degree=4 RSS=1.3747 R^2=0.9904 AIC=-14.0000 [chosen]
+WARNING: A^2 is still falling at the last evaluated lambda (0.11000); this is a scan-boundary value, not a confirmed interior minimum. Extend the scan (larger max_value in -do_XCW stepsize max_value) to find the true optimum. The degree-4 fit places its minimum at lambda ~= 0.09954, inside the range already scanned, which contradicts A^2 still falling at the last step; the trend is too flat here to extrapolate from, only further steps can decide it.
+XCW final model: lambda 0.11000 R1 0.01928 wR2 0.02666 R1(all) 0.01962 wR2(all) 0.02668 GooF 3.0244 scale 5.247469 weight sigma

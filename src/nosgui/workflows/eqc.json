@@ -35,8 +35,7 @@
      "help": "Each fragment normally starts from its part of the molecule's density, which leads to the state connected to the bond. Tick this to also converge each from a standard guess; if that needs a very different number of steps, check the fragment's state."}
   ],
   "outputs": [
-    {"key": "eqc", "pattern": "{wfn.stem}.eqc_log", "kind": "table", "label": "Energy terms of molecule and fragments, the split of the bond energy and the covalency"},
-    {"key": "log", "pattern": "{wfn.stem}_eqc_occ.log", "kind": "log", "label": "Details of the recomputed molecule and fragments"}
+    {"key": "eqc", "pattern": "{wfn.stem}.eqc_log", "kind": "table", "label": "Energy terms of molecule and fragments, the split of the bond energy and the covalency"}
   ],
   "display": [
     {"output": "eqc", "as": "table", "view": "eqc"}

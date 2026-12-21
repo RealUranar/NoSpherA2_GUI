@@ -7,7 +7,7 @@
   "order": 26,
   "icon": "molecule",
   "inputs": [
-    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
+    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk", "salted"], "flag": "-wfn", "required": true, "structure": true,
      "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],
      "missing": "Choose a wavefunction file first.",
      "needs": "From ORCA (.gbw), Gaussian (.fchk) or another program (.wfx, .wfn, .molden).",
@@ -44,6 +44,10 @@
     {"text": "Deformation density of the whole molecule, and other maps", "workflow": "maps", "carry": {"wfn": "wfn"}},
     {"text": "Use these atoms in a refinement: form factors", "workflow": "tsc_hkl", "carry": {"wfn": "wfn"}}
   ],
+  "source_examples": {
+    "dusk": {"folder": "alanine", "inputs": {"xyz": "alanine.xyz"}, "options": {"hdef": true, "atom": [0], "res": 0.5}, "verified": "DUSK r2SCAN/def2-SVP of alanine, then this task; tests/test_workflow_sources.py runs both steps through the library and checks every declared output and what is drawn."},
+    "salted": {"folder": "alanine", "inputs": {"xyz": "alanine.xyz"}, "options": {"hdef": true, "atom": [0], "res": 0.5}, "verified": "Predicted with the SALTED model of NoSpherA2's tests/SALTED/Model (H C N O S); tests/test_workflow_sources.py runs it through the library and checks every declared output and what is drawn."}
+  },
   "example": {
     "folder": "epoxide",
     "inputs": {"wfn": "epoxide.gbw"},

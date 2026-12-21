@@ -7,7 +7,7 @@
   "order": 34,
   "icon": "bonds",
   "inputs": [
-    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
+    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk"], "flag": "-wfn", "required": true, "structure": true,
      "ext": [".gbw", ".fchk", ".fch", ".molden"],
      "missing": "Choose a wavefunction file first.",
      "needs": "Needs the basis set of the calculation: ORCA .gbw, Gaussian .fchk or .molden. A .wfn or .wfx file cannot be used.",
@@ -74,6 +74,9 @@
     {"text": "Compare with QTAIM charges and ELI-D bond populations", "workflow": "basins", "carry": {"wfn": "wfn"}},
     {"text": "Draw the density or the canonical orbitals as maps", "workflow": "maps", "carry": {"wfn": "wfn"}}
   ],
+  "source_examples": {
+    "dusk": {"folder": "alanine", "inputs": {"xyz": "alanine.xyz"}, "verified": "DUSK r2SCAN/def2-SVP of alanine, then this task; tests/test_workflow_sources.py runs both steps through the library and checks every declared output and what is drawn."}
+  },
   "example": {
     "folder": "epoxide",
     "inputs": {"wfn": "epoxide.gbw"},

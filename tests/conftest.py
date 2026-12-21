@@ -21,3 +21,9 @@ def cubes(tmp_path_factory):
           ["-resolution", "0.5", "-radius", "0.5", "-promol_nci", "unit.xyz", "surrounding.xyz"])
     return {"rho": tmp / "epoxide_rho.cube", "mo": tmp / "epoxide_MO_5.cube", "nci": tmp / "unit_surrounding_rdg.cube",
             "suc": REPO / "tests/sucrose_fchk_SF/sucrose_diff.cube"}
+
+
+@pytest.fixture(autouse=True)
+def no_shared_settings(monkeypatch):
+    """A NOSGUI_SETTINGS left in the shell would be one settings folder for every test: a remembered choice would leak."""
+    monkeypatch.delenv("NOSGUI_SETTINGS", raising=False)

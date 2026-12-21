@@ -3,7 +3,9 @@
 For two molecules: two structures in the same coordinate frame, as they touch (e.g. two molecules exported from the
 crystal). For a crystal: a job file (`.job`) that names the CIF and the wavefunction of each molecule of the
 asymmetric unit; the bundled example `crystal.job` explains every line. A `lattice <radius>` line adds the lattice
-energy.
+energy. The mode **Two molecules, densities predicted by a SALTED model** takes both molecules as `.xyz` files and a
+SALTED model, which must know every element of both; no calculation is needed, and the charge of each molecule is set
+in the options ([where the density comes from](help:sources)).
 
 ## Using the results
 

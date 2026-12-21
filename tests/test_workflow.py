@@ -131,7 +131,7 @@ def test_broken_definitions_are_refused_with_a_readable_message(change, message)
 def test_loader_checks_files_and_cross_references(tmp_path):
     d = copy.deepcopy(DEFS["basins"])
     (tmp_path / "basins.json").write_text(json.dumps(d))
-    with pytest.raises(W.WorkflowError, match="unknown workflow 'maps'"):
+    with pytest.raises(W.WorkflowError, match="unknown workflow 'salted_check'"):  # the first: SALTED's check
         W.load_workflows(tmp_path)
     (tmp_path / "basins.json").write_text("{ nope")
     with pytest.raises(W.WorkflowError, match="basins.json: not valid JSON"):
@@ -144,7 +144,7 @@ def test_loader_checks_files_and_cross_references(tmp_path):
 
 
 def test_workflow_flags_lists_every_flag():
-    assert W.workflow_flags(DEFS["basins"]) == {"-eli_analysis", "-qtaim", "-topology", "-acc", "-eli_contributions", "-no_spin_eli"}
+    assert W.workflow_flags(DEFS["basins"]) == {"-eli_analysis", "-qtaim", "-topology", "-acc", "-eli_contributions", "-no_spin_eli", "-SALTED"}
     assert {"-wfn", "-cif", "-hkl", "-all_charges", "-becke", "-old_tsc", "-ECP"} <= W.workflow_flags(DEFS["tsc_hkl"])
     assert {"-mtc", "-mtc_mult", "-density_difference"} <= W.workflow_flags(TOY)
 
@@ -172,6 +172,8 @@ def test_example_without_a_tests_toml_case_says_how_it_was_verified(wid):
     ex = DEFS[wid]["example"]
     assert len(ex["verified"]) > 20 and "differs" not in ex
     p = W.WorkflowPanel(DEFS[wid])
+    if p.example() is None:
+        pytest.skip("the example takes the SALTED model of NoSpherA2's tests, which is not here")
     p.load_example(W.EXAMPLES)
     assert p.problems() == [] and p.cwd() == (W.EXAMPLES / ex["folder"]).resolve()
 
@@ -499,7 +501,7 @@ def test_run_emits_the_job_and_shows_the_command(toy):
     jobs = []
     p.runRequested.connect(jobs.append)
     p.findChild(QtWidgets.QPushButton, "runButton").click()
-    assert jobs == [{"workflow": "toy", "argv": p.argv(), "cwd": tmp.resolve(), "title": "Toy"}]
+    assert jobs == [{"workflow": "toy", "argv": p.argv(), "cwd": tmp.resolve(), "title": "Toy", "before": []}]
     assert "a.gbw" in p.findChild(QtWidgets.QPlainTextEdit, "commandText").toPlainText()
     assert "Density (a_rho.cube)" in p.findChild(QtWidgets.QLabel, "produceLabel").text()
 
@@ -685,6 +687,8 @@ def test_example_runs_and_makes_the_declared_outputs(wid, tmp_path):
     d = DEFS[wid]
     shutil.copytree(W.EXAMPLES / d["example"]["folder"], tmp_path / d["example"]["folder"])
     p = W.WorkflowPanel(d)
+    if p.example() is None:
+        pytest.skip("the example takes the SALTED model of NoSpherA2's tests, which is not here")
     p.load_example(tmp_path)
     p.run_btn.click()  # the panel remembers what this run used
     t0 = time.time()
@@ -709,7 +713,7 @@ def test_example_runs_and_makes_the_declared_outputs(wid, tmp_path):
         hinted = {i.get("missing") or f"Choose the {i['label'].lower()} file first." for i in q.wf["inputs"]
                   if i["label"].lower() in W.next_missing(x, carry)}
         assert set(q.problems()) <= hinted, (x["text"], q.problems())
-        assert all(Path(v).is_file() for v in carry["inputs"].values())
+        assert all(Path(v).exists() for v in carry["inputs"].values())  # a SALTED model can be a folder
 
 
 # primary 3D result and the tables opened, per example run (M2 of docs/e2e-report.md: the right thing first)
@@ -734,6 +738,7 @@ SHOWN = {
     "polarizability": (None, ["polarizabilities.dat"]),
     "properties": (None, ["NoSpherA2.log"]),
     "rgbi": (None, ["nh3bh3.rgbi_log"]),
+    "salted_check": (None, ["epoxide_salted_distance.json"]),
     "tsc_disorder": (None, ["experimental.tscb"]),
     "tsc_dmin": (None, ["experimental.tsc"]),
     "tsc_hkl": (None, ["experimental.tscb"]),
@@ -814,7 +819,7 @@ def test_apply_carry_clears_the_panel_first(tmp_path):
     p.drop_files([str(tmp_path / "nothing.txt")])
     (tmp_path / "w.fchk").write_text("x")
     p.apply_carry({"target": "maps", "inputs": {"wfn": str(tmp_path / "w.fchk")}, "options": {"res": 0.3}})
-    assert p.files == {"wfn": str(tmp_path / "w.fchk"), "cif": ""} and p.values["maps"] == ["rho"] and p.values["res"] == 0.3
+    assert p.files == {"xyz": "", "salted_model": "", "wfn": str(tmp_path / "w.fchk"), "cif": ""} and p.values["maps"] == ["rho"] and p.values["res"] == 0.3
     assert p.result_box is None and p.job == "idle" and not p.drop_note.isVisible()
 
 

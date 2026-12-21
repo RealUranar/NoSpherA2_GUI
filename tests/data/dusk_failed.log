@@ -1,0 +1,4 @@
+
+Calculating WFN from input file:                                     job.tomlError in WFN __cdecl wavefunction_from_toml(const std::filesystem::path &, const double, const std::filesystem::path &, std::ostream &)
+		at: D:\Claude_NoSpherA2_GUI\.nosphera2-dusk\Src\core\wfn\ccsd_density.cpp line: 103
+			-occ: method = "df-ccsd" needs density-fitted correlation in DUSK, not available yet; ccsd runs on exact integrals

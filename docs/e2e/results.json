@@ -3,15 +3,21 @@
   "id": "tsc_hkl",
   "title": "Form factors for a refinement",
   "group": "Refinement",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
   "inputs": {
+   "xyz": "",
+   "salted_model": "",
    "wfn": "test.wfn",
    "cif": "test.cif",
    "hkl": "test.hkl"
   },
-  "missing_required": [],
+  "missing_required": [
+   "xyz",
+   "salted_model"
+  ],
   "atoms": 18,
   "structure_file": "test.wfn",
   "task_structure": "test.wfn",
@@ -27,11 +33,21 @@
   "command": "NoSpherA2 -wfn test.wfn -cif test.cif -hkl test.hkl -acc 1 -all_charges",
   "produce": "This will produce:\n\u2022  Form-factor table (experimental.tscb)",
   "queued": true,
-  "job_seconds": 0.3,
+  "jobs": [
+   [
+    "Form factors for a refinement",
+    "done",
+    [
+     "-wfn"
+    ],
+    0.3
+   ]
+  ],
+  "job_seconds": 1.9,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\copper_complex",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\copper_complex",
   "outputs": [
    {
     "kind": "tsc",
@@ -139,18 +155,20 @@
   },
   "banner": "",
   "log_tail": [
-   "... for Grid Pruning               : 00:00:000  (0.46%)",
-   "... for calculate charges          : 00:00:000  (0.11%)",
-   "... for combined density vectors   : 00:00:000  (0.13%)",
-   "... for Fourier transform          : 00:00:013  (14.22%)",
-   "... for tsc calculation            : 00:00:000  (0.20%)",
-   "Total Time                         : 00:00:097",
+   "... for Grid Pruning               : 00:00:000  (0.39%)",
+   "... for calculate charges          : 00:00:000  (0.09%)",
+   "... for combined density vectors   : 00:00:000  (0.24%)",
+   "... for Fourier transform          : 00:00:007  (6.44%)",
+   "... for tsc calculation            : 00:00:000  (0.04%)",
+   "Total Time                         : 00:00:121",
    "---------------------------------------------------------------------------",
    "Writing tsc file...  ... done!"
   ],
   "checks": [
    "ok: experimental.tscb: 18 scatterers, 23 reflections; table shows 18 rows; CIF test.cif has 18 atom rows"
   ],
+  "drawn": 0.6548,
+  "atoms_coloured": false,
   "screenshot": "01-tsc_hkl.png",
   "next_text": "Look at the density and the deformation density as maps",
   "next": {
@@ -169,8 +187,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 5.8,
-  "wall": 5.8,
+  "seconds": 17.9,
+  "wall": 17.9,
   "verdict": "pass",
   "fails": []
  },
@@ -178,14 +196,20 @@
   "id": "tsc_dmin",
   "title": "Form factors without a reflection file",
   "group": "Refinement",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
   "inputs": {
+   "xyz": "",
+   "salted_model": "",
    "wfn": "epoxide.gbw",
    "cif": "epoxide.cif"
   },
-  "missing_required": [],
+  "missing_required": [
+   "xyz",
+   "salted_model"
+  ],
   "atoms": 7,
   "structure_file": "epoxide.gbw",
   "task_structure": "epoxide.gbw",
@@ -201,11 +225,21 @@
   "command": "NoSpherA2 -wfn epoxide.gbw -cif epoxide.cif -acc 1 -dmin 1.5 -old_tsc -all_charges -mbis",
   "produce": "This will produce:\n\u2022  Form-factor table (experimental.tsc)",
   "queued": true,
-  "job_seconds": 0.2,
+  "jobs": [
+   [
+    "Form factors without a reflection file",
+    "done",
+    [
+     "-wfn"
+    ],
+    0.3
+   ]
+  ],
+  "job_seconds": 1.8,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\epoxide",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\epoxide",
   "outputs": [
    {
     "kind": "tsc",
@@ -326,18 +360,20 @@
   },
   "banner": "",
   "log_tail": [
-   "... for Grid Pruning               : 00:00:000  (0.98%)",
-   "... for calculate charges          : 00:00:000  (0.16%)",
-   "... for combined density vectors   : 00:00:000  (0.26%)",
-   "... for Fourier transform          : 00:00:007  (24.48%)",
-   "... for tsc calculation            : 00:00:000  (2.56%)",
-   "Total Time                         : 00:00:029",
+   "... for Grid Pruning               : 00:00:000  (0.76%)",
+   "... for calculate charges          : 00:00:000  (0.11%)",
+   "... for combined density vectors   : 00:00:000  (0.16%)",
+   "... for Fourier transform          : 00:00:007  (13.41%)",
+   "... for tsc calculation            : 00:00:000  (0.12%)",
+   "Total Time                         : 00:00:056",
    "---------------------------------------------------------------------------",
    "Writing tsc file...  ... done!"
   ],
   "checks": [
    "ok: experimental.tscb: 7 scatterers, 155 reflections; table shows 7 rows; CIF epoxide.cif has 7 atom rows"
   ],
+  "drawn": 0.6476,
+  "atoms_coloured": false,
   "screenshot": "02-tsc_dmin.png",
   "next_text": "Write a copy of the table with the atom names of the CIF",
   "next": {
@@ -359,8 +395,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 6.1,
-  "wall": 6.1,
+  "seconds": 7.8,
+  "wall": 7.8,
   "verdict": "pass",
   "fails": []
  },
@@ -368,6 +404,7 @@
   "id": "tsc_disorder",
   "title": "Form factors for disorder and several molecules",
   "group": "Refinement",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
@@ -391,11 +428,21 @@
   "command": "NoSpherA2 -cif ZP2.cif -acc 1 -dmin 0.9 -all_charges -mtc ZP2_part1.gbw 0.1 ZP2_part2.gbw 0.2 -mtc_mult 1 1 -mtc_charge 0 0 -mtc_ECP 0 0",
   "produce": "This will produce:\n\u2022  Form-factor table for all fragments (experimental.tscb)",
   "queued": true,
-  "job_seconds": 0.4,
+  "jobs": [
+   [
+    "Form factors for disorder and several molecules",
+    "done",
+    [
+     "-cif"
+    ],
+    0.5
+   ]
+  ],
+  "job_seconds": 2.1,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\disorder_zp2",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\disorder_zp2",
   "outputs": [
    {
     "kind": "tsc",
@@ -503,9 +550,9 @@
   },
   "banner": "",
   "log_tail": [
-   "... for Fourier transform          : 00:00:004  (4.85%)",
-   "... for tsc calculation            : 00:00:000  (0.17%)",
-   "Total Time                         : 00:00:098",
+   "... for Fourier transform          : 00:00:006  (6.02%)",
+   "... for tsc calculation            : 00:00:000  (0.21%)",
+   "Total Time                         : 00:00:103",
    "---------------------------------------------------------------------------",
    "Final number of atoms in .tsc file: 50",
    "Writing tsc file...  ... done!",
@@ -515,6 +562,8 @@
   "checks": [
    "ok: experimental.tscb: 50 scatterers, 5408 reflections; table shows 50 rows; CIF ZP2.cif has 50 atom rows"
   ],
+  "drawn": 0.6373,
+  "atoms_coloured": false,
   "screenshot": "03-tsc_disorder.png",
   "next_text": "Write a copy of the table with the atom names of the CIF",
   "next": {
@@ -536,8 +585,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 6.2,
-  "wall": 6.2,
+  "seconds": 7.7,
+  "wall": 7.7,
   "verdict": "pass",
   "fails": []
  },
@@ -545,15 +594,19 @@
   "id": "tsc_rifit",
   "title": "Form factors from a fitted density (RI)",
   "group": "Refinement",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
   "inputs": {
+   "xyz": "",
    "wfn": "epoxide.gbw",
    "cif": "epoxide.cif",
    "hkl": ""
   },
-  "missing_required": [],
+  "missing_required": [
+   "xyz"
+  ],
   "atoms": 7,
   "structure_file": "epoxide.gbw",
   "task_structure": "epoxide.gbw",
@@ -569,11 +622,21 @@
   "command": "NoSpherA2 -wfn epoxide.gbw -cif epoxide.cif -dmin 0.4 -all_charges -ri_fit combo_basis_fit -multipole_moments Hirshfeld 2",
   "produce": "This will produce:\n\u2022  Form-factor table (experimental.tscb)",
   "queued": true,
-  "job_seconds": 0.2,
+  "jobs": [
+   [
+    "Form factors from a fitted density (RI)",
+    "done",
+    [
+     "-wfn"
+    ],
+    0.3
+   ]
+  ],
+  "job_seconds": 1.9,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\epoxide",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\epoxide",
   "outputs": [
    {
     "kind": "tsc",
@@ -681,11 +744,11 @@
   },
   "banner": "",
   "log_tail": [
-   "... for RI-Fit                     : 00:00:044  (77.63%)",
-   "... for Calculation of Charges     : 00:00:000  (0.08%)",
-   "... for Fourier transform          : 00:00:011  (19.75%)",
-   "... for tsc calculation            : 00:00:000  (0.31%)",
-   "Total Time                         : 00:00:057",
+   "... for RI-Fit                     : 00:00:058  (73.75%)",
+   "... for Calculation of Charges     : 00:00:000  (0.09%)",
+   "... for Fourier transform          : 00:00:018  (23.87%)",
+   "... for tsc calculation            : 00:00:000  (0.19%)",
+   "Total Time                         : 00:00:078",
    "---------------------------------------------------------------------------",
    "Writing tsc file...  ... done!",
    "  (written block by block while the factors were computed)"
@@ -693,6 +756,8 @@
   "checks": [
    "ok: experimental.tscb: 7 scatterers, 8261 reflections; table shows 7 rows; CIF epoxide.cif has 7 atom rows"
   ],
+  "drawn": 0.6476,
+  "atoms_coloured": false,
   "screenshot": "04-tsc_rifit.png",
   "next_text": "Write a copy of the table with the atom names of the CIF",
   "next": {
@@ -714,8 +779,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 5.9,
-  "wall": 5.9,
+  "seconds": 8.5,
+  "wall": 8.5,
   "verdict": "pass",
   "fails": []
  },
@@ -723,6 +788,7 @@
   "id": "tsc_salted",
   "title": "Form factors from a machine-learned density (SALTED)",
   "group": "Refinement",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
@@ -753,11 +819,21 @@
   "command": "NoSpherA2 -wfn test_cysteine.xyz -cif test_cysteine.cif -coef test_cysteine.npy cc-pvqz-jkfit -dmin 0.73 -all_charges -no_gpu_salted",
   "produce": "This will produce:\n\u2022  Form-factor table (experimental.tscb)",
   "queued": true,
-  "job_seconds": 0.2,
+  "jobs": [
+   [
+    "Form factors from a machine-learned density (SALTED)",
+    "done",
+    [
+     "-wfn"
+    ],
+    2.3
+   ]
+  ],
+  "job_seconds": 3.9,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\cysteine_salted",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\cysteine_salted",
   "outputs": [
    {
     "kind": "tsc",
@@ -782,7 +858,7 @@
    }
   ],
   "result_box": {
-   "status": "<b>Finished.</b> Took under a second. Made 2 files.",
+   "status": "<b>Finished.</b> Took 2 s. Made 2 files.",
    "outputs": [
     "Form-factor table (experimental.tscb)",
     "Log (NoSpherA2.log)"
@@ -853,11 +929,11 @@
   },
   "banner": "",
   "log_tail": [
-   "... for SALTED prediction          : 00:00:009  (28.29%)",
-   "... for Calculation of Charges     : 00:00:000  (0.28%)",
-   "... for Fourier transform          : 00:00:009  (28.47%)",
-   "... for tsc calculation            : 00:00:000  (0.22%)",
-   "Total Time                         : 00:00:033",
+   "... for SALTED prediction          : 00:01:254  (73.46%)",
+   "... for Calculation of Charges     : 00:00:000  (0.03%)",
+   "... for Fourier transform          : 00:00:341  (20.00%)",
+   "... for tsc calculation            : 00:00:022  (1.33%)",
+   "Total Time                         : 00:01:708",
    "---------------------------------------------------------------------------",
    "Writing tsc file...  ... done!",
    "  (written block by block while the factors were computed)"
@@ -865,6 +941,8 @@
   "checks": [
    "ok: experimental.tscb: 14 scatterers, 2878 reflections; table shows 14 rows; CIF test_cysteine.cif has 14 atom rows"
   ],
+  "drawn": 0.6529,
+  "atoms_coloured": false,
   "screenshot": "05-tsc_salted.png",
   "next_text": "Write a copy of the table with the atom names of the CIF",
   "next": {
@@ -886,8 +964,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 5.9,
-  "wall": 5.9,
+  "seconds": 10.8,
+  "wall": 10.8,
   "verdict": "pass",
   "fails": []
  },
@@ -895,6 +973,7 @@
   "id": "xcw",
   "title": "Fit a wavefunction to your X-ray data (XCW)",
   "group": "Refinement",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
@@ -919,11 +998,21 @@
   "command": "NoSpherA2 -cif P1_test.cif -hkl P1_subset.hkl -do_XCW -XCW_settings test_settings.txt -no_gpu",
   "produce": "This will produce:\n\u2022  Form-factor table of each lambda step, for Olex2 (NA2_<n>.tscb)\n\u2022  Fitted wavefunction of each lambda step (NA2_<n>.wfn)\n\u2022  The same wavefunctions as Gaussian checkpoints (NA2_<n>.fchk)\n\u2022  Every SCF iteration of every step (SCF.log)\n\u2022  Table of R1, goodness of fit and energy against lambda, in the run log (NoSpherA2.log)",
   "queued": true,
-  "job_seconds": 4.1,
+  "jobs": [
+   [
+    "Fit a wavefunction to your X-ray data (XCW)",
+    "done",
+    [
+     "-cif"
+    ],
+    4.3
+   ]
+  ],
+  "job_seconds": 5.9,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\p1_xcw",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\p1_xcw",
   "outputs": [
    {
     "kind": "wavefunction",
@@ -1263,18 +1352,20 @@
   },
   "banner": "",
   "log_tail": [
-   " 0.03000\t14.6275\t\t3.8520\t\t0.02184\t\t-1961.784108401\t\t0.439\t\t\t-1961.345283502\t\t14.1462\t\t0.02221\t\t0.03395\t\t0.03397",
-   " 0.04000\t13.2407\t\t3.6642\t\t0.02132\t\t-1961.735957355\t\t0.530\t\t\t-1961.206330802\t\t12.8076\t\t0.02167\t\t0.03230\t\t0.03232",
-   "[2026-12-19 09:15:25.353] [info] wavefunction stored in NA2_0040000.fchk",
-   "[2026-12-19 09:15:25.354] [info] Setting initial guess from existing wavefunction",
-   "[2026-12-19 09:15:25.882] [info] wavefunction stored in NA2_0050000.fchk",
-   " 0.05000\t12.2171\t\t3.5186\t\t0.02089\t\t-1961.690128416\t\t0.611\t\t\t-1961.079274431\t\t11.8195\t\t0.02124\t\t0.03102\t\t0.03103",
-   "XCW final model: lambda 0.05000 R1 0.02089 wR2 0.03102 R1(all) 0.02124 wR2(all) 0.03103 GooF 3.5186 scale 5.250581 weight sigma",
+   " 0.00000\t31.1165\t\t5.6031\t\t0.02532\t\t-1961.925589591\t\t0.000\t\t\t-1961.925589591\t\t30.0548\t\t0.02575\t\t0.04939\t\t0.04940",
+   " 0.01000\t20.2394\t\t4.5269\t\t0.02346\t\t-1961.885978725\t\t0.202\t\t\t-1961.683584921\t\t19.5619\t\t0.02386\t\t0.03990\t\t0.03992",
+   " 0.02000\t16.6734\t\t4.1119\t\t0.02252\t\t-1961.834498152\t\t0.333\t\t\t-1961.501030390\t\t16.1208\t\t0.02290\t\t0.03625\t\t0.03626",
+   " 0.03000\t14.6275\t\t3.8520\t\t0.02184\t\t-1961.784107708\t\t0.439\t\t\t-1961.345283621\t\t14.1462\t\t0.02221\t\t0.03395\t\t0.03397",
+   " 0.04000\t13.2406\t\t3.6642\t\t0.02132\t\t-1961.735956667\t\t0.530\t\t\t-1961.206331388\t\t12.8075\t\t0.02167\t\t0.03230\t\t0.03232",
+   " 0.05000\t12.2170\t\t3.5186\t\t0.02089\t\t-1961.690125242\t\t0.611\t\t\t-1961.079275450\t\t11.8194\t\t0.02124\t\t0.03102\t\t0.03103",
+   "XCW final model: lambda 0.05000 R1 0.02089 wR2 0.03102 R1(all) 0.02124 wR2(all) 0.03103 GooF 3.5186 scale 5.250588 weight sigma",
    "Finished XCW fitting procedure."
   ],
   "checks": [
    "ok: NA2_0050000.tscb: 23 scatterers, 402 reflections; table shows 23 rows; CIF P1_test.cif has 23 atom rows"
   ],
+  "drawn": 0.6573,
+  "atoms_coloured": false,
   "screenshot": "06-xcw.png",
   "next_text": "Draw maps of the last lambda step's wavefunction",
   "next": {
@@ -1293,8 +1384,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 10.3,
-  "wall": 10.3,
+  "seconds": 11.8,
+  "wall": 11.8,
   "verdict": "pass",
   "fails": []
  },
@@ -1302,14 +1393,20 @@
   "id": "maps",
   "title": "Maps of the density and related fields",
   "group": "Maps and surfaces",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
   "inputs": {
+   "xyz": "",
+   "salted_model": "",
    "wfn": "epoxide.gbw",
    "cif": ""
   },
-  "missing_required": [],
+  "missing_required": [
+   "xyz",
+   "salted_model"
+  ],
   "atoms": 7,
   "structure_file": "epoxide.gbw",
   "task_structure": "epoxide.gbw",
@@ -1325,11 +1422,21 @@
   "command": "NoSpherA2 -wfn epoxide.gbw -resolution 0.5 -rho",
   "produce": "This will produce:\n\u2022  Electron density (epoxide_rho.cube)",
   "queued": true,
-  "job_seconds": 0.2,
+  "jobs": [
+   [
+    "Maps of the density and related fields",
+    "done",
+    [
+     "-wfn"
+    ],
+    0.3
+   ]
+  ],
+  "job_seconds": 1.9,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\epoxide",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\epoxide",
   "outputs": [
    {
     "kind": "cube",
@@ -1419,10 +1526,12 @@
    "MBIS partitioning at        : Verstraelen et al. J. Chem. Theory Comput. 2016, 12, 3894 - 3912.",
    "EMBIS partitioning at       : Nielsen & Jensen, J. Chem. Theory Comput. 2025, 21, 8753 - 8761.",
    "(E)MBIS in NoSpherA2 at     : Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 2026, 14, doi:10.1107/S2052252526010808.",
-   "This Executable was built on: Dec 17 2026 21:03:01 from git commit 1fa19acf",
+   "This Executable was built on: Dec 20 2026 16:38:46 from git commit 9202b109",
    "Properties calculation done!"
   ],
   "checks": [],
+  "drawn": 0.6899,
+  "atoms_coloured": false,
   "screenshot": "07-maps.png",
   "show_clicked": {
    "output": "Electron density (epoxide_rho.cube)",
@@ -1447,8 +1556,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 6.5,
-  "wall": 6.5,
+  "seconds": 8.4,
+  "wall": 8.4,
   "verdict": "pass",
   "fails": []
  },
@@ -1456,13 +1565,19 @@
   "id": "esp_surface",
   "title": "Electrostatic potential on the molecular surface",
   "group": "Maps and surfaces",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
   "inputs": {
+   "xyz": "",
+   "salted_model": "",
    "wfn": "epoxide.gbw"
   },
-  "missing_required": [],
+  "missing_required": [
+   "xyz",
+   "salted_model"
+  ],
   "atoms": 7,
   "structure_file": "epoxide.gbw",
   "task_structure": "epoxide.gbw",
@@ -1478,11 +1593,21 @@
   "command": "NoSpherA2 -wfn epoxide.gbw -resolution 0.5 -esp_isosurface 0.01",
   "produce": "This will produce:\n\u2022  Surface coloured by the electrostatic potential (epoxide_rho_esp.obj)\n\u2022  The same surface without colours (epoxide_rho_esp_shape.obj)\n\u2022  Surface colours for other 3D programs (epoxide_rho_esp<n>.mtl)\n\u2022  Details of the run: grid, number of triangles, potential range (NoSpherA2_cube.log)",
   "queued": true,
-  "job_seconds": 0.5,
+  "jobs": [
+   [
+    "Electrostatic potential on the molecular surface",
+    "done",
+    [
+     "-wfn"
+    ],
+    0.9
+   ]
+  ],
+  "job_seconds": 2.6,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\epoxide",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\epoxide",
   "outputs": [
    {
     "kind": "other",
@@ -1641,11 +1766,13 @@
    "MBIS partitioning at        : Verstraelen et al. J. Chem. Theory Comput. 2016, 12, 3894 - 3912.",
    "EMBIS partitioning at       : Nielsen & Jensen, J. Chem. Theory Comput. 2025, 21, 8753 - 8761.",
    "(E)MBIS in NoSpherA2 at     : Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 2026, 14, doi:10.1107/S2052252526010808.",
-   "This Executable was built on: Dec 17 2026 21:03:01 from git commit 1fa19acf",
+   "This Executable was built on: Dec 20 2026 16:38:46 from git commit 9202b109",
    "Finished!",
    "Properties calculation done!"
   ],
   "checks": [],
+  "drawn": 0.7389,
+  "atoms_coloured": false,
   "screenshot": "08-esp_surface.png",
   "show_clicked": {
    "output": "Surface coloured by the electrostatic potential (epoxide_rho_esp.obj)",
@@ -1670,8 +1797,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 7.1,
-  "wall": 7.1,
+  "seconds": 10.7,
+  "wall": 10.7,
   "verdict": "pass",
   "fails": []
  },
@@ -1679,6 +1806,7 @@
   "id": "hirshfeld_surface",
   "title": "Hirshfeld surface and fingerprint plot",
   "group": "Maps and surfaces",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
@@ -1703,11 +1831,21 @@
   "command": "NoSpherA2 -resolution 0.8 -hirshfeld_surface asu.xyz pack.xyz",
   "produce": "This will produce:\n\u2022  Surface coloured by d_norm: red = shorter than van der Waals contact, blue = longer (Hirshfeld_surface_norm.obj)\n\u2022  Surface coloured by d_i, the distance to the nearest atom inside (Hirshfeld_surface_i.obj)\n\u2022  Surface coloured by d_e, the distance to the nearest atom outside (Hirshfeld_surface_e.obj)\n\u2022  Fingerprint plot, and per-triangle d_i, d_e, d_norm, shape index and curvedness (Hirshfeld_surface.dat)\n\u2022  Surface colours for other 3D programs (Hirshfeld_surface_<n>.mtl)",
   "queued": true,
-  "job_seconds": 0.6,
+  "jobs": [
+   [
+    "Hirshfeld surface and fingerprint plot",
+    "done",
+    [
+     "-resolution"
+    ],
+    0.4
+   ]
+  ],
+  "job_seconds": 2.0,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\hirshfeld_surface",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\hirshfeld_surface",
   "outputs": [
    {
     "kind": "fingerprint",
@@ -1905,18 +2043,20 @@
   },
   "banner": "",
   "log_tail": [
-   "----------------------------- Time Breakdown! -----------------------------",
    "                                     mm:ss:ms",
-   "... for weight grid + marching cubes: 00:00:166  (85.83%)",
-   "... for d_i, d_e, d_norm, curvature: 00:00:003  (1.89%)",
-   "... for shape dat + obj files      : 00:00:023  (12.28%)",
+   "... for weight grid + marching cubes: 00:00:169  (87.41%)",
+   "... for d_i, d_e, d_norm, curvature: 00:00:005  (2.63%)",
+   "... for shape dat + obj files      : 00:00:019  (9.96%)",
    "... for surface ESP                : 00:00:000  (0.00%)",
-   "Total Time                         : 00:00:193",
-   "---------------------------------------------------------------------------"
+   "Total Time                         : 00:00:194",
+   "---------------------------------------------------------------------------",
+   "Finished!"
   ],
   "checks": [
    "ok: 1560 triangles, d_norm -0.662..1.220 (red spots need < 0)"
   ],
+  "drawn": 0.695,
+  "atoms_coloured": false,
   "screenshot": "09-hirshfeld_surface.png",
   "next_text": "Show the weak interactions between the molecules (NCI)",
   "next": {
@@ -1938,8 +2078,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 6.4,
-  "wall": 6.4,
+  "seconds": 8.1,
+  "wall": 8.1,
   "verdict": "pass",
   "fails": []
  },
@@ -1947,15 +2087,20 @@
   "id": "nci",
   "title": "Non-covalent interactions (NCI)",
   "group": "Maps and surfaces",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
   "inputs": {
+   "xyz": "",
+   "salted_model": "",
    "wfn": "",
    "unit": "unit.xyz",
    "surround": "surrounding.xyz"
   },
   "missing_required": [
+   "xyz",
+   "salted_model",
    "wfn"
   ],
   "atoms": 47,
@@ -1973,11 +2118,21 @@
   "command": "NoSpherA2 -resolution 0.5 -radius 0.5 -promol_nci unit.xyz surrounding.xyz",
   "produce": "This will produce:\n\u2022  Interaction surface: blue attractive, green weak, red repulsive (unit_surrounding_nci.obj)\n\u2022  Signed density on each triangle of the surface (unit_surrounding_nci.dat)\n\u2022  Points of the scatter plot: signed density against gradient (unit_surrounding_values.dat)\n\u2022  Reduced density gradient (unit_surrounding_rdg.cube)\n\u2022  Signed density (unit_surrounding_signed_rho.cube)\n\u2022  Python script that draws the scatter plot (unit_surrounding_plot.py)\n\u2022  The same scene for VMD (unit_surrounding_nci.vmd)\n\u2022  Surface colours for other 3D programs (unit_surrounding_nci.mtl)",
   "queued": true,
-  "job_seconds": 0.4,
+  "jobs": [
+   [
+    "Non-covalent interactions (NCI)",
+    "done",
+    [
+     "-resolution"
+    ],
+    0.4
+   ]
+  ],
+  "job_seconds": 2.0,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\intermolecular_nci",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\intermolecular_nci",
   "outputs": [
    {
     "kind": "log",
@@ -2184,7 +2339,7 @@
   "log_tail": [
    "Wrote \"unit_surrounding_nci.vmd\"",
    "Wrote \"unit_surrounding_plot.py\"",
-   "Promolecular NCI setup: 35 ms, mask pass: 7 ms, RDG pass: 155 ms, surface: 6 ms, cube writing: 10 ms",
+   "Promolecular NCI setup: 40 ms, mask pass: 10 ms, RDG pass: 178 ms, surface: 5 ms, cube writing: 14 ms",
    "Wrote \"unit_surrounding_signed_rho.cube\"",
    "Wrote \"unit_surrounding_rdg.cube\"",
    "Wrote unit_surrounding_values.dat with 283 points",
@@ -2192,6 +2347,8 @@
    "[===================================================] 100% "
   ],
   "checks": [],
+  "drawn": 0.6607,
+  "atoms_coloured": false,
   "screenshot": "10-nci.png",
   "show_clicked": {
    "output": "Interaction surface: blue attractive, green weak, red repulsive (unit_surrounding_nci.obj)",
@@ -2222,8 +2379,8 @@
     "wfn"
    ]
   },
-  "seconds": 6.9,
-  "wall": 6.9,
+  "seconds": 8.5,
+  "wall": 8.5,
   "verdict": "pass",
   "fails": []
  },
@@ -2231,14 +2388,18 @@
   "id": "fukui",
   "title": "Fukui functions: where a molecule reacts",
   "group": "Maps and surfaces",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
   "inputs": {
+   "xyz": "",
    "wfn": "epoxide.gbw",
    "cif": ""
   },
-  "missing_required": [],
+  "missing_required": [
+   "xyz"
+  ],
   "atoms": 7,
   "structure_file": "epoxide.gbw",
   "task_structure": "epoxide.gbw",
@@ -2254,11 +2415,21 @@
   "command": "NoSpherA2 -wfn epoxide.gbw -resolution 0.8 -radius 3 -fukui",
   "produce": "This will produce:\n\u2022  f+: where a nucleophile attacks (electrons come in) (epoxide_fukui_plus.cube)\n\u2022  f\u2212: where an electrophile attacks (electrons leave) (epoxide_fukui_minus.cube)\n\u2022  f0: where a radical attacks (epoxide_fukui_zero.cube)\n\u2022  Dual descriptor: positive accepts, negative gives electrons (epoxide_dual_descriptor.cube)\n\u2022  Per-atom values, frontier orbitals and how much of each function the grid caught (epoxide_fukui.dat)\n\u2022  Details of the run, with the per-atom table (NoSpherA2_cube.log)\n\u2022  Convergence of the MBIS atoms used for one of the per-atom columns (NoSpherA2_MBIS.log)",
   "queued": true,
-  "job_seconds": 0.3,
+  "jobs": [
+   [
+    "Fukui functions: where a molecule reacts",
+    "done",
+    [
+     "-wfn"
+    ],
+    0.4
+   ]
+  ],
+  "job_seconds": 2.1,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\epoxide",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\epoxide",
   "outputs": [
    {
     "kind": "cube",
@@ -2445,16 +2616,18 @@
   },
   "banner": "",
   "log_tail": [
-   "Aux basis /RI partitioning  : Seifert et al. Z. Krist. - Cryst. Mat. 2026, 241, 283 - 295.",
    "Embedding for HAR at        : Landeros-Rivera & Kleemiss, J. Appl. Cryst. 2026, 59, 10.1107/S160057672600717X.",
    "TFVC partitioning at        : Gimferrer et al. TBA.",
    "MBIS partitioning at        : Verstraelen et al. J. Chem. Theory Comput. 2016, 12, 3894 - 3912.",
    "EMBIS partitioning at       : Nielsen & Jensen, J. Chem. Theory Comput. 2025, 21, 8753 - 8761.",
    "(E)MBIS in NoSpherA2 at     : Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 2026, 14, doi:10.1107/S2052252526010808.",
-   "This Executable was built on: Dec 17 2026 21:03:01 from git commit 1fa19acf",
+   "This Executable was built on: Dec 20 2026 16:38:46 from git commit 9202b109",
+   "Finished!",
    "Properties calculation done!"
   ],
   "checks": [],
+  "drawn": 0.6831,
+  "atoms_coloured": false,
   "screenshot": "11-fukui.png",
   "show_clicked": {
    "output": "f+: where a nucleophile attacks (electrons come in) (epoxide_fukui_plus.cube)",
@@ -2479,8 +2652,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 6.8,
-  "wall": 6.8,
+  "seconds": 8.9,
+  "wall": 8.9,
   "verdict": "pass",
   "fails": []
  },
@@ -2488,6 +2661,7 @@
   "id": "density_difference",
   "title": "Difference between two densities",
   "group": "Maps and surfaces",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
@@ -2511,11 +2685,21 @@
   "command": "NoSpherA2 -wfn DFT.gbw -resolution 0.3 -density_difference HF.gbw",
   "produce": "This will produce:\n\u2022  Difference: first minus second density (HF_diff.cube)\n\u2022  Density of the first wavefunction (DFT_rho.cube)\n\u2022  Density of the second wavefunction (HF_rho.cube)\n\u2022  How many electrons moved, in the run log (NoSpherA2.log)",
   "queued": true,
-  "job_seconds": 0.6,
+  "jobs": [
+   [
+    "Difference between two densities",
+    "done",
+    [
+     "-wfn"
+    ],
+    1.1
+   ]
+  ],
+  "job_seconds": 2.8,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\density_difference",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\density_difference",
   "outputs": [
    {
     "kind": "cube",
@@ -2573,7 +2757,7 @@
    }
   ],
   "result_box": {
-   "status": "<b>Finished.</b> Took under a second. Made 4 files.",
+   "status": "<b>Finished.</b> Took 1 s. Made 4 files.",
    "outputs": [
     "Difference: first minus second density (HF_diff.cube)",
     "Density of the first wavefunction (DFT_rho.cube)",
@@ -2635,14 +2819,16 @@
   "log_tail": [
    "Time to calculate Values: 0 s",
    "Time to calculate Values: 0 s",
-   "RSR between the two cubes: 8.6618020442999800e-03",
-   "Ne of shifted electrons: 2.0502307112756912e-01",
+   "RSR between the two cubes: 8.6618020442999748e-03",
+   "Ne of shifted electrons: 2.0502307112756890e-01",
    "Writing cube 1... ... done!",
    "Writing cube 2... ... done",
    "Writing difference... ... done :)",
    "Bye Bye!"
   ],
   "checks": [],
+  "drawn": 0.6647,
+  "atoms_coloured": false,
   "screenshot": "12-density_difference.png",
   "show_clicked": {
    "output": "Difference: first minus second density (HF_diff.cube)",
@@ -2667,8 +2853,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 7.8,
-  "wall": 7.8,
+  "seconds": 11.5,
+  "wall": 11.5,
   "verdict": "pass",
   "fails": []
  },
@@ -2676,13 +2862,19 @@
   "id": "deformation",
   "title": "Hirshfeld atom densities and their deformation",
   "group": "Maps and surfaces",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
   "inputs": {
+   "xyz": "",
+   "salted_model": "",
    "wfn": "epoxide.gbw"
   },
-  "missing_required": [],
+  "missing_required": [
+   "xyz",
+   "salted_model"
+  ],
   "atoms": 7,
   "structure_file": "epoxide.gbw",
   "task_structure": "epoxide.gbw",
@@ -2698,11 +2890,21 @@
   "command": "NoSpherA2 -wfn epoxide.gbw -hirsh 1 -resolution 0.5 -HDEF",
   "produce": "This will produce:\n\u2022  Deformation of each atom (one map per atom) (epoxide_HDEF_<n>.cube)\n\u2022  Density of the chosen atom (epoxide_hirsh.cube)\n\u2022  Details of the run (NoSpherA2_cube.log)",
   "queued": true,
-  "job_seconds": 0.3,
+  "jobs": [
+   [
+    "Hirshfeld atom densities and their deformation",
+    "done",
+    [
+     "-wfn"
+    ],
+    0.3
+   ]
+  ],
+  "job_seconds": 1.9,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\epoxide",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\epoxide",
   "outputs": [
    {
     "kind": "cube",
@@ -2891,10 +3093,12 @@
    "MBIS partitioning at        : Verstraelen et al. J. Chem. Theory Comput. 2016, 12, 3894 - 3912.",
    "EMBIS partitioning at       : Nielsen & Jensen, J. Chem. Theory Comput. 2025, 21, 8753 - 8761.",
    "(E)MBIS in NoSpherA2 at     : Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 2026, 14, doi:10.1107/S2052252526010808.",
-   "This Executable was built on: Dec 17 2026 21:03:01 from git commit 1fa19acf",
+   "This Executable was built on: Dec 20 2026 16:38:46 from git commit 9202b109",
    "Properties calculation done!"
   ],
   "checks": [],
+  "drawn": 0.6527,
+  "atoms_coloured": false,
   "screenshot": "13-deformation.png",
   "show_clicked": {
    "output": "Deformation of each atom (one map per atom) (epoxide_HDEF_1.cube)",
@@ -2919,8 +3123,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 6.7,
-  "wall": 6.7,
+  "seconds": 8.4,
+  "wall": 8.4,
   "verdict": "pass",
   "fails": []
  },
@@ -2928,13 +3132,19 @@
   "id": "basins",
   "title": "Critical points and basins (QTAIM, ELI-D)",
   "group": "Analysis",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
   "inputs": {
+   "xyz": "",
+   "salted_model": "",
    "wfn": "epoxide.gbw"
   },
-  "missing_required": [],
+  "missing_required": [
+   "xyz",
+   "salted_model"
+  ],
   "atoms": 7,
   "structure_file": "epoxide.gbw",
   "task_structure": "epoxide.gbw",
@@ -2950,11 +3160,21 @@
   "command": "NoSpherA2 -eli_analysis epoxide.gbw -eli_contributions -no_spin_eli",
   "produce": "This will produce:\n\u2022  QTAIM table: charges, volumes, delocalisation indices (epoxide.qtaim_log)\n\u2022  ELI-D table: bond, lone-pair and core populations (epoxide.eli_log)\n\u2022  Critical points of the density, in the run log (NoSpherA2.log)",
   "queued": true,
-  "job_seconds": 1.7,
+  "jobs": [
+   [
+    "Critical points and basins (QTAIM, ELI-D)",
+    "done",
+    [
+     "-eli_analysis"
+    ],
+    1.4
+   ]
+  ],
+  "job_seconds": 3.1,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\epoxide",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\epoxide",
   "outputs": [
    {
     "kind": "log",
@@ -3031,10 +3251,10 @@
      {
       "rows": 8,
       "head": [
-       "Atom\tElectrons / e\tCharge / e\tVolume / \u00c5\u00b3\tLocalisation index / e\tDelocalisation index / e",
-       "O1\t8.882\t-0.882\t26.030704338639808\t7.7962\t1.0858",
-       "C2\t5.4628\t0.5372\t12.785006444562576\t3.5385\t1.9243",
-       "H3\t1.034\t-0.034\t14.959024346659618\t0.4765\t0.5575"
+       "Atom\tCharge / e\tDI / e\tElectrons / e\tLI / e\tVolume / \u00c5\u00b3",
+       "O1\t-0.882\t1.0858\t8.882\t7.7962\t26.030704338639808",
+       "C2\t0.5372\t1.9243\t5.4628\t3.5385\t12.785006444562576",
+       "H3\t-0.034\t0.5575\t1.034\t0.4765\t14.959024346659618"
       ]
      },
      {
@@ -3120,6 +3340,8 @@
    "ok: QTAIM charges of 7 atoms sum to +0.0145 e (neutral molecule)",
    "ok: critical points 7 nuclear, 7 bond, 1 ring, 0 cage: n-b+r-c = 1"
   ],
+  "drawn": 0.6573,
+  "atoms_coloured": false,
   "screenshot": "14-basins.png",
   "next_text": "Draw the density, Laplacian or ELI-D as maps",
   "next": {
@@ -3138,8 +3360,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 7.5,
-  "wall": 7.5,
+  "seconds": 9.0,
+  "wall": 9.0,
   "verdict": "pass",
   "fails": []
  },
@@ -3147,13 +3369,17 @@
   "id": "fba",
   "title": "Full bonding analysis",
   "group": "Analysis",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
   "inputs": {
+   "xyz": "",
    "wfn": "epoxide.gbw"
   },
-  "missing_required": [],
+  "missing_required": [
+   "xyz"
+  ],
   "atoms": 7,
   "structure_file": "epoxide.gbw",
   "task_structure": "epoxide.gbw",
@@ -3169,11 +3395,21 @@
   "command": "NoSpherA2 -fba -wfn epoxide.gbw -no_spin_eli",
   "produce": "This will produce:\n\u2022  Bond indices: covalent and ionic part of every bond (epoxide.rgbi_log)\n\u2022  QTAIM table: charges, volumes, delocalisation indices (epoxide.qtaim_log)\n\u2022  ELI-D table: bond, lone-pair and core populations, split into atoms and orbitals (epoxide.eli_log)\n\u2022  NBO results for the charge, orbital and resonance tables of the app (epoxide.native.nbo.json)\n\u2022  NBO report: orbitals, natural charges, donor-acceptor energies, resonance (epoxide.nbo_log)\n\u2022  Atomic charges from five partitions side by side (epoxide.partition_log)\n\u2022  Laplacian of the density along each bond (epoxide.gbw_bondwise_laplacian_<n>.dat)\n\u2022  Bond paths (epoxide.gbw_bond_path_<n>.dat)\n\u2022  Critical points of the density, in the run log (NoSpherA2.log)",
   "queued": true,
-  "job_seconds": 2.1,
+  "jobs": [
+   [
+    "Full bonding analysis",
+    "done",
+    [
+     "-fba"
+    ],
+    1.8
+   ]
+  ],
+  "job_seconds": 3.7,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\epoxide",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\epoxide",
   "outputs": [
    {
     "kind": "log",
@@ -3426,10 +3662,10 @@
      {
       "rows": 8,
       "head": [
-       "Atom\tElectrons / e\tCharge / e\tVolume / \u00c5\u00b3\tLocalisation index / e\tDelocalisation index / e",
-       "O1\t8.882\t-0.882\t26.030704338639808\t7.7962\t1.0858",
-       "C2\t5.4628\t0.5372\t12.785006444562576\t3.5385\t1.9243",
-       "H3\t1.034\t-0.034\t14.959024346659618\t0.4765\t0.5575"
+       "Atom\tCharge / e\tDI / e\tElectrons / e\tLI / e\tVolume / \u00c5\u00b3",
+       "O1\t-0.882\t1.0858\t8.882\t7.7962\t26.030704338639808",
+       "C2\t0.5372\t1.9243\t5.4628\t3.5385\t12.785006444562576",
+       "H3\t-0.034\t0.5575\t1.034\t0.4765\t14.959024346659618"
       ]
      },
      {
@@ -3474,27 +3710,27 @@
       "rows": 7,
       "head": [
        "Bond\tBond order\tCovalent part\tIonic part",
-       "O1-C2\t0.9672185219\t0.6362048105\t0.3310137115",
-       "O1-C5\t0.9516910744\t0.6332210114\t0.3184700631",
-       "C2-H3\t0.9590547149\t0.7949428557\t0.1641118592"
+       "O1-C2\t0.9672185137\t0.6362047949\t0.3310137188",
+       "O1-C5\t0.9516910345\t0.6332209947\t0.3184700398",
+       "C2-H3\t0.9590546829\t0.7949428293\t0.1641118536"
       ]
      },
      {
       "rows": 19,
       "head": [
        "Rank\tStructure\tWeight / %\tDiffers from structure 1 by",
-       "1\t1\t82.03126154\tparent",
-       "2\t2\t4.932774691\tLP O1, C2-C5(O1-C2, O1-C5)",
-       "3\t3\t1.99317463\tO1-C2, LP C5(O1-C5, C2-C5)"
+       "1\t1\t82.03125263\tparent",
+       "2\t2\t4.932775815\tLP O1, C2-C5(O1-C2, O1-C5)",
+       "3\t3\t1.993176112\tO1-C2, LP C5(O1-C5, C2-C5)"
       ]
      },
      {
       "rows": 29,
       "head": [
        "Donor (filled)\tAcceptor (empty)\tE(2) / kcal/mol\tE(j) - E(i) / Eh\tF(i,j) / Eh",
-       "LP (2) O1\tBD*(1) C2-H4\t4.941547024\t0.8513553935\t-0.05876476138",
-       "LP (2) O1\tBD*(1) C2-H3\t4.668944003\t0.8275849908\t0.05631780248",
-       "LP (2) O1\tBD*(1) C5-H7\t4.227856323\t0.8974418342\t0.05580759794"
+       "LP (2) O1\tBD*(1) C2-H4\t4.941547024\t0.8513553935\t0.05876476138",
+       "LP (2) O1\tBD*(1) C2-H3\t4.668944003\t0.8275849908\t-0.05631780248",
+       "LP (2) O1\tBD*(1) C5-H7\t4.227856323\t0.8974418342\t-0.05580759794"
       ]
      },
      {
@@ -3723,6 +3959,8 @@
    "ok: NPA charges json vs report for 7 atoms, sum +0.00000; O1 -0.560974768",
    "ok: Charges tab O1: ['O1', '-0.560974768', '1.999965132']"
   ],
+  "drawn": 0.6573,
+  "atoms_coloured": false,
   "screenshot": "15-fba.png",
   "next_text": "Draw the density, Laplacian or ELI-D as maps",
   "next": {
@@ -3741,8 +3979,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 8.0,
-  "wall": 8.0,
+  "seconds": 9.9,
+  "wall": 9.9,
   "verdict": "pass",
   "fails": []
  },
@@ -3750,13 +3988,17 @@
   "id": "nbo",
   "title": "Natural bond orbitals and resonance (NBO, NRT)",
   "group": "Analysis",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
   "inputs": {
+   "xyz": "",
    "wfn": "epoxide.gbw"
   },
-  "missing_required": [],
+  "missing_required": [
+   "xyz"
+  ],
   "atoms": 7,
   "structure_file": "epoxide.gbw",
   "task_structure": "epoxide.gbw",
@@ -3772,11 +4014,21 @@
   "command": "NoSpherA2 -wfn epoxide.gbw -nbo -nrt",
   "produce": "This will produce:\n\u2022  NBO results for the charge, orbital and resonance tables of the app (epoxide.native.nbo.json)\n\u2022  Report: orbitals, natural charges, donor-acceptor energies (epoxide.nbo_log)",
   "queued": true,
-  "job_seconds": 0.6,
+  "jobs": [
+   [
+    "Natural bond orbitals and resonance (NBO, NRT)",
+    "done",
+    [
+     "-wfn"
+    ],
+    0.4
+   ]
+  ],
+  "job_seconds": 2.1,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\epoxide",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\epoxide",
   "outputs": [
    {
     "kind": "nbo",
@@ -3846,27 +4098,27 @@
       "rows": 7,
       "head": [
        "Bond\tBond order\tCovalent part\tIonic part",
-       "O1-C2\t0.9672185219\t0.6362048105\t0.3310137115",
-       "O1-C5\t0.9516910744\t0.6332210114\t0.3184700631",
-       "C2-H3\t0.9590547149\t0.7949428557\t0.1641118592"
+       "O1-C2\t0.9672185137\t0.6362047949\t0.3310137188",
+       "O1-C5\t0.9516910345\t0.6332209947\t0.3184700398",
+       "C2-H3\t0.9590546829\t0.7949428293\t0.1641118536"
       ]
      },
      {
       "rows": 19,
       "head": [
        "Rank\tStructure\tWeight / %\tDiffers from structure 1 by",
-       "1\t1\t82.03126154\tparent",
-       "2\t2\t4.932774691\tLP O1, C2-C5(O1-C2, O1-C5)",
-       "3\t3\t1.99317463\tO1-C2, LP C5(O1-C5, C2-C5)"
+       "1\t1\t82.03125263\tparent",
+       "2\t2\t4.932775815\tLP O1, C2-C5(O1-C2, O1-C5)",
+       "3\t3\t1.993176112\tO1-C2, LP C5(O1-C5, C2-C5)"
       ]
      },
      {
       "rows": 29,
       "head": [
        "Donor (filled)\tAcceptor (empty)\tE(2) / kcal/mol\tE(j) - E(i) / Eh\tF(i,j) / Eh",
-       "LP (2) O1\tBD*(1) C2-H4\t4.941547024\t0.8513553935\t-0.05876476138",
-       "LP (2) O1\tBD*(1) C2-H3\t4.668944003\t0.8275849908\t0.05631780248",
-       "LP (2) O1\tBD*(1) C5-H7\t4.227856323\t0.8974418342\t0.05580759794"
+       "LP (2) O1\tBD*(1) C2-H4\t4.941547024\t0.8513553935\t0.05876476138",
+       "LP (2) O1\tBD*(1) C2-H3\t4.668944003\t0.8275849908\t-0.05631780248",
+       "LP (2) O1\tBD*(1) C5-H7\t4.227856323\t0.8974418342\t-0.05580759794"
       ]
      },
      {
@@ -3943,6 +4195,8 @@
    "ok: NPA charges json vs report for 7 atoms, sum +0.00000; O1 -0.560974768",
    "ok: Charges tab O1: ['O1', '-0.560974768', '1.999965132']"
   ],
+  "drawn": 0.6474,
+  "atoms_coloured": false,
   "screenshot": "16-nbo.png",
   "next_text": "Compare with QTAIM charges and ELI-D bond populations",
   "next": {
@@ -3961,8 +4215,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 6.5,
-  "wall": 6.5,
+  "seconds": 8.2,
+  "wall": 8.2,
   "verdict": "pass",
   "fails": []
  },
@@ -3970,13 +4224,17 @@
   "id": "charges",
   "title": "Atomic charges and populations",
   "group": "Analysis",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
   "inputs": {
+   "xyz": "",
    "wfn": "epoxide.gbw"
   },
-  "missing_required": [],
+  "missing_required": [
+   "xyz"
+  ],
   "atoms": 7,
   "structure_file": "epoxide.gbw",
   "task_structure": "epoxide.gbw",
@@ -3992,11 +4250,21 @@
   "command": "NoSpherA2 -wfn epoxide.gbw -acc 1 -mbis -partition",
   "produce": "This will produce:\n\u2022  Positions, charges, dipoles and quadrupoles of every atom (epoxide.xyzq)",
   "queued": true,
-  "job_seconds": 0.2,
+  "jobs": [
+   [
+    "Atomic charges and populations",
+    "done",
+    [
+     "-wfn"
+    ],
+    0.3
+   ]
+  ],
+  "job_seconds": 1.8,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\epoxide",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\epoxide",
   "outputs": [
    {
     "kind": "charges",
@@ -4109,11 +4377,13 @@
    "MBIS partitioning at        : Verstraelen et al. J. Chem. Theory Comput. 2016, 12, 3894 - 3912.",
    "EMBIS partitioning at       : Nielsen & Jensen, J. Chem. Theory Comput. 2025, 21, 8753 - 8761.",
    "(E)MBIS in NoSpherA2 at     : Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 2026, 14, doi:10.1107/S2052252526010808.",
-   "This Executable was built on: Dec 17 2026 21:03:01 from git commit 1fa19acf"
+   "This Executable was built on: Dec 20 2026 16:38:46 from git commit 9202b109"
   ],
   "checks": [
    "ok: MBIS charges in .xyzq: 7 atoms, sum +0.0011, O1 -0.365"
   ],
+  "drawn": 0.6474,
+  "atoms_coloured": false,
   "screenshot": "17-charges.png",
   "next_text": "Bonds, lone pairs and resonance with natural bond orbitals",
   "next": {
@@ -4132,8 +4402,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 6.0,
-  "wall": 6.0,
+  "seconds": 7.6,
+  "wall": 7.6,
   "verdict": "pass",
   "fails": []
  },
@@ -4141,13 +4411,17 @@
   "id": "rgbi",
   "title": "Bond indices (Roby-Gould)",
   "group": "Analysis",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
   "inputs": {
+   "xyz": "",
    "wfn": "nh3bh3.gbw"
   },
-  "missing_required": [],
+  "missing_required": [
+   "xyz"
+  ],
   "atoms": 8,
   "structure_file": "nh3bh3.gbw",
   "task_structure": "nh3bh3.gbw",
@@ -4163,11 +4437,21 @@
   "command": "NoSpherA2 -wfn nh3bh3.gbw -rgbi -rgbi_groups 0,4,5,7 1,2,3,6 -rgbi_basis nao",
   "produce": "This will produce:\n\u2022  Bond index table: covalent, ionic and total index of every bond (nh3bh3.rgbi_log)",
   "queued": true,
-  "job_seconds": 0.2,
+  "jobs": [
+   [
+    "Bond indices (Roby-Gould)",
+    "done",
+    [
+     "-wfn"
+    ],
+    0.2
+   ]
+  ],
+  "job_seconds": 1.8,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\nh3bh3",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\nh3bh3",
   "outputs": [
    {
     "kind": "bond_indices",
@@ -4282,6 +4566,8 @@
   "checks": [
    "ok: N-B covalent 1.016, ionic 0.612, total 1.186 (dative bond)"
   ],
+  "drawn": 0.6601,
+  "atoms_coloured": false,
   "screenshot": "18-rgbi.png",
   "next_text": "Bonds, lone pairs and resonance with natural bond orbitals",
   "next": {
@@ -4300,8 +4586,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 6.0,
-  "wall": 6.0,
+  "seconds": 7.7,
+  "wall": 7.7,
   "verdict": "pass",
   "fails": []
  },
@@ -4309,6 +4595,7 @@
   "id": "ibo",
   "title": "Intrinsic bond orbitals (IBO)",
   "group": "Analysis",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
@@ -4331,11 +4618,21 @@
   "command": "NoSpherA2 -wfn epoxide.gbw -resolution 0.5 -ibo_cube C2:C5",
   "produce": "This will produce:\n\u2022  Orbital pictures (epoxide_IBO_<n>.cube)\n\u2022  Orbital list with the numbers of the drawn orbitals (NoSpherA2_cube.log)",
   "queued": true,
-  "job_seconds": 0.2,
+  "jobs": [
+   [
+    "Intrinsic bond orbitals (IBO)",
+    "done",
+    [
+     "-wfn"
+    ],
+    0.2
+   ]
+  ],
+  "job_seconds": 1.8,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\epoxide",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\epoxide",
   "outputs": [
    {
     "kind": "cube",
@@ -4433,10 +4730,12 @@
    "MBIS partitioning at        : Verstraelen et al. J. Chem. Theory Comput. 2016, 12, 3894 - 3912.",
    "EMBIS partitioning at       : Nielsen & Jensen, J. Chem. Theory Comput. 2025, 21, 8753 - 8761.",
    "(E)MBIS in NoSpherA2 at     : Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 2026, 14, doi:10.1107/S2052252526010808.",
-   "This Executable was built on: Dec 17 2026 21:03:01 from git commit 1fa19acf",
+   "This Executable was built on: Dec 20 2026 16:38:46 from git commit 9202b109",
    "Properties calculation done!"
   ],
   "checks": [],
+  "drawn": 0.6858,
+  "atoms_coloured": false,
   "screenshot": "19-ibo.png",
   "show_clicked": {
    "output": "Orbital pictures (epoxide_IBO_10.cube)",
@@ -4461,8 +4760,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 6.7,
-  "wall": 6.7,
+  "seconds": 8.3,
+  "wall": 8.3,
   "verdict": "pass",
   "fails": []
  },
@@ -4470,6 +4769,7 @@
   "id": "eqc",
   "title": "Bond energy: covalent and electrostatic parts (EQC)",
   "group": "Analysis",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
@@ -4490,24 +4790,28 @@
   "run_enabled": true,
   "problem_text": "Ready to run.",
   "command": "NoSpherA2 -eqc ethane.gbw -eqc_frag 0,2-4 0 2 1,5-7 0 2",
-  "produce": "This will produce:\n\u2022  Energy terms of molecule and fragments, the split of the bond energy and the covalency (ethane.eqc_log)\n\u2022  Details of the recomputed molecule and fragments (ethane_eqc_occ.log)",
+  "produce": "This will produce:\n\u2022  Energy terms of molecule and fragments, the split of the bond energy and the covalency (ethane.eqc_log)",
   "queued": true,
-  "job_seconds": 0.3,
+  "jobs": [
+   [
+    "Bond energy: covalent and electrostatic parts (EQC)",
+    "done",
+    [
+     "-eqc"
+    ],
+    0.2
+   ]
+  ],
+  "job_seconds": 1.8,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\eqc_ethane",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\eqc_ethane",
   "outputs": [
    {
     "kind": "eqc",
     "label": "Bond energy split (EQC)",
     "file": "ethane.eqc_log",
-    "exists": true
-   },
-   {
-    "kind": "log",
-    "label": "Log",
-    "file": "ethane_eqc_occ.log",
     "exists": true
    },
    {
@@ -4524,20 +4828,12 @@
     "label": "Energy terms of molecule and fragments, the split of the bond energy and the covalency",
     "found": 1,
     "listed": true
-   },
-   {
-    "pattern": "ethane_eqc_occ.log",
-    "kind": "log",
-    "label": "Details of the recomputed molecule and fragments",
-    "found": 1,
-    "listed": true
    }
   ],
   "result_box": {
-   "status": "<b>Finished.</b> Took under a second. Made 3 files.",
+   "status": "<b>Finished.</b> Took under a second. Made 2 files.",
    "outputs": [
     "Energy terms of molecule and fragments, the split of the bond energy and the covalency (ethane.eqc_log)",
-    "Details of the recomputed molecule and fragments (ethane_eqc_occ.log)",
     "Log (NoSpherA2.log)"
    ],
    "next": [
@@ -4566,9 +4862,9 @@
       "rows": 3,
       "head": [
        "Wavefunction\tElectrons\tEnergy / kJ/mol\tnX\u0304 / kJ/mol\tVnn / kJ/mol\tEee / kJ/mol\tSCF steps\tComputed by",
-       "parent\t18\t-207873.84509031192\t-141557.29015730377\t110718.47520936467\t177035.03014237285\t4\tORCA gbw, re-converged in occ HF",
-       "fragment 1\t9\t-103758.6922827965\t-70672.63476278402\t25218.91553082879\t58304.97305084126\t16\tocc HF, seeded from the parent",
-       "fragment 2\t9\t-103758.6922827965\t-70672.63476278402\t25218.91553082879\t58304.97305084126\t16\tocc HF, seeded from the parent"
+       "parent\t18\t-207873.84509031192\t-141557.29006081843\t110718.47520936467\t177035.0302388582\t4\tORCA gbw, re-converged in DUSK HF",
+       "fragment 1\t9\t-103758.6922827965\t-70672.63476278402\t25218.91553082879\t58304.97305084126\t15\tDUSK HF, seeded from the parent",
+       "fragment 2\t9\t-103758.6922827965\t-70672.63476278402\t25218.91553082879\t58304.97305084126\t15\tDUSK HF, seeded from the parent"
       ]
      },
      {
@@ -4576,8 +4872,8 @@
       "head": [
        "Term\tValue\tUnit\tMeaning",
        "\u0394E, the bond energy\t-356.4605247189696\tkJ/mol\tEnergy of the molecule minus that of the fragments; negative: the bond holds.",
-       "\u0394(nX\u0304), covalent part\t-212.02072822105262\tkJ/mol\tChange in the electrons' binding energy (electronegativity \u00d7 number).",
-       "\u0394(Vnn \u2212 Eee), ionic part\t-144.43979649791697\tkJ/mol\tChange in nuclear repulsion minus electron repulsion: the electrostatic part."
+       "\u0394(nX\u0304), covalent part\t-212.02063173572054\tkJ/mol\tChange in the electrons' binding energy (electronegativity \u00d7 number).",
+       "\u0394(Vnn \u2212 Eee), ionic part\t-144.43998946858122\tkJ/mol\tChange in nuclear repulsion minus electron repulsion: the electrostatic part."
       ]
      }
     ],
@@ -4607,11 +4903,6 @@
      false
     ],
     [
-     "Details of the recomputed molecule and fragments",
-     "",
-     false
-    ],
-    [
      "NoSpherA2.log",
      "",
      false
@@ -4627,11 +4918,13 @@
    "MBIS partitioning at        : Verstraelen et al. J. Chem. Theory Comput. 2016, 12, 3894 - 3912.",
    "EMBIS partitioning at       : Nielsen & Jensen, J. Chem. Theory Comput. 2025, 21, 8753 - 8761.",
    "(E)MBIS in NoSpherA2 at     : Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 2026, 14, doi:10.1107/S2052252526010808.",
-   "This Executable was built on: Dec 17 2026 21:03:01 from git commit 1fa19acf"
+   "This Executable was built on: Dec 20 2026 16:38:46 from git commit 9202b109"
   ],
   "checks": [
-   "ok: C-C covalency 59.479440 %"
+   "ok: C-C covalency 59.479403 %"
   ],
+  "drawn": 0.6649,
+  "atoms_coloured": false,
   "screenshot": "20-eqc.png",
   "next_text": "Bond indices of the same bonds",
   "next": {
@@ -4650,8 +4943,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 6.2,
-  "wall": 6.2,
+  "seconds": 7.7,
+  "wall": 7.7,
   "verdict": "pass",
   "fails": []
  },
@@ -4659,6 +4952,7 @@
   "id": "interaction_energy",
   "title": "Interaction energies between molecules",
   "group": "Analysis",
+  "source": null,
   "opened": true,
   "example_button": true,
   "inputs": {
@@ -4685,11 +4979,21 @@
   "command": "NoSpherA2 -ri_fit combo_basis_fit -interaction_energies crystal.job",
   "produce": "This will produce:\n\u2022  Energy terms of every contacting pair in kJ/mol, plus the lattice energy if asked (interaction_energies.txt)",
   "queued": true,
-  "job_seconds": 1.5,
+  "jobs": [
+   [
+    "Interaction energies between molecules",
+    "done",
+    [
+     "-ri_fit"
+    ],
+    1.8
+   ]
+  ],
+  "job_seconds": 3.3,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\epoxide_pairs",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\epoxide_pairs",
   "outputs": [
    {
     "kind": "interaction",
@@ -4741,9 +5045,9 @@
       "rows": 9,
       "head": [
        "#\tPartner\tCell shift\tDistance / \u00c5\tElectrostatic / kJ/mol\tPolarisation / kJ/mol\tDispersion / kJ/mol\tRepulsion / kJ/mol\tExchange / kJ/mol\tTotal / kJ/mol",
-       "1\t-x,-y+2,-z\t0 2 0\t3.7108\t-12.171\t-2.406\t-7.05\t16.934\t-12.62\t-17.313",
-       "5\t-x+1/2,y-1/2,-z+1/2\t0 -1 0\t4.7492\t-5.647\t-1.199\t-2.894\t6.835\t-5.538\t-8.444",
-       "7\tx-1/2,-y+3/2,z+1/2\t-1 1 0\t5.0031\t-4.563\t-1.213\t-2.232\t3.867\t-3.447\t-7.589"
+       "1\t-x,-y+2,-z\t0 2 0\t3.7108\t-12.171\t-2.406\t-7.049\t16.934\t-12.62\t-17.312",
+       "5\t-x+1/2,y-1/2,-z+1/2\t0 -1 0\t4.7492\t-5.647\t-1.199\t-2.894\t6.835\t-5.538\t-8.443",
+       "7\tx-1/2,-y+3/2,z+1/2\t-1 1 0\t5.0031\t-4.563\t-1.213\t-2.232\t3.867\t-3.447\t-7.588"
       ]
      }
     ],
@@ -4781,21 +5085,23 @@
   },
   "banner": "",
   "log_tail": [
-   "0 0 x-1/2,-y+3/2,z+1/2 -1 1 0 5.0031 -0.2461 7.5357 1.6233 -3.1546 5.0643 4.8580 -4.563 -1.213 -2.232 3.867 -3.447 -7.589",
-   "0 0 -x+1,-y+2,-z+1 1 2 1 5.3769 -0.2461 7.5357 1.6233 3.6953 9.2643 4.8463 -0.632 -0.172 -1.942 3.038 -2.855 -2.564",
+   "0 0 x-1/2,-y+3/2,z+1/2 -1 1 0 5.0031 -0.2461 7.5357 1.6233 -3.1546 5.0643 4.8580 -4.563 -1.213 -2.232 3.867 -3.447 -7.588",
+   "0 0 -x+1,-y+2,-z+1 1 2 1 5.3769 -0.2461 7.5357 1.6233 3.6953 9.2643 4.8463 -0.632 -0.172 -1.942 3.038 -2.855 -2.563",
    "0 0 -x-1,-y+2,-z -1 2 0 5.5384 -0.2461 7.5357 1.6233 -4.3869 9.2643 -1.6233 0.016 -0.156 -1.243 0.488 -0.685 -1.581",
    "# cell_dipole Mx My Mz |M| (Debye) Z V (A^3) dE_dip (kJ/mol per molecule, spherical direct sum to tin-foil)",
    "# cell_dipole 0.0000 0.0000 0.0000 0.0000 4 251.7776 -0.0000",
    "# lattice R pairs E_elst E_pol E_disp E_rep E_xc E_total E_total+dE_dip (kJ/mol per molecule, molecule-centred sphere of radius R in A, tapered over 0.8-1 R)",
-   "# lattice 12.000 72 -17.883 -6.193 -25.790 40.862 -34.560 -43.564 -43.564",
+   "# lattice 12.000 72 -17.883 -6.193 -25.786 40.862 -34.560 -43.560 -43.560",
    "Wrote interaction_energies.txt"
   ],
   "checks": [
-   "ok: 9 pairs, strongest -17.313 kJ/mol, first pair terms sum -17.313 = -17.313; lattice -43.564 kJ/mol"
+   "ok: 9 pairs, strongest -17.312 kJ/mol, first pair terms sum -17.312 = -17.312; lattice -43.560 kJ/mol"
   ],
+  "drawn": 0.639,
+  "atoms_coloured": false,
   "screenshot": "21-interaction_energy.png",
-  "seconds": 6.0,
-  "wall": 6.0,
+  "seconds": 7.9,
+  "wall": 7.9,
   "verdict": "pass",
   "fails": []
  },
@@ -4803,13 +5109,17 @@
   "id": "properties",
   "title": "More analyses: atomic dipoles, Laplacian along bonds",
   "group": "Analysis",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
   "inputs": {
+   "xyz": "",
    "wfn": "epoxide.gbw"
   },
-  "missing_required": [],
+  "missing_required": [
+   "xyz"
+  ],
   "atoms": 7,
   "structure_file": "epoxide.gbw",
   "task_structure": "epoxide.gbw",
@@ -4825,11 +5135,21 @@
   "command": "NoSpherA2 -wfn epoxide.gbw -dipole_moments",
   "produce": "This will produce:\n\u2022  Dipole moment of every atom, in the run log (NoSpherA2.log)",
   "queued": true,
-  "job_seconds": 0.3,
+  "jobs": [
+   [
+    "More analyses: atomic dipoles, Laplacian along bonds",
+    "done",
+    [
+     "-wfn"
+    ],
+    0.2
+   ]
+  ],
+  "job_seconds": 1.8,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\epoxide",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\epoxide",
   "outputs": [
    {
     "kind": "log",
@@ -4921,6 +5241,8 @@
    "Properties calculation done!"
   ],
   "checks": [],
+  "drawn": 0.6474,
+  "atoms_coloured": false,
   "screenshot": "22-properties.png",
   "next_text": "Find bond critical points and atomic charges",
   "next": {
@@ -4939,8 +5261,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 5.8,
-  "wall": 5.8,
+  "seconds": 7.6,
+  "wall": 7.6,
   "verdict": "pass",
   "fails": []
  },
@@ -4948,6 +5270,7 @@
   "id": "polarizability",
   "title": "Atomic polarisabilities from finite-field calculations",
   "group": "Analysis",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
@@ -4976,11 +5299,21 @@
   "command": "NoSpherA2 -polarizabilities zero.wfn xp.wfn xm.wfn yp.wfn ym.wfn zp.wfn zm.wfn",
   "produce": "This will produce:\n\u2022  Atomic polarisability tensors for plotting, in a.u. (polarizabilities.dat)\n\u2022  Polarisability tables per partitioning, in the run log (NoSpherA2.log)",
   "queued": true,
-  "job_seconds": 0.4,
+  "jobs": [
+   [
+    "Atomic polarisabilities from finite-field calculations",
+    "done",
+    [
+     "-polarizabilities"
+    ],
+    0.4
+   ]
+  ],
+  "job_seconds": 2.0,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\acetylene_field",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\acetylene_field",
   "outputs": [
    {
     "kind": "log",
@@ -5050,9 +5383,9 @@
       "rows": 5,
       "head": [
        "Atom\tCharge / e\tIsotropic / bohr\u00b3\tAnisotropy / bohr\u00b3",
-       "C1\t-0.122877388\t8.615198606666668\t5.255726990000009",
-       "C2\t-0.12287789\t8.615265256666666\t5.2556981149999995",
-       "H3\t0.12274544\t1.8407071266666666\t2.4427653950000003"
+       "C1\t-0.122877388\t8.615198606666667\t5.255726990000005",
+       "C2\t-0.12287789\t8.615265256666664\t5.255698115",
+       "H3\t0.12274544\t1.8407071266666664\t2.4427653950000012"
       ]
      }
     ],
@@ -5109,6 +5442,8 @@
   "checks": [
    "ok: 40 rows, Becke charges sum -0.0005, C1 a_zz 1.21190166e+01 a.u."
   ],
+  "drawn": 0.6488,
+  "atoms_coloured": false,
   "screenshot": "23-polarizability.png",
   "next_text": "Atomic charges of the molecule without the field",
   "next": {
@@ -5127,8 +5462,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 6.1,
-  "wall": 6.1,
+  "seconds": 7.8,
+  "wall": 7.8,
   "verdict": "pass",
   "fails": []
  },
@@ -5136,14 +5471,17 @@
   "id": "convert_wfn",
   "title": "Convert a wavefunction",
   "group": "Tools",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
   "inputs": {
+   "xyz": "",
    "wfn": "DFT.gbw",
    "wfn2": ""
   },
   "missing_required": [
+   "xyz",
    "wfn2"
   ],
   "atoms": 4,
@@ -5161,11 +5499,21 @@
   "command": "NoSpherA2 -wfn DFT.gbw -wfn_cif -gbw2wfn",
   "produce": "This will produce:\n\u2022  All orbitals as .wfn (converted.wfn)\n\u2022  Occupied orbitals only, as .wfn (occupied.wfn)\n\u2022  All orbitals as .wfx (converted.wfx)\n\u2022  CIF with the wavefunction (DFT.cif)",
   "queued": true,
-  "job_seconds": 0.2,
+  "jobs": [
+   [
+    "Convert a wavefunction",
+    "done",
+    [
+     "-wfn"
+    ],
+    0.2
+   ]
+  ],
+  "job_seconds": 1.8,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\formate",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\formate",
   "outputs": [
    {
     "kind": "wavefunction",
@@ -5300,9 +5648,11 @@
    "MBIS partitioning at        : Verstraelen et al. J. Chem. Theory Comput. 2016, 12, 3894 - 3912.",
    "EMBIS partitioning at       : Nielsen & Jensen, J. Chem. Theory Comput. 2025, 21, 8753 - 8761.",
    "(E)MBIS in NoSpherA2 at     : Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 2026, 14, doi:10.1107/S2052252526010808.",
-   "This Executable was built on: Dec 17 2026 21:03:01 from git commit 1fa19acf"
+   "This Executable was built on: Dec 20 2026 16:38:46 from git commit 9202b109"
   ],
   "checks": [],
+  "drawn": 0.65,
+  "atoms_coloured": false,
   "screenshot": "24-convert_wfn.png",
   "show_clicked": {
    "output": "All orbitals as .wfn (converted.wfn)",
@@ -5332,8 +5682,8 @@
    "run_enabled": true,
    "not_carried": []
   },
-  "seconds": 6.9,
-  "wall": 6.9,
+  "seconds": 8.5,
+  "wall": 8.5,
   "verdict": "pass",
   "fails": []
  },
@@ -5341,6 +5691,7 @@
   "id": "tsc_tools",
   "title": "Form-factor table tools",
   "group": "Tools",
+  "source": null,
   "opened": true,
   "example_button": true,
   "inputs": {
@@ -5365,11 +5716,21 @@
   "command": "NoSpherA2 -tscb fixture.tscb",
   "produce": "This will produce:\n\u2022  Text table (fixture.tsc)",
   "queued": true,
-  "job_seconds": 0.2,
+  "jobs": [
+   [
+    "Form-factor table tools",
+    "done",
+    [
+     "-tscb"
+    ],
+    0.1
+   ]
+  ],
+  "job_seconds": 1.7,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\tsc_tables",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\tsc_tables",
   "outputs": [
    {
     "kind": "tsc",
@@ -5468,14 +5829,16 @@
    "MBIS partitioning at        : Verstraelen et al. J. Chem. Theory Comput. 2016, 12, 3894 - 3912.",
    "EMBIS partitioning at       : Nielsen & Jensen, J. Chem. Theory Comput. 2025, 21, 8753 - 8761.",
    "(E)MBIS in NoSpherA2 at     : Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 2026, 14, doi:10.1107/S2052252526010808.",
-   "This Executable was built on: Dec 17 2026 21:03:01 from git commit 1fa19acf"
+   "This Executable was built on: Dec 20 2026 16:38:46 from git commit 9202b109"
   ],
   "checks": [
    "ok: fixture.tsc: 7 scatterers, 155 reflections; table shows 7 rows; CIF epoxide.cif has 7 atom rows"
   ],
+  "drawn": 0.639,
+  "atoms_coloured": false,
   "screenshot": "25-tsc_tools.png",
-  "seconds": 4.6,
-  "wall": 4.6,
+  "seconds": 6.2,
+  "wall": 6.2,
   "verdict": "pass",
   "fails": []
  },
@@ -5483,6 +5846,7 @@
   "id": "cube_tools",
   "title": "Cube file tools",
   "group": "Tools",
+  "source": null,
   "opened": true,
   "example_button": true,
   "structure_loaded": true,
@@ -5508,11 +5872,21 @@
   "command": "NoSpherA2 -fractal sucrose_diff.cube",
   "produce": "This will produce:\n\u2022  Fractal dimension against residual value (sucrose_diff.cube_fractal_plot)",
   "queued": true,
-  "job_seconds": 0.2,
+  "jobs": [
+   [
+    "Cube file tools",
+    "done",
+    [
+     "-fractal"
+    ],
+    0.3
+   ]
+  ],
+  "job_seconds": 1.8,
   "status": "done",
   "error": null,
   "code": 0,
-  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\data\\examples\\sucrose_residual",
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\sucrose_residual",
   "outputs": [
    {
     "kind": "log",
@@ -5600,12 +5974,873 @@
    "MBIS partitioning at        : Verstraelen et al. J. Chem. Theory Comput. 2016, 12, 3894 - 3912.",
    "EMBIS partitioning at       : Nielsen & Jensen, J. Chem. Theory Comput. 2025, 21, 8753 - 8761.",
    "(E)MBIS in NoSpherA2 at     : Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 2026, 14, doi:10.1107/S2052252526010808.",
-   "This Executable was built on: Dec 17 2026 21:03:01 from git commit 1fa19acf"
+   "This Executable was built on: Dec 20 2026 16:38:46 from git commit 9202b109"
   ],
   "checks": [],
+  "drawn": 0.6684,
+  "atoms_coloured": false,
   "screenshot": "26-cube_tools.png",
-  "seconds": 4.8,
-  "wall": 4.8,
+  "seconds": 6.5,
+  "wall": 6.5,
+  "verdict": "pass",
+  "fails": []
+ },
+ "salted_check": {
+  "id": "salted_check",
+  "title": "Check a SALTED model against my molecule",
+  "group": "Tools",
+  "source": null,
+  "opened": true,
+  "example_button": true,
+  "structure_loaded": true,
+  "inputs": {
+   "xyz": "epoxide.xyz",
+   "model": "Model"
+  },
+  "missing_required": [],
+  "atoms": 7,
+  "structure_file": "epoxide.xyz",
+  "task_structure": "epoxide.xyz",
+  "tree_structure": "epoxide.xyz 7 atoms",
+  "steps_before": [
+   "1 Inputs: Done",
+   "2 Settings: Done",
+   "3 Run: Now",
+   "4 Results: todo"
+  ],
+  "run_enabled": true,
+  "problem_text": "Ready to run.",
+  "command": "NoSpherA2 -SALTED_distance D:\\Claude_NoSpherA2_GUI\\.nosphera2-dusk\\tests\\SALTED\\Model epoxide.xyz",
+  "produce": "This will produce:\n\u2022  Novelty of every atom: how far it lies outside the model's training (epoxide_salted_distance.json)\n\u2022  The same table for a spreadsheet (epoxide_salted_distance.csv)",
+  "queued": true,
+  "jobs": [
+   [
+    "Check a SALTED model against my molecule",
+    "done",
+    [
+     "-SALTED_distance"
+    ],
+    0.4
+   ]
+  ],
+  "job_seconds": 1.9,
+  "status": "done",
+  "error": null,
+  "code": 0,
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\epoxide_xyz",
+  "outputs": [
+   {
+    "kind": "other",
+    "label": "epoxide_salted_distance.csv",
+    "file": "epoxide_salted_distance.csv",
+    "exists": true
+   },
+   {
+    "kind": "salted_distance",
+    "label": "How far each atom lies outside the SALTED model",
+    "file": "epoxide_salted_distance.json",
+    "exists": true
+   },
+   {
+    "kind": "log",
+    "label": "Log",
+    "file": "NoSpherA2.log",
+    "exists": true
+   }
+  ],
+  "expected": [
+   {
+    "pattern": "epoxide_salted_distance.json",
+    "kind": "table",
+    "label": "Novelty of every atom: how far it lies outside the model's training",
+    "found": 1,
+    "listed": true
+   },
+   {
+    "pattern": "epoxide_salted_distance.csv",
+    "kind": "other",
+    "label": "The same table for a spreadsheet",
+    "found": 1,
+    "listed": true
+   }
+  ],
+  "result_box": {
+   "status": "<b>Finished.</b> Took under a second. Made 3 files.",
+   "outputs": [
+    "Novelty of every atom: how far it lies outside the model's training (epoxide_salted_distance.json)",
+    "The same table for a spreadsheet (epoxide_salted_distance.csv)",
+    "Log (NoSpherA2.log)"
+   ],
+   "next": [
+    "Predict the density and draw it as maps"
+   ],
+   "texts": [
+    "",
+    "<b>What next?</b>"
+   ]
+  },
+  "steps_after": [
+   "1 Inputs: Done",
+   "2 Settings: Done",
+   "3 Run: Done",
+   "4 Results: Done"
+  ],
+  "scene_shown": [],
+  "centre_is_scene": true,
+  "results_dock": [
+   {
+    "title": "Novelty of every atom: how far it lies outside the model's training",
+    "type": "AtomValuesView",
+    "tables": [
+     {
+      "rows": 7,
+      "head": [
+       "Atom\tNovelty\tSimilarity\tStatus\tModel",
+       "O1\t0.1373807187536618\t0.8582475602396765\tok\tmodel.salted",
+       "C2\t0.13032059675296923\t0.9018510167409384\tok\tmodel.salted",
+       "H3\t0.014607734937799575\t0.9656057444866982\tok\tmodel.salted"
+      ]
+     }
+    ],
+    "labels": [
+     "How far each atom lies outside what the SALTED model was trained on. Atoms close to 0 are safe; the furthest out is C5 (0.138). Atoms well above the rest are where the predicted density is least reliable."
+    ]
+   }
+  ],
+  "primary": null,
+  "selected": "",
+  "plan_tables": [
+   "epoxide_salted_distance.json"
+  ],
+  "dock_files": [
+   "epoxide_salted_distance.json"
+  ],
+  "next_visible": true,
+  "problem_after": "Finished just now. Run again to recompute.",
+  "tree": {
+   "text": "Check a SALTED model against my molecule",
+   "children": [
+    [
+     "The same table for a spreadsheet",
+     "",
+     false
+    ],
+    [
+     "Novelty of every atom: how far it lies outside the model's training",
+     "",
+     false
+    ],
+    [
+     "NoSpherA2.log",
+     "",
+     false
+    ]
+   ]
+  },
+  "banner": "",
+  "log_tail": [
+   "      from: H-O 22 % of nov0 (1.8 % of the descriptor, 12x), C-O 19 % (0.3 %, 65x), its other channels 42 %; missing neighbours: H-S 4.9 %, H-N 4.3 %, others 7.5 %",
+   "      elements: C 34 % of nov0 (9.3 % of the descriptor, 3.7x), O 21 % (1.2 %, 18x), its other elements 36 %; missing: S 5.1 %, N 3.6 %",
+   "nov0 per element, assigned models:",
+   "  C  n = 2, median 0.133930, max 0.137540 (atom 5, C)",
+   "  H  n = 4, median 0.015143, max 0.015347 (atom 7, H)",
+   "  O  n = 1, median 0.137381, max 0.137381 (atom 1, O)",
+   "Channels absent from the kept features of the model's references: none",
+   "Wrote epoxide_salted_distance.csv and epoxide_salted_distance.json"
+  ],
+  "checks": [
+   "ok: 7 atoms in the json, 7 table rows, 7 in 3D; most novel C5 0.138"
+  ],
+  "drawn": 0.651,
+  "atoms_coloured": true,
+  "screenshot": "27-salted_check.png",
+  "next_text": "Predict the density and draw it as maps",
+  "next": {
+   "to": "maps",
+   "opened": "maps",
+   "declared_carry": {
+    "xyz": "xyz",
+    "salted_model": "model"
+   },
+   "carried": {
+    "xyz": "epoxide.xyz",
+    "salted_model": "Model"
+   },
+   "arrived": {
+    "xyz": "epoxide.xyz",
+    "salted_model": "Model"
+   },
+   "problems": [],
+   "run_enabled": true,
+   "not_carried": []
+  },
+  "seconds": 8.5,
+  "wall": 8.5,
+  "verdict": "pass",
+  "fails": []
+ },
+ "maps@dusk": {
+  "id": "maps",
+  "title": "Maps of the density and related fields",
+  "group": "Maps and surfaces",
+  "source": "dusk",
+  "opened": true,
+  "source_button": true,
+  "source_chosen": "dusk",
+  "example_button": true,
+  "structure_loaded": true,
+  "inputs": {
+   "xyz": "alanine.xyz",
+   "salted_model": "",
+   "wfn": "",
+   "cif": ""
+  },
+  "missing_required": [
+   "salted_model",
+   "wfn"
+  ],
+  "atoms": 13,
+  "structure_file": "alanine.xyz",
+  "task_structure": "alanine.xyz",
+  "tree_structure": "alanine.xyz 13 atoms",
+  "steps_before": [
+   "1 Inputs: Done",
+   "2 Settings: Done",
+   "3 Run: Now",
+   "4 Results: todo"
+  ],
+  "run_enabled": true,
+  "problem_text": "Ready to run.",
+  "command": "NoSpherA2 -wfn alanine.owf.fchk -resolution 0.5 -rho -esp",
+  "produce": "This will produce:\n\u2022  Electron density (alanine.owf_rho.cube)\n\u2022  Electrostatic potential (alanine.owf_esp.cube)",
+  "queued": true,
+  "jobs": [
+   [
+    "Calculating the wavefunction (DUSK) for \u201cMaps of the density and related fields\u201d",
+    "done",
+    [
+     "-occ"
+    ],
+    3.5
+   ],
+   [
+    "Maps of the density and related fields",
+    "done",
+    [
+     "-wfn"
+    ],
+    0.6
+   ]
+  ],
+  "job_seconds": 6.2,
+  "status": "done",
+  "error": null,
+  "code": 0,
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\alanine",
+  "outputs": [
+   {
+    "kind": "cube",
+    "label": "ESP",
+    "file": "alanine.owf_esp.cube",
+    "exists": true
+   },
+   {
+    "kind": "cube",
+    "label": "Electron density",
+    "file": "alanine.owf_rho.cube",
+    "exists": true
+   },
+   {
+    "kind": "log",
+    "label": "Log",
+    "file": "NoSpherA2.log",
+    "exists": true
+   },
+   {
+    "kind": "log",
+    "label": "Log",
+    "file": "NoSpherA2_cube.log",
+    "exists": true
+   }
+  ],
+  "expected": [
+   {
+    "pattern": "alanine.owf_rho.cube",
+    "kind": "cube",
+    "label": "Electron density",
+    "found": 1,
+    "listed": true
+   },
+   {
+    "pattern": "alanine.owf_esp.cube",
+    "kind": "cube",
+    "label": "Electrostatic potential",
+    "found": 1,
+    "listed": true
+   }
+  ],
+  "result_box": {
+   "status": "<b>Finished.</b> Took under a second. Made 4 files.",
+   "outputs": [
+    "Wavefunction calculated with DUSK (r2SCAN/def2-SVP): converged in 15 iterations, E = -323.280443 Eh (alanine.owf.fchk)",
+    "Electron density (alanine.owf_rho.cube)",
+    "Electrostatic potential (alanine.owf_esp.cube)",
+    "Log (NoSpherA2.log)",
+    "Log (NoSpherA2_cube.log)"
+   ],
+   "next": [
+    "Put numbers on the bonds: critical points and basins"
+   ],
+   "texts": [
+    "",
+    "<b>What next?</b>"
+   ]
+  },
+  "steps_after": [
+   "1 Inputs: Done",
+   "2 Settings: Done",
+   "3 Run: Done",
+   "4 Results: Done"
+  ],
+  "scene_shown": [
+   "alanine.owf_rho.cube"
+  ],
+  "centre_is_scene": true,
+  "results_dock": [],
+  "primary": "alanine.owf_rho.cube",
+  "selected": "alanine.owf_rho.cube",
+  "plan_tables": [],
+  "dock_files": [],
+  "next_visible": true,
+  "problem_after": "Finished just now. Run again to recompute.",
+  "tree": {
+   "text": "Maps of the density and related fields",
+   "children": [
+    [
+     "Electrostatic potential",
+     "",
+     false
+    ],
+    [
+     "Electron density",
+     "",
+     true
+    ],
+    [
+     "NoSpherA2.log",
+     "",
+     false
+    ],
+    [
+     "NoSpherA2_cube.log",
+     "",
+     false
+    ]
+   ]
+  },
+  "banner": "",
+  "log_tail": [
+   "Embedding for HAR at        : Landeros-Rivera & Kleemiss, J. Appl. Cryst. 2026, 59, 10.1107/S160057672600717X.",
+   "TFVC partitioning at        : Gimferrer et al. TBA.",
+   "MBIS partitioning at        : Verstraelen et al. J. Chem. Theory Comput. 2016, 12, 3894 - 3912.",
+   "EMBIS partitioning at       : Nielsen & Jensen, J. Chem. Theory Comput. 2025, 21, 8753 - 8761.",
+   "(E)MBIS in NoSpherA2 at     : Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 2026, 14, doi:10.1107/S2052252526010808.",
+   "This Executable was built on: Dec 20 2026 16:38:46 from git commit 9202b109",
+   "Finished!",
+   "Properties calculation done!"
+  ],
+  "checks": [],
+  "drawn": 0.7087,
+  "atoms_coloured": false,
+  "screenshot": "s1-maps-dusk.png",
+  "rerun": {
+   "jobs": [
+    [
+     "Maps of the density and related fields",
+     "done",
+     [
+      "-wfn"
+     ]
+    ]
+   ],
+   "outputs": [
+    "Using the wavefunction calculated before. Wavefunction calculated with DUSK (r2SCAN/def2-SVP): converged in 15 iterations, E = -323.280443 Eh (alanine.owf.fchk)",
+    "Electron density (alanine.owf_rho.cube)",
+    "Electrostatic potential (alanine.owf_esp.cube)"
+   ]
+  },
+  "show_clicked": {
+   "output": "Using the wavefunction calculated before. Wavefunction calculated with DUSK (r2SCAN/def2-SVP): converged in 15 iterations, E = -323.280443 Eh (alanine.owf.fchk)",
+   "opened": [
+    "Using the wavefunction calculated before. Wavefunction calculated with DUSK (r2SCAN/def2-SVP): converged in 15 iterations, E = -323.280443 Eh (text: no table for this file)"
+   ],
+   "view": [
+    "QPlainTextEdit"
+   ],
+   "banner": "",
+   "screenshot": "s1-maps-dusk-show.png"
+  },
+  "next_text": "Put numbers on the bonds: critical points and basins",
+  "next": {
+   "to": "basins",
+   "opened": "basins",
+   "declared_carry": {
+    "wfn": "wfn"
+   },
+   "carried": {
+    "wfn": "alanine.owf.fchk"
+   },
+   "arrived": {
+    "wfn": "alanine.owf.fchk"
+   },
+   "problems": [],
+   "run_enabled": true,
+   "not_carried": []
+  },
+  "seconds": 17.8,
+  "wall": 17.8,
+  "verdict": "pass",
+  "fails": []
+ },
+ "maps@salted": {
+  "id": "maps",
+  "title": "Maps of the density and related fields",
+  "group": "Maps and surfaces",
+  "source": "salted",
+  "opened": true,
+  "source_button": false,
+  "source_chosen": "salted",
+  "example_button": true,
+  "structure_loaded": true,
+  "inputs": {
+   "xyz": "alanine.xyz",
+   "salted_model": "Model",
+   "wfn": "",
+   "cif": ""
+  },
+  "missing_required": [
+   "wfn"
+  ],
+  "atoms": 13,
+  "structure_file": "alanine.xyz",
+  "task_structure": "alanine.xyz",
+  "tree_structure": "alanine.xyz 13 atoms",
+  "steps_before": [
+   "1 Inputs: Done",
+   "2 Settings: Done",
+   "3 Run: Now",
+   "4 Results: todo"
+  ],
+  "run_enabled": true,
+  "problem_text": "Ready to run.",
+  "command": "NoSpherA2 -wfn alanine.xyz -resolution 0.5 -rho -esp -SALTED D:\\Claude_NoSpherA2_GUI\\.nosphera2-dusk\\tests\\SALTED\\Model",
+  "produce": "This will produce:\n\u2022  Electron density (alanine_rho.cube)\n\u2022  Electrostatic potential (alanine_esp.cube)",
+  "queued": true,
+  "jobs": [
+   [
+    "Maps of the density and related fields",
+    "done",
+    [
+     "-wfn"
+    ],
+    0.7
+   ]
+  ],
+  "job_seconds": 2.9,
+  "status": "done",
+  "error": null,
+  "code": 0,
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\alanine",
+  "outputs": [
+   {
+    "kind": "cube",
+    "label": "ESP",
+    "file": "alanine_esp.cube",
+    "exists": true
+   },
+   {
+    "kind": "cube",
+    "label": "Electron density",
+    "file": "alanine_rho.cube",
+    "exists": true
+   },
+   {
+    "kind": "log",
+    "label": "Log",
+    "file": "NoSpherA2.log",
+    "exists": true
+   },
+   {
+    "kind": "log",
+    "label": "Log",
+    "file": "NoSpherA2_cube.log",
+    "exists": true
+   }
+  ],
+  "expected": [
+   {
+    "pattern": "alanine_rho.cube",
+    "kind": "cube",
+    "label": "Electron density",
+    "found": 1,
+    "listed": true
+   },
+   {
+    "pattern": "alanine_esp.cube",
+    "kind": "cube",
+    "label": "Electrostatic potential",
+    "found": 1,
+    "listed": true
+   }
+  ],
+  "result_box": {
+   "status": "<b>Finished.</b> Took under a second. Made 4 files.",
+   "outputs": [
+    "Electron density (alanine_rho.cube)",
+    "Electrostatic potential (alanine_esp.cube)",
+    "Log (NoSpherA2.log)",
+    "Log (NoSpherA2_cube.log)"
+   ],
+   "next": [
+    "Check how well the SALTED model knows this molecule",
+    "Put numbers on the bonds: critical points and basins"
+   ],
+   "texts": [
+    "",
+    "<b>What next?</b>"
+   ]
+  },
+  "steps_after": [
+   "1 Inputs: Done",
+   "2 Settings: Done",
+   "3 Run: Done",
+   "4 Results: Done"
+  ],
+  "scene_shown": [
+   "alanine_rho.cube"
+  ],
+  "centre_is_scene": true,
+  "results_dock": [],
+  "primary": "alanine_rho.cube",
+  "selected": "alanine_rho.cube",
+  "plan_tables": [],
+  "dock_files": [],
+  "next_visible": true,
+  "problem_after": "Finished just now. Run again to recompute.",
+  "tree": {
+   "text": "Maps of the density and related fields",
+   "children": [
+    [
+     "Electrostatic potential",
+     "",
+     false
+    ],
+    [
+     "Electron density",
+     "",
+     true
+    ],
+    [
+     "NoSpherA2.log",
+     "",
+     false
+    ],
+    [
+     "NoSpherA2_cube.log",
+     "",
+     false
+    ]
+   ]
+  },
+  "banner": "",
+  "log_tail": [
+   "Embedding for HAR at        : Landeros-Rivera & Kleemiss, J. Appl. Cryst. 2026, 59, 10.1107/S160057672600717X.",
+   "TFVC partitioning at        : Gimferrer et al. TBA.",
+   "MBIS partitioning at        : Verstraelen et al. J. Chem. Theory Comput. 2016, 12, 3894 - 3912.",
+   "EMBIS partitioning at       : Nielsen & Jensen, J. Chem. Theory Comput. 2025, 21, 8753 - 8761.",
+   "(E)MBIS in NoSpherA2 at     : Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 2026, 14, doi:10.1107/S2052252526010808.",
+   "This Executable was built on: Dec 20 2026 16:38:46 from git commit 9202b109",
+   "Finished!",
+   "Properties calculation done!"
+  ],
+  "checks": [],
+  "drawn": 0.714,
+  "atoms_coloured": false,
+  "screenshot": "s2-maps-salted.png",
+  "show_clicked": {
+   "output": "Electron density (alanine_rho.cube)",
+   "opened": [],
+   "view": [],
+   "banner": ""
+  },
+  "next_text": "Check how well the SALTED model knows this molecule",
+  "next": {
+   "to": "salted_check",
+   "opened": "salted_check",
+   "declared_carry": {
+    "xyz": "xyz",
+    "model": "salted_model"
+   },
+   "carried": {
+    "xyz": "alanine.xyz",
+    "model": "Model"
+   },
+   "arrived": {
+    "xyz": "alanine.xyz",
+    "model": "Model"
+   },
+   "problems": [],
+   "run_enabled": true,
+   "not_carried": []
+  },
+  "seconds": 11.1,
+  "wall": 11.1,
+  "verdict": "pass",
+  "fails": []
+ },
+ "esp_surface@salted": {
+  "id": "esp_surface",
+  "title": "Electrostatic potential on the molecular surface",
+  "group": "Maps and surfaces",
+  "source": "salted",
+  "opened": true,
+  "source_button": true,
+  "source_chosen": "salted",
+  "example_button": true,
+  "structure_loaded": true,
+  "inputs": {
+   "xyz": "alanine.xyz",
+   "salted_model": "Model",
+   "wfn": ""
+  },
+  "missing_required": [
+   "wfn"
+  ],
+  "atoms": 13,
+  "structure_file": "alanine.xyz",
+  "task_structure": "alanine.xyz",
+  "tree_structure": "alanine.xyz 13 atoms",
+  "steps_before": [
+   "1 Inputs: Done",
+   "2 Settings: Done",
+   "3 Run: Now",
+   "4 Results: todo"
+  ],
+  "run_enabled": true,
+  "problem_text": "Ready to run.",
+  "command": "NoSpherA2 -wfn alanine.xyz -resolution 0.5 -esp_isosurface 0.01 -SALTED D:\\Claude_NoSpherA2_GUI\\.nosphera2-dusk\\tests\\SALTED\\Model",
+  "produce": "This will produce:\n\u2022  Surface coloured by the electrostatic potential (alanine_rho_esp.obj)\n\u2022  The same surface without colours (alanine_rho_esp_shape.obj)\n\u2022  Surface colours for other 3D programs (alanine_rho_esp<n>.mtl)\n\u2022  Details of the run: grid, number of triangles, potential range (NoSpherA2_cube.log)",
+  "queued": true,
+  "jobs": [
+   [
+    "Electrostatic potential on the molecular surface",
+    "done",
+    [
+     "-wfn"
+    ],
+    0.6
+   ]
+  ],
+  "job_seconds": 2.4,
+  "status": "done",
+  "error": null,
+  "code": 0,
+  "cwd": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-0k3yhnxp\\data\\examples\\alanine",
+  "outputs": [
+   {
+    "kind": "other",
+    "label": "alanine_rho_esp.mtl",
+    "file": "alanine_rho_esp.mtl",
+    "exists": true
+   },
+   {
+    "kind": "surface",
+    "label": "ESP on the density surface",
+    "file": "alanine_rho_esp.obj",
+    "exists": true
+   },
+   {
+    "kind": "other",
+    "label": "alanine_rho_esp_shape.mtl",
+    "file": "alanine_rho_esp_shape.mtl",
+    "exists": true
+   },
+   {
+    "kind": "surface",
+    "label": "Density surface (no colours)",
+    "file": "alanine_rho_esp_shape.obj",
+    "exists": true
+   },
+   {
+    "kind": "other",
+    "label": "alanine_rho_esp_shape.obj.stage1",
+    "file": "alanine_rho_esp_shape.obj.stage1",
+    "exists": true
+   },
+   {
+    "kind": "log",
+    "label": "Log",
+    "file": "NoSpherA2.log",
+    "exists": true
+   },
+   {
+    "kind": "log",
+    "label": "Log",
+    "file": "NoSpherA2_cube.log",
+    "exists": true
+   }
+  ],
+  "expected": [
+   {
+    "pattern": "alanine_rho_esp.obj",
+    "kind": "surface",
+    "label": "Surface coloured by the electrostatic potential",
+    "found": 1,
+    "listed": true
+   },
+   {
+    "pattern": "alanine_rho_esp_shape.obj",
+    "kind": "surface",
+    "label": "The same surface without colours",
+    "found": 1,
+    "listed": true
+   },
+   {
+    "pattern": "alanine_rho_esp*.mtl",
+    "kind": "other",
+    "label": "Surface colours for other 3D programs",
+    "found": 2,
+    "listed": true
+   },
+   {
+    "pattern": "NoSpherA2_cube.log",
+    "kind": "log",
+    "label": "Details of the run: grid, number of triangles, potential range",
+    "found": 1,
+    "listed": true
+   }
+  ],
+  "result_box": {
+   "status": "<b>Finished.</b> Took under a second. Made 7 files.",
+   "outputs": [
+    "Surface coloured by the electrostatic potential (alanine_rho_esp.obj)",
+    "The same surface without colours (alanine_rho_esp_shape.obj)",
+    "Surface colours for other 3D programs (alanine_rho_esp.mtl)",
+    "Surface colours for other 3D programs (alanine_rho_esp_shape.mtl)",
+    "alanine_rho_esp_shape.obj.stage1 (alanine_rho_esp_shape.obj.stage1)",
+    "Log (NoSpherA2.log)",
+    "Details of the run: grid, number of triangles, potential range (NoSpherA2_cube.log)"
+   ],
+   "next": [
+    "Check how well the SALTED model knows this molecule",
+    "See the potential inside the molecule as a map",
+    "Look at the contacts in the crystal: Hirshfeld surface (then add: the molecule (.xyz), its surroundings (.xyz))"
+   ],
+   "texts": [
+    "",
+    "<b>What next?</b>"
+   ]
+  },
+  "steps_after": [
+   "1 Inputs: Done",
+   "2 Settings: Done",
+   "3 Run: Done",
+   "4 Results: Done"
+  ],
+  "scene_shown": [
+   "alanine_rho_esp.obj"
+  ],
+  "centre_is_scene": true,
+  "results_dock": [],
+  "primary": "alanine_rho_esp.obj",
+  "selected": "alanine_rho_esp.obj",
+  "plan_tables": [],
+  "dock_files": [],
+  "next_visible": true,
+  "problem_after": "Finished just now. Run again to recompute.",
+  "tree": {
+   "text": "Electrostatic potential on the molecular surface",
+   "children": [
+    [
+     "Surface colours for other 3D programs",
+     "",
+     false
+    ],
+    [
+     "Surface coloured by the electrostatic potential",
+     "",
+     true
+    ],
+    [
+     "Surface colours for other 3D programs",
+     "",
+     false
+    ],
+    [
+     "The same surface without colours",
+     "",
+     false
+    ],
+    [
+     "alanine_rho_esp_shape.obj.stage1",
+     "",
+     false
+    ],
+    [
+     "NoSpherA2.log",
+     "",
+     false
+    ],
+    [
+     "Details of the run: grid, number of triangles, potential range",
+     "",
+     false
+    ]
+   ]
+  },
+  "banner": "",
+  "log_tail": [
+   "Embedding for HAR at        : Landeros-Rivera & Kleemiss, J. Appl. Cryst. 2026, 59, 10.1107/S160057672600717X.",
+   "TFVC partitioning at        : Gimferrer et al. TBA.",
+   "MBIS partitioning at        : Verstraelen et al. J. Chem. Theory Comput. 2016, 12, 3894 - 3912.",
+   "EMBIS partitioning at       : Nielsen & Jensen, J. Chem. Theory Comput. 2025, 21, 8753 - 8761.",
+   "(E)MBIS in NoSpherA2 at     : Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 2026, 14, doi:10.1107/S2052252526010808.",
+   "This Executable was built on: Dec 20 2026 16:38:46 from git commit 9202b109",
+   "Finished!",
+   "Properties calculation done!"
+  ],
+  "checks": [],
+  "drawn": 0.6818,
+  "atoms_coloured": false,
+  "screenshot": "s3-esp_surface-salted.png",
+  "show_clicked": {
+   "output": "Surface coloured by the electrostatic potential (alanine_rho_esp.obj)",
+   "opened": [],
+   "view": [],
+   "banner": ""
+  },
+  "next_text": "Check how well the SALTED model knows this molecule",
+  "next": {
+   "to": "salted_check",
+   "opened": "salted_check",
+   "declared_carry": {
+    "xyz": "xyz",
+    "model": "salted_model"
+   },
+   "carried": {
+    "xyz": "alanine.xyz",
+    "model": "Model"
+   },
+   "arrived": {
+    "xyz": "alanine.xyz",
+    "model": "Model"
+   },
+   "problems": [],
+   "run_enabled": true,
+   "not_carried": []
+  },
+  "seconds": 10.5,
+  "wall": 10.5,
   "verdict": "pass",
   "fails": []
  },
@@ -5627,10 +6862,10 @@
   "wrong_drop_on_slot": {
    "task": "maps",
    "file": "fixture.tscb",
-   "slot_file": "C:/Users/Lukas/AppData/Local/Temp/nosgui-e2e-vkftyqgh/data/examples/tsc_tables/fixture.tscb",
+   "slot_file": "C:/Users/Lukas/AppData/Local/Temp/nosgui-e2e-0k3yhnxp/data/examples/tsc_tables/fixture.tscb",
    "slot_state": "fixture.tscb is a .tscb file; \u201cWavefunction\u201d takes .gbw, .fchk, .fch, .wfx, .wfn, .molden, .ffn, .xtb.",
-   "run_enabled": false,
-   "problem": "fixture.tscb is a .tscb file; \u201cWavefunction\u201d takes .gbw, .fchk, .fch, .wfx, .wfn, .molden, .ffn, .xtb.",
+   "run_enabled": true,
+   "problem": "Ready to run.",
    "screenshot": "m2-wrong-drop-slot.png"
   },
   "wrong_drop_on_panel": {
@@ -5660,7 +6895,24 @@
    "problem_while_running": "Running: working  \u00b7  0:02",
    "running_screenshot": "m4-running.png",
    "status": "cancelled",
-   "result": {},
+   "result": {
+    "status": "<b>Finished.</b> Took under a second. Made 4 files.",
+    "outputs": [
+     "Electron density (alanine_rho.cube)",
+     "Electrostatic potential (alanine_esp.cube)",
+     "Log (NoSpherA2.log)",
+     "Log (NoSpherA2_cube.log)"
+    ],
+    "next": [
+     "Check how well the SALTED model knows this molecule",
+     "Put numbers on the bonds: critical points and basins"
+    ],
+    "texts": [
+     "",
+     "<b>What next?</b>",
+     "<i>From the previous run; the new one was cancelled.</i>"
+    ]
+   },
    "steps": [
     "1 Inputs: Done",
     "2 Settings: Done",
@@ -5672,10 +6924,11 @@
     "MBIS partitioning at        : Verstraelen et al. J. Chem. Theory Comput. 2016, 12, 3894 - 3912.",
     "EMBIS partitioning at       : Nielsen & Jensen, J. Chem. Theory Comput. 2025, 21, 8753 - 8761.",
     "(E)MBIS in NoSpherA2 at     : Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 2026, 14, doi:10.1107/S2052252526010808.",
-    "This Executable was built on: Dec 17 2026 21:03:01 from git commit 1fa19acf"
+    "This Executable was built on: Dec 20 2026 16:38:46 from git commit 9202b109"
    ],
    "leftover": [
-    "epoxide_rho.cube"
+    "alanine.owf_rho.cube",
+    "alanine_rho.cube"
    ],
    "screenshot": "m4-cancelled.png"
   },
@@ -5706,12 +6959,7 @@
       ]
      },
      "scene_keys": [
-      "epoxide_rho.cube",
-      "epoxide_rho_esp.obj",
-      "epoxide_fukui_plus.cube",
-      "epoxide_HDEF_1.cube",
-      "NoSpherA2.log critical points (epoxide)",
-      "epoxide_IBO_10.cube"
+      "NoSpherA2.log critical points (epoxide)"
      ],
      "results_dock": [
       "QTAIM table: charges, volumes, delocalisation indices",
@@ -5749,7 +6997,7 @@
       "NoSpherA2.log"
      ],
      "result": {
-      "status": "<b>Finished.</b> Took 1 s. Made 3 files.",
+      "status": "<b>Finished.</b> Took 3 s. Made 3 files.",
       "outputs": [
        "Critical points of the density, in the run log (NoSpherA2.log)",
        "QTAIM table: charges, volumes, delocalisation indices (epoxide.qtaim_log)",
@@ -5764,12 +7012,7 @@
       ]
      },
      "scene_keys": [
-      "epoxide_rho.cube",
-      "epoxide_rho_esp.obj",
-      "epoxide_fukui_plus.cube",
-      "epoxide_HDEF_1.cube",
-      "NoSpherA2.log critical points (epoxide)",
-      "epoxide_IBO_10.cube"
+      "NoSpherA2.log critical points (epoxide)"
      ],
      "results_dock": [
       "QTAIM table: charges, volumes, delocalisation indices",
@@ -5817,188 +7060,96 @@
     "4 Results: Waiting for the run"
    ],
    "queued_screenshot": "m6-queued.png",
-   "first_status": "done",
-   "second_status": "done",
+   "first_status": "running",
+   "second_status": "queued",
    "current_panel": "charges",
    "first_result": {
-    "status": "<b>Finished.</b> Took 1 min 21 s. Made 3 files.",
+    "status": "<b>Finished.</b> Took under a second. Made 4 files.",
     "outputs": [
-     "Electron density (epoxide_rho.cube)",
+     "Electron density (alanine_rho.cube)",
+     "Electrostatic potential (alanine_esp.cube)",
      "Log (NoSpherA2.log)",
      "Log (NoSpherA2_cube.log)"
     ],
     "next": [
+     "Check how well the SALTED model knows this molecule",
      "Put numbers on the bonds: critical points and basins"
     ],
     "texts": [
      "",
-     "<b>What next?</b>"
+     "<b>What next?</b>",
+     "<i>From the previous run. The new run replaces these when it finishes.</i>"
     ]
    },
-   "second_result": {
-    "status": "<b>Finished.</b> Took under a second. Made 3 files.",
-    "outputs": [
-     "Positions, charges, dipoles and quadrupoles of every atom (epoxide.xyzq)",
-     "Log (NoSpherA2.log)",
-     "Log (NoSpherA2_MBIS.log)"
-    ],
-    "next": [
-     "Bonds, lone pairs and resonance with natural bond orbitals",
-     "Charges of the QTAIM basins"
-    ],
-    "texts": [
-     "",
-     "<b>What next?</b>"
-    ]
-   },
+   "second_result": {},
    "scene_keys": [
-    "epoxide_rho_esp.obj",
-    "epoxide_fukui_plus.cube",
-    "epoxide_HDEF_1.cube",
-    "NoSpherA2.log critical points (epoxide)",
-    "epoxide_IBO_10.cube"
+    "NoSpherA2.log critical points (epoxide)"
    ],
-   "banner": "Loading epoxide_rho.cube\u2026",
+   "banner": "",
    "screenshot": "m6-both-done.png"
   },
-  "wall": 109.5
+  "wall": 186.8
  },
- "occ": {
-  "quick_epoxide_inherited_env": {
-   "OCC_DATA_PATH": "C:\\Users\\Lukas\\AppData\\Local\\Temp\\nosgui-e2e-vkftyqgh\\no-such-occ-data\\share\\occ",
-   "opened": true,
-   "atoms": 7,
-   "slot": "epoxide_occ.xyz \u00b7 7 atoms from epoxide.gbw",
-   "electrons": "24 electrons, closed shell",
-   "problem": "",
-   "run_enabled": true,
-   "estimate": "62 basis functions \u00b7 expect seconds (rough guess)",
-   "ready_screenshot": "occ-1-ready.png",
-   "jobs": [
-    [
-     "OCC HF/def2-svp: epoxide_occ.xyz",
-     "done",
-     null
-    ]
-   ],
-   "banner": "Converged in 8 iterations, E = -152.70499229 Eh \u00b7 62 basis functions \u00b7 0.2 s",
-   "gap": "HOMO -0.45278 Eh (-12.32 eV), LUMO 0.19923 Eh, gap 17.74 eV",
-   "plot_visible": true,
-   "levels_visible": true,
-   "plot_points": 8,
-   "table": [
-    [
-     "Nuclear repulsion",
-     "77.17243687"
-    ],
-    [
-     "Kinetic energy",
-     "152.87381897"
-    ],
-    [
-     "Electron\u2013nucleus attraction",
-     "-513.10279565"
-    ],
-    [
-     "Electron\u2013electron repulsion",
-     "130.35154752"
-    ],
-    [
-     "Total SCF energy",
-     "-152.70499229"
-    ]
-   ],
-   "files": [
-    "epoxide_occ.owf.fchk"
-   ],
-   "occ_log_total_lines": [
-    "-152.704992290844"
-   ],
-   "fchk": [
-    "epoxide_occ.owf.fchk"
-   ],
-   "fchk_homo_lumo": [
-    -0.452783996,
-    0.199228095
-   ],
-   "screenshot": "occ-1-quick.png"
-  },
+ "dusk": {
   "quick_epoxide": {
    "opened": true,
    "atoms": 7,
-   "slot": "epoxide_occ.xyz \u00b7 7 atoms from epoxide.gbw",
+   "slot": "epoxide_dusk.xyz \u00b7 7 atoms from epoxide.gbw",
    "electrons": "24 electrons, closed shell",
    "problem": "",
    "run_enabled": true,
    "estimate": "62 basis functions \u00b7 expect seconds (rough guess)",
-   "ready_screenshot": "occ-1-ready.png",
+   "ready_screenshot": "dusk-1-ready.png",
    "jobs": [
     [
-     "OCC HF/def2-svp: epoxide_occ.xyz",
+     "DUSK HF/def2-svp: epoxide_dusk.xyz",
      "done",
      null
     ]
    ],
-   "banner": "Converged in 8 iterations, E = -152.70499229 Eh \u00b7 62 basis functions \u00b7 0.2 s",
-   "gap": "HOMO -0.45278 Eh (-12.32 eV), LUMO 0.19923 Eh, gap 17.74 eV",
+   "banner": "SCF converged in 10 iterations, E = -152.70508339 Eh \u00b7 3.4 s",
+   "gap": "HOMO -0.45279 Eh (-12.32 eV), LUMO 0.19921 Eh, gap 17.74 eV",
    "plot_visible": true,
    "levels_visible": true,
-   "plot_points": 8,
+   "plot_points": 10,
    "table": [
     [
-     "Nuclear repulsion",
-     "77.17243687"
-    ],
-    [
-     "Kinetic energy",
-     "152.87381897"
-    ],
-    [
-     "Electron\u2013nucleus attraction",
-     "-513.10279565"
-    ],
-    [
-     "Electron\u2013electron repulsion",
-     "130.35154752"
-    ],
-    [
      "Total SCF energy",
-     "-152.70499229"
+     "-152.70508339"
     ]
    ],
    "files": [
-    "epoxide_occ.owf.fchk"
+    "epoxide_dusk.owf.fchk"
    ],
-   "occ_log_total_lines": [
-    "-152.704992290844"
+   "scf_log_energy_lines": [
+    "-152.7050833932"
    ],
    "fchk": [
-    "epoxide_occ.owf.fchk"
+    "epoxide_dusk.owf.fchk"
    ],
    "fchk_homo_lumo": [
-    -0.452783996,
-    0.199228095
+    -0.452787912,
+    0.199214361
    ],
-   "screenshot": "occ-1-quick.png"
+   "screenshot": "dusk-1-quick.png"
   },
   "dft_water_maps": {
    "atoms": 3,
    "view_atoms": 3,
    "estimate": "43 basis functions \u00b7 expect seconds (rough guess)",
-   "follow_note": "",
    "problem": "",
    "run_enabled": true,
-   "running_screenshot": "occ-2-running.png",
-   "running_plot_points": 8,
+   "running_screenshot": "dusk-2-running.png",
+   "running_plot_points": 7,
    "jobs": [
     [
-     "OCC r\u00b2SCAN/def2-tzvp: water.xyz",
+     "DUSK r\u00b2SCAN/def2-tzvp: water.xyz",
      "done",
      null,
      [
       "NoSpherA2_OCC.log",
       "water.owf.fchk",
-      "water_occ.log"
+      "water_dusk.log"
      ]
     ],
     [
@@ -6013,35 +7164,15 @@
      ]
     ]
    ],
-   "banner": "Converged in 8 iterations, E = -76.41954349 Eh \u00b7 43 basis functions \u00b7 0.3 s",
-   "gap": "HOMO -0.27263 Eh (-7.42 eV), LUMO 0.03552 Eh, gap 8.39 eV",
+   "banner": "SCF converged in 7 iterations, E = -76.41953501 Eh \u00b7 3.7 s",
+   "gap": "HOMO -0.27263 Eh (-7.42 eV), LUMO 0.03549 Eh, gap 8.38 eV",
    "plot_visible": true,
    "levels_visible": true,
-   "plot_points": 8,
+   "plot_points": 7,
    "table": [
     [
-     "Nuclear repulsion",
-     "9.18953376"
-    ],
-    [
-     "Kinetic energy",
-     "76.16905124"
-    ],
-    [
-     "Electron\u2013nucleus attraction",
-     "-199.26890957"
-    ],
-    [
-     "Electron\u2013electron repulsion",
-     "37.49078108"
-    ],
-    [
-     "  of which exchange\u2013correlation (DFT)",
-     "-9.30512242"
-    ],
-    [
      "Total SCF energy",
-     "-76.41954349"
+     "-76.41953501"
     ]
    ],
    "files": [
@@ -6049,23 +7180,24 @@
     "water.owf_esp.cube",
     "water.owf_rho.cube"
    ],
-   "occ_log_total_lines": [
-    "-76.419543486993"
+   "scf_log_energy_lines": [
+    "-76.4195350114"
    ],
    "fchk": [
     "water.owf.fchk"
    ],
    "fchk_homo_lumo": [
-    -0.27263002,
-    0.0355166317
+    -0.272631264,
+    0.0354876726
    ],
    "scene_keys": [
     "water.owf_rho.cube"
    ],
    "centre_is_scene": true,
-   "screenshot": "occ-2-dft-maps.png"
+   "drawn": 0.6983,
+   "screenshot": "dusk-2-dft-maps.png"
   },
-  "wall": 10.0
+  "wall": 20.4
  },
  "tours": {
   "first": {
@@ -6100,7 +7232,7 @@
       29
      ],
      "screenshot": "tour-first-02.png",
-     "advanced_by_event": true
+     "advanced_by_event": false
     },
     {
      "i": 3,
@@ -6113,7 +7245,7 @@
      "bubble_overlaps_target": false,
      "target_px": [
       442,
-      133
+      116
      ],
      "screenshot": "tour-first-03.png",
      "advanced_by_event": false
@@ -6128,7 +7260,7 @@
      "next_enabled": true,
      "bubble_overlaps_target": false,
      "target_px": [
-      723,
+      696,
       528
      ],
      "screenshot": "tour-first-04.png",
@@ -6144,8 +7276,8 @@
      "next_enabled": true,
      "bubble_overlaps_target": false,
      "target_px": [
-      442,
-      138
+      326,
+      118
      ],
      "screenshot": "tour-first-05.png",
      "advanced_by_event": false
@@ -6160,7 +7292,7 @@
      "next_enabled": true,
      "bubble_overlaps_target": false,
      "target_px": [
-      218,
+      326,
       32
      ],
      "screenshot": "tour-first-06.png",
@@ -6183,6 +7315,25 @@
      "advanced_by_event": true
     },
     {
+     "i": 8,
+     "title": "Running",
+     "anchor": "dock:bottom_dock",
+     "found": true,
+     "on_screen": true,
+     "bubble_text": "The <b>Log</b> shows NoSpherA2's output and a progress bar; in the task, Run has turned into <b>Cancel</b>. The tour goes on when the job ends.",
+     "next_enabled": false,
+     "bubble_overlaps_target": false,
+     "target_px": [
+      696,
+      270
+     ],
+     "screenshot": "tour-first-08.png",
+     "job_done_wait": true,
+     "text_after_job": "The density is drawn as a surface around the atoms. Everything denser than the <b>isovalue</b> lies inside it.",
+     "next_enabled_after": true,
+     "advanced_by_event": true
+    },
+    {
      "i": 9,
      "title": "The result",
      "anchor": "scene",
@@ -6192,7 +7343,7 @@
      "next_enabled": true,
      "bubble_overlaps_target": false,
      "target_px": [
-      723,
+      696,
       528
      ],
      "screenshot": "tour-first-09.png",
@@ -6224,7 +7375,7 @@
      "next_enabled": true,
      "bubble_overlaps_target": false,
      "target_px": [
-      171,
+      198,
       799
      ],
      "screenshot": "tour-first-11.png",
@@ -6240,7 +7391,7 @@
      "next_enabled": true,
      "bubble_overlaps_target": false,
      "target_px": [
-      723,
+      696,
       270
      ],
      "screenshot": "tour-first-12.png",
@@ -6257,7 +7408,7 @@
      "bubble_overlaps_target": false,
      "target_px": [
       452,
-      149
+      217
      ],
      "screenshot": "tour-first-13.png",
      "advanced_by_event": false
@@ -6293,7 +7444,7 @@
      "next_enabled": true,
      "bubble_overlaps_target": false,
      "target_px": [
-      546,
+      519,
       528
      ],
      "screenshot": "tour-viewer-01.png",
@@ -6309,7 +7460,7 @@
      "next_enabled": true,
      "bubble_overlaps_target": false,
      "target_px": [
-      546,
+      519,
       528
      ],
      "screenshot": "tour-viewer-02.png",
@@ -6394,7 +7545,7 @@
      "next_enabled": true,
      "bubble_overlaps_target": false,
      "target_px": [
-      546,
+      519,
       528
      ],
      "screenshot": "tour-crystal-01.png",
@@ -6512,7 +7663,7 @@
      "bubble_overlaps_target": false,
      "target_px": [
       310,
-      182
+      185
      ],
      "screenshot": "tour-results-01.png",
      "advanced_by_event": true
@@ -6538,14 +7689,10 @@
      "title": "Press Run",
      "anchor": "panel:runButton",
      "found": true,
-     "on_screen": true,
+     "on_screen": false,
      "bubble_text": "Click <b>Run</b>. The tour waits while NoSpherA2 computes; with the example this takes seconds.",
      "next_enabled": false,
      "bubble_overlaps_target": false,
-     "target_px": [
-      110,
-      39
-     ],
      "screenshot": "tour-results-03.png",
      "advanced_by_event": true
     },
@@ -6559,7 +7706,7 @@
      "next_enabled": true,
      "bubble_overlaps_target": false,
      "target_px": [
-      402,
+      385,
       270
      ],
      "screenshot": "tour-results-04.png",
@@ -6578,7 +7725,7 @@
      "next_enabled": true,
      "bubble_overlaps_target": false,
      "target_px": [
-      402,
+      385,
       528
      ],
      "screenshot": "tour-results-05.png",
@@ -6610,7 +7757,7 @@
      "next_enabled": true,
      "bubble_overlaps_target": false,
      "target_px": [
-      246,
+      229,
       237
      ],
      "screenshot": "tour-results-07.png",
@@ -6642,7 +7789,7 @@
      "next_enabled": true,
      "bubble_overlaps_target": false,
      "target_px": [
-      246,
+      229,
       237
      ],
      "screenshot": "tour-results-09.png",
@@ -6651,91 +7798,91 @@
    ],
    "completed": true
   },
-  "occ": {
+  "dusk": {
    "steps": [
     {
      "i": 1,
      "title": "Compute a wavefunction",
-     "anchor": "card:occ",
+     "anchor": "card:dusk",
      "found": true,
      "on_screen": true,
-     "bubble_text": "Every task needs a wavefunction. Without ORCA or Gaussian, the bundled <b>OCC</b> computes one. Click this card.",
+     "bubble_text": "Every task needs a wavefunction. Without ORCA or Gaussian, NoSpherA2's own <b>DUSK</b> computes one. Click this card.",
      "next_enabled": true,
      "bubble_overlaps_target": false,
      "target_px": [
-      454,
+      451,
       112
      ],
-     "screenshot": "tour-occ-01.png",
+     "screenshot": "tour-dusk-01.png",
      "advanced_by_event": true
     },
     {
      "i": 2,
      "title": "1 The molecule",
-     "anchor": "occ:inputSlot",
+     "anchor": "dusk:inputSlot",
      "found": true,
      "on_screen": true,
-     "bubble_text": "Choose an <b>.xyz</b> file, or open a structure in the 3D view and let OCC use it. Then set the charge and multiplicity below it and check the electron count.",
+     "bubble_text": "Choose an <b>.xyz</b> file, or open a structure in the 3D view and let DUSK use it. Then set the charge and multiplicity below it and check the electron count.",
      "next_enabled": true,
      "bubble_overlaps_target": false,
      "target_px": [
-      446,
+      443,
       47
      ],
-     "screenshot": "tour-occ-02.png",
+     "screenshot": "tour-dusk-02.png",
      "advanced_by_event": false
     },
     {
      "i": 3,
      "title": "2 The method",
-     "anchor": "occ:card",
+     "anchor": "dusk:card",
      "found": true,
      "on_screen": true,
      "bubble_text": "<b>Quick look</b> checks the setup in seconds. <b>Standard DFT for HAR</b> (r\u00b2SCAN/def2-TZVP) is the usual choice for a refinement. The line under the methods s",
      "next_enabled": true,
      "bubble_overlaps_target": false,
      "target_px": [
-      446,
+      443,
       84
      ],
-     "screenshot": "tour-occ-03.png",
+     "screenshot": "tour-dusk-03.png",
      "advanced_by_event": false
     },
     {
      "i": 4,
      "title": "Afterwards",
-     "anchor": "occ:followMaps",
+     "anchor": "dusk:followMaps",
      "found": true,
      "on_screen": true,
-     "bubble_text": "Tick what should run on the new wavefunction: maps, form factors for a refinement, or the bonding analysis. They start only if OCC succeeded.",
+     "bubble_text": "Tick what should run on the new wavefunction: maps, form factors for a refinement, or the bonding analysis. They start only if DUSK succeeded.",
      "next_enabled": true,
      "bubble_overlaps_target": false,
      "target_px": [
-      446,
+      443,
       18
      ],
-     "screenshot": "tour-occ-04.png",
+     "screenshot": "tour-dusk-04.png",
      "advanced_by_event": false
     },
     {
      "i": 5,
      "title": "3 Run",
-     "anchor": "occ:runButton",
+     "anchor": "dusk:runButton",
      "found": true,
      "on_screen": true,
-     "bubble_text": "<b>Run</b> starts OCC; the panel plots the SCF converging. HF and DFT write <b>&lt;name&gt;.owf.fchk</b> next to the .xyz, ready for every other task.",
+     "bubble_text": "<b>Run</b> starts DUSK; the panel plots the SCF converging. HF and DFT write <b>&lt;name&gt;.owf.fchk</b> next to the .xyz, ready for every other task.",
      "next_enabled": true,
      "bubble_overlaps_target": false,
      "target_px": [
       110,
       39
      ],
-     "screenshot": "tour-occ-05.png",
+     "screenshot": "tour-dusk-05.png",
      "advanced_by_event": false
     }
    ],
    "completed": true
   },
-  "wall": 90.1
+  "wall": 111.6
  }
 }

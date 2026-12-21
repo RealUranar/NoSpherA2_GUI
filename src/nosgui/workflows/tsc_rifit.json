@@ -7,7 +7,7 @@
   "order": 13,
   "icon": "table",
   "inputs": [
-    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
+    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk"], "flag": "-wfn", "required": true, "structure": true,
      "ext": [".gbw", ".fchk", ".fch", ".molden"],
      "missing": "Choose a wavefunction file first.",
      "needs": "With its basis set: ORCA .gbw, Gaussian .fchk or .molden. A .wfx or .wfn has no basis set and cannot be fitted.",
@@ -121,6 +121,9 @@
     {"text": "Convert the table to binary: smaller and faster to read", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_binary"}, "show_if": {"table": "tsc"}},
     {"text": "Make the table from the full density instead, for comparison (this table is kept under a numbered name)", "workflow": "tsc_hkl", "carry": {"wfn": "wfn", "cif": "cif", "hkl": "hkl"}}
   ],
+  "source_examples": {
+    "dusk": {"folder": "epoxide_xyz", "inputs": {"xyz": "epoxide.xyz", "cif": "epoxide.cif"}, "options": {"dmin": 0.8}, "verified": "DUSK r2SCAN/def2-SVP of epoxide, then this task; tests/test_workflow_sources.py runs both steps through the library and checks every declared output and what is drawn."}
+  },
   "example": {
     "folder": "epoxide",
     "inputs": {"wfn": "epoxide.gbw", "cif": "epoxide.cif"},

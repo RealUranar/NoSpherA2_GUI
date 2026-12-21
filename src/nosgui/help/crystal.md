@@ -35,12 +35,12 @@ as cubes: check them in your refinement.
 ## Disorder
 
 **Disorder** chooses which PART is shown together with the ordered atoms. The same part is used when you make the
-Hirshfeld-surface inputs or hand the molecule to OCC.
+Hirshfeld-surface inputs or hand the molecule to DUSK.
 
 ## From the crystal to a task
 
 - **Hirshfeld surface**: open the task while the crystal is shown; the line above it offers **Make asu.xyz and
   pack.xyz**. It writes the molecule and the molecules within 4 Å of it into a folder next to the CIF
   (`<name>_hirshfeld`) and fills both inputs.
-- **OCC**: takes the complete molecules of the asymmetric unit, or the atoms you selected.
+- **DUSK**: takes the complete molecules of the asymmetric unit, or the atoms you selected.
 - **Measuring**: distances and angles between any atoms shown, symmetry copies included ([measuring](help:measuring)).

@@ -36,7 +36,7 @@ def broken_links(pane, page, workflows):
                 bad.append(link)
             pane.show_page(page)
         elif kind == "task":
-            bad += [] if target.split("?")[0] in workflows | {"occ"} else [link]
+            bad += [] if target.split("?")[0] in workflows | {"dusk"} else [link]
         elif kind == "term":
             bad += [] if target in H.glossary() else [link]
         else:
@@ -95,7 +95,7 @@ def test_every_sample_error_log_is_explained():
         assert H.for_error(error_summary(log.read_text(errors="replace"))), log.name
 
 
-@pytest.mark.parametrize("message, entry", [  # wiki Troubleshooting, OCC and the window's own messages
+@pytest.mark.parametrize("message, entry", [  # wiki Troubleshooting, DUSK and the window's own messages
     ("Did not understand the task to perform!", "nothing-was-computed"),
     ("ELF needs orbitals", "the-density-has-no-orbitals"),
     ("Can only write a .47 file when a contracted basis set is present. A primitive-only source", "this-analysis-needs-the-basis-set"),
@@ -104,9 +104,12 @@ def test_every_sample_error_log_is_explained():
     ("***SCF did not converge***", "the-calculation-did-not-converge"),
     ("NoSpherA2 stopped with an unhandled error: JsonBasisReader file stream: bad", "an-input-file-cannot-be-read"),
     ("remove: The process cannot access the file because it is being used by another process", "a-file-is-in-use"),
-    ("OCC's data folder (basis sets and methods) was not found, so OCC cannot run.", "occ-cannot-find-its-data"),
-    ("18 electrons cannot have multiplicity 2: an even count needs an odd multiplicity", "occ-refuses-the-input"),
-    ("Solvent models crash this NoSpherA2 build; remove 'solvent_name'", "occ-refuses-the-input"),
+    ("-occ: DUSK has no file for basis def2-svp, so the ECP of its atoms beyond Kr is not known", "dusk-has-no-ecp-for-a-heavy-atom"),
+    ("18 electrons cannot have multiplicity 2: an even count needs an odd multiplicity", "dusk-refuses-the-input"),
+    ("-occ: key 'scf.xdm' of w.toml is not read by the DUSK driver", "dusk-refuses-the-input"),
+    ('-occ: method = "df-ccsd" needs density-fitted correlation in DUSK, not available yet', "dusk-refuses-the-input"),
+    ("-occ: the DUSK SCF of w.toml did not converge in 100 iterations", "the-calculation-did-not-converge"),
+    ("The SALTED model does not cover every atom of mecl.xyz", "the-salted-model-does-not-know-an-element"),
     ("The NoSpherA2 library was not found, so tasks cannot run yet.", "the-library-was-not-found"),
     ("The working folder does not exist: D:/x", "the-working-folder-is-missing"),
     ("NoSpherA2 stopped with code 3; the last lines of the log may say why.", "the-run-stopped-without-a-message"),
@@ -117,10 +120,10 @@ def test_common_messages_map_to_entries(message, entry):
 
 def test_every_result_view_has_a_page():
     import inspect, re
-    from nosgui import views
+    from nosgui import views, xcw_monitor
     kinds = set(re.findall(r'kind == "(\w+)"', inspect.getsource(views.view_for)))
     assert kinds == set(H.VIEWS), kinds ^ set(H.VIEWS)
-    assert set(H.VIEW_CLASSES) <= {n for n, c in vars(views).items() if isinstance(c, type)}
+    assert set(H.VIEW_CLASSES) <= {n for m in (views, xcw_monitor) for n, c in vars(m).items() if isinstance(c, type)}
     all_pages = H.pages(load_workflows())
     for page in set(H.VIEWS.values()) | set(H.VIEW_CLASSES.values()):
         assert H.title(all_pages[page]), page
@@ -138,7 +141,7 @@ def test_every_task_page_answers_a_new_users_questions():
 def test_the_decision_page_reaches_every_task():
     md = H._read("which-task")
     linked = set(re.findall(r"\(task:([\w]+)", md))
-    assert {w["id"] for w in load_workflows()} | {"occ"} == linked
+    assert {w["id"] for w in load_workflows()} | {"dusk"} == linked
     assert "## I have no wavefunction yet" in md and "I have disorder" in md
 
 
@@ -183,8 +186,8 @@ def test_make_guide_arguments(tmp_path):
     G = _make_guide()
     a = G.parse_args([])
     assert a.only == [n for n, _ in G.SHOTS] and a.out == G.IMAGES and not a.text
-    a = G.parse_args(["--only", "occ, crystal", "--out", str(tmp_path)])
-    assert a.only == ["occ", "crystal"] and a.out == tmp_path
+    a = G.parse_args(["--only", "dusk, crystal", "--out", str(tmp_path)])
+    assert a.only == ["dusk", "crystal"] and a.out == tmp_path
     with pytest.raises(SystemExit):
         G.parse_args(["--only", "nope"])
     import subprocess, sys
@@ -203,12 +206,12 @@ def test_make_guide_lists_exactly_the_guides_pictures():
     assert sorted(p.stem for p in (G.PACKAGED.parent / "user-guide").glob("*.png")) == sorted(names)  # in the package
 
 
-def test_make_guide_state_machine_offscreen(tmp_path):
+def test_make_guide_state_machine_offscreen(tmp_path, monkeypatch):
     """Every screenshot's preparation runs on a constructed window, with the 3D picture and the examples' jobs
     mocked (offscreen has no OpenGL; the real jobs need the desktop run). Checks order, files and the tasks run."""
     import numpy as np
     from nosgui.main import Main
-    from nosgui.occ import share_dir
+    monkeypatch.setenv("NOSGUI_SETTINGS", str(tmp_path / "s.ini"))  # Run remembers settings (a DUSK or SALTED source): not for later tests
     G = _make_guide()
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     if not DLL.exists():
@@ -217,7 +220,7 @@ def test_make_guide_state_machine_offscreen(tmp_path):
 
     def refuse(*a):
         raise ValueError("no jobs in this test")
-    m.queue.add = refuse  # the queue and OCC screenshots press Run: nothing may start here
+    m.queue.add = refuse  # the queue and DUSK screenshots press Run: nothing may start here
     m.resize(*G.SIZE)
     m.show()
     g = G.Guide(app, m, tmp_path / "shots")
@@ -225,7 +228,7 @@ def test_make_guide_state_machine_offscreen(tmp_path):
     g.scene_image = lambda: np.zeros((m.scene.height(), m.scene.width(), 3), np.uint8)
     ran = []
     g.run_example = lambda wid, options=None: ran.append(wid) or m.show_workflow(wid, example=True)
-    names = [n for n, _ in G.SHOTS if n != "occ-result" or share_dir() is not None]
+    names = [n for n, _ in G.SHOTS]
     try:
         g.capture(names)
     finally:
@@ -234,7 +237,7 @@ def test_make_guide_state_machine_offscreen(tmp_path):
         m.close()
     assert g.taken == names and all((tmp_path / "shots" / f"{n}.png").stat().st_size > 1000 for n in names)
     assert {"maps", "tsc_hkl", "basins", "nbo", "charges", "rgbi", "eqc", "interaction_energy", "polarizability",
-            "properties", "cube_tools", "hirshfeld_surface"} == set(ran)
+            "properties", "cube_tools", "hirshfeld_surface", "xcw"} == set(ran)
     assert not m.queue.jobs  # nothing was queued, nothing left running
 
 
@@ -298,3 +301,12 @@ def test_code_stays_monospace_in_the_guide_with_pictures():
         b = b.next()
     assert code and all(f.background().style() != QtCore.Qt.NoBrush for f in code)
     assert "Consolas" in code[0].fontFamilies() or "monospace" in code[0].fontFamilies()
+
+
+def test_a_task_after_dusk_counts_its_time_from_the_dusk_job(main, tmp_path):
+    now = time.time()
+    main.meta[8] = {"since": now - 100}
+    j = {"id": 8, "title": "Maps", "status": "done", "started": now - 1, "ended": now, "outputs": [], "code": 0, "cwd": tmp_path,
+         "argv": []}
+    main._job_finished(j)
+    assert main.elapsed.text() == "1 min 40 s"

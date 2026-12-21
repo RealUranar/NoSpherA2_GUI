@@ -2,12 +2,13 @@
 Project tree's clicks and menus."""
 import os, re, subprocess
 from pathlib import Path
+import shiboken6
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui.results import critical_points_for, read_face_values
 from nosgui.workflow import command_line
 
-VIEWABLE = {"nbo", "fingerprint", "tsc", "table", "log", "charges", "bond_indices", "eqc", "interaction",
+VIEWABLE = {"salted_distance", "nbo", "fingerprint", "tsc", "table", "log", "charges", "bond_indices", "eqc", "interaction",
             "polarizability", "bond_profile", "fractal", "critical_points", "basins"}
 POINTS = ("log", "critical_points", "basins")  # outputs whose critical points the 3D view draws
 VECTORS = "Atomic dipole arrows"  # the scene key of the arrows a table asks for
@@ -122,7 +123,7 @@ class ResultsHost:
                 self.display(o)
 
     def auto_show(self, outs):
-        """For a job without a task definition (OCC and its maps, All options): the density (coloured by the ESP when
+        """For a job without a task definition (DUSK and its maps, All options): the density (coloured by the ESP when
         both were made), else the first map, surface or critical points; and the first table or plot in Results."""
         cubes = [o for o in outs if o["kind"] == "cube"]
         rho = next((o for o in cubes if re.search(r"_rho(_WFN)?\.cubeb?$", str(o["path"]))), None)
@@ -155,14 +156,23 @@ class ResultsHost:
         if self.can_show(o):
             self.display(o)
             self.tree.setCurrentItem((self.tree.items_for(o["path"]) or [None])[0])
-            if o["kind"] not in VIEWABLE:
+            if o["kind"] not in VIEWABLE and not o.get("scf_log"):
                 return
+        if o.get("scf_log"):  # the wavefunction a task's DUSK stage made: its SCF convergence in Results
+            return self.open_view({"kind": "scf", "path": o["scf_log"], "label": f"SCF convergence of {Path(o['path']).name}"})
         self.open_view(o, quiet=self.can_show(o), text=True)
 
     def open_view(self, o, quiet=False, text=False):
         """Opens a table or plot of the output in the Results tab, in place of one of the same file opened before;
         quiet: no message when there is no view for it (one that cannot be read always says so); text: without a
         view, a text file opens as its text."""
+        live = getattr(self, "_xcw_live", None)
+        if live is not None and shiboken6.isValid(live) and (i := self.results.indexOf(live)) >= 0 \
+                and self.results.list.item(i).toolTip() == str(o["path"]):  # the monitor of the run: kept, its selection too
+            self.results.setCurrentIndex(i)
+            self._reveal(self.bottom_dock)
+            self.show_bottom(2)
+            return live
         if o["kind"] == "tsc" and not o.get("cif") and str(self.shown_structure()).lower().endswith(".cif"):
             o = {**o, "cif": self.shown_structure()}  # ids it does not match stay ids
         try:
@@ -187,6 +197,14 @@ class ResultsHost:
                            ("vectorsRequested", lambda xyz, v, t, w=w: self.show_vectors(xyz, v, t, w))):
             if hasattr(w, name):  # each view has the signals it needs
                 getattr(w, name).connect(slot)
+        if hasattr(w, "stepRequested"):  # the XCW monitor
+            w.stepRequested.connect(lambda action, path, w=w: self.xcw_step(w, action, path))
+            w.use_settings(self.settings)
+            w.roomRequested.connect(self.xcw_room)
+            if not getattr(self, "_xcw_watch", False):  # the last monitor closed: the dock's height goes back
+                self._xcw_watch = True
+                self.results.closed.connect(lambda: not any(hasattr(self.results.widget(i), "stepRequested")
+                                                            for i in range(self.results.count())) and self.xcw_room(None))
         for i in range(self.results.count() - 1, -1, -1):  # the same file again (a rerun): its old view goes
             if self.results.list.item(i).toolTip() == str(o["path"]):
                 self.results.removeTab(i, delete=True)
@@ -196,6 +214,91 @@ class ResultsHost:
         self._reveal(self.bottom_dock)
         self.show_bottom(2)
         return w
+
+    # ---- XCW: the monitor follows a running fit; a clicked step is drawn or carried on ----------------------------
+    def xcw_started(self, j):
+        if "-do_XCW" not in j["argv"]:
+            return
+        self._xcw_live = None  # a new run gets a new monitor
+        for path, key in list(self.keys.items()):  # an earlier run's step drawings in this folder are out of date
+            p = Path(path)
+            if p.name.startswith("NA2_") and p.parent.resolve() == Path(j["cwd"]).resolve() and key in self.scene.keys():
+                self.scene.remove(key)
+                self.tree.set_checked(p, False)
+        w = self.open_view({"kind": "log", "path": j["log"], "view": "xcw_lambda", "label": "XCW monitor", "since": j["started"],
+                            **xcw_files(j)}, quiet=True)
+        if w is not None:
+            w.follow(True)
+            w.progress.connect(lambda text, frac, id=j["id"]: self._xcw_progress(id, text, frac))
+            w.stopRequested.connect(lambda reason, id=j["id"]: self.queue.stop(id, reason))
+            self._xcw_live, self._xcw_live_job = w, j["id"]
+            # after open_view's own sizing (queued as well): half the window, unless the user gave it more already
+            QtCore.QTimer.singleShot(0, lambda: self.bottom_dock.height() < 0.45 * self.height() and self.xcw_room(0.5))
+
+    def xcw_room(self, frac):
+        """The Results dock at frac of the window's height for the XCW monitor; None gives back the height it had."""
+        prev = getattr(self, "_xcw_prev", None)
+        if frac is None:
+            self._xcw_prev = None
+            return prev is not None and self.resizeDocks([self.bottom_dock], [prev], QtCore.Qt.Vertical)
+        self._xcw_prev = self.bottom_dock.height() if prev is None else prev
+        self.resizeDocks([self.bottom_dock], [int(self.height() * frac)], QtCore.Qt.Vertical)
+
+    def xcw_groups(self, j, outs):
+        """An XCW job's files of one lambda step under one node in the Project tree, with the step's GooF; its logs
+        carry the settings and CIF of the command line."""
+        if "-do_XCW" not in j["argv"]:
+            return
+        from nosgui.xcw_monitor import HALF, XcwLog
+        m = XcwLog()
+        m.feed(text_of(j["log"], None) or "")  # the rows are near the end
+        for o in outs:
+            if o["kind"] == "log":  # its monitor, opened later from the tree, knows the planned scan and the cell
+                o.update(xcw_files(j))
+            if t := re.match(r"NA2_(\d{7,})", Path(o["path"]).name):
+                lam = int(t[1]) / 1e6  # the row's lambda is logged with fewer digits than the file's name has
+                r = min(((abs(k - lam), r) for k, r in m.rows.items() if abs(k - lam) <= HALF), default=(0, None),
+                        key=lambda d: d[0])[1]
+                o["group"], o["group_note"] = f"λ = {lam:g}", f"GooF {r['goof']:.2f}" if r else ""
+
+    def _xcw_progress(self, id, text, frac):
+        if (j := self.queue.current) and j["id"] == id:
+            self._progress(text, frac)
+            if (p := self.meta.get(id, {}).get("panel")) is not None and p.job == "running":
+                p.set_job_state("running", text, frac)
+
+    def xcw_finished(self, j):
+        """The live monitor of this job stops reading; a density job of a clicked step draws its map."""
+        w = getattr(self, "_xcw_live", None)
+        if w is not None and shiboken6.isValid(w) and self._xcw_live_job == j["id"]:
+            w.follow(False)
+        cube = getattr(self, "_xcw_draw", {}).pop(j["id"], None)
+        if cube is None or j["status"] != "done":
+            return
+        for o in j["outputs"]:  # auto_show drew the step's density; the difference job is shown by its difference
+            if o["kind"] == "cube":
+                mine = Path(o["path"]).resolve() == cube.resolve()
+                self.display({**o, "look": {"iso": 0.003}} if mine and cube.stem.endswith("_diff") else o, mine)
+        self.show_bottom(2)  # back to the monitor the step was chosen in
+
+    def xcw_step(self, w, action, path):
+        """A step chosen in the XCW monitor: its density or its change against lambda 0 in the 3D view (computed in the
+        job folder first), its form-factor table, or another task on its wavefunction."""
+        p = Path(path)
+        if action == "table":
+            return self.open_view({"kind": "tsc", "path": p, "cif": w.cif or self.shown_structure()})
+        if action.startswith("next:"):
+            return self.show_workflow(action[5:], carry={"inputs": {"wfn": str(p)}, "options": {}})
+        ref = p.with_name("NA2_0000000.wfn")
+        cube = p.with_name(f"{p.stem}_rho.cube" if action == "density" else f"{ref.stem}_diff.cube")
+        extra = ["-rho"] if action == "density" else ["-density_difference", ref.name]
+        what = "Density" if action == "density" else "Density change against λ = 0"
+        if action == "density" and cube.is_file() and cube.stat().st_mtime >= p.stat().st_mtime:
+            return self.display({"kind": "cube", "path": cube})  # the difference cube is shared by all steps: made anew
+        if id := self._queue(p.parent, ["-wfn", p.name, *extra, "-resolution", "0.2", "-radius", "2", "-out", "xcw_maps.log"],
+                             f"{what} of XCW step {p.stem}"):
+            self.meta[id].update({"workflow": None, "inputs": {}})
+            self._xcw_draw = {**getattr(self, "_xcw_draw", {}), id: cube}
 
     def show_vectors(self, xyz, vectors, title, view=None):
         """A table's arrows (atomic dipoles) in the 3D view; vectors None removes them. They belong to the molecule
@@ -255,6 +358,13 @@ class ResultsHost:
                     m.addAction("Remove from view", lambda: (self.scene.remove(key), self.tree.set_checked(o["path"], False)))
                 m.addAction("Open table or text", lambda: self.open_view(o, text=True))
         m.exec(self.tree.viewport().mapToGlobal(pos))
+
+
+def xcw_files(j):
+    """The settings file and the CIF named in an XCW job's command line."""
+    a = j["argv"]
+    arg = lambda f: str(Path(j["cwd"], a[a.index(f) + 1])) if f in a[:-1] else None
+    return {"settings": arg("-XCW_settings"), "cif": arg("-cif")}
 
 
 def text_of(path, limit=400_000):

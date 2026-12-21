@@ -1,0 +1,63 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+List of contributors of pieces of code or functionality:
+      Florian Kleemiss,
+      Emmanuel Hupf,
+      Alessandro Genoni,
+      Lukas M. Seifert,
+      Daniel Bruex,
+      Marti Gimferrer,
+      Anker Nielsen,
+      Lucas Militao,
+      Johannes Bartusel,
+      and many more in communications or by feedback!
+NoSpherA2 uses featomic, Metatensor, and the mdspan library, as well as DUSK (SCF) and BITE (integrals) for the calculation of wavefunctions, when required.
+The used packages are published under BSD-3 clause License or explicit consent for the use in this project was given.
+Please see, respectively:
+   https://github.com/Luthaf/featomic
+   https://github.com/lab-cosmo/metatensor
+   This software utilizes Intel(c) Math Kernel Library (oneMKL), version 2025.2.0.629, for optimized mathematical computations
+DUSK can be found at: https://github.com/RealUranar/DUSK
+BITE can be found at: https://github.com/RealUranar/BITE
+NoSpherA2 was published at  : Kleemiss et al. Chem. Sci., 2021, 12, 1675 - 1692.
+Slater IAM was published at : Kleemiss et al. J. Appl. Cryst. 2024, 57, 161 - 174.
+ECP correction functions at : Kleemiss et al. J. Appl. Cryst. 2025, 58, 374 - 382.
+Aux basis /RI partitioning  : Seifert et al. Z. Krist. - Cryst. Mat. 2026, 241, 283 - 295.
+Embedding for HAR at        : Landeros-Rivera & Kleemiss, J. Appl. Cryst. 2026, 59, 10.1107/S160057672600717X.
+TFVC partitioning at        : Gimferrer et al. TBA.
+MBIS partitioning at        : Verstraelen et al. J. Chem. Theory Comput. 2016, 12, 3894 - 3912.
+EMBIS partitioning at       : Nielsen & Jensen, J. Chem. Theory Comput. 2025, 21, 8753 - 8761.
+(E)MBIS in NoSpherA2 at     : Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 2026, 14, doi:10.1107/S2052252526010808.
+This Executable was built on: Dec 20 2026 16:38:46 from git commit 9202b109
+Reading:                                     "h2.cif" done!
+Reading:                                 "h2_exc.hkl" done!
+Nr of reflections read from file: 895
+Number of symmetry operations: 1
+Nr of reflections to be used: 895
+Generating k-points...                            ... done!
+Number of k-points to evaluate: 895
+XCW: I/sigma(I) >= 2 (F/sigma(F) >= 4): 895 of 895 reflections in the fit; R1 and Criterion are over these, R1(all) and Crit(all) over all
+XCW orbital basis set: sto-3g-basis
+Time taken for AO screening: 0 ms
+Screened out 0 unique pairs of mu, nu (0.00%) 
+GridManager: Setting up prototype grids for atom types...
+GridManager: Generating integration grids for atoms...
+GridManager: Generated total of 6420 grid points.
+GridManager: Grid pruned from 6420 to 6020 points (94%)
+Total number of grid points after pruning: 6020
+AO values calculated for all grids.
+Time taken for AO values computation: 0 ms
+Screened out 0 of 24 AO-block entries (0.00%) below 1e-10 on their block
+XCW grid transform: Fourier-Bessel, L 11, 48 |k| nodes, 1 prototypes
+More detailed output in SCF.log file...
+XCW excited state: CIS root 0 of the lambda-0 RHF (E -0.881732452 Eh), omega 0.45162320 Eh = 12.2893 eV, f 1.447633
+XCW excited-state population p 0.314095, E(p) -0.739879958 Eh, Criterion 0.9885 GooF(F2) 0.9959 R1 0.00411 wR2 0.01120
+XCW final model: lambda 0.00000 R1 0.00411 wR2 0.01120 GooF 0.9959 scale 99.999254 weight sigma
+Finished XCW fitting procedure.

@@ -271,6 +271,19 @@ def test_preset_row_is_reachable_by_keyboard(toy):
         {"Rename…", "Delete", "Export…", "Import…", "Reset to defaults"}
 
 
+def test_default_settings_fits_the_preset_box_at_380_px(toy):
+    from nosgui import theme
+    theme.apply(QtWidgets.QApplication.instance())  # the real padding and font
+    p, _, _ = toy
+    p.resize(380, 800)
+    p.show()
+    QtWidgets.QApplication.processEvents()
+    c, opt = p.preset_combo, QtWidgets.QStyleOptionComboBox()
+    c.initStyleOption(opt)
+    field = c.style().subControlRect(QtWidgets.QStyle.CC_ComboBox, opt, QtWidgets.QStyle.SC_ComboBoxEditField, c)
+    assert c.currentText() == "Default settings" and field.width() >= c.fontMetrics().horizontalAdvance(c.currentText())
+
+
 def test_a_task_without_settings_has_no_preset_row(scope):
     d = next(d for d in DEFS.values() if not d.get("options")) if any(not d.get("options") for d in DEFS.values()) else None
     d = d or W.validate({**copy.deepcopy(TOY), "options": [], "outputs": [], "next": []})

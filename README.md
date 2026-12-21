@@ -6,7 +6,7 @@ A desktop application for [NoSpherA2](https://github.com/AK-Kleemiss/NoSpherA2) 
 ![A finished task: density surface, project tree, log](docs/screenshots/02-maps-result.png)
 ![A crystal packed, with hydrogen bonds](docs/screenshots/20-crystal.png)
 ![Results: MBIS charges on the atoms, dipole arrows and the table](docs/screenshots/21-results.png)
-![OCC after a quick look: energies, orbital levels, What next?](docs/screenshots/22-occ.png)
+![The DUSK panel after a quick look: convergence, energies, orbital levels, What next?](docs/screenshots/22-dusk.png)
 
 The user-facing description is [docs/user-guide.md](docs/user-guide.md) (also inside the program: Help > User guide). This file is for people who install, build or change the program; the code is mapped in [docs/architecture.md](docs/architecture.md).
 
@@ -14,22 +14,24 @@ The user-facing description is [docs/user-guide.md](docs/user-guide.md) (also in
 
 **From a zip.** Unzip into a folder you can write to and start the launcher: `NoSpherA2-GUI.cmd` (Windows), `nosphera2-gui` (Linux; the zip's `README.txt` lists the system packages), `NoSpherA2-GUI.command` (macOS). No Python, uv or install. Then follow the [user guide](docs/user-guide.md). Zips are built as described under "Building the zips".
 
-**From a checkout.** `uv run nosgui` (Python >= 3.12). Running tasks also needs the NoSpherA2 library and, for OCC, its data; neither is in git (`.nos-bin/` and `.nosphera2*/` are ignored):
+**From a checkout.** `uv run nosgui` (Python >= 3.12). Running tasks also needs the NoSpherA2 library (with DUSK's basis files in `basis/` beside it); neither is in git (`.nos-bin/` and `.nosphera2*/` are ignored):
 
 - `.nos-bin/<win|linux|macos>/`: the NoSpherA2 library you supply (your own build, or CI binaries of NoSpherA2 master with the `gh run download` lines under "Building the zips" step 1; you only need your platform). NoSpherA2 is not a submodule and is never compiled here.
-- `.nosphera2/`: a NoSpherA2 clone, needed only for development, not for building zips: the tests' fixtures, regenerating `flags.json`, and OCC's data (`occ/share`) when running from a checkout: `git clone --depth 1 https://github.com/AK-Kleemiss/NoSpherA2.git .nosphera2` (to pin the commit of a CI run: `git -C .nosphera2 fetch --depth 1 origin <sha> && git -C .nosphera2 checkout <sha>`).
+- `.nosphera2/`: a NoSpherA2 clone, needed only for development, not for building zips: the tests' fixtures, regenerating `flags.json` and `dusk_data.json`: `git clone --depth 1 --branch dusk-bite --recurse-submodules --shallow-submodules https://github.com/AK-Kleemiss/NoSpherA2.git .nosphera2` (to pin the commit of a CI run: `git -C .nosphera2 fetch --depth 1 origin <sha> && git -C .nosphera2 checkout <sha>`).
 
 Without the library the window still opens and shows files; Run is disabled with a banner.
 
-Lookup, exactly (`src/nosgui/project.py`, `occ.py`):
+**This branch needs a NoSpherA2 library built from NoSpherA2's `dusk-bite` branch**: DUSK (`-occ <file.toml>`) and `-d4` come from there. There are no CI binaries for `dusk-bite`: build it with that branch's `build.ps1` (Windows; `powershell -ExecutionPolicy Bypass -File build.ps1`, needs git and the Visual Studio C++ build tools) and point `NOSGUI_LIB` at `build/release-windows/bin/NoSpherA2.dll`; DUSK's basis files are the `basis/` folder beside it (see "DUSK's basis files" below). The tests' SALTED examples use the model in that checkout's `tests/SALTED/Model` (`NOS_REPO`).
+
+Lookup, exactly (`src/nosgui/project.py`):
 
 - **Library** (`find_library`): the first existing file of `NOSGUI_LIB`, then the path saved by File > Locate NoSpherA2 library (setting `dll`), then `.nos-bin/win/NoSpherA2.dll` (Windows) or `.nos-bin/linux/libNoSpherA2.so` (everything else, so on macOS set `NOSGUI_LIB`).
-- **OCC data** (`job_env`): if `OCC_DATA_PATH` is set in the environment it is passed to jobs unchanged, even when stale; otherwise `.nosphera2/occ/share` is used when that folder exists. The OCC panel's own lists use `OCC_DATA_PATH` only if it contains `basis/`, else the clone's folder (`occ.share_dir`).
+- **DUSK's basis files** (`job_env`): jobs get `DUSK_BASIS_DIR=<library folder>/basis` when that folder exists and the environment does not set `DUSK_BASIS_DIR` already. DUSK needs its `.gbs` files for the ECPs of `-occ` (elements beyond Kr) and for `-eqc_basis`; on its own it looks beside the executable (python.exe here) and then in a source-tree path compiled into the library, which exists only on the build machine. From a checkout, put `basis/` (the build's `bin/basis`) next to the library or set `DUSK_BASIS_DIR`.
 - **Settings** (`settings_for`): normally Qt's per-user store (`AKL` / `nosgui`) and the app data folder. `NOSGUI_SETTINGS` redirects them for tests and screenshots: a path ending in `.ini` (data in `data/` next to it) or a bare name (store `AKL/<name>`, data under `AKL/<name>` in the generic data location).
 
 ## What a user can do
 
-Four groups, 26 tasks (generated from `src/nosgui/workflows/*.json`, in start-page order), each with the same four steps Inputs, Settings, Run, Results:
+Four groups, 27 tasks (generated from `src/nosgui/workflows/*.json`, in start-page order), each with the same four steps Inputs, Settings, Run, Results:
 
 | Id | Task | Group |
 |---|---|---|
@@ -59,14 +61,17 @@ Four groups, 26 tasks (generated from `src/nosgui/workflows/*.json`, in start-pa
 | `convert_wfn` | Convert a wavefunction | Tools |
 | `tsc_tools` | Form-factor table tools | Tools |
 | `cube_tools` | Cube file tools | Tools |
+| `salted_check` | Check a SALTED model against my molecule | Tools |
 
 Around the tasks:
 
 - **Presets** per task (built in under `src/nosgui/presets/`, or saved by the user; import/export to share in a group); last-used settings are remembered. **Try with example data** on tasks that have bundled examples (`src/nosgui/examples/`).
-- **OCC panel**: set up and run an OCC calculation (`-occ`: HF/DFT, correlated methods, basis sets, maps afterwards) without writing the TOML input.
+- **DUSK panel**: set up and run a calculation with DUSK, NoSpherA2's own quantum chemistry (`-occ <file.toml>`: HF/DFT, correlated, CI and excited-state methods, basis sets, maps afterwards) without writing the TOML input. Its lists of functionals, basis sets, ECPs and TOML keys are `src/nosgui/dusk_data.json`, generated by `uv run python tools/gen_dusk.py` from the clone in `NOS_REPO`; `tests/test_dusk.py::test_committed_data_is_current` fails until it is regenerated after NoSpherA2 changes them.
+- **Density sources**: in most tasks step 1 starts with "Density from": *A wavefunction file*, *Calculate it now (DUSK)* (a molecule `.xyz` with method, basis set, charge and multiplicity; the window runs DUSK first and the task on its `<molecule>_<method>_<basis>.owf.fchk` as one run, and reuses that file while nothing changed) or *Predict it with a SALTED model* (molecule and model; choices that need orbitals are hidden). Which task offers which is `"sources"` and `"needs": "orbitals"` in `src/nosgui/workflows/*.json` ([docs/workflows-schema.md](docs/workflows-schema.md), "Density sources"); the user-facing description is the help page "Where the density comes from" (`src/nosgui/help/sources.md`) and section 13 of the user guide. `salted_check` (`-SALTED_distance`) says per atom how far the molecule lies outside a model's training.
+  ![Density from: Calculate it now (DUSK)](docs/screenshots/24-source-dusk.png)
 - **3D viewer**: molecule or crystal with isosurfaces, slices, surfaces, critical points, selection and measurements, clipping, field probe, image/scene export. Crystal tools for a CIF: packing, ellipsoids, contacts, disorder parts.
-- **Result views** in the Results tab: tsc summary, NBO/NPA, charges, bond indices, EQC, interaction energies, polarisabilities, dipoles, bond profiles, fingerprint plot, critical points and basins, fractal plot. XCW has its own settings editor.
-- **Help**: F1 help for what you are doing, glossary popovers, failure messages mapped to troubleshooting, three tours (first task, viewer, OCC). **All options** is the search-able expert form of every flag.
+- **Result views** in the Results tab: tsc summary, NBO/NPA, charges, bond indices, EQC, interaction energies, polarisabilities, dipoles, bond profiles, fingerprint plot, critical points and basins, fractal plot, SALTED novelty per atom. XCW has its own settings editor.
+- **Help**: F1 help for what you are doing, glossary popovers, failure messages mapped to troubleshooting, three tours (first task, viewer, DUSK). **All options** is the search-able expert form of every flag.
 
 ## For maintainers
 
@@ -102,12 +107,12 @@ Around the tasks:
 
 ## Building the zips
 
-Each zip is self-contained, so recipients need neither uv nor Python: a relocatable CPython 3.12 (python-build-standalone) with the locked dependencies and this project's wheel, NoSpherA2's library and OpenMP runtime, occ's data, NoSpherA2's licence, a launcher (`NoSpherA2-GUI.cmd`, `nosphera2-gui`, `NoSpherA2-GUI.command`) and a `README.txt` with the GUI's commit and the library version you name. All zips can be built on this Windows machine; only uv is needed. No NoSpherA2 clone or build is involved.
+Each zip is self-contained, so recipients need neither uv nor Python: a relocatable CPython 3.12 (python-build-standalone) with the locked dependencies and this project's wheel, NoSpherA2's library and OpenMP runtime, DUSK's basis files, NoSpherA2's licence, a launcher (`NoSpherA2-GUI.cmd`, `nosphera2-gui`, `NoSpherA2-GUI.command`) and a `README.txt` with the GUI's commit and the library version you name. All zips can be built on this Windows machine; only uv is needed. No NoSpherA2 clone or build is involved.
 
 1. Fill one folder per target, `.nos-bin/<win|linux|macos>/`, with everything of NoSpherA2 that ships:
 
    - the library and its OpenMP runtime: `NoSpherA2.dll` + `libiomp5md.dll`, `libNoSpherA2.so` + `libiomp5.so`, `libNoSpherA2.dylib` + `libomp.dylib`;
-   - `occ/`: the contents of `occ/share` in the NoSpherA2 source (`basis/`, `methods/`, ...), the same for every target;
+   - `basis/`: DUSK's `.gbs` basis files (`bin/basis` of a NoSpherA2 build, or `dusk/data/basis` in the source), the same for every target; the GUI hands the folder to jobs as `DUSK_BASIS_DIR`;
    - `LICENSE`: NoSpherA2's licence.
 
    The library can be your own build, or master's CI binaries (run id from `gh run list --repo AK-Kleemiss/NoSpherA2 --branch master --workflow c-cpp_all.yml --status success`):
@@ -144,7 +149,6 @@ Read [docs/e2e-report.md](docs/e2e-report.md) and the "NoSpherA2 findings" in [d
 
 - **macOS**: the zips are only inspected, never run. Linux zips ran on Windows 11, Ubuntu 20.04/24.04 and Rocky 8 (interim build); the Linux test suite passed on WSL (one test assumed a 32-bit exit code). A real xcb window was not run in WSL.
 - **End-to-end state** at the time of the report (`e2a4435`): 14 of 27 tasks passed, 4 partial, 9 failed, mostly "result not shown" (charges, bond indices, EQC, interaction energies, NCI surface, Hirshfeld d_norm, cube tools), plus stale molecule in 3D after switching tasks. The wiring since then is in progress; rerun `tools/e2e_drive.py` before trusting a task.
-- **OCC** failed on a machine with a stale `OCC_DATA_PATH` (see the lookup above): unset or fix the variable.
 - **3D needs OpenGL**: Qt's offscreen platform has none, so screenshots and e2e runs need a real desktop. The library needs a CPU with AVX/AVX2.
 - **JSON results**: the topology and basin JSON files come from patches to NoSpherA2 not yet in master (`docs/nosphera2-patches/results-json`); with the CI library the GUI reads the logs instead.
-- **NoSpherA2 itself** has bugs the GUI cannot fix, among them: `[scf] solvent_name` in an `-occ` input crashes; RI-fitting an `.fchk` NoSpherA2 wrote crashes; `-fukui` without virtual orbitals exits 0 and writes nothing; `-partition` prints its table to stdout, not the log; `-fba` fails on Ni(CO)4. Full list in progress.md.
+- **NoSpherA2 itself** has bugs the GUI cannot fix, among them: DUSK fails with the library's 6-31G(d,p), 6-311G(d,p), 6-311++G(2d,2p) (their sp shells lost the p part) and x2c sets ("SAD: basis too small"), so the DUSK panel does not offer them; RI-fitting an `.fchk` NoSpherA2 wrote crashes; `-fukui` without virtual orbitals exits 0 and writes nothing; `-partition` prints its table to stdout, not the log; `-fba` fails on Ni(CO)4. Full list in progress.md.

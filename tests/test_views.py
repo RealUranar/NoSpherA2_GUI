@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QApplication
 
 from nosgui import views
 from nosgui.cube import ANGSTROM
-from nosgui.results import parse_basins, parse_critical_points, read_face_values, read_fingerprint, read_nbo
+from nosgui.results import read_salted_distance, parse_basins, parse_critical_points, read_face_values, read_fingerprint, read_nbo
 
 app = QApplication.instance() or QApplication([])
 DATA = Path(__file__).parent / "data"
@@ -60,10 +60,10 @@ def test_charges_view():
     v.table.select_row(0)
     assert atoms[-1] == [0]  # O1, the most negative
     v.colour.setChecked(True)
-    values, title = colours[-1]
+    values, title, _ = colours[-1]
     assert len(values) == 7 and values[0] == pytest.approx(-0.560974768) and "charge" in title
     v.colour.setChecked(False)
-    assert colours[-1] == (None, "")
+    assert colours[-1] == (None, "", False)
     assert v.table.visible_rows()[-1]["charge"] == pytest.approx(0, abs=1e-6)
     assert "spin_density" not in [c[0] for c in v.table.model.cols]
     ozone = views.ChargesView(read_nbo(DATA / "ozone.nbo.json")["npa"])
@@ -259,7 +259,7 @@ def test_charges_views_from_partitions():
     assert p.scheme.count() == 5 and column(p.table, "TFVC")[0] == -1.02
     p.colour.setChecked(True)
     p.scheme.setCurrentText("TFVC charge / e")
-    assert colours[-1] == ([-1.02, 0.718, -0.093, -0.099, 0.758, -0.131, -0.13], "TFVC charge / e")
+    assert colours[-1] == ([-1.02, 0.718, -0.093, -0.099, 0.758, -0.131, -0.13], "TFVC charge / e", False)
 
 
 def test_npa_and_dipoles_from_logs():
@@ -293,9 +293,9 @@ def test_eqc_view_units():
     v = view("ethane.eqc_log")
     kj = {r["term"]: r["value"] for r in v.terms.visible_rows()}
     assert kj["ΔE, the bond energy"] == pytest.approx(-3.694453 * 96.4853, abs=0.01)  # eV -> kJ/mol
-    assert kj["Covalency"] == 59.47944  # percentages are not converted
+    assert kj["Covalency"] == 59.479403  # percentages are not converted
     bars = [r["r"] for r in v.plot.rects]
-    assert bars[1][:2] == pytest.approx((-2.19744 * 96.4853, 0), abs=0.01)  # covalent part from 0
+    assert bars[1][:2] == pytest.approx((-2.197439 * 96.4853, 0), abs=0.01)  # covalent part from 0
     assert bars[2][0] == pytest.approx(-3.694453 * 96.4853, abs=0.01)  # ionic part stacked after it, ending at ΔE
     v.unit.setCurrentText("Hartree")
     assert {r["term"]: r["value"] for r in v.terms.visible_rows()}["ΔE, the bond energy"] == pytest.approx(-0.135769, abs=1e-6)
@@ -455,3 +455,14 @@ def test_json_views_render(tmp_path):
         assert not img.isNull()
         img.save(str(tmp_path / f"{name}.png"))
     print(tmp_path)
+
+
+def test_salted_distance_with_an_element_the_model_does_not_know():
+    rows = read_salted_distance(DATA / "chloromethane_salted_distance.json")  # real library output: Cl has "nov0": null
+    v = views.salted_distance_view(rows)
+    shown = {r["label"]: v.table.model.index(i, 1).data() for i, r in enumerate(v.table.model.rows)}
+    assert shown["Cl2"] == "not covered by the model" and shown["C1"] == "0.229"
+    colours = spy(v.colourAtomsRequested)
+    v.colour.setChecked(True)
+    values, title, sequential = colours[-1]
+    assert title == "Novelty" and sequential and math.isnan(values[1]) and values[0] == pytest.approx(0.2289, abs=1e-4)

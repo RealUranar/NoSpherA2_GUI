@@ -14,7 +14,8 @@ KIND_ICON = {"cube": "isosurface", "surface": "surface", "tsc": "tsc", "nbo": "t
              "table": "table", "wavefunction": "wavefunction", "log": "file", "other": "file", "points": "analysis",
              **dict.fromkeys(("charges", "bond_indices", "eqc", "interaction", "polarizability", "critical_points", "basins"), "table"),
              **dict.fromkeys(("bond_profile", "fractal"), "chart")}
-STATUS_ICON = {"queued": "queue", "running": "run", "done": "check", "failed": "error", "cancelled": "stop"}
+STATUS_ICON = {"queued": "queue", "running": "run", "done": "check", "stopped": "check", "failed": "error",
+               "cancelled": "stop"}
 ROLE = QtCore.Qt.UserRole
 
 
@@ -46,11 +47,11 @@ def settings_for(scope=None):
     return s, None if not scope else Path(QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.GenericDataLocation)) / "AKL" / scope
 
 
-def job_env(occ_data=""):
-    """OCC's data folder for jobs, by occ.share_dir's rule (the one the OCC panel checks against)."""
-    from nosgui.occ import share_dir
-    share = share_dir(occ_data)
-    return {"OCC_DATA_PATH": share} if share else {}
+def job_env(lib):
+    """DUSK's .gbs basis files (ECPs of -occ, -eqc_basis) for jobs: the folder basis/ beside the library, unless
+    DUSK_BASIS_DIR is set. DUSK itself looks beside the executable, which is python.exe here."""
+    d = lib and Path(lib).parent / "basis"
+    return {"DUSK_BASIS_DIR": str(d)} if d and d.is_dir() and not os.environ.get("DUSK_BASIS_DIR") else {}
 
 
 def example_root(folder, data_dir):
@@ -185,8 +186,13 @@ class ProjectTree(QtWidgets.QTreeWidget):
         it = self.update_job(j)
         it.takeChildren()
         self.blockSignals(True)
+        groups = {}  # an output's "group" (and "group_note", the second column): a folded node holding its files
         for o in outputs:
-            self._output(it, o, displayable(o))
+            if (g := o.get("group")) and g not in groups:
+                groups[g] = QtWidgets.QTreeWidgetItem(it, [g, o.get("group_note", "")])
+                groups[g].setToolTip(0, g)
+                self._icon(groups[g], "folder")
+            self._output(groups[g] if g else it, o, displayable(o))
         self.blockSignals(False)
         for other in self.jobs.values():  # the newest job open, earlier ones folded: a short list, not a wall of rows
             other.setExpanded(other is it)
@@ -203,8 +209,9 @@ class ProjectTree(QtWidgets.QTreeWidget):
 
     def _output(self, parent, o, can_show):
         name = Path(o["path"]).name
-        text = o.get("declared") or (name if o["kind"] in ("log", "other") else o["label"])  # the task's words first
-        it = QtWidgets.QTreeWidgetItem(parent, [text])
+        short = name if o["kind"] in ("log", "other") else o["label"]
+        text = o.get("declared") or short  # the task's words first; in a group the node says them, its files are short
+        it = QtWidgets.QTreeWidgetItem(parent, [short if o.get("group") else text])
         it.setToolTip(0, f"{text}\n{o['path']}")
         it.setData(0, ROLE, ("output", o))
         self._icon(it, KIND_ICON.get(o["kind"], "file"))

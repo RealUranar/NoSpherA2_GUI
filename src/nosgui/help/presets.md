@@ -38,7 +38,7 @@ time*. **Reset** next to it goes back to the defaults. Input files are not remem
 
 Each opens the task with the job's files and settings filled in, **without running it**: check, change what you
 want, then press **Run**. Files that have gone since are left out and named above the task; choose them again.
-A job of the *All options* page or of OCC has no task to fill in: it is queued again at once.
+A job of the *All options* page or of DUSK has no task to fill in: it is queued again at once.
 
 ## Comparing two runs
 

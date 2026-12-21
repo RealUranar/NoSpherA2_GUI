@@ -43,16 +43,33 @@ def wait(cond, ms):
     return cond()
 
 
-def test_bar_is_reported_as_progress_and_the_log_comes_in_clean_lines(tmp_path):
-    # ri_fit on sucrose: the Eri3c bar is drawn for ~1.5 s on a fast GPU machine, the whole job ~2-4 s
+def test_a_bar_being_drawn_is_reported_as_progress(tmp_path):
+    # as progress_bar.cpp writes it: a title line, then "[" + fill rewritten in place, flushed per step
+    r = Runner()
+    bars, chunks = [], []
+    r.progress.connect(lambda t, f: bars.append((t, f)))
+    r.output.connect(chunks.append)
+    r.log, r.old, r.pos, r.bar, r.job = tmp_path / "job.log", None, 0, None, {"started": time.time()}
+    head = "Reading sucrose.gbw\n[" + "Calculating Scattering Factors".center(61) + "]\n"
+    for n in (10, 40):
+        r.log.write_bytes((head + "[" + "=" * n).encode())
+        r._poll()
+    assert bars == [("Calculating Scattering Factors", 9 / 60), ("Calculating Scattering Factors", 39 / 60)]
+    assert "".join(chunks) == head  # the bar's line only once it ends
+
+
+def test_the_log_comes_in_clean_lines(tmp_path):
+    # ri_fit on sucrose. dusk-bite 9202b109 no longer draws the Eri3c bar this test used to catch, and its table bars
+    # ("Generating scattering factors...", "Calculating Scattering Factors") reach the log complete on an idle machine
+    # (traced at 10 ms: nothing is written during the 0.5 s Fourier transform of d_min 0.3 -acc 4, then title and full
+    # bar at once), as no job tried does with an open bar; the progress itself is tested above
     for f in ("sucrose.gbw", "sucrose.cif"):
         shutil.copy(REPO / "tests/RI_Test_2" / f, tmp_path)
     r = Runner()
     r.proc.readyReadStandardOutput.disconnect()  # keep the worker's stdout out of the comparison with the file
     r.proc.readyReadStandardOutput.connect(r.proc.readAllStandardOutput)
-    chunks, bars, records = [], [], []
+    chunks, records = [], []
     r.output.connect(chunks.append)
-    r.progress.connect(lambda t, f: bars.append((t, f)))
     r.finished.connect(records.append)
     r.start(DLL, tmp_path, ["-wfn", "sucrose.gbw", "-cif", "sucrose.cif", "-dmin", "0.8", "-ri_fit", "combo_basis_fit",
                             "-out", "job.log"], title="sucrose")
@@ -63,7 +80,7 @@ def test_bar_is_reported_as_progress_and_the_log_comes_in_clean_lines(tmp_path):
     assert text == (tmp_path / "job.log").read_bytes().decode(errors="replace")
     assert all(c.endswith("\n") for c in chunks[:-1])
     assert all(l.count("[") < 2 for l in text.splitlines()), "a bar drawn twice on one line"
-    assert any(0 < f < 1 for _, f in bars), bars
+    assert "[               Generating scattering factors...              ]\r\n[" + "#" * 61 + "] 100%" in text
     assert any("experimental.tscb" in str(o["path"]) for o in rec["outputs"])
 
 
@@ -184,9 +201,9 @@ def test_a_second_table_run_keeps_the_first_table_under_a_numbered_name(tmp_path
 
 
 def test_env_is_merged_into_the_childs_environment():
-    r = Runner(env={"OCC_DATA_PATH": "x/share"})
+    r = Runner(env={"DUSK_BASIS_DIR": "x/basis"})
     e = r.proc.processEnvironment()
-    assert e.value("OCC_DATA_PATH") == "x/share" and e.contains("PATH")
+    assert e.value("DUSK_BASIS_DIR") == "x/basis" and e.contains("PATH")
 
 
 def test_only_jobs_that_write_a_table_set_the_earlier_one_aside(tmp_path):
@@ -252,3 +269,64 @@ def test_a_failed_table_job_gives_the_earlier_table_back(tmp_path):
     assert r._put_back(failed=True) == []
     assert (tmp_path / "experimental.tscb").read_bytes() == b"old"
     assert (tmp_path / "experimental_failed.tscb").read_bytes() == b"half" and not (tmp_path / "experimental_1.tscb").exists()
+
+
+class FakeRunner(QtCore.QObject):
+    """Runner without a worker: a job runs until the test calls end()."""
+    output = QtCore.Signal(str)
+    progress = QtCore.Signal(str, float)
+    done = QtCore.Signal(int, bool)
+    finished = QtCore.Signal(dict)
+
+    def __init__(self, parent=None, env=None):
+        super().__init__(parent)
+        self.job, self.started = None, []
+        self.proc = types.SimpleNamespace(waitForFinished=lambda ms: True)  # the window waits on it when closed
+
+    def set_env(self, env):
+        pass
+
+    def running(self):
+        return bool(self.job) and self.job["ended"] is None
+
+    def start(self, dll, cwd, argv, title=""):
+        self.started.append(title)
+        self.job = {"title": title, "argv": list(argv), "cwd": Path(cwd), "log": Path(cwd, "NoSpherA2.log"),
+                    "started": time.time(), "ended": None, "code": None, "crashed": False, "outputs": [], "error": None,
+                    "stopped": None}
+
+    def end(self, code=0):
+        self.job.update(ended=time.time(), code=code)
+        self.done.emit(code, False)
+        self.finished.emit(self.job)
+
+    def cancel(self):
+        self.end(-1)
+
+    def stop(self, reason):
+        self.job["stopped"] = reason
+        self.end(0)
+
+
+def test_a_job_added_first_runs_before_those_waiting(tmp_path, monkeypatch):
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    q = JobQueue()
+    for t in ("scf a", "scf b"):
+        q.add(DLL, tmp_path, ["-occ", f"{t}.toml"], t)
+    q.jobFinished.connect(lambda j: j["title"] == "scf a" and q.add(DLL, tmp_path, ["-wfn", "a.owf.fchk"], "task a", first=True))
+    q.runner.end()
+    assert wait(lambda: q.current and q.current["title"] == "task a", 5000), [j["title"] for j in q.jobs]
+    assert [j["title"] for j in q.jobs] == ["scf a", "task a", "scf b"]
+
+
+def test_a_job_added_while_one_finishes_starts_after_every_slot_ran(tmp_path, monkeypatch):
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    q = JobQueue()
+    q.add(DLL, tmp_path, ["-rho"], "a")
+    q.add(DLL, tmp_path, ["-do_XCW"], "fit")
+    seen = []
+    q.jobFinished.connect(lambda j: j["title"] == "a" and q.add(DLL, tmp_path, ["-elf"], "c"))
+    q.jobFinished.connect(lambda j: seen.append(q.current))  # a later slot: nothing has started yet
+    q.runner.end()
+    assert seen == [None]
+    assert wait(lambda: q.current and q.current["title"] == "fit", 5000) and q.runner.started == ["a", "fit"]

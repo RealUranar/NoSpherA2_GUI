@@ -1,0 +1,12 @@
+DUSK SCF of job.toml: pbe, def2-svp, RI with def2-universal-jkfit, grid level 3
+   1      -76.1646345770  -7.616e+01   1.269e-01
+   2      -76.2060959527  -4.146e-02   2.750e-02
+   3      -76.2719156054  -6.582e-02   5.298e-03
+   4      -76.2720257634  -1.102e-04   7.606e-04
+   5      -76.2720277296  -1.966e-06   1.004e-04
+   6      -76.2720277995  -6.990e-08   1.978e-06
+   7      -76.2720277996  -2.852e-11   2.667e-07
+converged in 7 iterations, E = -76.2720277996
+
+Calculating WFN from input file:                                     job.toml done!
+Number of atoms in Wavefunction file: 3 Number of MOs: 24

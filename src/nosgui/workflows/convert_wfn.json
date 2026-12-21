@@ -7,7 +7,7 @@
   "order": 90,
   "icon": "convert",
   "inputs": [
-    {"key": "wfn", "label": "Wavefunction", "required": true, "structure": true,
+    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk"], "required": true, "structure": true,
      "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],
      "missing": "Choose the wavefunction file to convert.",
      "needs": "From ORCA (.gbw), Gaussian (.fchk) or another program (.wfx, .wfn, .molden, .ffn).",
@@ -67,6 +67,9 @@
     {"text": "Draw the density or single orbitals as maps", "workflow": "maps", "carry": {"wfn": "output:wavefunction"}},
     {"text": "Find bond critical points and atomic charges", "workflow": "basins", "carry": {"wfn": "output:wavefunction"}}
   ],
+  "source_examples": {
+    "dusk": {"folder": "alanine", "inputs": {"xyz": "alanine.xyz"}, "verified": "DUSK r2SCAN/def2-SVP of alanine, then this task; tests/test_workflow_sources.py runs both steps through the library and checks every declared output and what is drawn."}
+  },
   "example": {
     "folder": "formate",
     "inputs": {"wfn": "DFT.gbw"},

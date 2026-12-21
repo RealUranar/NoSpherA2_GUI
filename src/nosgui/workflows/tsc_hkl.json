@@ -7,7 +7,7 @@
   "order": 10,
   "icon": "table",
   "inputs": [
-    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
+    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk", "salted"], "flag": "-wfn", "required": true, "structure": true,
      "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],
      "missing": "Choose a wavefunction file first.",
      "needs": "From ORCA (.gbw), Gaussian (.fchk) or another program (.wfx, .wfn, .molden), computed at the geometry of the CIF.",
@@ -78,6 +78,10 @@
     {"text": "Look at the density and the deformation density as maps", "workflow": "maps", "carry": {"wfn": "wfn"}},
     {"text": "Find bond critical points and atomic charges", "workflow": "basins", "carry": {"wfn": "wfn"}}
   ],
+  "source_examples": {
+    "dusk": {"folder": "epoxide_xyz", "inputs": {"xyz": "epoxide.xyz", "cif": "epoxide.cif", "hkl": "epoxide.hkl"}, "options": {"acc": "1"}, "verified": "DUSK r2SCAN/def2-SVP of epoxide, then this task; tests/test_workflow_sources.py runs both steps through the library and checks every declared output and what is drawn."},
+    "salted": {"folder": "epoxide_xyz", "inputs": {"xyz": "epoxide.xyz", "cif": "epoxide.cif", "hkl": "epoxide.hkl"}, "options": {"acc": "1"}, "verified": "Predicted with the SALTED model of NoSpherA2's tests/SALTED/Model (H C N O S); tests/test_workflow_sources.py runs it through the library and checks every declared output and what is drawn."}
+  },
   "example": {
     "folder": "copper_complex",
     "inputs": {"wfn": "test.wfn", "cif": "test.cif", "hkl": "test.hkl"},

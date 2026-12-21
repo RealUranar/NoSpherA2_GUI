@@ -15,7 +15,7 @@ Unzip the archive for your system into a folder whose path you can write to, and
 - Linux: `nosphera2-gui` (the `README.txt` in the zip lists the system packages it needs)
 - macOS: `NoSpherA2-GUI.command`
 
-Nothing else is needed: Python, the NoSpherA2 library and the data of the bundled OCC program are inside the zip.
+Nothing else is needed: Python, the NoSpherA2 library and DUSK's basis-set files are inside the zip.
 
 ### First start
 
@@ -35,7 +35,7 @@ window except the control it talks about and moves on by itself when you have do
 for you has **Skip this step**; **Esc** (or **Skip tour**) ends the tour.
 
 **Help › Tours** has five: your first task, the 3D viewer, looking at a crystal, reading results, and running a
-calculation with OCC.
+calculation with DUSK.
 
 ![The tour points at one control at a time](user-guide/tour.png)
 
@@ -90,7 +90,8 @@ into a tick when it is complete; Run stays disabled, with the reason next to it,
 
 For your own molecule, give your own wavefunction with **Browse…** (or drop the file on the task). ORCA writes a
 `.gbw`; Gaussian's `formchk` makes a `.fchk`; if Olex2 ran ORCA for a HAR, look in the `olex2/Wfn_job` folder next to
-your structure. **Help › Where your files come from** lists every kind.
+your structure. **Help › Where your files come from** lists every kind. Only the molecule as `.xyz`? Choose
+**Density from › Calculate it now (DUSK)** in step 1 (section 13).
 
 ## 4 Presets and repeating a job
 
@@ -152,6 +153,12 @@ without an `.hkl`, disorder, fitted and machine-learned densities, X-ray constra
 The three files must describe the same structure: the wavefunction computed at the atom positions of the CIF. If they
 do not match, the job stops with "0 asym atoms is imposible!"; **What does this mean?** on the red message explains it.
 
+**X-ray constrained wavefunction (XCW).** *Fit a wavefunction to your X-ray data* runs a scan over the weight λ
+(lambda) with which the measured structure factors pull on a Hartree-Fock wavefunction. While it runs, the **XCW
+monitor** under **Results** fills in step by step and step 3 says "Step k of n, λ = …"; how to read it and how to
+choose λ is under *The XCW monitor* in section 7. Each step leaves its table (`NA2_<lambda>.tscb`, λ in
+millionths) and its wavefunction; keep the one you choose.
+
 ### Maps and surfaces
 
 Maps of the density and its relatives (section 3), the electrostatic potential on the molecular surface, Hirshfeld
@@ -180,8 +187,8 @@ Keep the grid spacing at 0.05 Å or finer for basins: a coarser grid can invent 
 ### Tools
 
 Convert a wavefunction (to `.wfn`/`.wfx`, a Gaussian checkpoint, an NBO input), convert and evaluate cubes (with the
-fractal dimension of a residual map), and convert, merge or relabel form-factor tables. No wavefunction yet? OCC
-(section 12).
+fractal dimension of a residual map), convert, merge or relabel form-factor tables, and check a SALTED model against
+your molecule. No wavefunction yet? DUSK (section 12), or let the task calculate or predict the density (section 13).
 
 ## 7 Reading the results
 
@@ -289,6 +296,41 @@ Two sharp spikes are hydrogen bonds; the broad middle is H···H contacts.
 
 ![Hirshfeld surface and fingerprint plot](user-guide/fingerprint-result.png)
 
+### The XCW monitor
+
+The fit against λ fills the top: the goodness of fit (GooF) of every converged step, the λ axis already spanning the
+whole planned scan, the running step marked. The dashed **target** line (GooF 1.0 unless you change it) is the window's
+own reference: NoSpherA2 itself has no target and runs every planned step. The sentence above says where the scan
+stands and, while the last three steps fall steadily, where a straight line through them would meet the target (the
+curve flattens, so later).
+
+To end the scan early, tick **Stop when the target is reached** (remembered) or press **Stop after this step**. The
+window waits until the step has written its files and ends the next one, which NoSpherA2 had already begun; the job
+then counts as finished, with a note such as "Stopped at λ = 0.02: GooF 4.11 reached the target 4.2. The step that
+was running (λ = 0.03) was ended and has no files." **Cancel** still cancels the run. **Larger** gives the monitor
+nearly the whole height of the window, **Smaller** half again. Below, in tabs:
+
+- **Cost against gain**: E(λ) − E(0), the energy given up for the better fit, against λ and against the GooF. Where
+  the second curve turns steep, more agreement costs much energy and starts fitting noise: a good place to stop.
+- **R factors**: R1 of the reflections in the fit, R1 of all and wR2.
+- **A² (gaussian_halt)**, with that keyword in the settings: how noise-like the residuals are (lower is better). The
+  dashed line is NoSpherA2's recommended λ*, the step with the lowest A²; when A² still falls at the end NoSpherA2
+  extends the scan by up to six steps, and a λ* at the very end is a boundary value, not a minimum.
+- **SCF of the step**: the running step's iterations, so a slow step shows itself.
+- **Reflections** (written by default, *Write F_obs and F_calc of every step*): observed against calculated
+  amplitudes, the residual in σ against resolution and the worst reflections; point at a dot for its h k l.
+- **CASCI**, for a CASCI fit: determinant weights and natural occupations against λ.
+
+Click a point to select that step everywhere. **Density** draws its electron density in 3D; **Change from λ = 0**
+draws its density minus the plain Hartree-Fock one as a +/− isosurface (both are computed in the job's folder in a
+second or so); **Form factors** opens its table; **What next?** carries its wavefunction to another task. A step
+reached with a halved λ step after a failed one has no files, and the strip says so. In the Project tree each step's
+four files sit under one folded node, "λ = 0.01" with its GooF beside it. **Export…** saves the lambda table as CSV
+(every column, to all digits where the log has them), the GooF graph or the open tab's graphs as PNG pictures. An
+earlier fit opens the same way: double-click its `NoSpherA2.log` or `SCF.log` in the Project tree.
+
+![The XCW monitor after the example's scan](user-guide/xcw-result.png)
+
 ## 8 The 3D viewer
 
 Open any structure, cube or surface with **File › Open** (Ctrl+O), by dropping it on the window, or from **File ›
@@ -371,7 +413,7 @@ and drawn as cubes.
 ![Displacement ellipsoids at 50 %](user-guide/ellipsoids.png)
 
 For a Hirshfeld surface, **Make asu.xyz and pack.xyz** above the task writes the molecule and its neighbours within
-4 Å from the crystal shown. OCC takes the complete molecules of the asymmetric unit.
+4 Å from the crystal shown. DUSK takes the complete molecules of the asymmetric unit.
 
 ## 10 Measuring and selecting
 
@@ -392,9 +434,11 @@ For a Hirshfeld surface, **Make asu.xyz and pack.xyz** above the task writes the
 **3D view › Export 3D scene…** writes glTF, OBJ, VRML or POV-Ray for Blender and other programs. Plots have **Save
 image…** under them; tables **Export CSV…** in their right-click menu.
 
-## 12 Computing a wavefunction with OCC
+## 12 Computing a wavefunction with DUSK
 
-No ORCA or Gaussian at hand? Start page › **Run a quantum-chemical calculation (OCC)**.
+No ORCA or Gaussian at hand? Start page › **Run a quantum-chemical calculation (DUSK)**. (For a single task you
+often do not need the panel: the task can run DUSK itself, section 13. The panel offers every method and shows the
+energies and orbitals.)
 
 1. **Molecule**: choose an `.xyz` file, or open a structure in 3D and click **Use the molecule shown in the 3D view**
    (the selected atoms, or a crystal's complete molecules). Set charge and multiplicity and check the electron count.
@@ -402,30 +446,105 @@ No ORCA or Gaussian at hand? Start page › **Run a quantum-chemical calculation
    (r²SCAN / def2-TZVP) is the usual choice for a refinement; *Hybrid DFT* (PBE0) is a little slower; *Correlated*
    (CCSD / cc-pVTZ) is for about ten atoms. The line below says how many basis functions that is and roughly how long
    it takes: DFT time grows with about the cube of that number, CCSD with its sixth power. Closed shells run
-   restricted, any multiplicity above 1 unrestricted. Spherical basis functions are always used, and there is no
-   solvent: the shipped library crashes with OCC's solvent models.
-3. **Afterwards**: tick maps, form factors or the bonding analysis; maps and the analysis start only if OCC succeeded.
+   restricted, any multiplicity above 1 unrestricted. Spherical basis functions are always used; there is no solvent
+   model. Beyond krypton only def2-SVP and def2-TZVP work (DUSK has their effective core potentials).
+3. **Afterwards**: tick maps, form factors or the bonding analysis; maps and the analysis start only if DUSK succeeded.
 4. **Run**. The panel lists problems first (an impossible multiplicity, a basis set without an element) and keeps Run
    off until they are fixed.
 
-![The OCC panel](user-guide/occ.png)
+![The DUSK panel](user-guide/dusk.png)
 
 After the run the panel shows the SCF convergence, the energies (switch the unit), the orbital levels with the
-HOMO-LUMO gap, and the files: Hartree-Fock and DFT write `<name>.owf.fchk` next to the `.xyz`. **What next?** opens
-form factors, maps or the bonding analysis with it.
+HOMO-LUMO gap (Hartree-Fock, DFT), the states or excitations of CI and excited-state methods (with a stick spectrum),
+and the files: Hartree-Fock, DFT and correlated methods write `<name>.owf.fchk` next to the `.xyz`, CI and excited
+states `<name>.molden`. **What next?** opens form factors, maps or the bonding analysis with it.
 
-![OCC after a quick look](user-guide/occ-result.png)
+![DUSK after a quick look](user-guide/dusk-result.png)
 
 For a refinement the molecule must sit exactly where the CIF puts it.
 
-## 13 All options (expert)
+## 13 Starting from a molecule: where the density comes from
+
+Many tasks (maps, the ESP surface, form factors, charges, NBO, …) begin step 1 with **Density from**:
+
+- **A wavefunction file**: a calculation you made before (ORCA, Gaussian, the DUSK panel). Everything works with it.
+- **Calculate it now (DUSK)**: give the molecule as `.xyz`, a method, a basis set, charge and multiplicity. Run
+  calculates the wavefunction first and then does the task, as one run with one Cancel.
+- **Predict it with a SALTED model**: give the molecule and a trained SALTED model. A machine-learning model predicts
+  the density in under a second. It has no orbitals, so choices that need them (ELF, orbitals, critical points, ELI-D
+  basins, …) are hidden, and it is only as good as the molecules it was trained on.
+
+A task offers only the ways that can give what it needs (NBO needs orbitals, so it offers no SALTED). The help page
+*Where the density comes from* compares the three in more detail.
+
+The **Molecule** slot has a **From 3D view** button while the 3D view shows a structure. It takes the molecule in the
+view: an `.xyz` file shown whole is used as it is; otherwise (selected atoms, or a crystal, whose whole molecule is
+taken, never the cell) it writes `<name>_molecule.xyz` into the working folder (else next to the source file) and fills
+the slot with it.
+
+The basis sets that Calculate it now (DUSK) and the DUSK panel offer are those that passed a check with this NoSpherA2
+version: a set that stopped with an error or gave a wrong energy is left out.
+
+SALTED is also offered by two tasks that do not use **Density from**: the *Hirshfeld surface* task under
+**Electrostatic potential from** (*Predict the density with a SALTED model*), and the *Interaction energy* task as the
+mode **Two molecules, densities predicted by a SALTED model** (both molecules as `.xyz` files).
+
+**Worked example: maps of alanine calculated by DUSK.**
+
+1. Start page › **Maps of the density and related fields**. In step 1 click **Calculate it now (DUSK)**.
+2. Click **Try with example data**: `alanine.xyz` is filled in as the **Molecule** and shown in 3D. Under it:
+   **Method** r²SCAN, **Basis set** def2-SVP, **Charge** 0, **Multiplicity** 1, good defaults for a neutral organic
+   molecule. Step 2 has *Electron density* and *Electrostatic potential* ticked on a 0.5 Å grid.
+
+   ![Density from: Calculate it now (DUSK)](user-guide/source-dusk.png)
+
+3. Press **Run**. Step 3 first says *Calculating the wavefunction (DUSK)…*, then runs the maps; for alanine the
+   whole run takes seconds. Step 4 lists the wavefunction, `alanine_r2scan_def2-svp.owf.fchk`, with the SCF's
+   iterations and energy, and the two maps (`alanine_r2scan_def2-svp.owf_rho.cube`, `…owf_esp.cube`); the density appears coloured by the ESP.
+
+   ![The maps after DUSK calculated the wavefunction](user-guide/source-dusk-result.png)
+
+4. Press **Run again** without changing anything: the calculation is not repeated, step 4 says *Using the
+   wavefunction calculated before*. Change the `.xyz`, and it is calculated anew; another method, basis set, charge
+   or multiplicity writes files of its own.
+
+DUSK's input is written as `alanine_r2scan_def2-svp.toml` next to the molecule: the files are named after the molecule,
+method and basis set, with `_q<charge>` and `_m<multiplicity>` when these are not 0 and 1, so runs with other settings
+never share a file. A `.toml` of that name that you wrote yourself is
+never overwritten: Run stays disabled and says so. The `.owf.fchk` is an ordinary wavefunction: any other task takes
+it as *A wavefunction file*. For correlated methods, excited states or other basis sets use the DUSK panel
+(section 12).
+
+**Worked example: maps of alanine predicted by SALTED.**
+
+1. Start page › **Maps of the density and related fields**. In step 1 click **Predict it with a SALTED model**.
+2. Click **Try with example data**: `alanine.xyz` and, as **SALTED model**, the small test model that comes with
+   NoSpherA2's source code (`tests/SALTED/Model`; it knows H, C, N, O and S). The zip does not include it, so there the
+   button is disabled for this source: give your own model, a folder of models or one `.salted` file, with
+   **Browse…**.
+3. Press **Run**: in under a second the predicted density appears coloured by the ESP. The maps are named after the
+   molecule (`alanine_rho.cube`, `alanine_esp.cube`). Notice that **Which maps** no longer offers ELF or orbitals.
+
+   ![Maps of a density predicted by SALTED](user-guide/source-salted-result.png)
+
+**Can I trust the prediction?** The first entry under **What next?** is *Check how well the SALTED model knows this
+molecule*. It opens **Check a SALTED model against my molecule** with the same molecule and model; press **Run**.
+For every atom you get a **novelty** between 0 (the model has seen surroundings like this) and 1 (it has not), as a
+table under **Results** and as atom colours in 3D. Compare the atoms with each other: those well above the rest are
+where the predicted density is a guess. If they are the atoms you care about, calculate the density with DUSK
+instead. The check computes no density and takes a second; it measures how familiar each atom is to the model, not
+the error of the density.
+
+![The SALTED check: novelty per atom](user-guide/salted-check-result.png)
+
+## 14 All options (expert)
 
 **View › All options** (Ctrl+E) lists every NoSpherA2 option, with a search box, for what no task covers. Tick an
 option, give its values; the command shown is exactly what runs. A task's **Show command** (step 3) is a good start.
 
 ![All options](user-guide/expert.png)
 
-## 14 Help
+## 15 Help
 
 - **F1** opens help for what you are doing: the task, the setting under the cursor, the 3D view, a result table.
 - The Help panel follows you: on the start page it explains what NoSpherA2 does, in a task it shows that task's page.
@@ -434,7 +553,7 @@ option, give its values; the command shown is exactly what runs. A task's **Show
 
 ![Help for a setting, opened with F1](user-guide/help.png)
 
-## 15 If something goes wrong
+## 16 If something goes wrong
 
 When a job fails, the red message above the 3D view gives NoSpherA2's reason. **What does this mean?** opens the
 matching help entry, **Show details** the end of the log; step 4 of the task says the same with **Show log**.
@@ -449,13 +568,14 @@ The most frequent ones:
 - *Unknown option* or *Did not understand the task*: the NoSpherA2 library is older than this window.
 - *needs orbitals*: a fitted (RI or SALTED) density has no orbitals; use the original wavefunction.
 - NBO or bond indices refuse a `.wfn` / `.wfx`: use the `.gbw`, `.fchk` or `.molden`.
-- *SCF did not converge* (OCC): check charge and multiplicity, then try SOSCF under Advanced.
+- *SCF did not converge* (DUSK): check charge and multiplicity, then try Hartree-Fock or another basis set first.
+- *The SALTED model does not cover every atom*: the model does not know one of the elements; use another model or DUSK.
 - Maps miss electrons: raise *Margin around the molecule* for anions and heavy atoms.
 - Results vanished from the 3D view: they belong to another structure; open it again.
 
 **Help › When something goes wrong** has every entry.
 
-## 16 Glossary
+## 17 Glossary
 
 <!-- glossary -->
 **HAR**: Hirshfeld atom refinement. A crystal-structure refinement in which every atom scatters with its own non-spherical form factor, cut out of a quantum-chemical electron density, instead of the spherical free-atom form factors of the standard model (IAM). Hydrogen positions and bond densities come out much better. NoSpherA2 computes those form factors; Olex2 (olex2.refine) does the refinement.
@@ -466,7 +586,7 @@ The most frequent ones:
 
 **.tsc**: The file that holds a table of form factors: one value per atom and reflection. `.tsc` is text, `.tscb` the same table in binary (smaller and faster to read). Olex2's refinement reads both.
 
-**wavefunction**: The result of a quantum-chemical calculation of a molecule: its orbitals and the basis set they are made of. From it every property of the electrons follows: the density, the potential, bonds. Programs such as ORCA, Gaussian or the bundled OCC compute it; NoSpherA2 reads it from a file (.gbw, .fchk, .wfx, .wfn, .molden).
+**wavefunction**: The result of a quantum-chemical calculation of a molecule: its orbitals and the basis set they are made of. From it every property of the electrons follows: the density, the potential, bonds. Programs such as ORCA, Gaussian or NoSpherA2's own DUSK compute it; NoSpherA2 reads it from a file (.gbw, .fchk, .wfx, .wfn, .molden).
 
 **basis set**: The set of functions centred on the atoms from which a calculation builds its orbitals, named like def2-SVP or def2-TZVP. Larger sets are more accurate and slower. Some analyses (NBO, bond indices) need the basis set itself, which .wfn and .wfx files do not keep.
 
@@ -522,6 +642,10 @@ The most frequent ones:
 
 **SALTED**: A machine-learning model that predicts a molecule's fitted electron density from its geometry alone, without a quantum-chemical calculation.
 
+**SALTED model**: The trained model SALTED predicts with: a `.salted` file, or a folder of them, from whoever trained it. It knows only the elements, and is reliable only for the kinds of surroundings, of the molecules it was trained on.
+
+**novelty**: How unlike an atom's surroundings are to everything a SALTED model saw in training: 0 for familiar, towards 1 for new. Where it is high, the predicted density is a guess.
+
 **XCW**: X-ray constrained wavefunction fitting: a wavefunction computed so that it also reproduces the measured structure factors, weighted by a factor lambda.
 
 **multiplicity**: 2S + 1, from the number of unpaired electrons: 1 for a closed shell (all paired), 2 for one unpaired electron, 3 for two.
@@ -530,7 +654,7 @@ The most frequent ones:
 
 **DFT**: Density functional theory: a quantum-chemical method that includes electron correlation through a functional (r²SCAN, PBE0, B3LYP, ...). The usual choice for the wavefunction of a HAR.
 
-**OCC**: The quantum-chemistry program bundled with NoSpherA2. It computes a wavefunction for a molecule from its coordinates, so you do not need ORCA or Gaussian for a first calculation.
+**DUSK**: NoSpherA2's own quantum chemistry (Hartree-Fock, DFT, correlated and excited states). It computes a wavefunction for a molecule from its coordinates, so you do not need ORCA or Gaussian for a first calculation. Run it in its own panel, or let a task run it first (*Density from › Calculate it now*).
 
 **Fukui function**: How the density changes when an electron is added (f+) or removed (f-): large values show where a molecule is attacked by nucleophiles or electrophiles.
 

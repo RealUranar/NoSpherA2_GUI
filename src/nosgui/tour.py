@@ -74,7 +74,7 @@ TOURS = {
                  "files, e.g. critical points and basins. **‹ Home** goes back to all tasks."},
         {"anchor": "dock:help_dock", "before": "help", "title": "Help is always here",
          "text": "Press **F1** for help on whatever you are doing. **Help › Tours** has four more: the 3D viewer, a "
-                 "crystal, reading results, and computing a wavefunction with OCC."},
+                 "crystal, reading results, and computing a wavefunction with DUSK."},
     ]},
     "viewer": {"title": "The 3D viewer", "steps": [
         {"anchor": "scene", "before": "crystal", "title": "Move the view",
@@ -145,22 +145,23 @@ TOURS = {
          "text": "Right-click the table: **Copy selection**, **Copy whole table**, **Export CSV…** for a "
                  "spreadsheet. **F1** on a table explains how to read it."},
     ]},
-    "occ": {"title": "Running a calculation with OCC", "steps": [
-        {"anchor": "card:occ", "before": "home", "wait": "task:occ", "do": "open:occ", "title": "Compute a wavefunction",
-         "text": "Every task needs a wavefunction. Without ORCA or Gaussian, the bundled **OCC** computes one. "
-                 "Click this card."},
-        {"anchor": "occ:inputSlot", "title": "1 The molecule",
-         "text": "Choose an **.xyz** file, or open a structure in the 3D view and let OCC use it. Then set the "
+    "dusk": {"title": "Running a calculation with DUSK", "steps": [
+        {"anchor": "card:dusk", "before": "home", "wait": "task:dusk", "do": "open:dusk", "title": "Compute a wavefunction",
+         "text": "Every task needs a density. Without ORCA or Gaussian, NoSpherA2's own **DUSK** computes the "
+                 "wavefunction: a task can run it for you (**Density from** in its step 1), and this panel offers "
+                 "every method. Click this card."},
+        {"anchor": "dusk:inputSlot", "title": "1 The molecule",
+         "text": "Choose an **.xyz** file, or open a structure in the 3D view and let DUSK use it. Then set the "
                  "charge and multiplicity below it and check the electron count."},
-        {"anchor": "occ:card", "title": "2 The method",
+        {"anchor": "dusk:card", "title": "2 The method",
          "text": "**Quick look** checks the setup in seconds. **Standard DFT for HAR** (r²SCAN/def2-TZVP) is the "
                  "usual choice for a refinement. The line under the methods says how many basis functions that is "
                  "and roughly how long it takes."},
-        {"anchor": "occ:followMaps", "title": "Afterwards",
+        {"anchor": "dusk:followMaps", "title": "Afterwards",
          "text": "Tick what should run on the new wavefunction: maps, form factors for a refinement, or the bonding "
-                 "analysis. They start only if OCC succeeded."},
-        {"anchor": "occ:runButton", "title": "3 Run",
-         "text": "**Run** starts OCC; the panel plots the SCF converging. HF and DFT write **<name>.owf.fchk** next "
+                 "analysis. They start only if DUSK succeeded."},
+        {"anchor": "dusk:runButton", "title": "3 Run",
+         "text": "**Run** starts DUSK; the panel plots the SCF converging. HF and DFT write **<name>.owf.fchk** next "
                  "to the .xyz, ready for every other task."},
     ]},
 }
@@ -252,8 +253,8 @@ def anchor(m, name):
         return p.rows[arg][1] if p is not None and arg in p.rows else None
     if kind == "panel":
         return p.findChild(QtWidgets.QWidget, arg) if p is not None else None
-    if kind == "occ":
-        return m.occ.findChild(QtWidgets.QWidget, arg) if m.occ is not None else None
+    if kind == "dusk":
+        return m.dusk.findChild(QtWidgets.QWidget, arg) if m.dusk is not None else None
     if kind == "dock":
         return getattr(m, arg, None)
     if kind == "tool":
@@ -597,7 +598,7 @@ class Tours(QtCore.QObject):
         m.pages.currentChanged.connect(self._page)
         m.structureLoaded.connect(lambda _: self.fire("structure"))
         m.queue.jobStarted.connect(lambda j: self.fire("job_started"))
-        m.queue.jobFinished.connect(lambda j: self.fire("job_done" if j["status"] == "done" else "job_failed"))
+        m.queue.jobFinished.connect(lambda j: self.fire("job_done" if j["status"] in ("done", "stopped") else "job_failed"))
         m.side.currentChanged.connect(lambda i: self.fire("tab:" + m.side.tabText(i).lower()))
         m.when_scene(self._scene_events)
 
@@ -622,8 +623,8 @@ class Tours(QtCore.QObject):
                 self.panels.add(w)
                 w.inputChanged.connect(lambda key, path: path and self.fire(f"input:{key}"))
             self.fire(f"task:{w.wf['id']}")
-        elif w is not None and w is m.occ:
-            self.fire("task:occ")
+        elif w is not None and w is m.dusk:
+            self.fire("task:dusk")
         if w is m.start:
             self.offer()
         else:

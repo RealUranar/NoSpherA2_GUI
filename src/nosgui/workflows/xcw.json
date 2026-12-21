@@ -32,6 +32,8 @@
        {"value": "3", "label": "High", "flags": {"-acc": "3"}},
        {"value": "4", "label": "Very high (slow)", "flags": {"-acc": "4"}}
      ]},
+    {"key": "print_f", "label": "Write F_obs and F_calc of every step", "type": "bool", "flag": "-print_F", "default": true,
+     "help": "Writes a list of every reflection with its observed and calculated amplitude for each lambda step (NA2_<lambda>_Fcalc.txt), so the monitor can show which reflections fit badly. It costs no measurable time."},
     {"key": "no_gpu", "label": "Do not use the graphics card", "type": "bool", "flag": "-no_gpu", "advanced": true,
      "help": "By default parts of the fit run on an NVIDIA graphics card if there is one. Tick this to compute everything on the processor, e.g. to compare with a run on a machine without one: the results differ only in the tenth significant figure."},
     {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
@@ -43,6 +45,7 @@
     {"key": "tsc", "pattern": "NA2_*.tscb", "kind": "tsc", "label": "Form-factor table of each lambda step, for Olex2"},
     {"key": "wfn", "pattern": "NA2_*.wfn", "kind": "wavefunction", "label": "Fitted wavefunction of each lambda step"},
     {"key": "fchk", "pattern": "NA2_*.fchk", "kind": "wavefunction", "label": "The same wavefunctions as Gaussian checkpoints"},
+    {"key": "fcalc", "pattern": "NA2_*_Fcalc.txt", "kind": "table", "label": "F_obs and F_calc of every reflection, per lambda step", "show_if": {"print_f": true}},
     {"key": "scf_log", "pattern": "SCF.log", "kind": "log", "label": "Every SCF iteration of every step"},
     {"key": "log", "pattern": "NoSpherA2.log", "kind": "log", "label": "Table of R1, goodness of fit and energy against lambda, in the run log"}
   ],
@@ -60,6 +63,7 @@
     "options": {"no_gpu": true},
     "test": "P1_test_XCW",
     "differs": {
+      "-print_F": "writes the per-reflection lists the monitor shows; the test does not compare them",
       "-XCW_settings": "test_settings.txt is test_settings_save.txt without save_eri, which would leave an 80 MB integral file in the example folder",
       "-no_date": "only removes the date from the log header, for comparable test logs"
     }
