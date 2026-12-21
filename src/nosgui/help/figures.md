@@ -7,7 +7,8 @@
    **Ambient occlusion** (soft shadows between atoms), **Clip surfaces** (K). **O** gives an orthographic projection,
    usual for crystal structures.
 3. **Save image…** (Ctrl + Shift + S, toolbar, File menu) writes a PNG at **twice the size of the 3D view**.
-   **Copy image** (Ctrl + Shift + C) puts the same on the clipboard, for a slide.
+   **Copy image** (Ctrl + Shift + C) puts the same on the clipboard, for a slide. Choosing SVG, PDF or EPS as the file
+   type keeps the labels, legends and scale bar as editable text; the 3D part itself stays a picture inside the file.
 
 For more pixels make the 3D view larger first (close the side panels, or maximise the window). Saving draws the scene
 again off screen, so it does not disturb the view. The background follows **View › Dark 3D background**; switch it
@@ -28,5 +29,8 @@ VESTA and others.
 
 ## Plots and tables
 
-- Plots (fingerprint plot, fractal plot, Laplacian along a bond) have **Save image…** under them: a PNG.
+- Plots (fingerprint plot, fractal plot, Laplacian along a bond) have **Save image…** under them; every plot,
+  including the XCW and DUSK graphs, also has it on right-click. Pick the file type in the dialog: **PNG**, or
+  **SVG** / **PDF** drawings whose lines and text stay sharp at any size and can be edited in Inkscape or Illustrator.
+  The mouse-over marks are left out.
 - Tables: right-click › **Export CSV…** for a spreadsheet, or **Copy whole table** to paste.

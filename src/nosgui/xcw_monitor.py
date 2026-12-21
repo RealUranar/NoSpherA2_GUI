@@ -12,7 +12,7 @@ from PySide6.QtCore import QLocale, QTimer, Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QSplitter,
                                QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
-from .views import DataTable, Plot, _note
+from .views import DataTable, Plot, _note, ask_save_figure
 
 ROW = ("lam", "crit", "goof", "r1", "energy", "pert", "target", "crit_all", "r1_all", "wr2", "wr2_all", "a2")
 ITER = ("it", "crit", "goof", "r1", "wr2", "energy", "pert", "target")
@@ -394,11 +394,9 @@ class XcwMonitor(QWidget):
         exp.setToolTip("Saves the numbers or a picture of the graphs, e.g. for a notebook or a paper draft.")
         menu = QMenu(exp)
         menu.addAction("Lambda table as CSV…", lambda: self._save("Lambda table", "xcw_lambda.csv", "CSV (*.csv)", self.export_csv))
-        menu.addAction("GooF graph as PNG…", lambda: self._save("GooF graph", "xcw_goof.png", "PNG image (*.png)",
-                                                                lambda p: self.fit.grab().save(p)))
-        tab = menu.addAction("", lambda: self._save("Graphs", "xcw_tab.png", "PNG image (*.png)",
-                                                    lambda p: self.tabs.currentWidget().grab().save(p)))
-        menu.aboutToShow.connect(lambda: tab.setText(f"“{self.tabs.tabText(self.tabs.currentIndex())}” as PNG…"))
+        menu.addAction("GooF graph as image…", lambda: ask_save_figure(self.fit, "xcw_goof", self.folder))
+        tab = menu.addAction("", lambda: ask_save_figure(self.tabs.currentWidget(), "xcw_tab", self.folder))
+        menu.aboutToShow.connect(lambda: tab.setText(f"“{self.tabs.tabText(self.tabs.currentIndex())}” as image…"))
         exp.setMenu(menu)
         top.addWidget(exp)
         v.addWidget(self.status)

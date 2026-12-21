@@ -676,6 +676,10 @@ class ConvergencePlot(QtWidgets.QWidget):
         QtWidgets.QToolTip.showText(e.globalPosition().toPoint(), f"Iteration {it[0]}\nE = {it[1]:.10f} Eh\n"
                                     f"|ΔE| = {it[2]:.2e} Eh\n‖FDS−SDF‖ = {it[3]:.2e}" + ("\nsecond-order step (TRAH)" if it[4] else ""), self)
 
+    def contextMenuEvent(self, e):
+        from nosgui.views import figure_menu
+        figure_menu(self, e, "dusk_scf")
+
 
 class LevelDiagram(QtWidgets.QWidget):
     """Orbital energy levels around the gap; occupied filled in the accent colour, degenerate levels side by side."""
@@ -786,6 +790,10 @@ class LevelDiagram(QtWidgets.QWidget):
                                             f"{v:.5f} Eh = {v * HARTREE_EV:.3f} eV, {'occupied' if occ else 'virtual'}", self)
                 return
         QtWidgets.QToolTip.hideText()
+
+    def contextMenuEvent(self, e):
+        from nosgui.views import figure_menu
+        figure_menu(self, e, "dusk_orbitals")
 
 
 class DuskPanel(QtWidgets.QWidget):

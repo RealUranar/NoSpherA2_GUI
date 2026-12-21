@@ -326,7 +326,7 @@ draws its density minus the plain Hartree-Fock one as a +/− isosurface (both a
 second or so); **Form factors** opens its table; **What next?** carries its wavefunction to another task. A step
 reached with a halved λ step after a failed one has no files, and the strip says so. In the Project tree each step's
 four files sit under one folded node, "λ = 0.01" with its GooF beside it. **Export…** saves the lambda table as CSV
-(every column, to all digits where the log has them), the GooF graph or the open tab's graphs as PNG pictures. An
+(every column, to all digits where the log has them), the GooF graph or the open tab's graphs as PNG pictures or SVG / PDF drawings. An
 earlier fit opens the same way: double-click its `NoSpherA2.log` or `SCF.log` in the Project tree.
 
 ![The XCW monitor after the example's scan](user-guide/xcw-result.png)
@@ -430,6 +430,9 @@ For a Hirshfeld surface, **Make asu.xyz and pack.xyz** above the task writes the
 2. **3D view › Look**: axes triad, scale bar, depth cue, ambient occlusion; **O** for an orthographic view.
 3. **Save image…** (Ctrl+Shift+S) writes a PNG at twice the size of the 3D view; **Copy image** (Ctrl+Shift+C) puts it
    on the clipboard. Make the view larger first for more pixels; switch off **View › Dark 3D background** for white.
+   SVG, PDF or EPS keep the labels and legends as text; the 3D picture itself is embedded as an image.
+4. Plots save as PNG, SVG or PDF: **Save image…** under them or right-click › **Save image…**; the file type you pick
+   in the dialog is the format. SVG and PDF stay sharp at any size and open in Inkscape or Illustrator.
 
 **3D view › Export 3D scene…** writes glTF, OBJ, VRML or POV-Ray for Blender and other programs. Plots have **Save
 image…** under them; tables **Export CSV…** in their right-click menu.

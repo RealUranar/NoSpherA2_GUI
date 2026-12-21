@@ -241,6 +241,35 @@ def test_plot_ticks_hover_and_image(tmp_path):
     assert p.save_image(tmp_path / "p.png") and (tmp_path / "p.png").stat().st_size > 1000
 
 
+def test_every_plot_type_saves_as_svg_and_pdf_without_hover_marks(tmp_path, monkeypatch):
+    from nosgui import dusk
+    rng = np.random.default_rng(1)
+    plot = views.Plot("x / Å", "y / e")
+    plot.line([0, 1, 2], [0, 1, 4], dots=True)
+    fp = views.FingerprintPlot(1 + rng.random(200), 1 + rng.random(200))
+    hist = views.HistogramPlot(rng.random(100), "Shape index")
+    conv = dusk.ConvergencePlot()
+    conv.set_data([(i, -1.0 - i, 10.0 ** -i, 10.0 ** (-i - 1), False) for i in range(1, 8)], True)
+    levels = dusk.LevelDiagram()
+    levels.set_data({"alpha": [-0.6, -0.4, 0.1, 0.3], "n_alpha": 2, "beta": None, "n_beta": 2, "homo": -0.4,
+                     "lumo": 0.1, "gap_ev": 0.5 * 27.211386})
+    for w, label in ((plot, "x / Å"), (fp, "d_i / Å"), (hist, "Shape index"), (conv, "iteration"), (levels, "HOMO")):
+        w.resize(420, 360)
+        w.mouse = views.QPointF(200, 150)  # hover marks must not reach the file
+        for kind, head in (("svg", b"<svg"), ("pdf", b"%PDF")):
+            f = tmp_path / f"{type(w).__name__}.{kind}"
+            assert views.save_figure(w, f), f
+            data = f.read_bytes()
+            assert head in data[:400], f
+            if kind == "svg":
+                text = data.decode("utf-8")
+                assert label in text and "faces: " not in text and " to " not in text, f
+        assert w.mouse == views.QPointF(200, 150)
+    # the dialog's file type gives the format when the name has none
+    monkeypatch.setattr(views.QFileDialog, "getSaveFileName", lambda *a: (str(tmp_path / "chosen"), "PDF document (*.pdf)"))
+    assert views.ask_save_figure(plot) and (tmp_path / "chosen.pdf").read_bytes().startswith(b"%PDF")
+
+
 def test_charges_views_from_partitions():
     x = view("epoxide.xyzq")
     atoms, colours, arrows = spy(x.atomsSelected), spy(x.colourAtomsRequested), spy(x.vectorsRequested)

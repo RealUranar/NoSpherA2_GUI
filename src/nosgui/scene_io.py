@@ -96,7 +96,10 @@ class Export:
         self._redraw_all()
         try:
             p = self._offscreen(publication, self._px)
-            img = p.screenshot(str(path) if path else None, transparent_background=transparent, return_img=True)
+            vector = path is not None and Path(path).suffix.lower() in (".svg", ".pdf", ".eps")
+            img = p.screenshot(str(path) if path and not vector else None, transparent_background=transparent, return_img=True)
+            if vector:  # VTK (GL2PS) embeds the 3D part as a picture; labels, legends and the scale bar stay text
+                p.save_graphic(str(path), title=Path(path).stem)
             p.close()
         finally:
             self._px = 1
@@ -113,7 +116,7 @@ class Export:
         self._update_scale_bar()
 
     def save_image(self, path, scale=2, transparent=False, publication=False):
-        """PNG (or any format pyvista writes) at `scale` times the view size (1-4)."""
+        """PNG (or any format pyvista writes; .svg, .pdf, .eps with text kept as text) at `scale` times the view size (1-4)."""
         self.image(scale, transparent, publication, path)
 
     def copy_image(self, scale=2, publication=False):
@@ -254,9 +257,13 @@ class Export:
 
 
 
+IMAGE_FILES_3D = ("PNG image (*.png);;SVG drawing, 3D part as a picture (*.svg);;PDF document, 3D part as a picture (*.pdf);;"
+                  "EPS, 3D part as a picture (*.eps)")
+
+
 class ExportDialog(QtWidgets.QDialog):
     """Picture of the 3D view at 1-4 times its size, on a transparent or a plain white (publication) background, as
-    a PNG file or on the clipboard; or the 3D scene itself for other programs (glTF, OBJ, ...)."""
+    a PNG (or SVG / PDF / EPS) file or on the clipboard; or the 3D scene itself for other programs (glTF, OBJ, ...)."""
     def __init__(self, view):
         super().__init__(view, windowTitle="Export image")
         self.view = view
@@ -271,7 +278,7 @@ class ExportDialog(QtWidgets.QDialog):
         form.addRow("", self.transparent)
         form.addRow("", self.publication)
         row = QtWidgets.QHBoxLayout()
-        for text, fn in (("Save PNG…", self.save), ("Copy to clipboard", self.copy), ("Export 3D scene…", view._ask_export)):
+        for text, fn in (("Save image…", self.save), ("Copy to clipboard", self.copy), ("Export 3D scene…", view._ask_export)):
             b = QtWidgets.QPushButton(text)
             b.clicked.connect(fn)
             row.addWidget(b)
@@ -282,7 +289,10 @@ class ExportDialog(QtWidgets.QDialog):
         form.addRow(close)
 
     def save(self, path=None):
-        path = path or QtWidgets.QFileDialog.getSaveFileName(self, "Save image", "view.png", "PNG image (*.png)")[0]
+        if not path:
+            path, kind = QtWidgets.QFileDialog.getSaveFileName(self, "Save image", "view", IMAGE_FILES_3D)
+            if path and not Path(path).suffix:
+                path += m[1] if (m := re.search(r"\*(\.\w+)", kind)) else ".png"
         if path:
             self.view.save_image(path, self.scale.currentData(), self.transparent.isChecked(), self.publication.isChecked())
             self.note.setText(f"Saved {Path(path).name}.")

@@ -9,8 +9,10 @@ from collections import Counter
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QAbstractTableModel, QPointF, QRectF, QSortFilterProxyModel, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QPainter, QPalette, QPen, QPixmap, QShortcut
+from PySide6.QtCore import QAbstractTableModel, QMarginsF, QPoint, QPointF, QRectF, QSizeF, QSortFilterProxyModel, Qt, QTimer, Signal
+from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QPageSize, QPainter, QPalette, QPdfWriter,
+                           QPen, QPixmap, QShortcut)
+from PySide6.QtSvg import QSvgGenerator
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QListWidget, QMenu, QPushButton, QSplitter, QStyledItemDelegate,
                                QTableView, QTabWidget, QVBoxLayout, QWidget)
@@ -856,7 +858,10 @@ class _Plot(QWidget):
         self.update()
 
     def save_image(self, path):
-        return self.grab().save(str(path))
+        return save_figure(self, path)
+
+    def contextMenuEvent(self, e):
+        figure_menu(self, e)
 
     def _axis(self, p, rect, lo, hi, step, horizontal, title):
         fm = p.fontMetrics()
@@ -1373,17 +1378,67 @@ class Plot(_Plot):
         return None
 
 
-def _save_plot(plot, name="plot.png"):
-    path, _ = QFileDialog.getSaveFileName(plot, "Save image", name, "PNG image (*.png)")
-    if path:
-        plot.save_image(path)
+IMAGE_FILES = "PNG image (*.png);;SVG drawing (*.svg);;PDF document (*.pdf)"
 
 
-def _plot_panel(plot, note, name="plot.png", *extra):
+def save_figure(w, path):
+    """Widget `w` as PNG, or as SVG / PDF (lines and text stay sharp at any size) by the file's suffix; without the
+    hover marks or the keyboard-focus frame."""
+    path, kind = str(path), Path(path).suffix.lower()
+    held = [(c, c.mouse) for c in (w, *w.findChildren(QWidget)) if hasattr(c, "mouse")]
+    focus = QApplication.focusWidget()
+    focus = focus if focus is not None and (focus is w or w.isAncestorOf(focus)) else None
+    for c, _ in held:
+        c.mouse = None
+    if focus:
+        focus.clearFocus()
+    try:
+        if kind not in (".svg", ".pdf"):
+            return w.grab().save(path)
+        dpi = w.logicalDpiX()  # one pixel of the widget is one unit of the drawing: fonts keep their size
+        if kind == ".svg":
+            dev = QSvgGenerator()
+            dev.setFileName(path)
+            dev.setSize(w.size())
+            dev.setViewBox(QWidget.rect(w))  # Plot.rect() draws a rectangle
+            dev.setTitle(w.accessibleName() or Path(path).stem)
+        else:
+            dev = QPdfWriter(path)
+            dev.setPageMargins(QMarginsF(0, 0, 0, 0))
+            dev.setPageSize(QPageSize(QSizeF(w.size()) * 72 / dpi, QPageSize.Point))
+        dev.setResolution(dpi)
+        p = QPainter(dev)
+        w.render(p, QPoint())
+        return p.end()
+    finally:
+        for c, m in held:
+            c.mouse = m
+        if focus:
+            focus.setFocus()
+
+
+def ask_save_figure(w, name="plot", folder=None):
+    """Save dialog for `w`; the chosen file type gives the format when the name has no suffix."""
+    start = str(Path(folder) / name) if folder else name
+    path, kind = QFileDialog.getSaveFileName(w, "Save image", start, IMAGE_FILES)
+    if path and not Path(path).suffix:
+        m = re.search(r"\*(\.\w+)", kind)
+        path += m[1] if m else ".png"
+    return path and save_figure(w, path)
+
+
+def figure_menu(w, e, name="plot"):
+    """Right-click menu of a plot: "Save image…"."""
+    m = QMenu(w)
+    m.addAction("Save image…", lambda: ask_save_figure(w, name))
+    m.exec(e.globalPos())
+
+
+def _plot_panel(plot, note, name="plot", *extra):
     """The plot under a row of its explanation, extra controls and "Save image…"."""
     save = QPushButton("Save image…")
-    save.setToolTip("Saves the plot as a PNG picture.")
-    save.clicked.connect(lambda: _save_plot(plot, name))
+    save.setToolTip("Saves the plot as a PNG picture, or as an SVG or PDF drawing that stays sharp at any size.")
+    save.clicked.connect(lambda: ask_save_figure(plot, name))
     row = QHBoxLayout()
     row.addWidget(note if isinstance(note, QWidget) else _note(note), 1)
     for w in (*extra, save):
@@ -1400,7 +1455,7 @@ class FingerprintView(QTabWidget):
         self.plot = FingerprintPlot(di, de)
         self.addTab(_plot_panel(self.plot, "Each point of the Hirshfeld surface plotted by its distance to the nearest "
                                 "nucleus inside (d_i) and outside (d_e). Spikes at short distances are hydrogen bonds.",
-                                "fingerprint.png"), "Fingerprint")
+                                "fingerprint"), "Fingerprint")
         if values:
             self.histograms = HistogramView(values)
             self.addTab(self.histograms, "Distributions")
@@ -1590,7 +1645,7 @@ class EqcView(QWidget):
         lay.setContentsMargins(6, 6, 6, 6)
         lay.addWidget(_note(d["title"]))
         lay.addLayout(_row("Unit", self.unit))
-        lay.addWidget(_plot_panel(self.plot, self.summary, "eqc.png"), 0)
+        lay.addWidget(_plot_panel(self.plot, self.summary, "eqc"), 0)
         lay.addWidget(split, 1)
         self._fill(self.unit.currentText())
 
@@ -1828,7 +1883,7 @@ class BondProfileView(QWidget):
         lay.addWidget(self.list)
         lay.addWidget(_plot_panel(self.plot, "Negative: electrons are concentrated there (shared, covalent); "
                                   "positive: depleted (ionic or closed-shell contacts). Near the nuclei the curve "
-                                  "runs off the plot.", "laplacian.png"), 1)
+                                  "runs off the plot.", "laplacian"), 1)
         self.list.currentRowChanged.connect(self.select)
         self.list.setCurrentRow(current)
 
@@ -1878,7 +1933,7 @@ class FractalView(QWidget):
         lay.addWidget(_note("How rugged the residual map is at each level. Pure noise gives one symmetric parabola "
                             "with its top close to 3 at zero; shoulders, a tilt or a low top point to errors in the "
                             "model or the data."))
-        lay.addWidget(_plot_panel(p, self.summary, "fractal.png"), 1)
+        lay.addWidget(_plot_panel(p, self.summary, "fractal"), 1)
 
 
 def bond_profiles(path):
