@@ -51,7 +51,7 @@ KEYWORDS = [
     ("guess_basis", "basis", "Performance and restart", "Guess basis", None, "Start the first lambda from a Hartree-Fock converged in this smaller basis."),
     ("df_basis", "fitbasis", "Performance and restart", "Density fitting basis", None, "Density-fit the Fock build with this auxiliary basis, e.g. def2-universal-jkfit."),
     ("hessian_df_basis", "fitbasis", "Performance and restart", "Hessian fitting basis", None, "Density-fit only the TRAH Hessian products. Unset: def2-universal-jkfit when the integrals do not fit in memory; 'none' keeps them exact."),
-    ("i_double", "flag", "Performance and restart", "Double-precision grid", False, "The grid's AO values and block products in double precision. On the processor that is the default anyway; with a graphics card this keeps them in double there too."),
+    ("i_double", "flag", "Performance and restart", "Double-precision I-tensor", False, "The I-tensor arithmetic (the grid's AO values and block products) in double precision, always on the processor. Unticked it runs in single precision: on the graphics card when one is used, otherwise on the processor."),
     ("conv", "float", "SCF thresholds", "Target change", None, "Change of energy + lambda x criterion that counts as converged."),
     ("conv_diis", "float", "SCF thresholds", "DIIS error", None, "DIIS error that counts as converged."),
     ("gradient", "float", "SCF thresholds", "Orbital gradient", None, "Orbital gradient that counts as converged."),

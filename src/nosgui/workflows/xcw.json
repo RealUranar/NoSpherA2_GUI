@@ -48,7 +48,7 @@
      "min_text": "All",
      "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
   ],
-  "fixed": {"-do_XCW": ""},
+  "fixed": {"-do_XCW": "", "-cpu_itensor_fp32": ""},
   "outputs": [
     {"key": "tsc", "pattern": "NA2_*.tscb", "kind": "tsc", "label": "Form-factor table of each lambda step, for Olex2"},
     {"key": "wfn", "pattern": "NA2_*.wfn", "kind": "wavefunction", "label": "Fitted wavefunction of each lambda step"},

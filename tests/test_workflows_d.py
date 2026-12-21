@@ -225,6 +225,7 @@ def test_hirshfeld_surface_takes_its_potential_from_a_prediction(tmp_path):
 def test_xcw_passes_the_grown_molecule_and_the_solvent_mask(tmp_path):
     p = panel("xcw", tmp_path)
     assert "-xyz" not in p.argv() and "-mask" not in p.argv()  # both optional: the settings decide
+    assert "-cpu_itensor_fp32" in p.argv()  # I-tensor in single unless the settings say i_double
     (p.cwd() / "grown.xyz").write_text("1\n\nO 0 0 0\n")
     (p.cwd() / "mask.fab").write_text("0 0 0 0 0\n")
     p.set_input("xyz", p.cwd() / "grown.xyz")
