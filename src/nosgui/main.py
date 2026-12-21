@@ -40,6 +40,11 @@ def first_geometry(avail):
     return QtWidgets.QStyle.alignedRect(QtCore.Qt.LeftToRight, QtCore.Qt.AlignCenter, size, avail)
 
 
+def job_note(status, ok, secs):
+    """The text of a job's system notification: how it ended and how long it took."""
+    return f"{'Stopped' if status == 'stopped' else 'Finished' if ok else 'Failed'} after {duration(secs)}."
+
+
 def _git_hash():
     try:
         head = (REPO / ".git" / "HEAD").read_text().strip()
@@ -366,6 +371,11 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.a_restore = A("Reopen the last structure on start", lambda on: self.settings.setValue("restore_structure", on),
                            checkable=True)
         self.a_restore.setChecked(self.settings.value("restore_structure", True, bool))
+        self.a_notify = A("Notify when a job ends", lambda on: self.settings.setValue("notify", on), checkable=True,
+                          tip="A system notification when a job ends or an XCW scan reaches its target while the "
+                              "window is in the background")
+        self.a_notify.setChecked(self.settings.value("notify", True, bool))
+        self._tray = None
         for key, fn in (("Ctrl+Return", self.run_current), ("Ctrl+Enter", self.run_current),
                         ("Ctrl+1", lambda: self._side(0)), ("Ctrl+2", lambda: self._side(1)),
                         ("Ctrl+3", lambda: self.show_help(*help_context(self.pages.currentWidget())))):
@@ -422,6 +432,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         m.addAction(self.a_reset)
         m.addSeparator()
         m.addAction(self.a_restore)
+        m.addAction(self.a_notify)
         m = self.help_menu = self.menuBar().addMenu("&Help")
         for a in (self.a_help, self.a_guide, self.a_keys, self.a_about):
             m.addAction(a)
@@ -1015,6 +1026,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                 if beside else (lambda: self.show_bottom(0, True))
             self.banner.say(f"<b>{j['title']} failed.</b> {_html(msg)}", "error", "Show details", details, "job",
                             page and ("What does this mean?", lambda: self.show_help(*page.split("#"))))
+        if j["status"] != "cancelled" and not (task and ok):  # cancelled: the user was there; after DUSK's SCF the task follows
+            self.notify(j["title"], job_note(j["status"], ok, secs))
         if meta.get("dusk") and self.dusk is not None and not (self.dusk.started and j["started"] < self.dusk.started - 1):
             self.dusk.show_results(j)  # not a run the panel has since been started again over
         if p is not None and not (task and ok):
@@ -1039,6 +1052,24 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self._remember("recent_jobs", {"title": j["title"], "path": first, "time": time.time(),
                                            "workflow": meta["workflow"], "inputs": meta["inputs"],
                                            "values": meta.get("values", {})})
+
+    def notify(self, title, text):
+        """A system notification while the window is in the background; the taskbar entry flashes where there is no
+        system tray. Returns how it told ("tray", "alert") or None."""
+        if not self.a_notify.isChecked() or (self.isActiveWindow() and not self.isMinimized()):
+            return None
+        if not QtWidgets.QSystemTrayIcon.isSystemTrayAvailable():
+            QtWidgets.QApplication.alert(self)
+            return "alert"
+        if self._tray is None:
+            icon = self.windowIcon()
+            self._tray = QtWidgets.QSystemTrayIcon(theme.icon("queue") if icon.isNull() else icon, self)
+            self._tray_off = QtCore.QTimer(self, singleShot=True, interval=15000, timeout=self._tray.hide)
+            self._tray.messageClicked.connect(lambda: (self.showNormal(), self.raise_(), self.activateWindow()))
+        self._tray.show()
+        self._tray.showMessage(title, text, self._tray.icon(), 10000)
+        self._tray_off.start()  # hidden again later: the program keeps no icon in the tray
+        return "tray"
 
     # ---- files -------------------------------------------------------------------------------------------
     def open_dialog(self):

@@ -253,6 +253,7 @@ class XcwMonitor(QWidget):
     progress = Signal(str, float)
     stopRequested = Signal(str)
     roomRequested = Signal(float)  # the share of the window's height the monitor's dock should get
+    targetReached = Signal(str)  # once per followed run: "Target GooF 1.0 reached at λ 0.37"
 
     def __init__(self, folder, run_log=None, settings=None, cif=None, since=None, parent=None, excited=False):
         super().__init__(parent, objectName="xcwMonitor")
@@ -267,6 +268,7 @@ class XcwMonitor(QWidget):
         self.model, self.cif, self.sel, self.qsettings = XcwLog([0.0] if excited else planned, single=excited), cif, None, None
         self.since, self._seen, self._look_until, self._shown = since, -1, 0.0, None  # step files: this run's, after a row
         self.stop_note = None  # why the window ended the scan
+        self._told = True  # targetReached sent for this run (a log opened on its own sends none)
         self.model.ended = True  # a log opened on its own: nothing runs unless follow() says so
         self.tails = [Tail(self.folder / "SCF.log", since), Tail(run_log or self.folder / "NoSpherA2.log", since)]
         self.timer = QTimer(self, interval=1000, timeout=self.refresh)
@@ -280,7 +282,7 @@ class XcwMonitor(QWidget):
         self.timer.start() if on else self.timer.stop()
         self.model.ended = not on
         if on:
-            self.stop_note = None
+            self.stop_note, self._told = None, False
         else:
             self.stop_btn.setChecked(False)
         self.refresh()
@@ -299,6 +301,7 @@ class XcwMonitor(QWidget):
                     self.model.line(l)
             self.redraw()
             self._check_stop()
+            self._tell_target()
         if any(lines) or self.timer.isActive():  # while it runs: the time left counts down
             if len(self.model.rows) != self._seen:  # a step's files follow its row (a big table can take a while)
                 self._seen, self._look_until, self._had = len(self.model.rows), time.time() + 600, len(self.model.done)
@@ -350,6 +353,14 @@ class XcwMonitor(QWidget):
         self.stop_note = f"{why} The step that was running (λ = {run:g}) was ended and has no files."
         self.stopRequested.emit(self.stop_note)
         self.redraw()
+
+    def _tell_target(self):
+        t = self.target.value()
+        if self._told or not self.timer.isActive() or self.model.excited or self.model.single:
+            return
+        if hit := next((r for r in self.model.table() if r["goof"] <= t), None):
+            self._told = True
+            self.targetReached.emit(f"Target GooF {t:g} reached at λ {hit['lam']:g}")
 
     def _stop_after(self, on):
         self._after = self.model.running() if on else None

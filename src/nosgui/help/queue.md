@@ -42,6 +42,14 @@ memory, and both get slower.
 - **Cancel** works as for any job.
 - Quitting the program stops every running job.
 
+## Notifications
+
+When a job finishes, fails or is stopped while the window is in the background or minimised, a system notification
+names the job, how it ended and how long it took; clicking it brings the window back. An XCW scan also tells you once
+when its GooF reaches the target (*Target GooF 1.0 reached at λ 0.37*). Where the system has no notification area,
+the taskbar entry flashes instead. A job you cancelled yourself tells nothing. Turn them off with **View → Notify
+when a job ends**.
+
 ## Good to know
 
 - Jobs of DUSK's *Afterwards* boxes (maps, form factors, bonding analysis) start only when DUSK finished and wrote a

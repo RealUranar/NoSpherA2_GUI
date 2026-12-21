@@ -188,6 +188,23 @@ def test_layout_round_trip(make):
     assert w2.project_dock.isVisibleTo(w2)
 
 
+def test_notification_flashes_the_taskbar_without_a_tray_and_the_setting_turns_it_off(make, monkeypatch):
+    from nosgui.main import job_note
+    assert job_note("done", True, 125) == "Finished after 2 min 05 s."
+    assert job_note("stopped", True, 3) == "Stopped after 3 s."
+    assert job_note("done", False, 3) == job_note("failed", False, 3) == "Failed after 3 s."
+    w = make(library=None)
+    flashed = []
+    monkeypatch.setattr(QtWidgets.QApplication, "alert", lambda win, ms=0: flashed.append(win))
+    assert not QtWidgets.QSystemTrayIcon.isSystemTrayAvailable()  # offscreen
+    assert w.notify("Maps", "Finished after 3 s.") == "alert" and flashed == [w]
+    assert w.a_notify in w.view_menu.actions()
+    w.a_notify.trigger()
+    assert w.settings.value("notify", True, bool) is False
+    assert w.notify("Maps", "Finished after 3 s.") is None and flashed == [w]
+    assert not make(library=None, ini="s.ini").a_notify.isChecked()  # remembered
+
+
 def test_no_library_disables_run_with_the_reason(make):
     w = make(library=None)
     assert w.banner.isVisibleTo(w) and "library" in w.banner.text.text()

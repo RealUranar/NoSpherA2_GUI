@@ -240,6 +240,7 @@ class ResultsHost:
             w.follow(True)
             w.progress.connect(lambda text, frac, id=j["id"]: self._xcw_progress(id, text, frac))
             w.stopRequested.connect(lambda reason, id=j["id"]: self.queue.stop(id, reason))
+            w.targetReached.connect(lambda text, title=j["title"]: self.notify(title, text + "."))
             self._xcw_live = w  # the latest; every running fit's own in _xcw_lives
             self._xcw_lives = {**getattr(self, "_xcw_lives", {}), j["id"]: w}
             # after open_view's own sizing (queued as well): half the window, unless the user gave it more already

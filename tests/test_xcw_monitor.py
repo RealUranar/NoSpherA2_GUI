@@ -309,6 +309,25 @@ def test_stop_at_the_target_or_after_a_step_waits_for_the_next_step(tmp_path):
                    "no files."]
 
 
+def test_target_reached_is_told_once_per_followed_run(tmp_path):
+    d = folder(tmp_path, "printF")
+    (d / "NoSpherA2.log").unlink()
+    lines = (DATA / "printF/SCF.log").read_text().splitlines(keepends=True)
+    (d / "SCF.log").write_text("".join(lines[:185]))
+    w = XcwMonitor(d)
+    got = []
+    w.targetReached.connect(got.append)
+    w.target.setValue(4.2)
+    w.refresh()
+    assert got == []  # not followed: a log opened on its own tells nothing
+    w.follow(True)
+    (d / "SCF.log").write_text("".join(lines[:192]))  # λ 0.02 converged, GooF 4.11
+    w.refresh()
+    (d / "SCF.log").write_text("".join(lines[:203]))
+    w.refresh()
+    assert got == ["Target GooF 4.2 reached at λ 0.02"]
+
+
 def test_halt_casci_and_excited_views(tmp_path):
     w = XcwMonitor(folder(tmp_path, "halt"))
     assert "A² (gaussian_halt)" in [w.tabs.tabText(i) for i in range(w.tabs.count())]
