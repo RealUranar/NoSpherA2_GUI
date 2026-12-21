@@ -328,8 +328,9 @@ draws its density minus the plain Hartree-Fock one as a +/− isosurface (both a
 second or so); **Form factors** opens its table; **What next?** carries its wavefunction to another task. A step
 reached with a halved λ step after a failed one has no files, and the strip says so. In the Project tree each step's
 four files sit under one folded node, "λ = 0.01" with its GooF beside it. **Export…** saves the lambda table as CSV
-(every column, to all digits where the log has them), the GooF graph or the open tab's graphs as PNG pictures or SVG / PDF drawings. An
-earlier fit opens the same way: double-click its `NoSpherA2.log` or `SCF.log` in the Project tree.
+(every column, to all digits where the log has them), the GooF graph or the open tab's graphs as PNG pictures or
+SVG / PDF drawings. An earlier fit opens the same way: double-click its `NoSpherA2.log` or `SCF.log` in the Project
+tree.
 
 ![The XCW monitor after the example's scan](user-guide/xcw-result.png)
 

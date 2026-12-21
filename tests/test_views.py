@@ -3,7 +3,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from pathlib import Path
 import numpy as np
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QBuffer, Qt
 from PySide6.QtWidgets import QApplication
 
 from nosgui import views
@@ -253,9 +253,28 @@ def test_every_plot_type_saves_as_svg_and_pdf_without_hover_marks(tmp_path, monk
     levels = dusk.LevelDiagram()
     levels.set_data({"alpha": [-0.6, -0.4, 0.1, 0.3], "n_alpha": 2, "beta": None, "n_beta": 2, "homo": -0.4,
                      "lumo": 0.1, "gap_ev": 0.5 * 27.211386})
-    for w, label in ((plot, "x / Å"), (fp, "d_i / Å"), (hist, "Shape index"), (conv, "iteration"), (levels, "HOMO")):
+    for w in (plot, fp, hist, conv, levels):
         w.resize(420, 360)
-        w.mouse = views.QPointF(200, 150)  # hover marks must not reach the file
+    r, (x0, x1), (y0, y1) = plot.plot_rect(), plot._range(0), plot._range(1)
+    on_point = views.QPointF(r.left() + (2 - x0) / (x1 - x0) * r.width(), r.bottom() - (4 - y0) / (y1 - y0) * r.height())
+
+    def svg(w):  # the widget's drawing as it is, hover included: what save_figure must leave out
+        gen = views.QSvgGenerator()
+        buf = QBuffer()
+        gen.setOutputDevice(buf)
+        gen.setSize(w.size())
+        painter = views.QPainter(gen)
+        w.render(painter, views.QPoint())
+        painter.end()
+        return bytes(buf.data()).decode("utf-8")
+    # (widget, its axis label, where the mouse is or None, the text its hover draws there); ConvergencePlot and
+    # LevelDiagram show hover only as a tooltip, nothing drawn
+    cases = [(plot, "x / Å", on_point, "x / Å: 2"), (fp, "d_i / Å", views.QPointF(200, 150), "faces: "),
+             (hist, "Shape index", views.QPointF(200, 150), " to "), (conv, "iteration", None, None), (levels, "HOMO", None, None)]
+    for w, label, mouse, hover in cases:
+        if mouse is not None:
+            w.mouse = mouse
+            assert hover in svg(w), type(w).__name__  # the control: hover is drawn there
         for kind, head in (("svg", b"<svg"), ("pdf", b"%PDF")):
             f = tmp_path / f"{type(w).__name__}.{kind}"
             assert views.save_figure(w, f), f
@@ -263,8 +282,8 @@ def test_every_plot_type_saves_as_svg_and_pdf_without_hover_marks(tmp_path, monk
             assert head in data[:400], f
             if kind == "svg":
                 text = data.decode("utf-8")
-                assert label in text and "faces: " not in text and " to " not in text, f
-        assert w.mouse == views.QPointF(200, 150)
+                assert label in text and (hover is None or hover not in text), f
+        assert getattr(w, "mouse", None) == mouse
     # the dialog's file type gives the format when the name has none
     monkeypatch.setattr(views.QFileDialog, "getSaveFileName", lambda *a: (str(tmp_path / "chosen"), "PDF document (*.pdf)"))
     assert views.ask_save_figure(plot) and (tmp_path / "chosen.pdf").read_bytes().startswith(b"%PDF")
