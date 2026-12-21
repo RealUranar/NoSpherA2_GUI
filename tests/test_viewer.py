@@ -854,3 +854,37 @@ def test_a_surface_with_colours_can_be_shown_bare(w, tmp_path):
     assert w.objs["t"]["plain"] and "t:surf" not in w.bars and "t:surf" in names(w) and w.c_cb.currentIndex() == 0
     w.c_cb.setCurrentIndex(1)
     assert not w.objs["t"]["plain"] and "t:surf" in w.bars
+
+
+def test_a_click_on_a_critical_point_shows_its_values(w):
+    from pathlib import Path
+    from nosgui.results import read_topology_json
+    cps = read_topology_json(Path(__file__).parent / "data/json/epoxide.basins.json")
+    w.add_points("cp", [c["xyz"] for c in cps], [c["kind"] for c in cps], cps=cps)
+    got = []
+    w.pointPicked.connect(got.append)
+    b = cps[7]  # a traced bond point (atoms 4 and 5)
+    assert w.click_point(np.add(b["xyz"], [0.05, 0, 0]))  # on its sphere, off its centre
+    assert {"cp:pick", "cp:card"} <= names(w) and got[-1]["rho"] == b["rho"]
+    text = w.pl.actors["cp:card"].GetText(3)
+    assert text.startswith("Bond critical point (3,−1)") and f"ρ {b['rho']:.5g}" in text and "Bonded atoms #5–#6" in text
+    for part in ("∇²ρ", "Hessian eigenvalues", "Ellipticity", "G kinetic", "V potential", "H = G + V", "Gradient norm", "converged True"):
+        assert part in text
+    assert "K energy" not in text  # K = −H, shown as H
+    assert not w.click_point(cps[0]["xyz"])  # nuclear points are hidden by default: nothing there to click
+    w.pick_point()
+    assert not {"cp:pick", "cp:card"} & names(w)
+    w.mark_point(cps[14]["xyz"])  # a table chose the ring point
+    assert w._cp_pick == ("cp", 14) and "Ring critical point (3,+1)" in w.pl.actors["cp:card"].GetText(3)
+    w.select("cp")
+    w.c_nuclear.setChecked(True)  # a redraw keeps the card
+    assert "cp:card" in names(w)
+    w.remove("cp")
+    assert w._cp_pick is None and not {"cp:pick", "cp:card"} & names(w)
+
+
+def test_critical_point_card_from_a_log_row():
+    from nosgui.viewer import cp_card
+    t = cp_card({"kind": "nuclear", "xyz": [0, 0, 0], "rho": 1.5, "laplacian": None, "atoms": [0]}, lambda i: "O1")
+    assert t.splitlines() == ["Nuclear critical point (3,−3)", "On atom O1", "Position (0.0000, 0.0000, 0.0000) Å",
+                              "ρ 1.5 e/bohr³"]

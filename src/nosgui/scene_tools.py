@@ -98,6 +98,8 @@ class Tools:
             if hit is not None:
                 self.probe(hit)
             return
+        if self.mode == "select" and (p := self._pick_cp(x, y)) is not None and self.click_point(p):
+            return
         hit = self._pick(x, y, atoms=True)
         i = self._atom_at(hit) if hit is not None else -1
         if i >= 0:
@@ -106,6 +108,7 @@ class Tools:
             self.pick_contact(k)
         elif self.mode == "select" and not mods:
             self.select_atoms([])
+            self.pick_point()  # the critical-point card goes too
 
     def _on_move(self, *_):
         if self._press is not None:

@@ -859,6 +859,20 @@ class CriticalPointsView(QWidget):
             if rows[-1].get("xyz"):
                 self.pointSelected.emit(list(rows[-1]["xyz"]))
 
+    def select_point(self, xyz):
+        """The row of the point at xyz (bohr) selected and scrolled to, quietly (a click in 3D chose it); False if no
+        row is there."""
+        rows = self.table.visible_rows()
+        i = next((i for i, r in enumerate(rows) if r.get("xyz") and np.allclose(r["xyz"], xyz, atol=1e-6)), -1)
+        if i >= 0:
+            self.blockSignals(True)  # the 3D view picked it already: no flight to it, no atom halo
+            try:
+                self.table.select_row(i)
+                self.table.view.scrollTo(self.table.proxy.index(i, 0))
+            finally:
+                self.blockSignals(False)
+        return i >= 0
+
 
 _STOPS = np.array([[0.0, 30, 60, 200], [0.2, 0, 140, 255], [0.45, 0, 200, 110], [0.7, 240, 220, 0], [1.0, 220, 20, 20]])
 

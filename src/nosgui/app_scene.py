@@ -35,6 +35,7 @@ class SceneGlue:
         sc.atomClicked.connect(self._atom_clicked)
         sc.crystalChanged.connect(self._task_hints)
         sc.atomSelectionChanged.connect(self._selection_changed)
+        sc.pointPicked.connect(self.point_picked)
 
     def _notice(self, kind, text):
         """The 3D view's messages: problems in the banner, information quietly in the status bar."""

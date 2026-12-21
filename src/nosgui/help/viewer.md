@@ -28,7 +28,8 @@ The keys work while the 3D view has the focus: click into it first.
 
 The styles are ball and stick, sticks, space filling, wireframe and displacement ellipsoids (keys 1 to 5, also on the
 toolbar). While critical points are shown, the molecule turns into thin sticks with see-through atoms and surfaces
-become see-through, so no point hides inside an atom; it goes back when you hide the points.
+become see-through, so no point hides inside an atom; it goes back when you hide the points. Click a point to see its
+values ([critical points](help:view-critical-points)).
 
 ## Selecting, measuring, probing
 

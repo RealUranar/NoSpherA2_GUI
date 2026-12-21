@@ -705,6 +705,23 @@ def test_critical_points_restored_in_a_new_session_are_ticked(make, tmp_path):
     assert not w2.scene.objs[key]["visible"]
 
 
+def test_a_picked_critical_point_and_its_table_row_follow_each_other(make):
+    from nosgui.views import CriticalPointsView
+    w = make()
+    o = {"kind": "critical_points", "path": DATA / "json/epoxide.topology.json"}
+    key = w.display(o)
+    t = w.open_view(o)
+    assert isinstance(t, CriticalPointsView) and key in w.scene.keys()
+    ring = w.scene.objs[key]["mesh"].points[14]
+    assert w.scene.click_point(ring)  # a click in 3D selects its row
+    assert [r["kind"] for r in t.table.selected()] == ["ring"] and np.allclose(t.table.selected()[0]["xyz"], ring)
+    bond = next(i for i, r in enumerate(t.table.visible_rows()) if r["kind"] == "bond")
+    t.table.select_row(bond)  # a row chosen in the table marks its point
+    pick = w.scene._cp_pick
+    assert pick[0] == key and np.allclose(w.scene.objs[key]["mesh"].points[pick[1]], t.table.visible_rows()[bond]["xyz"])
+    assert "Bond critical point" in w.scene.pl.actors[f"{key}:card"].GetText(3)
+
+
 
 
 # ---- wiring pass: the panel's host API ----------------------------------------------------------------------------

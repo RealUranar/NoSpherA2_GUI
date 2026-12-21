@@ -17,7 +17,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from nosgui.cube import ANGSTROM, Cube, read_cube
 from nosgui.scene_crystal import CrystalTools, read_cif_crystal
 from nosgui.scene_io import Export, read_obj
-from nosgui.scene_tools import Tools, lines_mesh, polylines, segments
+from nosgui.scene_tools import SELECT, Tools, lines_mesh, polylines, segments
 from nosgui.structure import BY_Z, UNKNOWN, Structure, bonds
 
 # Defaults per kind of data, matched on the file name (first match wins). NoSpherA2 cubes are atomic units
@@ -75,6 +75,46 @@ def _legend_size(window, rows):
     view would make it grow with a tall view."""
     w, h = max(window[0], 1), max(window[1], 1)
     return min(0.45, 130 / w), min(0.5, 20 * rows / h)
+
+
+CP_CARD_NAMES = {"G": "G kinetic energy density", "V": "V potential energy density", "K": "K energy density (−H)",
+                 "L": "L = −¼∇²ρ", "gradient_norm": "Gradient norm"}
+
+
+def cp_card(c, label=lambda i: f"#{i + 1}"):
+    """The text a click on a critical point shows: every value its row (read_topology_json, parse_critical_points)
+    has. label: 0-based atom -> its label."""
+    sig = {"nuclear": "(3,−3)", "bond": "(3,−1)", "ring": "(3,+1)", "cage": "(3,+3)"}.get(c["kind"], "")
+    kind = "Non-nuclear attractor" if c.get("non_nuclear") else f"{c['kind'].capitalize()} critical point"
+    lines = [f"{kind} {sig}"]
+    atoms, path = c.get("atoms") or [], c.get("bond_path")
+    if c["kind"] == "bond" and len(atoms) == 2:
+        lines.append(f"Bonded atoms {label(atoms[0])}–{label(atoms[1])}" + (f", bond path {path['length'] / ANGSTROM:.3f} Å"
+                                                                            if path else ""))
+    elif c.get("nearest_atoms"):
+        lines.append("Nearest atoms " + ", ".join(map(label, c["nearest_atoms"])) + " (no bond path traced)")
+    elif atoms:
+        lines.append(f"On atom {label(atoms[0])}")
+    elif c.get("near") is not None:
+        lines.append(f"Nearest atom {label(c['near'])}" + (f" at {c['d_near'] / ANGSTROM:.3f} Å" if c.get("d_near") else ""))
+    lines.append("Position ({:.4f}, {:.4f}, {:.4f}) Å".format(*(v / ANGSTROM for v in c["xyz"])))
+    if c.get("rho") is not None:
+        lines.append(f"ρ {c['rho']:.5g} e/bohr³")
+    if c.get("laplacian") is not None:
+        lines.append(f"∇²ρ {c['laplacian']:.5g} e/bohr⁵")
+    if c.get("hessian"):
+        lines.append("Hessian eigenvalues " + ", ".join(f"{v:.4g}" for v in c["hessian"]) + " e/bohr⁵")
+    if c.get("ellipticity") is not None:
+        lines.append(f"Ellipticity {c['ellipticity']:.4f}")
+    more = dict(c.get("more") or {})
+    if isinstance(more.get("G"), float) and isinstance(more.get("V"), float):
+        g, v = more.pop("G"), more.pop("V")
+        more.pop("K", None)  # K = −H: shown as H
+        more = {"G": g, "V": v, "H = G + V": g + v, **more}
+    for k, v in sorted(more.items(), key=lambda kv: not isinstance(kv[1], float)):  # numbers first, then words
+        unit = " hartree/bohr³" if k in ("G", "V", "K", "H = G + V") else ""
+        lines.append(f"{CP_CARD_NAMES.get(k, k.replace('_', ' '))} " + (f"{v:.5g}{unit}" if isinstance(v, float) else str(v)))
+    return "\n".join(lines)
 
 
 def _symmetric(v):
@@ -171,6 +211,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
     modeChanged = QtCore.Signal(str)
     crystalChanged = QtCore.Signal()  # a new crystal view was built
     contactPicked = QtCore.Signal(dict)  # a row of contacts_table()
+    pointPicked = QtCore.Signal(dict)  # a critical point clicked: its row (kind, xyz in bohr, rho, ...)
     notice = QtCore.Signal(str, str)  # (kind, text) for the window's message bar: "warning", "error"
     _built = QtCore.Signal(int, object, object)  # a crystal build from its thread
 
@@ -187,6 +228,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.style, self.labels_on, self.halo, self.atom_values, self.atom_title = "ball-stick", False, [], None, ""
         self.atom_seq = False
         self.atom_r, self._bonds, self._coarse = np.zeros(0), np.zeros((0, 2), int), False
+        self._cp_pick = None  # (key, index) of the critical point whose card is shown
         self._px = 1  # pixel sizes (fonts, lines) are multiplied by this while an image is rendered larger
         self.bg = "light"
         self._init_tools()
@@ -507,18 +549,99 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         big = float(np.linalg.norm(v, axis=1).max()) if len(v) else 0.0
         self._new(key, fit=False, kind="vectors", xyz=xyz, vec=v, title=title, scale=ARROW / big if big else 1.0, opacity=1.0)
 
-    def add_points(self, key, xyz_bohr, kinds, labels=None, nuclear=False, path=None):
-        """Critical points (from the log at `path`); nuclear ones (on the atoms) only when asked for."""
+    def add_points(self, key, xyz_bohr, kinds, labels=None, nuclear=False, path=None, cps=None):
+        """Critical points (from the log at `path`); nuclear ones (on the atoms) only when asked for. cps: one row per
+        point (read_topology_json), shown on the card a click on the point opens."""
         p = pv.PolyData(np.asarray(xyz_bohr, float).reshape(-1, 3))
         p["rgb"] = np.array([pv.Color(CP_COLOURS.get(k, "#ff00ff")).int_rgb for k in kinds], dtype=np.uint8).reshape(-1, 3)
         self._new(key, kind="points", mesh=p, kinds=list(kinds), labels=labels, opacity=1.0, nuclear=nuclear,
-                  path=path and str(path))
+                  path=path and str(path), cps=cps if cps and len(cps) == p.n_points else None)
+
+    # ---- critical point picking -----------------------------------------------------------------------------------
+    def _cp_at(self, p):
+        """(key, index) of the shown critical point whose sphere holds world point p (bohr), else None."""
+        r, best = CP_SIZE * CP_THIN * self.bond_scale, None
+        for k, o in self.objs.items():
+            if o["kind"] != "points" or not o["visible"] or not o["mesh"].n_points:
+                continue
+            d = np.linalg.norm(o["mesh"].points - np.asarray(p, float), axis=1)
+            d[[x == "nuclear" and not o["nuclear"] for x in o["kinds"]]] = np.inf
+            i = int(np.argmin(d))
+            if d[i] <= 1.2 * r + 0.05 and (best is None or d[i] < best[0]):
+                best = (d[i], k, i)
+        return best and best[1:]
+
+    def _pick_cp(self, x, y):
+        """World position (bohr) of a click on a critical-point sphere, else None."""
+        acts = [a for n, a in self.pl.actors.items() if n.endswith(":pts")]
+        if not acts:
+            return None
+        picker = vtk.vtkCellPicker()
+        picker.SetTolerance(0.0005)
+        picker.PickFromListOn()
+        for a in acts:
+            a.SetPickable(True)  # drawn unpickable: a probe or surface click goes through them
+            picker.AddPickList(a)
+        try:
+            return picker.GetPickPosition() if picker.Pick(x, y, 0, self.pl.renderer) else None
+        finally:
+            for a in acts:
+                a.SetPickable(False)
+
+    def click_point(self, p):
+        """A click at world point p (bohr): the critical point there gets its card; False when there is none."""
+        hit = self._cp_at(p)
+        if hit:
+            self.pick_point(*hit)
+        return bool(hit)
+
+    def point_row(self, key, i):
+        """Everything known about point i of `key`: its row (when given to add_points), else kind and position."""
+        o = self.objs[key]
+        return {**(o["cps"][i] if o.get("cps") else {}), "kind": o["kinds"][i], "xyz": [float(v) for v in o["mesh"].points[i]]}
+
+    def pick_point(self, key=None, i=-1):
+        """Point i of `key` marked and its values shown on a card in the view (pointPicked carries them); no key
+        takes the mark and card away."""
+        old, self._cp_pick = self._cp_pick, (key, i) if key in self.objs else None
+        if old and old[0] in self.objs:
+            self._clear(old[0], self.objs[old[0]], parts=("pick", "card"))
+        if self._cp_pick:
+            self._draw_cp_pick(key, self.objs[key])
+            self.pointPicked.emit(self.point_row(key, i))
+        self.pl.render()
+
+    def mark_point(self, xyz):
+        """A result table chose the point at xyz (bohr): the shown critical point there is picked, if there is one."""
+        hit = self._cp_at(xyz)
+        if hit and hit != self._cp_pick:
+            self.pick_point(*hit)
+
+    def _draw_cp_pick(self, key, o):
+        i = self._cp_pick[1]
+        if not o["visible"] or (o["kinds"][i] == "nuclear" and not o["nuclear"]):
+            return
+        r = CP_SIZE * CP_THIN * self.bond_scale
+        self._mesh(key, "pick", pv.Sphere(radius=1.7 * r, center=o["mesh"].points[i]), color=SELECT, opacity=0.4,
+                   pickable=False, **SURF)
+        lab = self.crystal.labels if self.origin is not None else self.structure.labels if self.structure is not None else []
+        o["actors"].add(f"{key}:card")
+        a = self.pl.add_text(cp_card(self.point_row(key, i), lambda j: lab[j] if 0 <= j < len(lab) else f"#{j + 1}"),
+                             position="upper_right", font_size=10 * self._px, color="white", name=f"{key}:card")
+        t = a.GetTextProperty()
+        t.SetBackgroundColor(pv.Color(CP_LEGEND).float_rgb)  # the legend's chip: one look for both
+        t.SetBackgroundOpacity(0.9)
+        if FONT:  # VTK's own font has no ρ or ∇
+            t.SetFontFamily(vtk.VTK_FONT_FILE)
+            t.SetFontFile(FONT)
 
     def remove(self, key, release=True):
         o = self.objs.pop(key, None)
         if o is None:
             return
         self._clear(key, o)
+        if self._cp_pick and self._cp_pick[0] == key:
+            self._cp_pick = None
         if release:
             self._release()
         if o["kind"] == "points":
@@ -632,6 +755,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                                  face="circle", size=_legend_size(self.pl.window_size, len(kinds)), loc="upper left")
         leg.SetBackgroundOpacity(0.9)
         leg.GetEntryTextProperty().BoldOn()
+        if self._cp_pick and self._cp_pick[0] == key:  # redrawn (size, nuclear on/off): the picked point keeps its card
+            self._draw_cp_pick(key, o)
 
     def _draw_cube(self, key, o):
         g = o["grid"] if self._coarse else o["fine"]  # the coarse grid while the iso slider is dragged

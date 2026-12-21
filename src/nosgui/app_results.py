@@ -86,7 +86,7 @@ class ResultsHost:
                         self.scene.add_surface(key, path, mesh=m)
                 elif o["kind"] in POINTS:
                     cps = points_of(o)
-                    self.scene.add_points(key, [c["xyz"] for c in cps], [c["kind"] for c in cps], path=path)
+                    self.scene.add_points(key, [c["xyz"] for c in cps], [c["kind"] for c in cps], path=path, cps=cps)
             except Exception as e:  # unreadable file: say so, keep the window
                 self.tree.set_checked(o["path"], False)
                 return self.banner.say(f"Could not show {path.name}: {e}", "error")
@@ -97,6 +97,14 @@ class ResultsHost:
         self.owner[key] = o["structure"] or self.shown_structure()  # a cube opened alone brings its own atoms
         self.tree.set_checked(o["path"], on)
         return key
+
+    def point_picked(self, row):
+        """A critical point clicked in the 3D view: its row selected in every critical-point table open in Results."""
+        from nosgui.views import CriticalPointsView
+        for i in range(self.results.count()):
+            w = self.results.widget(i)
+            for t in [w] * isinstance(w, CriticalPointsView) + w.findChildren(CriticalPointsView):
+                t.select_point(row["xyz"])
 
     def adjust_look(self, o):
         """Step 4's "Adjust the look": the output shown and selected, its controls on top of the Display tab."""
@@ -202,7 +210,7 @@ class ResultsHost:
         # views send 0-based atoms of the file: a crystal shows each of them (as copies) at several displayed indices
         for name, slot in (("atomsSelected", lambda idx: self.scene.highlight_atoms(self.scene.displayed(idx))),
                            ("colourAtomsRequested", self.scene.colour_atoms),
-                           ("pointSelected", self.scene.centre_on),
+                           ("pointSelected", self.scene.centre_on), ("pointSelected", self.scene.mark_point),
                            ("outputRequested", self.show_output),
                            ("vectorsRequested", lambda xyz, v, t, w=w: self.show_vectors(xyz, v, t, w))):
             if hasattr(w, name):  # each view has the signals it needs
