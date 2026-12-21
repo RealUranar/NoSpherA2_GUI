@@ -411,3 +411,32 @@ def test_xcw_ri_partition_and_incremental_fock_build_run(tmp_path, option):
     log = run(panel("xcw", tmp_path, **{option: "ri" if option == "partition" else True}))
     assert "Finished XCW fitting procedure." in log
     assert ("XCW partition: RI fit" in log) == (option == "partition")
+
+
+def test_casci_and_excited_fits_are_refused_before_run_when_the_settings_cannot_take_them(tmp_path):
+    p = panel("xcw", tmp_path)
+    p.set_option("fit", "casci")
+    assert not any("CASCI fit" in x for x in p.problems())
+    _settings(p, "\ngaussian_halt\n")
+    assert any("A CASCI fit cannot run with “Suggest where to stop”" in x for x in p.problems())
+    q = panel("xcw", tmp_path / "q")
+    q.set_option("fit", "excited")
+    _settings(q, "\nuhf\n")
+    assert any("An excited-state fit needs a closed shell" in x for x in q.problems())
+    q.set_option("fit", "orbitals")
+    assert not any("closed shell" in x for x in q.problems())
+
+
+def test_a_staged_copy_the_job_only_read_is_removed_after_success_too(tmp_path):
+    from nosgui.runner import Runner
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    dst = tmp_path / "NA2_0940000.fchk"
+    dst.write_text("copy")
+    k = tmp_path / "earlier_NA2_0940000_1.fchk"
+    k.write_text("earlier")
+    r = Runner()
+    st = dst.stat()
+    r.staged, r.stage_kept, r.kept = [(dst, st.st_mtime_ns, st.st_size)], {dst: k}, {}
+    r._put_back(failed=False)  # an excited-state fit: read the copy, wrote NA2_0000000 only
+    assert dst.read_text() == "earlier" and not k.exists() and r.kept_starts == []
+

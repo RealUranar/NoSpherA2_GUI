@@ -162,8 +162,8 @@ class Runner(QtCore.QObject):
         for dst, mtime, size in self.staged:
             k = self.stage_kept.get(dst)
             try:
-                if failed and (st := dst.stat()).st_mtime_ns == mtime and st.st_size == size:
-                    dst.unlink()  # the job never rewrote the copy: only a copy, gone again
+                if (st := dst.stat()).st_mtime_ns == mtime and st.st_size == size:
+                    dst.unlink()  # the job never rewrote the copy: it was only read, so it goes again
                 if k and not dst.exists():
                     k.rename(dst)
                     continue

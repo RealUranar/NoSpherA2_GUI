@@ -44,8 +44,8 @@ def _nums(s):
 
 class XcwLog:
     """What the lines of SCF.log and the run log say. planned: the lambdas the settings ask for."""
-    def __init__(self, planned=(), clock=time.time):
-        self.planned, self.clock = list(planned), clock
+    def __init__(self, planned=(), clock=time.time, single=False):
+        self.planned, self.clock, self.single = list(planned), clock, single  # single: an excited-state fit, no scan
         self.reset()
 
     def reset(self):
@@ -168,6 +168,9 @@ class XcwLog:
         may stop early on its target; ending: it stops after the running step (no time for the whole scan then)."""
         if self.current is None:
             return None
+        if self.single:
+            return ("Excited-state fit: Hartree-Fock, the excited states, then their population" +
+                    (" · done" if self.excited else ""), 1.0 if self.excited else 0.0)
         n, k = len(self.scan()), len(self.rows)
         lam = self.running()
         text = f"Step {min(k + 1, n)} of {n}, λ = {lam:g}" if lam is not None else f"{k} of {n} steps done"
@@ -251,7 +254,7 @@ class XcwMonitor(QWidget):
     stopRequested = Signal(str)
     roomRequested = Signal(float)  # the share of the window's height the monitor's dock should get
 
-    def __init__(self, folder, run_log=None, settings=None, cif=None, since=None, parent=None):
+    def __init__(self, folder, run_log=None, settings=None, cif=None, since=None, parent=None, excited=False):
         super().__init__(parent, objectName="xcwMonitor")
         self.folder = Path(folder)
         planned = []
@@ -261,7 +264,7 @@ class XcwMonitor(QWidget):
                 planned = lambdas(read_settings(settings))
             except (OSError, ValueError):
                 pass
-        self.model, self.cif, self.sel, self.qsettings = XcwLog(planned), cif, None, None
+        self.model, self.cif, self.sel, self.qsettings = XcwLog([0.0] if excited else planned, single=excited), cif, None, None
         self.since, self._seen, self._look_until, self._shown = since, -1, 0.0, None  # step files: this run's, after a row
         self.stop_note = None  # why the window ended the scan
         self.model.ended = True  # a log opened on its own: nothing runs unless follow() says so
@@ -549,6 +552,8 @@ class XcwMonitor(QWidget):
         m, rows = self.model, self.model.table()
         if m.excited:
             return "Excited-state fit: one result, no lambda scan."
+        if m.single:
+            return "Excited-state fit: Hartree-Fock at lambda 0, then the excited states and the fit of their population (no lambda scan)."
         if self.stop_note:
             return self.stop_note
         if not rows:
@@ -576,7 +581,7 @@ class XcwMonitor(QWidget):
     def time_text(self):
         """The time left, for the sentence: while the scan runs only."""
         m = self.model
-        if not self.timer.isActive() or self.stop_note or m.finished or m.stopped or m.excited:
+        if not self.timer.isActive() or self.stop_note or m.finished or m.stopped or m.excited or m.single:
             return ""
         if self.stop_btn.isChecked() and self._after is not None:
             return ""  # "The scan stops once λ … has converged" says it

@@ -55,7 +55,7 @@ SPEC = {
                  {"icon", "options", "fixed", "requires", "next", "example", "display", "structure_from", "source_examples"}),
     "input": ({"key", "label"}, {"ext", "kind", "required", "help", "structure", "needs", "flag", "missing", "show_if", "editor",
                                  "sources", "stage"}),
-    "option": ({"key", "label", "type"}, {"help", "default", "advanced", "flag", "flags", "emit_default", "show_if",
+    "option": ({"key", "label", "type"}, {"help", "default", "advanced", "flag", "flags", "emit_default", "show_if", "check",
                                           "min", "max", "step", "unit", "decimals", "choices", "items", "base", "sep",
                                           "columns", "ext", "required", "placeholder", "match", "min_text", "ranges", "needs"}),
     "choice": ({"value", "label"}, {"flags", "help", "show_if", "needs"}),
@@ -320,6 +320,9 @@ def validate(d, name="workflow"):
                                             or set(v) == {"keyword"} and isinstance(v["keyword"], str) and editors.get(k) == "xcw"):
                 raise WorkflowError(f"{w}: {where}: a condition object is {{\"ext\": [...]}} on a file or {{\"keyword\": ...}} on "
                                     f"XCW settings, not {json.dumps(v)} on '{k}'")
+    for o in d.get("options", []):
+        if "check" in o and o["check"] not in CHECKS:
+            raise WorkflowError(f"{w}: option '{o['key']}': check '{o['check']}' is not one of {', '.join(CHECKS)}")
     for i in d["inputs"]:
         if "stage" in i and i["stage"] not in STAGES:
             raise WorkflowError(f"{w}: input '{i['key']}': stage '{i['stage']}' is not one of {', '.join(STAGES)}")
@@ -514,6 +517,28 @@ def _xcw_start_target(path, state, cwd):
 # input "stage": a file the job needs under another name in its folder, copied there when the job starts
 # (runner.Runner.start): (where it goes, why the chosen file cannot be used or None)
 STAGES = {"xcw_start": (_xcw_start_target, _xcw_start_check)}
+
+
+def _xcw_fit_check(value, d, state):
+    """CASCI and excited-state fits keep the closed-shell RHF of lambda 0 and scan no gaussian_halt (XCW_wrapper's
+    run_casci / run_excited refuse both, but only after the whole setup)."""
+    if value in (None, "orbitals") or not state.get("settings"):
+        return None
+    try:
+        st = Path(state["settings"]).stat()
+        s = _settings_of(str(state["settings"]), (st.st_mtime_ns, st.st_size))
+    except (OSError, ValueError):
+        return None  # the settings slot reports its own problem
+    what = {"casci": "A CASCI fit", "excited": "An excited-state fit"}.get(value, "This fit")
+    if s.get("gaussian_halt"):
+        return f"{what} cannot run with “Suggest where to stop” (gaussian_halt) in the settings: untick it there."
+    if s.get("method", "rhf") != "rhf" or int(s.get("mult", 1)) != 1:
+        return f"{what} needs a closed shell: Hartree-Fock type rhf and multiplicity 1 in the settings."
+    return None
+
+
+# option "check": why the chosen value cannot run with the other inputs, or None
+CHECKS = {"xcw_fit": _xcw_fit_check}
 
 
 def stage_files(d, state, cwd):
@@ -762,6 +787,8 @@ def problems_for(d, state, errors=None):
             out.append(f"“{c['label']}” needs {unmet(d, c['show_if'], state)}.")
         elif o["type"] == "choice" and c and lacks(c, state):
             out.append(f"“{c['label']}” needs orbitals, which a density predicted by SALTED does not have.")
+        elif "check" in o and (msg := CHECKS[o["check"]](v, d, state)):
+            out.append(msg)
     items ={x["key"]: x for x in [*d["inputs"], *d.get("options", [])]}
     def given(k):  # ticked items a SALTED density cannot have do not count
         v = state.get(k)

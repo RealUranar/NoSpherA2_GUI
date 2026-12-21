@@ -979,3 +979,12 @@ def test_nbo_view_says_why_natural_orbitals_have_no_e2(app):
     w = NboView(d)
     assert any("No donor-acceptor interactions above the threshold" in l.text() for l in w.findChildren(QLabel))
 
+
+def test_nbo_view_without_a_reference_scf_says_how_to_get_e2d(app):
+    from nosgui.views import NboView
+    from PySide6.QtWidgets import QLabel
+    d = {"npa": [], "nbos": [], "e2": [], "nrt": {}, "density_transfer": {"e2_refused": "natural orbitals", "fock": ""}}
+    w = NboView(d)
+    text = " ".join(l.text() for l in w.findChildren(QLabel))
+    assert "how many electrons each donation moves" in text and "SCF of the same calculation" in text
+

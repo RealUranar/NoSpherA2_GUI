@@ -50,7 +50,7 @@
        {"value": "3", "label": "High", "flags": {"-acc": "3"}},
        {"value": "4", "label": "Very high (slow)", "flags": {"-acc": "4"}}
      ]},
-    {"key": "fit", "label": "What is fitted", "type": "choice", "default": "orbitals",
+    {"key": "fit", "label": "What is fitted", "type": "choice", "default": "orbitals", "check": "xcw_fit",
      "help": "Usually the orbitals are fitted. The other two keep the Hartree-Fock orbitals of lambda 0 fixed and fit only a few numbers, for a closed-shell molecule (rhf, multiplicity 1 in the settings).",
      "choices": [
        {"value": "orbitals", "label": "The orbitals (usual XCW)",

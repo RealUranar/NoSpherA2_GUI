@@ -1044,7 +1044,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
     def open_dialog(self):
         paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
             self, "Open", self.settings.value("last_dir", str(Path.home())),
-            "Structures and results (*.xyz *.molden *.fchk *.fch *.wfn *.wfx *.cif *.gbw *.cube *.cubeb *.obj *.json *.tsc "
+            "Structures and results (*.xyz *.molden *.fchk *.fch *.wfn *.wfx *.cif *.gbw *.mp2nat *.nat *.cube *.cubeb *.obj *.json *.tsc "
             "*.tscb *.dat *.log *.eli_log *.qtaim_log);;All files (*)")
         for p in paths:
             self.open_path(p)
@@ -1074,7 +1074,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self._task_structures.discard(str(p.resolve()))  # the user's now: another task leaves it in the view
             return self.load_structure(p)
         self.banner.say(f"{p.name}: NoSpherA2's window cannot open {p.suffix or 'this kind of'} files. It reads "
-                        "structures (.xyz .cif .gbw .fchk .wfn .wfx .molden), cubes, surfaces (.obj) and result files.", "warning")
+                        "structures (.xyz .cif .gbw .mp2nat .nat .fchk .wfn .wfx .molden), cubes, surfaces (.obj) and result files.", "warning")
 
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls():

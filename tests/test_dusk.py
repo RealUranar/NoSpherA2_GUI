@@ -678,3 +678,10 @@ def test_a_fresh_start_is_not_offered_for_an_optimisation(app, tmp_path, monkeyp
     p._changed()
     assert p.fresh.isHidden() and "guess" not in p.settings()  # an optimisation never starts from old orbitals
 
+
+def test_fci_states_need_a_spin_the_electrons_allow():
+    h2 = Structure(np.array([1, 1]), np.array([[0, 0, 0], [0, 0, 1.4]]), None, Path("h2.xyz"))
+    s = {"input": "h2.xyz", "method": "fci", "basis": "def2-svp", "spherical": True, "ci_multiplicity": 5}
+    assert "2 electrons have no states of multiplicity 5." in dusk.validate(s, h2)
+    assert not any("no states of multiplicity" in x for x in dusk.validate({**s, "ci_multiplicity": 3}, h2))
+

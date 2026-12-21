@@ -493,3 +493,13 @@ def test_a_scan_stopped_at_the_target_is_finished_with_the_completed_steps(tmp_p
         assert wait(lambda: abs(w.bottom_dock.height() - before) <= 2, 3000), (before, w.bottom_dock.height())
     finally:
         w.close()
+
+
+def test_an_excited_state_fit_shows_no_lambda_scan():
+    m = XcwLog([0.0], single=True)
+    m.ended = False
+    m.line("Starting XCW SCF solver with lambda = 0.00000")
+    assert m.progress() == ("Excited-state fit: Hartree-Fock, the excited states, then their population", 0.0)
+    m.line("XCW excited-state population p 0.314095")
+    assert m.progress()[1] == 1.0 and m.progress()[0].endswith("done") and m.time_left() is None
+

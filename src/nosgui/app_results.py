@@ -405,7 +405,7 @@ def xcw_files(j):
     """The settings file and the CIF named in an XCW job's command line."""
     a = j["argv"]
     arg = lambda f: str(Path(j["cwd"], a[a.index(f) + 1])) if f in a[:-1] else None
-    return {"settings": arg("-XCW_settings"), "cif": arg("-cif")}
+    return {"settings": arg("-XCW_settings"), "cif": arg("-cif"), "excited": "-xcw_excited" in a}
 
 
 def text_of(path, limit=400_000):

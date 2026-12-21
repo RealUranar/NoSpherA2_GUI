@@ -300,6 +300,8 @@ def validate(settings: dict, structure) -> list[str]:
         elif m == "casci" and cm - 1 > min(el, 2 * orb - el):
             out.append(f"{el} electrons in {orb} active orbitals have no states of multiplicity {cm}: make the active "
                        "space larger.")
+        elif m == "fci" and structure is not None and cm - 1 > (n := electrons(structure, charge, basis)):
+            out.append(f"{n} electrons have no states of multiplicity {cm}.")
     if str(settings.get("td_solver", "auto")).lower() not in ("auto", "dense", "davidson"):
         out.append("DUSK knows td_solver = auto, dense or davidson.")
     if str(settings.get("guess", "auto")).lower() not in ("auto", "sad"):

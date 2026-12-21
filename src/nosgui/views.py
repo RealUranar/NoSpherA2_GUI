@@ -519,8 +519,11 @@ class NboView(QTabWidget):
     def _e2(self, e2, nbos, spin, transfer=None):
         if not e2 and (transfer or {}).get("e2_refused"):  # natural orbitals: E(2) refused, the reason given
             return _column(_note("A correlated density (natural orbitals) has no single Fock matrix, so there is no E(2) "
-                                 "list. The donations and their energies from the reference SCF, E2(D), are in the NBO report "
-                                 "(<name>.nbo_log)."))
+                                 "list. " + ("The donations and their energies from the reference SCF, E2(D), are in the NBO "
+                                             "report (<name>.nbo_log)." if transfer.get("fock") else
+                                             "The NBO report (<name>.nbo_log) lists how many electrons each donation moves; "
+                                             "choose the SCF .gbw of the same calculation as “SCF of the same calculation” "
+                                             "to get their energies, E2(D), too.")))
         if not e2:
             return _column(_note("No donor-acceptor interactions above the threshold in this file."))
         centers = {n["index"]: n.get("centers", []) for n in nbos}
@@ -1951,7 +1954,7 @@ def view_for(output: dict) -> QWidget | None:
         kind = "xcw"
     if kind == "xcw":  # an XCW fit's SCF.log or run log: the lambda scan (xcw.json's view "xcw_lambda")
         return XcwMonitor(path.parent, None if path.name == "SCF.log" else path, output.get("settings"), output.get("cif"),
-                          output.get("since"))
+                          output.get("since"), excited=bool(output.get("excited")))
     if kind == "nbo":
         d = read_nbo(path)
         w = ResultTabs()
