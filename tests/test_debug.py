@@ -11,6 +11,62 @@ def boom():
     raise ValueError("a bad value")
 
 
+@pytest.fixture(autouse=True)
+def fresh(monkeypatch):
+    monkeypatch.setattr(debug, "_last", (None, 0.0))
+
+
+def test_install_sets_the_hooks(tmp_path, monkeypatch):
+    import faulthandler
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    for name in ("FOLDER", "_fault_file", "_bridge"):
+        monkeypatch.setattr(debug, name, getattr(debug, name))
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)
+    monkeypatch.setattr(threading, "excepthook", threading.excepthook)
+    on = []
+    monkeypatch.setattr(faulthandler, "enable", lambda *a, **k: on.append(a))
+    debug.install(tmp_path / "d")
+    assert sys.excepthook is debug.excepthook and threading.excepthook is debug.thread_excepthook
+    assert debug.FOLDER == tmp_path / "d" and debug._bridge is not None
+    assert bool(on) == (sys.platform != "win32")  # Windows: caught SEH exceptions would fill crash.log
+    if debug._fault_file:
+        debug._fault_file.close()
+
+
+def test_ctrl_c_and_repeats_are_not_written(tmp_path, monkeypatch):
+    monkeypatch.setattr(debug, "FOLDER", tmp_path)
+    monkeypatch.setattr(sys, "__excepthook__", lambda *a: None)
+    try:
+        raise KeyboardInterrupt
+    except KeyboardInterrupt:
+        debug.excepthook(*sys.exc_info())
+    assert not (tmp_path / "crash.log").exists()
+    for _ in range(3):  # the same error from a paint event: once
+        try:
+            boom()
+        except ValueError:
+            debug.excepthook(*sys.exc_info())
+    assert (tmp_path / "crash.log").read_text(encoding="utf-8").count("ValueError: a bad value") == 1
+    monkeypatch.setattr(debug, "_last", (debug._last[0], debug._last[1] - 11))
+    try:
+        boom()
+    except ValueError:
+        debug.excepthook(*sys.exc_info())
+    assert (tmp_path / "crash.log").read_text(encoding="utf-8").count("ValueError: a bad value") == 2
+
+
+def test_a_big_crash_log_keeps_its_newer_half(tmp_path, monkeypatch):
+    monkeypatch.setattr(debug, "FOLDER", tmp_path)
+    monkeypatch.setattr(debug, "MAX_LOG", 1000)
+    (tmp_path / "crash.log").write_text("".join(f"=== entry {i}\n{'x' * 90}\n" for i in range(20)))
+    try:
+        boom()
+    except ValueError:
+        debug.write_crash(*sys.exc_info())
+    text = (tmp_path / "crash.log").read_text(encoding="utf-8")
+    assert text.startswith("=== entry 1") and "entry 19" in text and "entry 5\n" not in text and "a bad value" in text
+
+
 def test_excepthook_writes_crash_log(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(debug, "FOLDER", tmp_path / "data")
     try:

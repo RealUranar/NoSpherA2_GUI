@@ -7,6 +7,8 @@ from PySide6 import QtCore
 
 FOLDER = None  # where crash.log goes; set by install()
 _fault_file = None  # kept open: faulthandler writes to its descriptor when the process dies
+_last = (None, 0.0)  # the traceback written last and when: an error in a paint event repeats on every repaint
+MAX_LOG = 2 * 1024 * 1024
 
 
 def version():
@@ -29,9 +31,18 @@ def _library():
     return dusk.LIBRARY or find_library(settings_for()[0].value("dll", ""))
 
 
-def write_crash(exc_type, exc, tb, where="") -> Path:
+def write_crash(exc_type, exc, tb, where="") -> Path | None:
+    """Appends the error to crash.log; None (nothing written) for the same traceback again within 10 s."""
+    global _last
+    trace = "".join(traceback.format_exception(exc_type, exc, tb))
+    if _last[0] == trace and time.monotonic() - _last[1] < 10:
+        return None
+    _last = (trace, time.monotonic())
     path = Path(FOLDER) / "crash.log"
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file() and path.stat().st_size > MAX_LOG:  # the newer half stays, from the start of an entry
+        old = path.read_bytes()[path.stat().st_size // 2:]
+        path.write_bytes(old[max(old.find(b"=== "), 0):])
     try:
         lib = _library()
     except Exception as e:  # the log must still be written
@@ -39,7 +50,7 @@ def write_crash(exc_type, exc, tb, where="") -> Path:
     with open(path, "a", encoding="utf-8") as f:
         f.write(f"=== {time.strftime('%Y-%m-%d %H:%M:%S')}{' in thread ' + where if where else ''}\n"
                 f"GUI {version()}, Python {sys.version.split()[0]}, Qt {QtCore.qVersion()}, PySide6 {PySide6.__version__}\n"
-                f"Library: {lib}\n" + "".join(traceback.format_exception(exc_type, exc, tb)) + "\n")
+                f"Library: {lib}\n" + trace + "\n")
     return path
 
 
@@ -67,8 +78,10 @@ _bridge = None
 
 def excepthook(exc_type, exc, tb):
     sys.__excepthook__(exc_type, exc, tb)
+    if issubclass(exc_type, KeyboardInterrupt):  # Ctrl+C in a console run is no crash
+        return
     path = write_crash(exc_type, exc, tb)
-    if _bridge:
+    if path and _bridge:
         _bridge.crashed.emit(str(path))
 
 
@@ -77,7 +90,7 @@ def thread_excepthook(args):
         return
     threading.__excepthook__(args)
     path = write_crash(args.exc_type, args.exc_value, args.exc_traceback, args.thread.name if args.thread else "?")
-    if _bridge:
+    if path and _bridge:
         _bridge.crashed.emit(str(path))
 
 
@@ -89,6 +102,8 @@ def install(folder):
     _bridge = _Bridge()
     _bridge.crashed.connect(lambda p: _show(p))
     sys.excepthook, threading.excepthook = excepthook, thread_excepthook
+    if sys.platform == "win32":  # there faulthandler also logs caught SEH exceptions (0x8001010d of file dialogs)
+        return
     try:
         _fault_file = open(FOLDER / "crash.log", "a", encoding="utf-8")
         faulthandler.enable(_fault_file, all_threads=True)

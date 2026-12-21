@@ -194,9 +194,10 @@ leave it empty to use the folder of the first input.
 by itself.
 
 **Do:** send `crash.log` with your report. It lies in the app's data folder (on Windows
-`%APPDATA%\AKL\nosgui`) and holds, for every error, the time, the versions and the library in use; a hard crash
-of the window appends Python's stack there too. Errors inside a job do not land here: those are in the job's
-`NoSpherA2.log`.
+`%APPDATA%\AKL\nosgui`) and holds, for every error, the time, the versions and the library in use; on macOS and
+Linux a hard crash of the window appends Python's stack there too. The same error repeated within 10 s is written
+once, and above 2 MB the older half of the file is dropped. Errors inside a job do not land here: those are in the
+job's `NoSpherA2.log`.
 
 ## The window does not open
 
