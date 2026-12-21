@@ -87,8 +87,10 @@ def gui_version():
         return None
 
 
-def record_path(log):
-    return Path(log).with_name(Path(log).stem + ".run.json")
+def record_path(j):
+    """<log stem>.<start time>-<job id>.run.json: two jobs sharing a log (DUSK's SCF, then the task) keep a record each."""
+    t = datetime.datetime.fromtimestamp(j.get("started") or time.time()).strftime("%Y%m%d-%H%M%S")
+    return Path(j["log"]).with_name(f"{Path(j['log']).stem}.{t}-{j.get('id', 0)}.run.json")
 
 
 def run_record(j):
@@ -122,10 +124,10 @@ def run_record(j):
 
 
 def write_record(j):
-    """Writes "<log stem>.run.json" next to the job's log; returns its path, or None when there is no log folder."""
+    """Writes the job's own record (record_path) next to its log; returns its path, or None when there is no log folder."""
     if not j.get("log"):
         return None
-    p = record_path(j["log"])
+    p = record_path(j)
     p.write_text(json.dumps(run_record(j), indent=1, default=str), encoding="utf-8")
     return p
 
@@ -140,14 +142,15 @@ def methods_sentence(rec):
     arg = lambda f: argv[argv.index(f) + 1] if f in argv[:-1] else None
     lib = [x for x in (rec.get("library_build"), rec.get("library_sha256") and f"library SHA-256 {rec['library_sha256'][:16]}") if x]
     nos = f"NoSpherA2 ({', '.join(lib)})" if lib else "NoSpherA2"
+    from nosgui.dusk import method_name
     if (toml := rec.get("dusk_toml")) is not None:
         m = dict(re.findall(r'^\s*(method|basis)\s*=\s*"([^"]*)"', toml, re.M))
-        level = f" at the {m['method']}/{m['basis']} level" if len(m) == 2 else ""
+        level = f" at the {method_name(m['method'])}/{m['basis']} level" if len(m) == 2 else ""
         return f"The wavefunction was computed{level} with DUSK in {nos}."
     table = makes_table(argv)
     parts = []
     if opts.get("source") == "dusk" and opts.get("dusk_method") and opts.get("dusk_basis"):
-        parts.append(f"from a {opts['dusk_method']}/{opts['dusk_basis']} wavefunction computed with DUSK")
+        parts.append(f"from a {method_name(opts['dusk_method'])}/{opts['dusk_basis']} wavefunction computed with DUSK")
     elif w := arg("-wfn"):
         parts.append(f"from the wavefunction {Path(w).name}")
     if part := next((v for f, v in PARTITIONS.items() if f in argv), None):

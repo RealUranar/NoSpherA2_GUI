@@ -63,8 +63,9 @@ originals stay untouched; right-click the job › *Show in folder* finds them.
 
 ## The run record
 
-Every job that ends (also a failed or cancelled one) writes `<log name>.run.json` next to its log, e.g.
-`NoSpherA2.run.json`: the command line and folder, the task and its inputs and settings, the version of this
-program, the library's path, build line and SHA-256, start and end time, exit code and status, and the text of the
-XCW settings file or the DUSK `.toml` the run read. Keep it with your data: it says exactly what made a result.
-Like the log, it is replaced by the next job in the same folder that writes the same log.
+Every job that ends (also a failed or cancelled one) writes a record of its own next to its log, named after the
+log, the start time and the job's number, e.g. `NoSpherA2.20261221-143005-3.run.json`: the command line and
+folder, the task and its inputs and settings, the version of this program, the library's path, build line and
+SHA-256, start and end time, exit code and status, and the text of the XCW settings file or the DUSK `.toml` the
+run read (for a task whose wavefunction DUSK calculated first, also that `.toml`). Keep it with your data: it says
+exactly what made a result. A later job never replaces it.

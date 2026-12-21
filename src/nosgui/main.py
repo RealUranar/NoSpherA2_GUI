@@ -912,7 +912,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.meta[id].update({"panel": p, "workflow": p.wf["id"], **snap})
         if not first:  # the run record names the task; DUSK's SCF before it is described by its own .toml
             next(j for j in self.queue.jobs if j["id"] == id)["task"] = {
-                "id": p.wf["id"], "title": p.wf["title"], "inputs": snap["inputs"], "options": snap["values"]}
+                "id": p.wf["id"], "title": p.wf["title"], "inputs": snap["inputs"], "options": snap["values"],
+                **({"dusk_toml": job["dusk_toml"]} if job.get("dusk_toml") else {})}
         if first:
             self.meta[id].update({"step": first["title"], "makes": first.get("makes"),
                                   "then_task": {**job, "before": later, "snap": snap}})

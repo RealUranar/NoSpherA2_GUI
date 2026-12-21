@@ -93,6 +93,49 @@ def test_example_run_fills_project_scene_and_panel(make, wid):
         assert w.results.count() >= 1 or w.scene.keys()
 
 
+def test_dusk_source_and_its_task_keep_a_run_record_each(make, tmp_path, monkeypatch):
+    from test_runner import FakeRunner
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    shutil.copy(Path(__file__).parents[1] / "src/nosgui/examples/alanine/alanine.xyz", tmp_path)
+    w = make()
+    w.show()
+    p = w.show_workflow("charges")
+    p.set_option("source", "dusk")
+    p.set_input("xyz", tmp_path / "alanine.xyz")
+    assert not p.problems(), p.problems()
+    p.run_btn.click()
+    q = w.queue
+    scf = q.jobs[0]
+    assert scf["argv"][0] == "-occ" and scf["status"] == "running"
+    Path(w.meta[scf["id"]]["makes"]).write_text("wavefunction")  # what DUSK would write
+    q.runner.end(0)
+    assert wait(lambda: len(q.jobs) == 2 and q.jobs[1]["status"] == "running", 5000)
+    task = q.jobs[1]
+    q.runner.end(0)
+    assert wait(lambda: task.get("record"), 5000) and scf["record"] != task["record"]  # one log, two records
+    assert scf["record"].exists() and task["record"].exists()
+    toml = Path(tmp_path, scf["argv"][1]).read_text(encoding="utf-8")
+    rec = json.loads(task["record"].read_text(encoding="utf-8"))
+    assert rec["task"]["id"] == "charges" and rec["task"]["dusk_toml"] == toml
+    assert json.loads(scf["record"].read_text(encoding="utf-8"))["dusk_toml"] == toml
+    # the Project tree's Copy for methods of the SCF job says what DUSK did, not the task's sentence
+    menus = []
+
+    class Menu(QtWidgets.QMenu):
+        def exec(self, *a):
+            menus.append(self)
+    monkeypatch.setattr(QtWidgets, "QMenu", Menu)
+    tree = w.tree
+    for j, says in ((scf, "The wavefunction was computed at the r²SCAN/def2-svp level with DUSK"),
+                    (task, "with NoSpherA2 (")):
+        item = tree.jobs[j["id"]]
+        tree.scrollToItem(item)
+        w._tree_menu(tree.visualItemRect(item).center())
+        next(a for a in menus[-1].actions() if a.text() == "Copy for methods").trigger()
+        assert says in QtWidgets.QApplication.clipboard().text()
+    assert "r²SCAN/def2-svp wavefunction computed with DUSK" in QtWidgets.QApplication.clipboard().text()
+
+
 @needs_dll
 def test_density_is_coloured_by_the_esp(make):
     w = make()

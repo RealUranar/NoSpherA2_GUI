@@ -2293,6 +2293,7 @@ class WorkflowPanel(QtWidgets.QWidget):
             stage, self.reused = self.dusk_stage(), False
             if stage:  # the SCF first, as one job to the user (the host chains them); skipped when its result is there
                 self.reused = SRC.reusable(stage, self.files["xyz"])
+                job["dusk_toml"] = stage["toml"]  # into the task's run record: what made its wavefunction
                 if not self.reused:
                     try:
                         SRC.write_stage(stage)
