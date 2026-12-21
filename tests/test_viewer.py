@@ -871,6 +871,8 @@ def test_a_click_on_a_critical_point_shows_its_values(w):
     for part in ("∇²ρ", "Hessian eigenvalues", "Ellipticity", "G kinetic", "V potential", "H = G + V", "Gradient norm", "converged True"):
         assert part in text
     assert "K energy" not in text  # K = −H, shown as H
+    from nosgui.cube import ANGSTROM
+    assert f"bond path {1.8077550713935067 / ANGSTROM:.3f} Å, straight {1.8038131000765838 / ANGSTROM:.3f} Å" in text
     assert not w.click_point(cps[0]["xyz"])  # nuclear points are hidden by default: nothing there to click
     w.pick_point()
     assert not {"cp:pick", "cp:card"} & names(w)
@@ -879,6 +881,11 @@ def test_a_click_on_a_critical_point_shows_its_values(w):
     w.select("cp")
     w.c_nuclear.setChecked(True)  # a redraw keeps the card
     assert "cp:card" in names(w)
+    w.set_visible("cp", False)  # hidden: the pick goes with it, and does not come back when shown again
+    assert w._cp_pick is None and "cp:card" not in names(w)
+    w.set_visible("cp", True)
+    assert w._cp_pick is None and "cp:card" not in names(w)
+    w.mark_point(cps[14]["xyz"])
     w.remove("cp")
     assert w._cp_pick is None and not {"cp:pick", "cp:card"} & names(w)
 

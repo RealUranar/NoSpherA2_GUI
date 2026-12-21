@@ -89,8 +89,10 @@ def cp_card(c, label=lambda i: f"#{i + 1}"):
     lines = [f"{kind} {sig}"]
     atoms, path = c.get("atoms") or [], c.get("bond_path")
     if c["kind"] == "bond" and len(atoms) == 2:
+        straight = path and path.get("geometric_length")
         lines.append(f"Bonded atoms {label(atoms[0])}–{label(atoms[1])}" + (f", bond path {path['length'] / ANGSTROM:.3f} Å"
-                                                                            if path else ""))
+                                                                            if path else "")
+                     + (f", straight {straight / ANGSTROM:.3f} Å" if straight else ""))
     elif c.get("nearest_atoms"):
         lines.append("Nearest atoms " + ", ".join(map(label, c["nearest_atoms"])) + " (no bond path traced)")
     elif atoms:
@@ -655,6 +657,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
 
     def set_visible(self, key, on):
         self.objs[key]["visible"] = bool(on)
+        if not on and self._cp_pick and self._cp_pick[0] == key:  # hidden: its card goes and does not come back
+            self._cp_pick = None
         self._draw(key)
         if not on and self.sel == key:  # the Display tab never adjusts something hidden
             self.select(next((k for k, o in reversed(self.objs.items()) if o["visible"]), ""))

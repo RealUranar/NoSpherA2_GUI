@@ -864,13 +864,15 @@ class CriticalPointsView(QWidget):
         row is there."""
         rows = self.table.visible_rows()
         i = next((i for i, r in enumerate(rows) if r.get("xyz") and np.allclose(r["xyz"], xyz, atol=1e-6)), -1)
-        if i >= 0:
-            self.blockSignals(True)  # the 3D view picked it already: no flight to it, no atom halo
-            try:
+        self.blockSignals(True)  # the 3D view picked it already: no flight to it, no atom halo
+        try:
+            if i >= 0:
                 self.table.select_row(i)
                 self.table.view.scrollTo(self.table.proxy.index(i, 0))
-            finally:
-                self.blockSignals(False)
+            else:  # filtered out of the table (Show: bond, a ring point picked): no other row may claim the card
+                self.table.view.clearSelection()
+        finally:
+            self.blockSignals(False)
         return i >= 0
 
 

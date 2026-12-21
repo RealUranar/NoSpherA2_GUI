@@ -439,6 +439,9 @@ def test_critical_points_view_from_json():
     assert r["path_a"] == pytest.approx(1.80775507 / ANGSTROM) and r["ellipticity"] == pytest.approx(0.04533866)
     v.table.select_row(0)
     assert v.table.selected()[0]["atoms_t"] == "O1" and atoms[-1] == [0]
+    assert v.select_point(r["xyz"]) and v.table.selected()[0]["atoms_t"] == "C5–H6"  # picked in 3D, quietly
+    assert len(points) == 2 and not v.select_point([99.0, 99.0, 99.0])  # a point with no row: no row stays selected
+    assert v.table.selected() == [] and len(points) == 2
     cps = read_topology_json(SAMPLES / "epoxide.topology.json")
     cps[0] = {**cps[0], "atoms": [], "non_nuclear": True}
     nna = views.CriticalPointsView(cps, json_labels(SAMPLES / "epoxide.topology.json"))
