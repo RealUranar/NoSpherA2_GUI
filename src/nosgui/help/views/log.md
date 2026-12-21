@@ -6,6 +6,7 @@ Some tasks print their numbers into the log instead of a file of their own. The 
 - **Natural charges**: see [charges](help:view-charges).
 - **Atomic dipoles**: the Hirshfeld atoms' dipoles, with arrows on demand; see [charges](help:view-charges).
 - **Interaction energy** of two molecules: see [interaction energies](help:view-interaction).
+- **Intrinsic bond orbitals** and **IAO charges**: see [intrinsic bond orbitals](help:view-ibo).
 - **Critical points**: see [critical points](help:view-critical-points).
 - **Basins**: see [QTAIM and ELI-D basins](help:view-basins).
 

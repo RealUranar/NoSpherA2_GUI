@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from test_worker import DLL, REPO, run_worker
 from nosgui.results import (_tables, basins_for, bond_elements, classify, classify_outputs, critical_points_for, error_summary,
-                            json_labels, parse_basins, parse_critical_points, parse_dipoles, parse_eqc, parse_npa,
+                            json_labels, parse_basins, parse_critical_points, parse_dipoles, parse_eqc, parse_ibo, parse_npa,
                             parse_pair_energy, parse_progress, parse_rgbi, read_basins_json, read_bond_profile,
                             read_face_values, read_fingerprint, read_fractal, read_interaction_energies, read_nbo,
                             read_partition_log, read_polarizabilities, read_topology_json, read_xyzq, tensor, tsc_summary)
@@ -242,6 +242,21 @@ def test_npa_from_the_log():
     spin = parse_npa(text("npa_spin.log"))
     assert [r["atom"] for r in spin] == [1, 2, 3, 4] and spin[0]["spin_density"] == -1.08348 and spin[0]["charge"] == -0.48709
     assert parse_npa(text("topology.log")) == []
+
+
+def test_ibo_list_from_the_log():
+    # sample: `-wfn epoxide.gbw -ibo_cube C2:C5 -resolution 0.5` (ibo example), banner cut off
+    assert "   10    -0.53345   C5    0.50073 [0.52389]   C2    0.49584 [0.51316]" in text("ibo_cube.log")
+    d = parse_ibo(text("ibo_cube.log"))
+    assert [c["label"] for c in d["charges"]] == ["O1", "C2", "H3", "H4", "C5", "H6", "H7"]
+    assert d["charges"][0] == {"atom": 1, "element": "O", "label": "O1", "charge": -0.40698}
+    assert [o["ibo"] for o in d["orbitals"]] == list(range(1, 13))
+    assert [o["kind"] for o in d["orbitals"]] == ["core"] * 3 + ["lone pair"] * 2 + ["bond"] * 7
+    b = d["orbitals"][9]
+    assert b["energy"] == -0.53345 and b["_atoms"] == [4, 1]
+    assert b["atoms"][0] == {"label": "C5", "atom": 5, "share": 0.50073, "mulliken": 0.52389}
+    assert d["drawn"] == [10]
+    assert parse_ibo(text("npa.log")) == {"charges": [], "orbitals": [], "drawn": []}
 
 
 def test_xyzq_and_partition_charges():

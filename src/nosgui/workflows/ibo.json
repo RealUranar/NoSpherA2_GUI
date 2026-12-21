@@ -36,7 +36,8 @@
   ],
   "display": [
     {"output": "cubes", "as": "isosurface", "both_signs": true, "primary": true},
-    {"output": "list", "as": "none"}
+    {"output": "list", "as": "table"},
+    {"output": "cube_log", "as": "table"}
   ],
   "next": [
     {"text": "Compare with natural bond orbitals and resonance", "workflow": "nbo", "carry": {"wfn": "wfn"}},

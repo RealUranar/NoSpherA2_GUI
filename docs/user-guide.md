@@ -20,7 +20,9 @@ Nothing else is needed: Python, the NoSpherA2 library and DUSK's basis-set files
 ### First start
 
 The window opens on the **start page**: one card per task, grouped into Refinement, Maps and surfaces, Analysis and
-Tools, with a search box and your recent jobs and files. A blue line offers the tour.
+Tools, with a search box and your recent jobs and files. A blue line offers the tour. Each card's *Needs* line says
+what you must bring; where the wavefunction can also be calculated here (DUSK) or predicted (SALTED) from the
+molecule, it says so ([where the density comes from](help:sources)).
 
 ![The start page on the first start](user-guide/start.png)
 

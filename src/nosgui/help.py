@@ -29,7 +29,8 @@ VIEW_CLASSES = {  # widget class of a result view -> its page, for F1 in the Res
     "BondIndicesView": "view-bond-indices", "EqcView": "view-eqc", "InteractionView": "view-interaction",
     "PairEnergyView": "view-interaction", "PolarizabilityView": "view-polarizability",
     "BondProfileView": "view-bond-profile", "FractalView": "view-fractal", "XcwMonitor": "view-xcw",
-    "FrequenciesView": "view-frequencies"}
+    "FrequenciesView": "view-frequencies", "IboView": "view-ibo"}
+VIEW_PAGES = list(dict.fromkeys([*VIEWS.values(), *VIEW_CLASSES.values()]))  # a view inside a log's tabs has no kind of its own
 ERRORS = [  # (pattern of NoSpherA2's or the window's failure message, anchor in problems.md); first match wins
     (r"being used by another process", "a-file-is-in-use"),
     (r"No wavefunction specified", "options-in-the-wrong-order"),
@@ -195,7 +196,7 @@ def contents(workflows):
     link = lambda p, md_: f"- [{title(md_) or p}](help:{p})"
     for head, ps in CHAPTERS[:2]:
         md += ["", f"## {head}", ""] + [link(p, _read(p)) for p in ps]
-    md += ["", "## Reading the results", ""] + [link(p, _view_md(p)) for p in dict.fromkeys(VIEWS.values())]
+    md += ["", "## Reading the results", ""] + [link(p, _view_md(p)) for p in VIEW_PAGES]
     for g in GROUPS:
         wfs = sorted((w for w in workflows if w["group"] == g), key=lambda w: w["order"])
         if wfs:
@@ -209,7 +210,7 @@ def pages(workflows):
     """{page name: Markdown} for every page."""
     out = {"index": contents(workflows)}
     out.update({p: _read(p) for p in GENERAL})
-    out.update({p: _view_md(p) for p in VIEWS.values()})
+    out.update({p: _view_md(p) for p in VIEW_PAGES})
     out.update({w["id"]: page_for(w) for w in workflows})
     return out
 

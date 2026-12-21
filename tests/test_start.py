@@ -155,6 +155,17 @@ def test_needs_lists_only_what_is_always_needed():
     assert needs(wf) == "Wavefunction"
 
 
+def test_needs_says_the_density_can_be_made_here():
+    from nosgui.start import needs
+    from nosgui.workflow import load_workflows
+    wfs = {w["id"]: w for w in load_workflows()}
+    assert needs(wfs["tsc_hkl"]) == ("Structure (CIF), Reflections; the wavefunction from a file, or calculated here "
+                                     "(DUSK) or predicted (SALTED) from the molecule (.xyz)")
+    assert needs(wfs["charges"]) == "a wavefunction from a file, or calculated here (DUSK) from the molecule (.xyz)"
+    assert needs(wfs["ibo"]) == "Wavefunction"  # no sources: plain list
+    assert needs(wfs["tsc_iam"]) == "Structure (CIF), Reflections, Molecule"  # its own xyz, not a source's
+
+
 def test_columns(page):
     xs = lambda: {c.x() for c in page.cards}
     assert len(xs()) >= 2

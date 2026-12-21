@@ -1,4 +1,4 @@
-import csv, json, math, os
+import csv, json, math, os, shutil
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from pathlib import Path
 import numpy as np
@@ -304,6 +304,24 @@ def test_npa_and_dipoles_from_logs():
     xyz, vec, _ = arrows[-1]
     assert xyz is None and vec.shape == (7, 3)  # no positions in the log: the shown structure's atoms
     assert view("npa.log").count() == 1
+
+
+def test_ibo_view_highlights_atoms_and_shows_the_drawn_cube(tmp_path):
+    shutil.copy(DATA / "ibo_cube.log", tmp_path / "NoSpherA2_cube.log")
+    (tmp_path / "epoxide_IBO_10.cube").write_text("")
+    w = views.view_for({"kind": "log", "path": tmp_path / "NoSpherA2_cube.log"})
+    assert [w.tabText(i) for i in range(w.count())] == ["Intrinsic bond orbitals", "IAO charges"]
+    v, atoms, shown = w.widget(0), spy(w.atomsSelected), spy(w.outputRequested)
+    rows = v.table.visible_rows()
+    assert rows[9]["atoms"] == "C5 0.50, C2 0.50" and rows[9]["cube"] == "yes" and rows[0]["cube"] == ""
+    v.table.select_row(0)
+    assert atoms[-1] == [0] and not v.show_cube.isEnabled()  # O1's core: no picture drawn
+    v.table.select_row(9)
+    assert atoms[-1] == [1, 4] and v.show_cube.isEnabled()
+    v.show_cube.click()
+    assert shown[-1]["kind"] == "cube" and shown[-1]["path"].name == "epoxide_IBO_10.cube"
+    assert w.widget(1).values[0] == -0.40698
+    assert view("ibo_cube.log").widget(0).show_cube.isHidden()  # the cube is not beside it: nothing to draw
 
 
 def test_bond_indices_view():

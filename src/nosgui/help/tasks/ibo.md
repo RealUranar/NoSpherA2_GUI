@@ -1,6 +1,7 @@
 ## Using the results
 
-Run the list first: the log names each orbital and the atoms it sits on (with atomic charges). Then draw the ones
+Run the list first: it opens as a table in Results with each orbital, its type and the atoms it sits on (with
+atomic charges; see [reading intrinsic bond orbitals](help:view-ibo)). Then draw the ones
 you want: by number, `all`, or two atom labels such as `C2:C5` for the bond orbitals between them. The pictures are
 cubes drawn with both signs; tick more in the Project tree.
 

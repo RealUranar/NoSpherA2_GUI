@@ -1,0 +1,41 @@
+Calculating:
+
+Calculating for 2028 Gridpoints.
+
+Intrinsic atomic orbitals and intrinsic bond orbitals (IAO/IBO, MINAO reference, exponent 4)
+[IBO] Knizia, J. Chem. Theory Comput. 9 (2013) 4834, DOI 10.1021/ct400687b
+
+IAO partial charges
+  O1       -0.40698
+  C2       -0.12331
+  H3        0.16315
+  H4        0.16545
+  C5       -0.14518
+  H6        0.17472
+  H7        0.17214
+  Total     0.00000
+
+Localisation sum_k sum_A (q_A^k)^4: 3.8390446209 (canonical) -> 5.9258072858 after 9 sweeps, 12 doubly occupied orbitals
+IBO, orbital energy (Eh, Fock diagonal), then each atom with IAO population >= 0.01 and its Mulliken population [ ]
+
+Core
+    1   -18.45697   O1    1.00000 [1.00002]
+    2    -9.94339   C2    0.99994 [1.00141]
+    3    -9.92183   C5    0.99995 [1.00179]
+
+Lone pairs
+    4    -1.00509   O1    0.99922 [0.99679]
+    5    -0.25608   O1    0.96901 [0.96540]
+
+Bond-like (two-centre, top two >= 0.85)
+    6    -0.63782   O1    0.61625 [0.63491]   C2    0.37463 [0.39236]
+    7    -0.62698   O1    0.61784 [0.63837]   C5    0.37280 [0.38872]
+    8    -0.54698   C2    0.58724 [0.49933]   H3    0.40962 [0.50259]
+    9    -0.55465   C2    0.58903 [0.49834]   H4    0.40805 [0.50425]
+   10    -0.53345   C5    0.50073 [0.52389]   C2    0.49584 [0.51316]
+   11    -0.56802   C5    0.59329 [0.49112]   H6    0.40389 [0.51105]
+   12    -0.56198   C5    0.59198 [0.48894]   H7    0.40512 [0.51167]
+
+Calculating IBO 10
+Time to calculate Values: 0 s
+Writing cubes to Disk... done!

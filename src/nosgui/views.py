@@ -20,8 +20,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 from .crystal import read_crystal, scatterer_ids
 from .cube import ANGSTROM
 from .structure import ELEMENTS
-from .results import (basins_for, bond_elements, critical_points_for, error_summary, json_labels, parse_dipoles, parse_eqc,
-                      parse_npa, parse_pair_energy, parse_rgbi, read_basins_json, read_bond_profile, read_face_values,
+from .results import (basins_for, bond_elements, classify, critical_points_for, error_summary, json_labels, parse_dipoles,
+                      parse_eqc, parse_ibo, parse_npa, parse_pair_energy, parse_rgbi, read_basins_json, read_bond_profile, read_face_values,
                       read_fingerprint, read_fractal, read_interaction_energies, read_log, read_nbo, read_partition_log,
                       read_polarizabilities, read_salted_distance, read_topology_json, read_xyzq, tensor, tsc_summary)
 
@@ -575,6 +575,46 @@ class NboView(QTabWidget):
         split.addWidget(_column(QLabel("Natural bond orders"), b, margins=0))
         return _column(_note(f"{len(weights)} resonance structures; the leading one carries "
                              f"{weights[0]['weight_percent']:.1f} %." if weights else "No structures."), split)
+
+
+class IboView(QWidget):
+    """The intrinsic bond orbitals of an -ibo run (results.parse_ibo); cubes: {IBO number: cube file} drawn in the run."""
+    atomsSelected = Signal(list)
+    outputRequested = Signal(object)  # a results.classify entry for the 3D view
+
+    def __init__(self, ibo, cubes=None, parent=None):
+        super().__init__(parent)
+        self.cubes, self.chosen = cubes or {}, []
+        rows = [{**o, "occupation": 2.0, "atoms": ", ".join(f"{a['label']} {a['share']:.2f}" for a in o["atoms"]),
+                 "cube": "yes" if o["ibo"] in self.cubes else ""} for o in ibo["orbitals"]]
+        self.table = t = DataTable(rows, [
+            ("ibo", "IBO", "d", "", "Number of the orbital, as -ibo_cube and the cube files count them."),
+            ("kind", "Type", "", "", "Core, lone pair (one atom), bond (two atoms hold at least 0.85 of it) or "
+                                     "delocalised (spread over more atoms)."),
+            ("occupation", "Occupation", ".0f", "e", "Every IBO holds two electrons: the occupied orbitals of a closed "
+                                                     "shell, rotated."),
+            ("energy", "Energy", ".5f", "Eh", "Orbital energy (diagonal of the Fock matrix)."),
+            ("atoms", "Atoms and their shares", "", "", "Each atom with at least 0.01 of the orbital's charge (IAO "
+                                                        "population), largest first; the shares add up to about 1."),
+            *([("cube", "Picture", "", "", "A cube file of this orbital was written in this run.")] if self.cubes else [])])
+        t.rowsSelected.connect(self._selected)
+        self.show_cube = QPushButton("Show orbital in 3D", enabled=False)
+        self.show_cube.setToolTip("Draws the selected orbitals' cube files in the 3D view.")
+        self.show_cube.clicked.connect(lambda: [self.outputRequested.emit(classify(p)) for p in self.chosen])
+        note = _note("Intrinsic bond orbitals: the occupied orbitals localised into cores, lone pairs and bonds. Select "
+                     "rows to highlight their atoms." + ("" if self.cubes else " To draw orbitals, run the task again "
+                                                         "with “Draw chosen orbitals in 3D”."))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.addWidget(note)
+        if self.cubes:
+            lay.addWidget(self.show_cube, 0, Qt.AlignLeft)
+        lay.addWidget(t, 1)
+
+    def _selected(self, rows):
+        self.atomsSelected.emit(sorted({a for r in rows for a in r["_atoms"]}))
+        self.chosen = [self.cubes[r["ibo"]] for r in rows if r["ibo"] in self.cubes]
+        self.show_cube.setEnabled(bool(self.chosen))
 
 
 def _present(rows, cols):
@@ -1955,9 +1995,10 @@ class ResultTabs(QTabWidget):
     pointSelected = Signal(object)
     colourAtomsRequested = Signal(object, str)
     vectorsRequested = Signal(object, object, str)
+    outputRequested = Signal(object)
 
     def add(self, view, title):
-        for name in ("atomsSelected", "pointSelected", "colourAtomsRequested", "vectorsRequested"):
+        for name in ("atomsSelected", "pointSelected", "colourAtomsRequested", "vectorsRequested", "outputRequested"):
             if hasattr(view, name):
                 getattr(view, name).connect(getattr(self, name))
         self.addTab(view, title)
@@ -2056,8 +2097,8 @@ def view_for(output: dict) -> QWidget | None:
     if kind == "log":
         log = read_log(path)
         (cps, cps_src), (basins, basins_src) = critical_points_for([output]), basins_for([output])  # the JSON when written
-        npa, dipoles, pair = parse_npa(log), parse_dipoles(log), parse_pair_energy(log)
-        if not (cps or basins["qtaim"] or basins["eli"] or npa or dipoles or pair):
+        npa, dipoles, pair, ibo = parse_npa(log), parse_dipoles(log), parse_pair_energy(log), parse_ibo(log)
+        if not (cps or basins["qtaim"] or basins["eli"] or npa or dipoles or pair or ibo["orbitals"]):
             return None
         json_src = next((p for p in (cps_src, basins_src) if p and p.suffix == ".json"), None)
         w, labels = ResultTabs(), json_labels(json_src) if json_src else log_labels(log, basins)
@@ -2067,6 +2108,16 @@ def view_for(output: dict) -> QWidget | None:
             w.add(dipoles_view(dipoles), "Atomic dipoles")
         if pair:
             w.add(PairEnergyView(pair), "Interaction energy")
+        if ibo["orbitals"]:  # shortcut: the drawn cubes are looked for beside the log only, not beside a wavefunction elsewhere
+            cubes = {n: max(hits, key=lambda p: p.stat().st_mtime) for n in ibo["drawn"]
+                     if (hits := list(path.parent.glob(f"*_IBO_{n}.cube*")))}
+            w.add(IboView(ibo, cubes), "Intrinsic bond orbitals")
+            w.add(AtomValuesView(ibo["charges"], [
+                ("label", "Atom", "", "", "Element and number, as labelled in the 3D view."),
+                ("charge", "IAO charge", ".4f", "e", "Nuclear charge minus the electrons in the atom's intrinsic atomic "
+                                                     "orbitals; negative means the atom gained electrons.")],
+                "Intrinsic atomic charges: the electrons shared out over the atoms' intrinsic atomic orbitals.",
+                colour=[("charge", "IAO charge / e")], bars=["charge"], totals=["charge"]), "IAO charges")
         if cps:
             w.add(CriticalPointsView(cps, labels), "Critical points")
         if basins["qtaim"] or basins["eli"]:

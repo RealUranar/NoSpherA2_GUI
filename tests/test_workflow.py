@@ -737,7 +737,7 @@ SHOWN = {
                                "epoxide.partition_log", "epoxide.gbw_bondwise_laplacian_0_1.dat"]),
     "fukui": ("epoxide_fukui_plus.cube", ["epoxide_fukui.dat"]),
     "hirshfeld_surface": ("Hirshfeld_surface_norm.obj", ["Hirshfeld_surface.dat"]),
-    "ibo": ("epoxide_IBO_10.cube", []),
+    "ibo": ("epoxide_IBO_10.cube", ["NoSpherA2_cube.log"]),
     "interaction_energy": (None, ["interaction_energies.txt"]),
     "maps": ("epoxide_rho.cube", []),
     "nbo": (None, ["epoxide.native.nbo.json"]),

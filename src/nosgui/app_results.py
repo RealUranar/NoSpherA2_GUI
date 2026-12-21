@@ -203,6 +203,7 @@ class ResultsHost:
         for name, slot in (("atomsSelected", lambda idx: self.scene.highlight_atoms(self.scene.displayed(idx))),
                            ("colourAtomsRequested", self.scene.colour_atoms),
                            ("pointSelected", self.scene.centre_on),
+                           ("outputRequested", self.show_output),
                            ("vectorsRequested", lambda xyz, v, t, w=w: self.show_vectors(xyz, v, t, w))):
             if hasattr(w, name):  # each view has the signals it needs
                 getattr(w, name).connect(slot)

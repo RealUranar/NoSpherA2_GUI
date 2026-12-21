@@ -451,6 +451,39 @@ def parse_npa(log: str) -> list[dict]:
     return rows
 
 
+IBO_KINDS = {"Core": "core", "Lone pairs": "lone pair", "Bond-like": "bond", "Delocalised": "delocalised"}
+
+
+def parse_ibo(log: str) -> dict:
+    """The IAO charges and IBO list of an -ibo / -ibo_cube run (nbo/ibo.cpp print_ibo); empty lists when the log has none.
+    {"charges": [{atom (1-based), element, label, charge}], "orbitals": [{ibo, kind, energy Eh, atoms: [{label, atom,
+    share (IAO population), mulliken}], "_atoms" 0-based}], "drawn": [IBO numbers that got a cube in this run]}."""
+    lines = log.splitlines()
+    d = {"charges": [], "orbitals": [], "drawn": [int(m[1]) for m in re.finditer(r"^Calculating IBO (\d+)", log, re.M)]}
+    for t in (l.split() for l in _section(lines, "IAO partial charges")):
+        if len(t) < 2 or t[0] == "Total":  # the end, or a row cut short (cancelled run)
+            break
+        element, atom = _label_atom(t[0])
+        d["charges"].append({"atom": atom, "element": element, "label": t[0], "charge": float(t[1])})
+    start = next((i for i, l in enumerate(lines) if l.startswith("IBO, orbital energy")), None)
+    kind = None
+    for l in lines[start + 1:] if start is not None else ():
+        s = l.strip()
+        if not s:
+            continue
+        if head := next((k for h, k in IBO_KINDS.items() if s.startswith(h)), None):
+            kind = head
+            continue
+        m = re.fullmatch(r"(\d+)\s+(\S+)((?:\s+[A-Z][a-z]?\d+\s+\S+\s+\[\S+\])+)", s)
+        if not m:
+            break  # the list ends ("Calculating IBO ...", the end of the run)
+        atoms = [{"label": a, "atom": _label_atom(a)[1], "share": float(q), "mulliken": float(mu)}
+                 for a, q, mu in re.findall(r"([A-Z][a-z]?\d+)\s+(\S+)\s+\[(\S+)\]", m[3])]
+        d["orbitals"].append({"ibo": int(m[1]), "kind": kind, "energy": float(m[2]), "atoms": atoms,
+                              "_atoms": [a["atom"] - 1 for a in atoms]})
+    return d
+
+
 def read_xyzq(path) -> dict:
     """<stem>.xyzq of -partition: {"scheme", "atoms": [{label, element, atom (1-based), xyz Å, charge, dipole [3] e bohr,
     quadrupole [xx yy zz xy xz yz] e bohr²}], "dipole": molecular [3] e bohr, "debye"}."""
