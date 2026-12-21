@@ -134,6 +134,13 @@ def test_validate_in_plain_words():
     assert any("fitting basis sarc2-qzv-dkh2-jkfit has no functions for H, O" in p
                for p in dusk.validate({**ok, "df-basis": "sarc2-qzv-dkh2-jkfit"}, water()))
     assert dusk.spin_text(10, 1) == "10 electrons, closed shell"
+    cas = {**ok, "method": "casci", "ci_active_orbitals": 4, "ci_active_electrons": 4}
+    assert dusk.validate({**cas, "ci_multiplicity": 3}, water()) == dusk.validate({**cas, "ci_multiplicity": 0}, water()) == []
+    assert any("odd multiplicity" in p for p in dusk.validate({**cas, "ci_multiplicity": 2}, water()))
+    assert any("no states of multiplicity 7: make the active space larger" in p for p in dusk.validate({**cas, "ci_multiplicity": 7}, water()))
+    assert dusk.validate({**ok, "method": "fci", "ci_multiplicity": 3}, water()) == []
+    assert any("auto, dense or davidson" in p for p in dusk.validate({**ok, "method": "tda", "td_solver": "lanczos"}, water()))
+    assert any("auto or sad" in p for p in dusk.validate({**ok, "guess": "core"}, water()))
 
 
 def test_electron_count_leaves_out_the_ecp_core(app):
@@ -592,4 +599,71 @@ def test_one_atom_has_no_vibrations(app, tmp_path):
     d = read_freq_molden(tmp_path / "ne.freq.molden")
     assert d["freq"] == [] and d["modes"].shape == (0, 1, 3)
     assert "no vibrations" in FrequenciesView(d).findChild(QtWidgets.QLabel).text()
+
+
+def test_spin_solver_lno_and_fresh_start_round_trip(app, tmp_path):
+    p = panel(tmp_path, "casci", "cc-pvdz")
+    assert p.settings()["ci_multiplicity"] == 1
+    p.ci_mult.setCurrentIndex(p.ci_mult.findData(3))
+    p.method.set_key("tda")
+    p.td_solver.setCurrentIndex(p.td_solver.findData("dense"))
+    assert p.settings()["td_solver"] == "dense" and "ci_multiplicity" not in p.settings()
+    p.method.set_key("ccsd")
+    p._changed()
+    assert not p.lno.isEnabled() and "lno_threshold" not in p.settings()
+    p.local.setChecked(True)
+    assert p.lno.isEnabled() and p.settings()["lno_threshold"] == 1e-6
+    p.lno.setValue(7)
+    assert p.settings()["lno_threshold"] == 1e-7
+    p.method.set_key("hf")
+    p._changed()
+    assert "guess" not in p.settings() and not p.fresh.isHidden()
+    p.fresh.setChecked(True)
+    assert p.settings()["guess"] == "sad"
+    p.method.set_key("mp2")
+    p._changed()
+    assert p.fresh.isHidden() and "guess" not in p.settings()  # correlated runs never start from old orbitals
+    for keys in ({"method": "casci", "ci_active_orbitals": 4, "ci_active_electrons": 4, "ci_multiplicity": 3},
+                 {"method": "tddft", "td_solver": "davidson"}, {"method": "hf", "guess": "sad"},
+                 {"method": "ccsd", "ccsd_local": True, "lno_threshold": 1e-8},
+                 {"method": "ccsd", "ccsd_local": True, "lno_threshold": 3.3e-7}):  # the box cannot show it: kept as it is
+        dusk.write_input(tmp_path / "r.toml", {"input": "water.xyz", "basis": "cc-pvdz", **keys})
+        q = dusk.DuskPanel()
+        q.load_input(tmp_path / "r.toml")
+        s = q.settings()
+        assert {k: s.get(k) for k in keys} == keys and set(s) <= dusk.toml_keys(), keys
+    q.lno.setValue(5)  # changing the box replaces the kept value
+    assert q.settings()["lno_threshold"] == 1e-5
+    dusk.write_input(tmp_path / "r.toml", {"input": "water.xyz", "method": "casci", "basis": "cc-pvdz", "ci_multiplicity": 2,
+                                               "ci_active_orbitals": 4, "ci_active_electrons": 4})
+    q.load_input(tmp_path / "r.toml")
+    assert q.settings()["ci_multiplicity"] == 2 and any("odd multiplicity" in x for x in q.problems())
+
+
+@live
+@pytest.mark.parametrize("method,basis,widgets,expect", [
+    ("casci", "cc-pvdz", {"ci_orb": 4, "ci_el": 4, "ci_roots": 2, "ci_mult": 3}, r"root 1: E = .*<S\^2> = 2\.000000"),
+    ("tda", "def2-svp", {"td_roots": 3, "td_solver": "dense"}, r"pairs, dense\)"),
+    ("tda", "def2-svp", {"td_roots": 3, "td_solver": "davidson"}, r"pairs, davidson: \d+ iterations"),
+    ("ccsd", "cc-pvdz", {"local": True, "lno": 4}, r"LNO threshold 0\.0001\)")])
+def test_new_controls_reach_dusk(app, tmp_path, method, basis, widgets, expect):
+    import re
+    p = panel(tmp_path, method, basis)
+    for name, v in widgets.items():
+        w = getattr(p, name)
+        w.setChecked(v) if isinstance(v, bool) else w.setCurrentIndex(w.findData(v)) if isinstance(w, QtWidgets.QComboBox) else w.setValue(v)
+    assert p.problems() == []
+    _run_panel(p)
+    assert re.search(expect, (tmp_path / dusk.SCF_LOG).read_text(errors="replace") + (tmp_path / p.jobs(write=False)[0]["argv"][-1]).read_text(errors="replace"))
+
+
+@live
+def test_fresh_start_ignores_the_orbitals_of_the_last_run(app, tmp_path):
+    p = panel(tmp_path, "hf", "def2-svp")
+    _run_panel(p)
+    _run_panel(p)
+    assert "start guess: the orbitals of water.owf.fchk" in (tmp_path / dusk.SCF_LOG).read_text()
+    p.fresh.setChecked(True)
+    _run_panel(p)
+    assert "start guess" not in (tmp_path / dusk.SCF_LOG).read_text()
 

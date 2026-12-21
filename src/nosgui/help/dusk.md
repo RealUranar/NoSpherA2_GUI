@@ -53,8 +53,26 @@ fitting basis that part is computed as RI-MP2.
 **Heavy elements.** Beyond krypton DUSK needs an effective core potential (ECP); it has them for def2-SVP and
 def2-TZVP. The electron count under the molecule leaves out the core electrons the ECP replaces.
 
+**Settings of the method.** A box under the method holds the settings of its kind:
+
+- Correlated methods: the **frozen core**; for CCSD **Local CCSD** and its **LNO threshold** (1e-6 by default).
+  Local natural orbitals with a smaller occupation are left out: 1e-7 is closer to canonical CCSD and slower, 1e-5
+  faster and rougher.
+- CI (CASCI, full CI): the active space, the **spin of the states** (singlet, triplet, quintet, or the lowest states
+  of any spin), how many states, and the state whose density is written. The reference is always the closed-shell
+  Hartree-Fock; a triplet state needs at least two active electrons with room to unpair.
+- Excited states: how many, the state whose density is written, the functional, triplets, the relaxed density, and
+  the **solver**. Both solvers give the same states: *Dense* builds the whole response matrix (quick for small
+  molecules), *Davidson* finds the lowest states one by one (for larger ones). *Automatic* chooses by size.
+
 **Advanced**: a **fitting basis** makes the SCF faster for larger molecules (density fitting of Coulomb and
-exchange; *none* means exact integrals), the **DFT grid**, and the number of **threads**.
+exchange; *none* means exact integrals), the **DFT grid**, and the number of **threads**. When you run Hartree-Fock
+or DFT again in the same folder, the SCF starts from the orbitals of the last run, which saves iterations; tick
+**Start from scratch** if it should start afresh, e.g. when it keeps ending in the same wrong state.
+
+A few keys of the input file have no control: `ccsd_tol` and `ci_tol` (convergence), `ci_max_memory_mb` (memory),
+`ci_internal` (moves the active space away from the HOMO-LUMO gap) and `ccsd_backend` (the method *DF-CCSD* is the
+same). Write them into the file by hand; a loaded file keeps them.
 
 **Spherical basis functions** are always used: DUSK refuses Cartesian ones, so the panel does not offer the choice.
 

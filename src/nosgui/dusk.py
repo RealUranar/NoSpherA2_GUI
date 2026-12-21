@@ -293,6 +293,17 @@ def validate(settings: dict, structure) -> list[str]:
         out.append("Local CCSD is for CCSD of a closed shell only.")
     if m == "casci" and not (settings.get("ci_active_orbitals") and "ci_active_electrons" in settings):
         out.append("CASCI needs the number of active orbitals and active electrons.")
+    elif k == "ci" and (cm := int(settings.get("ci_multiplicity", 1))):
+        orb, el = int(settings.get("ci_active_orbitals", 0)), int(settings.get("ci_active_electrons", 0))
+        if cm < 0 or cm % 2 == 0:
+            out.append("The CI states of a closed-shell molecule have an odd multiplicity: 1, 3, 5 …")
+        elif m == "casci" and cm - 1 > min(el, 2 * orb - el):
+            out.append(f"{el} electrons in {orb} active orbitals have no states of multiplicity {cm}: make the active "
+                       "space larger.")
+    if str(settings.get("td_solver", "auto")).lower() not in ("auto", "dense", "davidson"):
+        out.append("DUSK knows td_solver = auto, dense or davidson.")
+    if str(settings.get("guess", "auto")).lower() not in ("auto", "sad"):
+        out.append("DUSK knows guess = auto or sad.")
     for roots, root in (("ci_roots", "ci_root"), ("td_roots", "td_root")):
         if root in settings and int(settings[root]) >= int(settings.get(roots, 1 if roots == "ci_roots" else 5)):
             out.append("The state whose density is written must be one of the states computed.")
@@ -465,7 +476,7 @@ GRID_KEYS = ("dft_grid_max_angular",)
 MANAGED = {"threads", "input", "method", "basis", "charge", "multiplicity", "spherical", "output", "df-basis",
            "task", "opt_convergence", "freq_temperature",
            "ccsd_frozen_core", "ccsd_local", "ci_active_orbitals", "ci_active_electrons", "ci_roots", "ci_root",
-           "td_roots", "td_root", "td_triplet", "td_relaxed", "td_functional"}
+           "td_roots", "td_root", "td_triplet", "td_relaxed", "td_functional", "ci_multiplicity", "td_solver", "guess"}
 UNITS = [("Hartree", 1.0, "{:.8f}"), ("kJ/mol", HARTREE_KJ, "{:.2f}"), ("eV", HARTREE_EV, "{:.4f}")]
 
 
@@ -929,6 +940,12 @@ class DuskPanel(QtWidgets.QWidget):
         self.df.currentTextChanged.connect(self._changed)
         self.grid.currentIndexChanged.connect(self._changed)
         self.threads.valueChanged.connect(self._changed)
+        self.fresh = QtWidgets.QCheckBox("Start from scratch, not from the orbitals of the last run", objectName="duskFreshGuess")
+        self.fresh.setToolTip("Hartree-Fock and DFT: a rerun in the same folder starts from the orbitals it wrote last time "
+                              "(<name>.owf.fchk), which saves iterations. Tick this if the SCF should start afresh, e.g. "
+                              "when it keeps ending in the same wrong state.")
+        self.fresh.toggled.connect(self._changed)
+        a.addRow(self.fresh)
         v.addWidget(self.advanced)
         self.method_problem = _label("", "problemLabel")
         v.addWidget(self.method_problem)
@@ -974,9 +991,13 @@ class DuskPanel(QtWidgets.QWidget):
         self.frozen.addItem("Chemical core (default)", -1)
         self.frozen.addItem("None: correlate all electrons", 0)
         self.local = QtWidgets.QCheckBox("Local CCSD (larger molecules)", objectName="duskLocal")
+        self.lno = QtWidgets.QSpinBox(prefix="1e-", minimum=4, maximum=9, value=6, objectName="duskLnoThreshold")
+        self.lno.valueChanged.connect(lambda *_: self.extra.pop("lno_threshold", None))  # the box now decides
         self._section(v, "correlated", "Correlated method", [
             ("Frozen core", self.frozen, "Core orbitals left out of the correlation treatment; NoSpherA2's default is the chemical core."),
-            (None, self.local, "CCSD of a closed shell only: pair natural orbitals per localised orbital.")],
+            (None, self.local, "CCSD of a closed shell only: pair natural orbitals per localised orbital."),
+            ("LNO threshold", self.lno, "Local CCSD: natural orbitals with a smaller occupation are left out. Smaller is "
+             "closer to canonical CCSD and slower; 1e-6 is DUSK's default.")],
             "Writes the natural orbitals of the correlated density (<name>.owf.fchk).")
 
     def _ci_box(self, v):
@@ -984,9 +1005,14 @@ class DuskPanel(QtWidgets.QWidget):
         self.ci_el = QtWidgets.QSpinBox(maximum=128, objectName="duskCiElectrons")
         self.ci_roots = QtWidgets.QSpinBox(minimum=1, maximum=50, objectName="duskCiRoots")
         self.ci_root = QtWidgets.QSpinBox(maximum=49, objectName="duskCiRoot")
+        self.ci_mult = QtWidgets.QComboBox(objectName="duskCiMultiplicity")
+        for text, n in (("Singlet", 1), ("Triplet", 3), ("Quintet", 5), ("Lowest states of any spin", 0)):
+            self.ci_mult.addItem(text, n)
         self._section(v, "ci", "Configuration interaction", [
             ("Active orbitals", self.ci_orb, "CASCI: orbitals in the active space (around the HOMO-LUMO gap)."),
             ("Active electrons", self.ci_el, "CASCI: electrons in the active space."),
+            ("Spin of the states", self.ci_mult, "The multiplicity of the states solved for; the reference stays the "
+             "closed-shell Hartree-Fock. Any spin: the lowest states whatever their spin."),
             ("States", self.ci_roots, "How many states to solve for."),
             ("Density of state", self.ci_root, "0 is the ground state.")],
             "Writes natural orbitals (<name>.molden) and the 2-RDM for bonding analysis.")
@@ -1000,10 +1026,16 @@ class DuskPanel(QtWidgets.QWidget):
         self.td_func.addItem("Hartree-Fock", "hf")
         for k in functionals():
             self.td_func.addItem(RECOMMENDED.get(k, k.upper()), k)
+        self.td_solver = QtWidgets.QComboBox(objectName="duskTdSolver")
+        for text, key in (("Automatic", "auto"), ("Dense (small molecules)", "dense"), ("Davidson (larger molecules)", "davidson")):
+            self.td_solver.addItem(text, key)
         self._section(v, "td", "Excited states", [
             ("Excited states", self.td_roots, "How many excitations to compute."),
             ("Density of state", self.td_root, "The excitation whose density is written (0 = lowest)."),
             ("Functional", self.td_func, "TDA and TD-DFT only: the functional of the ground state and the kernel."),
+            ("Solver", self.td_solver, "Both give the same states. Dense builds the whole response matrix (fast for "
+             "small molecules); Davidson finds the lowest states one by one. Automatic: dense up to 200 "
+             "occupied-virtual pairs."),
             (None, self.td_triplet, "Triplet instead of singlet excitations."),
             (None, self.td_relaxed, "Orbital-relaxed density; singlets only.")],
             "Writes the excited state's natural orbitals (<name>.molden).")
@@ -1162,16 +1194,21 @@ class DuskPanel(QtWidgets.QWidget):
             s["df-basis"] = self.df.key()
         if k in ("dft", "td"):
             s.update(GRIDS[self.grid.currentIndex()][1])
+        if k in ("hf", "dft") and self.fresh.isChecked():
+            s["guess"] = "sad"
         if k == "correlated":
             s["ccsd_frozen_core"] = self.frozen.currentData()
             if self.local.isChecked() and m == "ccsd":  # not df-ccsd: canonical only
                 s["ccsd_local"] = True
+                s.setdefault("lno_threshold", 10.0 ** -self.lno.value())  # a loaded value the box cannot show stays
         if k == "ci":
             if self.ci_orb.value():
                 s.update(ci_active_orbitals=self.ci_orb.value(), ci_active_electrons=self.ci_el.value())
-            s.update(ci_roots=self.ci_roots.value(), ci_root=self.ci_root.value())
+            s.update(ci_roots=self.ci_roots.value(), ci_root=self.ci_root.value(), ci_multiplicity=self.ci_mult.currentData())
         if k == "td":
             s.update(td_roots=self.td_roots.value(), td_root=self.td_root.value())
+            if self.td_solver.currentData() != "auto":
+                s["td_solver"] = self.td_solver.currentData()
             if bare(m) in ("tda", "tddft"):
                 s["td_functional"] = self.td_func.currentData()
             if self.td_triplet.isChecked():
@@ -1308,6 +1345,18 @@ class DuskPanel(QtWidgets.QWidget):
         self.td_relaxed.setChecked(bool(s.get("td_relaxed")))
         if "td_functional" in s:
             self.td_func.setCurrentIndex(max(self.td_func.findData(s["td_functional"]), 0))
+        for combo, value in ((self.ci_mult, int(s.get("ci_multiplicity", 1))), (self.td_solver, str(s.get("td_solver", "auto")).lower())):
+            if combo.findData(value) < 0:  # shown as it is; validate names what DUSK would refuse
+                combo.addItem(str(value), value)
+            combo.setCurrentIndex(combo.findData(value))
+        self.fresh.setChecked(str(s.get("guess", "auto")).lower() == "sad")
+        lno = s.get("lno_threshold")
+        e = round(-math.log10(lno)) if isinstance(lno, (int, float)) and lno > 0 else None
+        self.lno.blockSignals(True)
+        self.lno.setValue(e if e is not None and 4 <= e <= 9 and 10.0 ** -e == lno else 6)
+        self.lno.blockSignals(False)
+        if 10.0 ** -self.lno.value() == lno:  # else the file's value stays and goes out as it was
+            self.extra.pop("lno_threshold", None)
         self.preset_group.button(len(PRESETS)).setChecked(True)
         self._changed()
         task = str(s.get("task", "energy")).lower()
@@ -1530,6 +1579,8 @@ class DuskPanel(QtWidgets.QWidget):
                       (self.grid, k in ("dft", "td")), (self.grid_label, k in ("dft", "td"))):
             w.setVisible(on)
         self.local.setEnabled(m == "ccsd")
+        self.lno.setEnabled(m == "ccsd" and self.local.isChecked())
+        self.fresh.setVisible(k in ("hf", "dft"))
         if self.mol is not None:
             self.electrons.setText(spin_text(electrons(self.mol, self.charge.value(), b), self.mult.value()))
         else:
