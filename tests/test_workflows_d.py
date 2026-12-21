@@ -366,3 +366,48 @@ def test_the_start_file_name_follows_the_settings_at_job_start(tmp_path):
     s.write_text(s.read_text().replace("start 0.05", "start 0.1"))
     assert Path(target()).name == "NA2_0100000.fchk"  # edited while the job waited
 
+def test_xcw_variants_give_their_flags(tmp_path):
+    p = panel("xcw", tmp_path)
+    new = ("-xcw_casci", "-xcw_excited", "-xcw_partition", "-xcw_incremental", "-xcw_int_precision")
+    assert not set(new) & set(p.argv())  # the usual orbital fit adds none
+    p.set_option("partition", "ri")
+    p.set_option("incremental", True)
+    a = p.argv()
+    assert a[a.index("-xcw_partition"):][:2] == ["-xcw_partition", "ri"] and "-xcw_incremental" in a
+    assert a[a.index("-xcw_int_precision") + 1] == "1e-12"
+    p.set_option("fit", "casci")
+    p.set_option("casci_orbitals", 4)
+    a = p.argv()
+    assert a[a.index("-xcw_casci"):][:3] == ["-xcw_casci", "4", "2"]
+    assert not {"-xcw_partition", "-xcw_incremental", "-xcw_excited"} & set(a)  # orbital-fit options are hidden
+    p.set_option("fit", "excited")
+    p.set_option("excited_root", 1)
+    a = p.argv()
+    assert a[a.index("-xcw_excited"):][:2] == ["-xcw_excited", "1"] and "-xcw_casci" not in a
+
+
+H2 = REPO / "tests/ci_xcw_h2"  # tests.toml's ci_xcw_h2 and ci_xcw_h2_excited: stretched H2, sto-3g
+
+
+@needs_dll
+@pytest.mark.skipif(not H2.is_dir(), reason=f"no {H2}")
+@pytest.mark.parametrize("fit, hkl", [("casci", "h2.hkl"), ("excited", "h2_exc.hkl")])
+def test_xcw_casci_and_excited_state_on_h2(tmp_path, fit, hkl):
+    p = panel("xcw", tmp_path, fit=fit)
+    for k, f in (("cif", "h2.cif"), ("hkl", hkl), ("settings", "casci_settings.txt")):
+        shutil.copy(H2 / f, p.cwd() / f)
+        p.set_input(k, p.cwd() / f)
+    log = run(p)
+    if fit == "casci":  # the CI weights of lambda 0.001 as in ci_xcw_h2.good
+        assert "XCW CASCI lambda 0.00100: |c|^2 0.952544 (det 0)" in log
+    else:  # one population, the files of lambda 0 only
+        assert "XCW excited-state population p 0.3140" in log
+        assert [f.name for f in p.cwd().glob("NA2_*.tscb")] == ["NA2_0000000.tscb"]
+
+
+@needs_dll
+@pytest.mark.parametrize("option", ["partition", "incremental"])
+def test_xcw_ri_partition_and_incremental_fock_build_run(tmp_path, option):
+    log = run(panel("xcw", tmp_path, **{option: "ri" if option == "partition" else True}))
+    assert "Finished XCW fitting procedure." in log
+    assert ("XCW partition: RI fit" in log) == (option == "partition")

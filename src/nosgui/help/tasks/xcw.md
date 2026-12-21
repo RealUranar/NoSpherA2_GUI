@@ -22,6 +22,22 @@ file holds orbitals in spherical functions, that its atoms are the fit's atoms i
 many basis functions as the basis set gives; NoSpherA2 itself would take the orbitals of another molecule in the same
 basis without a word.
 
+## What is fitted
+
+Usually the fit changes the orbitals. **What is fitted** offers two narrower fits for a closed-shell molecule (`rhf`,
+multiplicity 1 in the settings); both keep the Hartree-Fock orbitals of lambda 0 fixed:
+
+- **The CI weights of an active space (CASCI)**: each lambda step changes only the weights of the configurations of
+  the active space (**Active orbitals**, **Active electrons**; 2 and 2 is the smallest, e.g. a stretched bond). The
+  monitor gets a **CASCI** tab with the weights and natural occupations against lambda.
+- **The population of an excited state**: fits one number, how much of the chosen excited singlet state is mixed into
+  the ground state. There is no lambda scan: the run writes one set of files, `NA2_0000000`, and the monitor shows the
+  population, its energy and the fit.
+
+Under the advanced settings, **Atom shares from** a density fit (RI) divides the density among the atoms differently
+from the usual Hirshfeld weights, and **Build the Fock matrix from the change of the density** can save time on large
+molecules. Both are for the orbital fit only.
+
 ## Using the results
 
 The **XCW monitor** opens under **Results** as soon as the fit starts and fills in while it runs, with the time
