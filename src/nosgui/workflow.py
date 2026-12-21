@@ -54,7 +54,7 @@ SPEC = {
     "workflow": ({"id", "title", "summary", "when", "group", "order", "inputs", "outputs"},
                  {"icon", "options", "fixed", "requires", "next", "example", "display", "structure_from", "source_examples"}),
     "input": ({"key", "label"}, {"ext", "kind", "required", "help", "structure", "needs", "flag", "missing", "show_if", "editor",
-                                 "sources"}),
+                                 "sources", "stage"}),
     "option": ({"key", "label", "type"}, {"help", "default", "advanced", "flag", "flags", "emit_default", "show_if",
                                           "min", "max", "step", "unit", "decimals", "choices", "items", "base", "sep",
                                           "columns", "ext", "required", "placeholder", "match", "min_text", "ranges", "needs"}),
@@ -310,12 +310,19 @@ def validate(d, name="workflow"):
         if not f.startswith("-"):
             raise WorkflowError(f"{w}: '{f}' is not a flag (flags start with '-')")
 
+    editors = {i["key"]: i.get("editor") for i in d["inputs"]}
+
     def check(cond, where, me=None):
         for k, v in cond.items():
             if k not in keys or k == me:
                 raise WorkflowError(f"{w}: {where}: show_if names '{k}', which is no other input or option")
-            if isinstance(v, dict) and (set(v) != {"ext"} or not isinstance(v["ext"], list) or k not in files):
-                raise WorkflowError(f"{w}: {where}: a condition object is {{\"ext\": [...]}} on a file, not {json.dumps(v)} on '{k}'")
+            if isinstance(v, dict) and not (set(v) == {"ext"} and isinstance(v["ext"], list) and k in files
+                                            or set(v) == {"keyword"} and isinstance(v["keyword"], str) and editors.get(k) == "xcw"):
+                raise WorkflowError(f"{w}: {where}: a condition object is {{\"ext\": [...]}} on a file or {{\"keyword\": ...}} on "
+                                    f"XCW settings, not {json.dumps(v)} on '{k}'")
+    for i in d["inputs"]:
+        if "stage" in i and i["stage"] not in STAGES:
+            raise WorkflowError(f"{w}: input '{i['key']}': stage '{i['stage']}' is not one of {', '.join(STAGES)}")
     for x in [*d["inputs"], *d.get("options", [])]:
         check(x.get("show_if", {}), f"'{x['key']}'", x["key"])
         if isinstance(x.get("required"), dict):
@@ -470,13 +477,59 @@ def carry_problems(d, x, target):
 
 # ---- from state to command line -------------------------------------------------------------
 
+@functools.lru_cache(maxsize=32)
+def _settings_of(path, stamp):
+    from nosgui.xcw import read_settings
+    return read_settings(path)
+
+
+def settings_have(path, keyword):
+    """The XCW settings file at path sets keyword (read once per version of the file; one that cannot be read, maybe
+    half written, is read again next time)."""
+    try:
+        st = Path(path).stat()
+        return bool(_settings_of(str(path), (st.st_mtime_ns, st.st_size)).get(keyword))
+    except (OSError, ValueError):
+        return False
+
+
+def _xcw_start_check(path, d, state):
+    from nosgui.structure import load_structure
+    from nosgui.xcw import start_problem
+    if settings_have(state.get("settings"), "grown"):
+        model = None  # NoSpherA2 orders a grown model as the CIF's atoms, then the xyz's others: only the file is checked
+    else:
+        try:
+            model = load_structure(state["cif"]) if state.get("cif") else None
+        except (OSError, ValueError, KeyError, IndexError):
+            model = None
+    return start_problem(path, state.get("settings"), model)
+
+
+def _xcw_start_target(path, state, cwd):
+    from nosgui.xcw import start_target
+    return start_target(state["settings"], cwd)
+
+
+# input "stage": a file the job needs under another name in its folder, copied there when the job starts
+# (runner.Runner.start): (where it goes, why the chosen file cannot be used or None)
+STAGES = {"xcw_start": (_xcw_start_target, _xcw_start_check)}
+
+
+def stage_files(d, state, cwd):
+    """[(source, target)] of the staged inputs the run uses; target is a function the runner calls when the job
+    starts, so a settings file edited while the job waits still gives the name NoSpherA2 will read."""
+    return [(str(state[i["key"]]), functools.partial(STAGES[i["stage"]][0], state[i["key"]], dict(state), cwd))
+            for i in d["inputs"] if "stage" in i and state.get(i["key"]) and visible(d, i, state)]
+
+
 def matches(value, want):
     """show_if test: true = any non-empty value; a list = one of them; a list value (checks) = contains;
-    {"ext": [...]} = a file with one of these extensions."""
+    {"ext": [...]} = a file with one of these extensions; {"keyword": k} = XCW settings that set k."""
     if want is True:
         return bool(value)
     if isinstance(want, dict):
-        return bool(value) and ext_ok(want["ext"], value)
+        return bool(value) and (settings_have(value, want["keyword"]) if "keyword" in want else ext_ok(want["ext"], value))
     wants = want if isinstance(want, list) else [want]
     return any(w in value for w in wants) if isinstance(value, list) else value in wants
 
@@ -656,7 +709,7 @@ def unmet(d, cond, state):
     items = {x["key"]: x for x in [*d["inputs"], *d.get("options", [])]}
     for k, v in cond.items():
         if isinstance(v, dict) and not matches(state.get(k), v):
-            return f"a {' or '.join(v['ext'])} file as “{items[k]['label']}”"
+            return f"“{v['keyword']}” in the {items[k]['label']}" if "keyword" in v else f"a {' or '.join(v['ext'])} file as “{items[k]['label']}”"
     return "other settings"
 
 
@@ -688,6 +741,8 @@ def problems_for(d, state, errors=None):
                 out.append(i.get("missing") or f"Choose the {i['label'].lower()} {'folder' if i.get('kind') == 'folder' else 'file'} first.")
         elif msg := input_problem(i, p):
             out.append(msg)
+        elif "stage" in i and (msg := STAGES[i["stage"]][1](p, d, state)):
+            out.append(msg)
     for o in d.get("options", []):
         v = state.get(o["key"], default(o))
         if not visible(d, o, state):
@@ -708,9 +763,14 @@ def problems_for(d, state, errors=None):
         elif o["type"] == "choice" and c and lacks(c, state):
             out.append(f"“{c['label']}” needs orbitals, which a density predicted by SALTED does not have.")
     items ={x["key"]: x for x in [*d["inputs"], *d.get("options", [])]}
+    def given(k):  # ticked items a SALTED density cannot have do not count
+        v = state.get(k)
+        if items[k].get("type") == "checks" and isinstance(v, list):
+            return any(not lacks(it, state) for it in items[k]["items"] if it["value"] in v)
+        return bool(v)
     for r in d.get("requires", []):
         shown = [k for k in r["any"] if visible(d, items[k], state)]
-        if shown and not any(state.get(k) for k in shown):
+        if shown and not any(given(k) for k in shown):
             out.append(r["message"])
     return out
 
@@ -1500,6 +1560,9 @@ class WorkflowPanel(QtWidgets.QWidget):
         row.addWidget(self.run_btn, 0, QtCore.Qt.AlignTop)
         row.addWidget(self.problem, 1)
         v.addLayout(row)
+        self.now = QtWidgets.QCheckBox("Start &now, beside the running job", objectName="startNow", visible=False)
+        self.now.setToolTip("Another job is running. Ticked, this one starts now in its own worker instead of waiting in the queue: fine for small jobs; two large ones at once share the processor and memory.")
+        v.addWidget(self.now)
         self.progress = QtWidgets.QProgressBar(objectName="runProgress", textVisible=False, visible=False)
         self.progress.setMaximumHeight(10)
         self.progress.setAccessibleName("Progress of the run")
@@ -1932,6 +1995,10 @@ class WorkflowPanel(QtWidgets.QWidget):
         outputs are the job's files as {"kind", "path", "label"}; outputs the run did not make are left out."""
         return display_plan_for(self.wf, self.run_state or self.state(), outputs)
 
+    def set_queue_busy(self, busy):
+        """Another job runs: offer to start this one beside it."""
+        self.now.setHidden(not busy)
+
     def set_job_state(self, state, info="", fraction=None, elapsed=None):
         """The job of this panel: "queued" (info: "1 job ahead"), "running" (info: the step, fraction 0..1 or None,
         elapsed seconds), "cancelled", "idle"; "done" and "failed" arrive with show_results."""
@@ -2186,7 +2253,8 @@ class WorkflowPanel(QtWidgets.QWidget):
         if self.job in BUSY:
             return self.cancelRequested.emit()
         if not self.problems():
-            job = {"workflow": self.wf["id"], "argv": self.argv(), "cwd": self.cwd(), "title": self.wf["title"], "before": []}
+            job = {"workflow": self.wf["id"], "argv": self.argv(), "cwd": self.cwd(), "title": self.wf["title"], "before": [],
+                   "now": not self.now.isHidden() and self.now.isChecked(), "stage": stage_files(self.wf, self.state(), self.cwd())}
             stage, self.reused = self.dusk_stage(), False
             if stage:  # the SCF first, as one job to the user (the host chains them); skipped when its result is there
                 self.reused = SRC.reusable(stage, self.files["xyz"])
@@ -2198,6 +2266,7 @@ class WorkflowPanel(QtWidgets.QWidget):
                     job["before"] =[{"argv": stage["argv"], "title": "Calculating the wavefunction (DUSK)…", "makes": str(stage["wfn"])}]
             self.run_state, self.finished = dict(self.state()), None
             self.set_job_state("queued")
+            self.now.setChecked(False)  # once: a later run waits in the queue unless ticked again
             self.runRequested.emit(job)
             with contextlib.suppress(OSError):  # not remembering the settings must not stop the run
                 P.save_last(self.wf, self.values, self._preset)
@@ -2259,7 +2328,8 @@ class WorkflowPanel(QtWidgets.QWidget):
         if self.job == "queued":
             text = f"Queued: {self.job_info}." if self.job_info else "Queued: waiting to start."
         elif self.job == "running":
-            text = f"Running: {self.job_info or 'working'}  ·  {secs // 60}:{secs % 60:02d}"
+            clock = f"{secs // 3600}:{secs % 3600 // 60:02d}:{secs % 60:02d}" if secs >= 3600 else f"{secs // 60}:{secs % 60:02d}"
+            text = f"Running: {self.job_info or 'working'}  ·  {clock}"
         elif probs:
             text = probs[0]
         elif self.job == "cancelled":

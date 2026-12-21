@@ -70,6 +70,11 @@ class LogPane:
         self.tick = QtCore.QTimer(self, interval=1000, timeout=self._tick)
 
     def _job_started(self, j):
+        self.tick.start()  # the job list's times, for every running job
+        if j["argv"][:1] == ["-occ"]:
+            self.dusk_timer.start()
+        if j.get("beside"):  # the Log tab and the progress bar stay with the queue's job
+            return self.statusBar().showMessage(f"Started beside the running job: {j['title']}", 15000)
         self.log.clear()
         self.started = time.time()
         self.step.setText(f"Running: {j['title']}")
@@ -82,10 +87,7 @@ class LogPane:
         self._reveal(self.project_dock)
         self.show_bottom(0)
         self.banner.clear("job")
-        self.tick.start()
         self._tick()
-        if j["argv"][:1] == ["-occ"]:
-            self.dusk_timer.start()
 
     def _append(self, text):
         self.log.moveCursor(QtGui.QTextCursor.End)
@@ -129,7 +131,7 @@ class LogPane:
         self._tick()
         running = sum(j["status"] == "running" for j in self.queue.jobs)
         queued = sum(j["status"] == "queued" for j in self.queue.jobs)
-        self.queue_btn.setText("No jobs running" if not running else f"1 running" + (f", {queued} queued" if queued else ""))
+        self.queue_btn.setText("No jobs running" if not running else f"{running} running" + (f", {queued} queued" if queued else ""))
 
     def _selected_job(self):
         it = self.jobs.currentItem()

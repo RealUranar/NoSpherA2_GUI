@@ -1908,6 +1908,36 @@ def log_labels(log, basins=None):
     return {int(n) - 1: e + n for e, n in re.findall(r"attractor .*\s([A-Z][a-z]?)(\d+)\s+[\d.]+\s*$", log, re.M)}
 
 
+class FrequenciesView(QWidget):
+    """Harmonic modes of a <stem>.freq.molden: a table; the selected mode's displacements as arrows in the 3D view."""
+    vectorsRequested = Signal(object, object, str)  # (None, None, "") removes the arrows
+
+    def __init__(self, d, parent=None):
+        super().__init__(parent)
+        self.d = d
+        rows = [{"mode": k + 1, "freq": f, "kind": "imaginary" if f < 0 else ""} for k, f in enumerate(d["freq"])]
+        self.table = DataTable(rows, [("mode", "Mode", "d", "", "Numbered from the lowest frequency."),
+                                      ("freq", "Frequency", ".1f", "cm⁻¹", "Harmonic wavenumber. A negative number is an "
+                                       "imaginary frequency: along that mode the structure is not a minimum."),
+                                      ("kind", "", "", "", "")], filter_box=False)
+        self.table.rowsSelected.connect(self._mode)
+        n = sum(f < 0 for f in d["freq"])
+        note = "A single atom has no vibrations." if not rows else \
+            (f"{len(rows)} vibrations of {len(d['symbols'])} atoms. Select a mode: arrows in the 3D view show how "
+             "each atom moves. " + (f"{n} imaginary frequenc{'y' if n == 1 else 'ies'}: not a minimum."
+                                    if n else "All frequencies are real: a minimum."))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.addWidget(_note(note))
+        lay.addWidget(self.table, 1)
+
+    def _mode(self, rows):
+        if not rows:
+            return self.vectorsRequested.emit(None, None, "")
+        k = rows[0]["mode"] - 1
+        self.vectorsRequested.emit(self.d["xyz"], self.d["modes"][k], f"Mode {k + 1}: {self.d['freq'][k]:.1f} cm⁻¹")
+
+
 def view_for(output: dict) -> QWidget | None:
     """The view for one classify_outputs entry, or None when there is nothing to show as a table or plot."""
     kind, path = output["kind"], Path(output["path"])
@@ -1928,6 +1958,9 @@ def view_for(output: dict) -> QWidget | None:
         return salted_distance_view(read_salted_distance(path))
     if kind == "fingerprint":
         return FingerprintView(*read_fingerprint(path), read_face_values(path))
+    if kind == "frequencies":
+        from .results import read_freq_molden
+        return FrequenciesView(read_freq_molden(path))
     if kind == "tsc":
         return TscView(path, output.get("cif"))
     if kind == "charges":

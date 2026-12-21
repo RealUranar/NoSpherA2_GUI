@@ -489,7 +489,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         q.jobStarted.connect(self._job_started)
         q.output.connect(self._append)
         q.progress.connect(self._progress)
-        q.progress.connect(self._panel_progress)
+        q.jobProgress.connect(self._panel_progress)
         q.jobFinished.connect(self._job_finished)
         q.jobStarted.connect(self.xcw_started)
         q.jobFinished.connect(self.xcw_finished)  # after _job_finished: draws over what auto_show drew
@@ -563,7 +563,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                           "in the background once the app is closed.", b.Yes | b.No, b.No) == b.Yes
 
     def closeEvent(self, e):
-        if (self.queue.current or any(j["status"] == "queued" for j in self.queue.jobs)) and not self.confirm_quit():
+        if any(j["status"] in ("queued", "running") for j in self.queue.jobs) and not self.confirm_quit():
             e.ignore()
             return
         self.when_scene(self.save_scene)  # (before the 3D view there is nothing to save; queued, never run)
@@ -575,6 +575,9 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self.queue.jobs = [j for j in self.queue.jobs if j["status"] != "queued"]
             self.queue.cancel(self.queue.current["id"])  # "cancelled", not "failed"
             self.queue.runner.proc.waitForFinished(3000)
+        for id, r in list(self.queue.side.items()):
+            self.queue.cancel(id)  # "cancelled", not "failed"
+            r.proc.waitForFinished(3000)
         super().closeEvent(e)
 
     def reset_layout(self):
@@ -636,6 +639,10 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
     # ---- library -----------------------------------------------------------------------------------------
     def set_library(self, path):
         self.dll = Path(path) if path and Path(path).is_file() and is_library(path) else None
+        from nosgui import dusk
+        dusk.LIBRARY = self.dll
+        if self.dusk is not None:
+            self.dusk._changed()
         if path and self.dll:
             self.settings.setValue("dll", str(self.dll))
         self.queue.runner.set_env(job_env(self.dll))
@@ -831,7 +838,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
     def _run_dusk(self, jobs):
         """The DUSK job now; the jobs on its wavefunction once it ended well and wrote that file anew (_job_finished)."""
         first, *then = jobs
-        if id := self._queue(first["cwd"], first["argv"], first.get("title") or "DUSK"):
+        if id := self._queue(first["cwd"], first["argv"], first.get("title") or "DUSK", now=first.get("now", False)):
             self.meta[id].update({"dusk": True, "workflow": "dusk", "inputs": {}, "then": then})
 
     def _follow_up(self, j, then):
@@ -843,23 +850,32 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         if old:
             return self.banner.say(f"{j['title']} finished but did not write a new {old[0].name}, so the jobs on it were "
                                    "not started (they would have used an earlier run's file).", "warning", tag="job")
+        if j.get("beside"):  # beside the queue too, but one after another: the first, then the rest from its end
+            return self._then_beside(then)
         for x in reversed(then):  # each ahead of what waits, so they run next and in their order
             if id := self._queue(x["cwd"], x["argv"], x["title"], first=True):
                 self.meta[id].update({"dusk": True, "workflow": "dusk", "inputs": {}})
 
+    def _then_beside(self, then):
+        x, *rest = then
+        if id := self._queue(x["cwd"], x["argv"], x["title"], first=True, now=True):
+            self.meta[id].update({"dusk": True, "workflow": "dusk", "inputs": {}, "then_beside": rest})
+
     def _poll_dusk(self):
-        j = self.queue.current
-        if j and j["argv"][:1] == ["-occ"] and self.dusk is not None:
-            self.dusk.update_from_log()  # the panel reads NoSpherA2_OCC.log itself, from where it stopped
+        if self.dusk is not None and any(j["argv"][:1] == ["-occ"] for j in self.queue.running_jobs()):
+            self.dusk.update_from_log()  # the panel reads NoSpherA2_OCC.log of its own run, from where it stopped
 
     # ---- running -----------------------------------------------------------------------------------------
-    def _queue(self, cwd, argv, title, first=False):
+    def _queue(self, cwd, argv, title, first=False, now=False, stage=()):
         if not self.dll:
             self.banner.say("Run needs the NoSpherA2 library.", "warning", "Locate NoSpherA2 library…", self._pick_library, "library")
             return None
         try:
-            id = self.queue.add(self.dll, cwd, argv, title, first)
+            id = self.queue.add(self.dll, cwd, argv, title, first, now, stage)
             self.meta[id] = {"structure": self.shown_structure()}  # what its results belong to (see display)
+            if now and next(j for j in self.queue.jobs if j["id"] == id)["status"] == "queued" and self.queue.busy_folder(cwd, argv):
+                self.banner.say(f"{title} waits in the queue instead of starting now: a running job works in the same folder "
+                                f"({Path(cwd).name}), and the two would write over each other's log and files.", "info", tag="job")
             return id
         except ValueError as e:
             self.banner.say(str(e), "error")
@@ -876,9 +892,9 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                     "structure": str(Path(src).resolve()) if src and src not in self._made else self.shown_structure()}
         first, *later = job.get("before") or [None]
         if first:
-            id = self._queue(job["cwd"], first["argv"], f"{first['title'].rstrip('…')} for “{job['title']}”", "snap" in job)
+            id = self._queue(job["cwd"], first["argv"], f"{first['title'].rstrip('…')} for “{job['title']}”", "snap" in job, job.get("now", False))
         else:
-            id = self._queue(job["cwd"], job["argv"], job["title"], "snap" in job)
+            id = self._queue(job["cwd"], job["argv"], job["title"], "snap" in job, job.get("now", False), job.get("stage", ()))
         if not id:
             return p.set_job_state("idle")  # not queued (no library, a bad folder): the banner says why
         self.panel_jobs[p.wf["id"]] = id
@@ -900,6 +916,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         before it ran (a finished job reaches its panel through show_results)."""
         live = {j["id"]: j for j in self.queue.jobs}
         busy = [j["id"] for j in self.queue.jobs if j["status"] in ("queued", "running")]
+        for p in [*self.panels.values(), *([self.dusk] if self.dusk is not None else [])]:
+            p.set_queue_busy(self.queue.current is not None)
         for wid, id in self.panel_jobs.items():
             p, j = self.panels[wid], live.get(id)
             if j is None:
@@ -913,9 +931,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                 start = self.meta[id].get("since") or j.get("started") or time.time()
                 p.set_job_state("running", self.meta[id].get("step", ""), elapsed=time.time() - start)
 
-    def _panel_progress(self, title, frac):
-        j = self.queue.current
-        p = j and self.meta.get(j["id"], {}).get("panel")
+    def _panel_progress(self, id, title, frac):
+        p = self.meta.get(id, {}).get("panel")
         if p is not None and p.job == "running":
             p.set_job_state("running", title, frac)
 
@@ -954,15 +971,19 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         return id
 
     def _job_finished(self, j):
-        self.tick.stop()
+        running = self.queue.running_jobs()
+        if not running:
+            self.tick.stop()
         if self.meta.get(j["id"], {}).get("dusk"):
-            self.dusk_timer.stop()
             self._poll_dusk()
+            if not any(r["argv"][:1] == ["-occ"] for r in running):
+                self.dusk_timer.stop()
         ok, secs = j["status"] in ("done", "stopped"), (j["ended"] or time.time()) - (self.meta.get(j["id"], {}).get("since") or j["started"])
-        self.bar.hide()
-        self.cancel_btn.setEnabled(False)
-        self.cancel_btn.hide()
-        self.elapsed.setText(duration(secs))
+        if not j.get("beside"):
+            self.bar.hide()
+            self.cancel_btn.setEnabled(False)
+            self.cancel_btn.hide()
+            self.elapsed.setText(duration(secs))
         outs, meta = j["outputs"], self.meta.get(j["id"], {})
         p, task = meta.get("panel"), meta.get("then_task")  # task: DUSK's SCF ran first, the task's job comes next
         made = task and meta.get("makes") and Path(meta["makes"])
@@ -977,21 +998,25 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                 o["declared"] = decl["label"]  # the task's own words for it, in the Project tree as in step 4
         self.xcw_groups(j, outs)
         self.tree.set_outputs(j, outs, self.can_show)
+        beside = j.get("beside")  # the Log tab's label belongs to the queue's job; this one's log is its own file
+        say = (lambda t: self.statusBar().showMessage(t, 15000)) if beside else self.step.setText
         if ok:
             msg = f"Took {duration(secs)}." + (f" Made {len(outs)} file{'s' * (len(outs) != 1)}." if outs else "")
             msg = f"{j['stopped']} {msg}" if j.get("stopped") else msg
-            self.step.setText(f"{'Stopped' if j.get('stopped') else 'Finished'}: {j['title']}")
+            say(f"{'Stopped' if j.get('stopped') else 'Finished'}: {j['title']}")
         elif j["status"] == "cancelled":
             msg = "Cancelled."
-            self.step.setText(f"Cancelled: {j['title']}")
+            say(f"Cancelled: {j['title']}")
         else:
             msg = j.get("error") or f"NoSpherA2 stopped with code {j['code']}; the last lines of the log may say why."
-            self.step.setText(f"Failed: {j['title']}")
+            say(f"Failed: {j['title']}")
             page = for_error(msg)
-            self.banner.say(f"<b>{j['title']} failed.</b> {_html(msg)}", "error", "Show details", lambda: self.show_bottom(0, True), "job",
+            details = (lambda log=j.get("log"): log and self.open_view({"kind": "log", "path": log, "label": "Log"}, text=True)) \
+                if beside else (lambda: self.show_bottom(0, True))
+            self.banner.say(f"<b>{j['title']} failed.</b> {_html(msg)}", "error", "Show details", details, "job",
                             page and ("What does this mean?", lambda: self.show_help(*page.split("#"))))
-        if meta.get("dusk") and self.dusk is not None:
-            self.dusk.show_results(j)
+        if meta.get("dusk") and self.dusk is not None and not (self.dusk.started and j["started"] < self.dusk.started - 1):
+            self.dusk.show_results(j)  # not a run the panel has since been started again over
         if p is not None and not (task and ok):
             p.show_results(outs, ok, msg if not task or msg == "Cancelled." else f"Calculating the wavefunction (DUSK) failed: {msg}")
         if ok:
@@ -1004,6 +1029,11 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                 self.meta[nxt]["since"] = j["started"]  # one run to the user: its time counts from the SCF
         if meta.get("then"):
             self._follow_up(j, meta["then"])
+        if meta.get("then_beside"):
+            if j["status"] == "done":
+                self._then_beside(meta["then_beside"])
+            else:
+                self.statusBar().showMessage(f"{j['title']} did not finish: the jobs after it were not started.", 15000)
         if meta.get("workflow") and not task:
             first = next((v for v in meta["inputs"].values() if v), str(j["cwd"]))
             self._remember("recent_jobs", {"title": j["title"], "path": first, "time": time.time(),
@@ -1030,7 +1060,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         kind, label = c["kind"], c["label"]
         if remember:
             self._remember("recent_files", {"title": "Opened file", "path": str(p), "time": time.time()})
-        if kind in ("cube", "surface") or kind in VIEWABLE | {"fingerprint", "nbo", "tsc"} and p.suffix.lower() not in STRUCTURE_EXT:
+        if kind in ("cube", "surface") or kind in VIEWABLE | {"fingerprint", "nbo", "tsc"} and (p.suffix.lower() not in STRUCTURE_EXT or kind == "frequencies"):
             o = {"kind": kind, "path": p, "label": label if label != p.stem else p.name}
             show = self.can_show(o)
             self.tree.add_opened(o, show)

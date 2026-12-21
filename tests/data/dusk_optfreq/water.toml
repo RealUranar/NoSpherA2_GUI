@@ -1,0 +1,7 @@
+[scf]
+input = "water.xyz"
+method = "hf"
+basis = "def2-svp"
+threads = 2
+output = "fchk"
+task = "opt+freq"

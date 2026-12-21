@@ -17,6 +17,7 @@ The table (`experimental.tscb`, or `.tsc` as text) is written next to the CIF an
 `olex2.refine` at it, or select it in the NoSpherA2 tab of Olex2, and refine as usual. A second run keeps the
 earlier table as `experimental_1.tscb`. *Form-factor table tools* converts between `.tscb` and `.tsc` and writes
 a copy keyed by atom names.
+For 3D electron-diffraction data tick **Electron diffraction** (advanced): the table then holds electron scattering factors.
 
 ## Common problems
 

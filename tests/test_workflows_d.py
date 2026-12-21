@@ -222,13 +222,147 @@ def test_hirshfeld_surface_takes_its_potential_from_a_prediction(tmp_path):
     assert "ESP on the surface from" in run(p)  # run() checks every expected output, the potential's surface too
 
 
-def test_xcw_passes_the_grown_molecule_and_the_solvent_mask(tmp_path):
+def _settings(p, extra):
+    s = Path(p.files["settings"])
+    s.write_text(s.read_text() + extra)
+    p.set_input("settings", s)  # a new version of the file: the slots it decides on follow
+
+
+def test_xcw_passes_the_grown_molecule_and_the_solvent_mask_when_the_settings_ask(tmp_path):
     p = panel("xcw", tmp_path)
-    assert "-xyz" not in p.argv() and "-mask" not in p.argv()  # both optional: the settings decide
+    assert "-xyz" not in p.argv() and "-mask" not in p.argv()
     assert "-cpu_itensor_fp32" in p.argv()  # I-tensor in single unless the settings say i_double
+    shown = lambda k: W.visible(p.wf, next(i for i in p.wf["inputs"] if i["key"] == k), p.state())
+    assert not shown("xyz") and not shown("mask") and not shown("restart")  # nothing in the settings asks for them
     (p.cwd() / "grown.xyz").write_text("1\n\nO 0 0 0\n")
     (p.cwd() / "mask.fab").write_text("0 0 0 0 0\n")
+    _settings(p, "\ngrown\nmask\n")
+    assert shown("xyz") and shown("mask")
+    assert "“Grown molecule” is ticked in the settings: choose the grown molecule as an .xyz file." in p.problems()
+    assert "“Solvent mask” is ticked in the settings: choose the .fab file of the mask." in p.problems()
     p.set_input("xyz", p.cwd() / "grown.xyz")
     p.set_input("mask", p.cwd() / "mask.fab")
     a = p.argv()
     assert a[a.index("-xyz") + 1].endswith("grown.xyz") and a[a.index("-mask") + 1].endswith("mask.fab")
+
+
+def _fchk(path, z, nbf=5, shells=(0, 0, 1), mo=True):
+    path.write_text(f"title\nSP RHF STO-3G\nNumber of atoms                            I           {len(z)}\n"
+                    f"Number of basis functions                  I           {nbf}\n"
+                    f"Atomic numbers                             I   N=           {len(z)}\n" + "".join(f"{v:12d}" for v in z) + "\n"
+                    f"Shell types                                I   N=           {len(shells)}\n" + "".join(f"{v:12d}" for v in shells) + "\n"
+                    + ("Alpha MO coefficients                      R   N=           1\n  1.0E+00\n" if mo else ""))
+    return path
+
+
+def test_a_restart_needs_a_start_wavefunction_of_this_molecule(tmp_path):
+    from nosgui.structure import load_structure
+    from nosgui.xcw import lambda_tag
+    p = panel("xcw", tmp_path)
+    _settings(p, "\nload_wfn\nstart 0.03\n")
+    assert "“Restart from a wavefunction” is ticked in the settings: choose the .fchk to start from." in p.problems()
+    z = [int(v) for v in load_structure(p.files["cif"]).z]
+    other = _fchk(tmp_path / "other.fchk", [8, 1, 1])
+    p.set_input("restart", other)
+    assert any("is a wavefunction of H2O, but the fit runs on" in x for x in p.problems())
+    if len(set(z)) > 1:
+        p.set_input("restart", _fchk(tmp_path / "order.fchk", sorted(z)))
+        assert any("in another order than the fit" in x for x in p.problems()) or sorted(z) == z
+    p.set_input("restart", _fchk(tmp_path / "cart.fchk", z, shells=(0, 2)))
+    assert any("Cartesian d or f functions" in x for x in p.problems())
+    p.set_input("restart", _fchk(tmp_path / "nomo.fchk", z, mo=False))
+    assert any("holds no orbitals" in x for x in p.problems())
+    p.set_input("restart", _fchk(tmp_path / "nbf.fchk", z, nbf=99999))
+    assert any("has 99999 basis functions, but sto-3g gives" in x for x in p.problems())
+    assert lambda_tag(0) == "0000000" and lambda_tag(0.01) == "0010000" and lambda_tag(0.94) == "0940000" and lambda_tag(10) == "10000000"
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+def test_a_restart_starts_from_the_chosen_wavefunction(tmp_path):
+    import time
+    from PySide6 import QtCore
+    from nosgui.runner import Runner
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    first = panel("xcw", tmp_path / "a")
+    run(first)
+    src = first.cwd() / "NA2_0050000.fchk"
+    assert src.is_file()
+    p = panel("xcw", tmp_path / "b")
+    _settings(p, "\nload_wfn\nstart 0.05\nend 0.06\n")
+    (p.cwd() / "NA2_0050000.fchk").write_text("an earlier run's file")
+    p.set_input("restart", src)
+    assert p.problems() == [] and "-XCW_settings" in p.argv() and str(src) not in p.argv()  # copied, not passed
+    stage = W.stage_files(p.wf, p.state(), p.cwd())
+    assert len(stage) == 1 and stage[0][0] == str(src) and Path(stage[0][1]()) == p.cwd() / "NA2_0050000.fchk"
+    r, done = Runner(), []
+    r.finished.connect(done.append)
+    r.start(DLL, p.cwd(), [*p.argv(), "-out", "NoSpherA2.log", "-no_date"], "restart", stage)
+    end = time.time() + 300
+    while not done and time.time() < end:
+        QtCore.QCoreApplication.processEvents(QtCore.QEventLoop.AllEvents, 50)
+    log = (p.cwd() / "NoSpherA2.log").read_text(errors="replace")
+    assert done and done[0]["code"] == 0, log[-2000:]
+    assert (p.cwd() / "earlier_NA2_0050000_1.fchk").read_text() == "an earlier run's file"  # kept, not overwritten
+    assert (p.cwd() / "NA2_0060000.tscb").is_file() and not (p.cwd() / "NA2_0000000.tscb").exists()  # began at 0.05
+    assert src.is_file()  # the chosen file itself is untouched
+
+
+def test_a_failed_restart_takes_its_copy_back_and_returns_the_earlier_file(tmp_path):
+    import time
+    from PySide6 import QtCore
+    from nosgui.runner import Runner
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    src = _fchk(tmp_path / "start.fchk", [8, 1, 1])
+    (tmp_path / "NA2_0000000.fchk").write_text("earlier")
+    r, done = Runner(), []
+    r.finished.connect(done.append)
+    r.start(tmp_path / "no_such_library.dll", tmp_path, ["-wfn", "x.wfn"], "fails", [(src, "NA2_0000000.fchk")])
+    end = time.time() + 120
+    while not done and time.time() < end:
+        QtCore.QCoreApplication.processEvents(QtCore.QEventLoop.AllEvents, 50)
+    assert done and done[0]["code"] != 0
+    assert (tmp_path / "NA2_0000000.fchk").read_text() == "earlier" and not list(tmp_path.glob("earlier_*"))
+    r2, done2 = Runner(), []
+    r2.finished.connect(done2.append)
+    r2.start(DLL, tmp_path, ["-wfn", "x.wfn"], "gone", [(tmp_path / "missing.fchk", "NA2_0000000.fchk")])
+    end = time.time() + 30
+    while not done2 and time.time() < end:
+        QtCore.QCoreApplication.processEvents(QtCore.QEventLoop.AllEvents, 50)
+    assert done2 and "missing.fchk is gone" in done2[0]["error"]
+
+
+def test_a_restart_keeps_the_chosen_file_and_a_failed_one_keeps_what_it_converged(tmp_path):
+    import time
+    from PySide6 import QtCore
+    from nosgui.runner import Runner
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    src = _fchk(tmp_path / "NA2_0940000.fchk", [8, 1, 1])
+    src.write_text(src.read_text() + "the chosen file\n")
+    r = Runner()
+    r.job = {"title": "t", "argv": [], "cwd": tmp_path}
+    r.log, r.old, r.stdout = tmp_path / "NoSpherA2.log", None, ""
+    r.kept, r.staged, r.stage_kept = {}, [], {}
+    # what start() does for the same file as source and target, then a run that rewrote it and failed later
+    k = tmp_path / "earlier_NA2_0940000_1.fchk"
+    src.rename(k)
+    r.stage_kept[src] = k
+    import shutil
+    shutil.copy2(k, src)
+    st = src.stat()
+    r.staged.append((src, st.st_mtime_ns, st.st_size))
+    time.sleep(0.05)
+    src.write_text("converged again by the run")
+    r._put_back(failed=True)
+    assert src.read_text() == "converged again by the run" and "the chosen file" in k.read_text()  # both kept
+    assert r.kept_starts == [k]
+
+
+def test_the_start_file_name_follows_the_settings_at_job_start(tmp_path):
+    p = panel("xcw", tmp_path)
+    _settings(p, "\nload_wfn\nstart 0.05\n")
+    p.set_input("restart", _fchk(tmp_path / "x.fchk", [8, 1, 1]))
+    target = W.stage_files(p.wf, p.state(), p.cwd())[0][1]
+    s = Path(p.files["settings"])
+    s.write_text(s.read_text().replace("start 0.05", "start 0.1"))
+    assert Path(target()).name == "NA2_0100000.fchk"  # edited while the job waited
+

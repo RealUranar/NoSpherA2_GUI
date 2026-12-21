@@ -1,0 +1,10 @@
+DUSK SCF of water.toml: hf, def2-svp, grid level 3
+opt step   0: E = -75.9540031503  dE = 0.000e+00  grms = 6.175e-02  gmax = 6.635e-02  drms = 0.000e+00  dmax = 0.000e+00
+opt step   1: E = -75.9610586017  dE = -7.055e-03  grms = 1.398e-02  gmax = 1.686e-02  drms = 7.391e-02  dmax = 8.841e-02
+opt step   2: E = -75.9613195573  dE = -2.610e-04  grms = 2.562e-03  gmax = 2.904e-03  drms = 1.574e-02  dmax = 1.629e-02
+opt step   3: E = -75.9613371368  dE = -1.758e-05  grms = 4.557e-04  gmax = 5.689e-04  drms = 4.951e-03  dmax = 6.034e-03
+opt step   4: E = -75.9613384240  dE = -1.287e-06  grms = 1.586e-04  gmax = 2.229e-04  drms = 1.760e-03  dmax = 1.892e-03
+opt step   5: E = -75.9613384936  dE = -6.962e-08  grms = 1.054e-05  gmax = 1.220e-05  drms = 4.088e-04  dmax = 4.477e-04
+   1      -75.9613384936  -7.596e+01   1.179e-09 TRAH
+   2      -75.9613384936   8.527e-14   1.056e-10 TRAH
+converged in 2 iterations, E = -75.9613384936

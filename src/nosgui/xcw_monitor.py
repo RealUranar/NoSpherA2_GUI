@@ -4,7 +4,7 @@ run log while it runs (only appended text is parsed), and the view of it in the 
 NoSpherA2 has no target GooF and no stop on one: the scan runs the planned lambdas (gaussian_halt may add steps).
 The target line here is the window's own reference; a stop on it (or after a step) ends the worker once the next step
 has started, which is after the finished step's files are written."""
-import csv, re
+import csv, os, re, time
 from pathlib import Path
 
 import numpy as np
@@ -44,8 +44,8 @@ def _nums(s):
 
 class XcwLog:
     """What the lines of SCF.log and the run log say. planned: the lambdas the settings ask for."""
-    def __init__(self, planned=()):
-        self.planned = list(planned)
+    def __init__(self, planned=(), clock=time.time):
+        self.planned, self.clock = list(planned), clock
         self.reset()
 
     def reset(self):
@@ -54,6 +54,7 @@ class XcwLog:
         self.current = self.lam_star = self.final = self.excited = self.fit = self.stopped = self.cif = None
         self.weighted = self.finished = self.ended = False  # ended: the job is over, however it ended
         self.retried = set()  # lambdas tried after a step that did not converge
+        self.done = []  # when each finished step's files were written, ascending (XcwMonitor._step_times)
         self._halt_at = None
 
     def feed(self, text):
@@ -126,6 +127,29 @@ class XcwLog:
         if n and len(n) >= 11:
             self.rows[round(n[0], 8)] = dict(zip(ROW, n))
 
+    def time_left(self):
+        """(seconds left, seconds per step, seconds the running step has taken) or None: the median time between the
+        last ten finished steps (from `done`; the first step, which carries the setup, left out) times the planned
+        steps still to come, less what the running step has had (never below the steps after it). None without a
+        planned scan, before three steps past the first, or once the run is over.
+        shortcut: a flat median, no trend: steps that keep slowing make it an underestimate (on the one long scan
+        measured the median was 9 % off on average, a linear trend 17 %); refit if that changes."""
+        if not self.planned or self.finished or self.stopped or self.ended:
+            return None
+        d = np.diff(self.done)[1:]
+        left = len(self.scan()) - len(self.rows)
+        if len(d) < 3 or left <= 0:
+            return None
+        per = float(np.median(d[-10:]))
+        run = max(0.0, self.clock() - self.done[-1])
+        return max(left * per - run, (left - 1) * per), per, run
+
+    def ends_near(self, seconds):
+        """The clock time `seconds` from now: with the weekday when that is not today, with the date beyond six days."""
+        t, now = time.localtime(self.clock() + seconds), time.localtime(self.clock())
+        same = (t.tm_year, t.tm_yday) == (now.tm_year, now.tm_yday)
+        return time.strftime("%H:%M" if same else "%a %H:%M" if seconds < 6 * 86400 else "%a %d %b %H:%M", t)
+
     def table(self):
         """The converged steps in lambda order."""
         return [self.rows[k] for k in sorted(self.rows)]
@@ -139,14 +163,30 @@ class XcwLog:
         return None if self.current is None or round(self.current, 8) in self.rows or self.finished or self.stopped \
             or self.ended else self.current
 
-    def progress(self):
-        """(text, fraction done) for the progress bar, or None before the first step."""
+    def progress(self, target=False, ending=False):
+        """(text, fraction done) for the progress bar and the task, or None before the first step. target: the scan
+        may stop early on its target; ending: it stops after the running step (no time for the whole scan then)."""
         if self.current is None:
             return None
         n, k = len(self.scan()), len(self.rows)
         lam = self.running()
         text = f"Step {min(k + 1, n)} of {n}, λ = {lam:g}" if lam is not None else f"{k} of {n} steps done"
+        if ending:
+            text += " · stops after this step"
+        elif (left := self.time_left()) is not None:
+            text += f" · about {duration(left[0])} left (ends near {self.ends_near(left[0])}{', sooner at the target' if target else ''})"
         return text, k / max(n, 1)
+
+
+def duration(s):
+    """3 h 05 min (minutes rounded), 12 min, 4 min 20 s, 40 s."""
+    s = int(round(s))
+    if s >= 3600 - 30:
+        m = (s + 30) // 60
+        return f"{m // 60} h {m % 60:02d} min"
+    if s >= 600:
+        return f"{(s + 30) // 60} min"
+    return f"{s // 60} min {s % 60:02d} s" if s >= 60 else f"{s} s"
 
 
 class Tail:
@@ -222,6 +262,7 @@ class XcwMonitor(QWidget):
             except (OSError, ValueError):
                 pass
         self.model, self.cif, self.sel, self.qsettings = XcwLog(planned), cif, None, None
+        self.since, self._seen, self._look_until, self._shown = since, -1, 0.0, None  # step files: this run's, after a row
         self.stop_note = None  # why the window ended the scan
         self.model.ended = True  # a log opened on its own: nothing runs unless follow() says so
         self.tails = [Tail(self.folder / "SCF.log", since), Tail(run_log or self.folder / "NoSpherA2.log", since)]
@@ -254,9 +295,39 @@ class XcwMonitor(QWidget):
                 for l in ls:
                     self.model.line(l)
             self.redraw()
-            if p := self.model.progress():
-                self.progress.emit(*p)
             self._check_stop()
+        if any(lines) or self.timer.isActive():  # while it runs: the time left counts down
+            if len(self.model.rows) != self._seen:  # a step's files follow its row (a big table can take a while)
+                self._seen, self._look_until, self._had = len(self.model.rows), time.time() + 600, len(self.model.done)
+            if time.time() < self._look_until:
+                self.model.done = self._step_times()
+                if len(self.model.done) > self._had:  # the new step's files are there
+                    self._look_until = 0.0
+            ending = self.stop_btn.isChecked() and self._after is not None
+            p = self.model.progress(self.stop_at.isChecked(), ending)
+            if (self.status_text(), p) != self._shown:  # the 250 ms ticks of a pending stop change nothing most times
+                self._shown = (self.status_text(), p)
+                self.status.setText(self._shown[0])
+                if p:
+                    self.progress.emit(*p)
+
+    def _step_times(self):
+        """When each step of this run had its files written: the earliest mtime of each NA2_<lambda> stem (no files
+        older than the run's start: an earlier scan's, or a start wavefunction copied in for a restart)."""
+        first = {}
+        try:
+            entries = list(os.scandir(self.folder))
+        except OSError:
+            return self.model.done
+        for e in entries:
+            if m := re.match(r"NA2_(-?\d{7,})", e.name):
+                try:
+                    t = e.stat().st_mtime  # from the folder listing on Windows: no extra call per file
+                except OSError:
+                    continue
+                if self.since is None or t >= self.since - 1:
+                    first[m[1]] = min(t, first.get(m[1], t))
+        return sorted(first.values())
 
     def _check_stop(self):
         """Asks for the stop once a step after the one that met the target (or was chosen) has started: by then
@@ -500,6 +571,24 @@ class XcwMonitor(QWidget):
             s += f" The scan stops once λ {self._after:g} has converged."
         elif not self.stop_note and self.stop_at.isChecked() and self.timer.isActive():
             s += " It stops when a step reaches the target."
+        return s + self.time_text()
+
+    def time_text(self):
+        """The time left, for the sentence: while the scan runs only."""
+        m = self.model
+        if not self.timer.isActive() or self.stop_note or m.finished or m.stopped or m.excited:
+            return ""
+        if self.stop_btn.isChecked() and self._after is not None:
+            return ""  # "The scan stops once λ … has converged" says it
+        if not m.planned:
+            return " The settings could not be read, so the end of the scan is not known."
+        if (left := m.time_left()) is None:
+            return " The time left is known after three steps past the first." if len(m.scan()) > len(m.rows) else ""
+        total, per, run = left
+        s = (f" About {duration(total)} left at {duration(per)} per step (median of the last {min(10, len(m.done) - 2)}); "
+             f"the scan ends near {m.ends_near(total)}" + (", sooner if a step reaches the target." if self.stop_at.isChecked() else "."))
+        if run > 2 * per and (lam := m.running()) is not None:
+            s += f" λ {lam:g} has been running for {duration(run)}, longer than the steps before."
         return s
 
     def extrapolate(self):

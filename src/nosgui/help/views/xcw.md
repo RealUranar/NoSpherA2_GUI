@@ -12,6 +12,15 @@ The large plot shows the goodness of fit (GooF) of every converged step; tick **
 fit minimises. The λ axis covers the whole planned scan from the start, so you see how far it got. The sentence above
 says where it stands.
 
+While a fit the app started runs, the sentence ends with the time left, for example *About 8 h 20 min left at 33 s
+per step (median of the last 10); the scan ends near Tue 03:45.* The progress text beside the progress bar and in the
+XCW task carries it too (*Step 93 of 1001, λ = 0.92 · about 8 h 20 min left (ends near Tue 03:45)*). It is the median
+time between the last ten steps, taken from when each step's files were written (the first step, which carries the
+setup, left out), times the planned steps still to come, and it counts down while a step runs. It appears once three
+steps after the first have finished. With **Stop when the target is reached** ticked it says *At most*, as the scan
+may end earlier; a step that takes more than twice the usual time is named. Steps often get slower as λ grows, so
+read it as the earliest end. A monitor opened later from the Project tree shows a finished scan and no time.
+
 The dashed **target** line (GooF 1.0 unless you change it; it is remembered) is the window's reference: NoSpherA2
 itself has no target, it runs the steps the settings ask for. When the last three points fall steadily, the sentence
 says where a straight line through them would reach the target. The curve flattens as λ grows, so the real crossing

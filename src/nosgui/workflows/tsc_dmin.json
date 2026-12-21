@@ -52,7 +52,9 @@
      ]},
     {"key": "box", "label": "Index range h k l", "type": "text", "flag": "-hkl_min_max", "advanced": true,
      "match": "-?\\d+(\\s+-?\\d+){5}", "placeholder": "e.g. -12 12 -15 15 0 20",
-     "help": "Six whole numbers: the smallest and largest h, then k, then l. Only reflections inside this box and inside the resolution limit go into the table. Without it the table is a full sphere, which is about twice what a complete data set needs and far more than a partial data set (one test made 287,000 reflections where the box gave 308). Copy the index range from your data reduction to keep the table small."},
+     "help": "Six whole numbers: the smallest and largest h, then k, then l. Only reflections inside this box and inside the resolution limit go into the table (not with Electron diffraction, which ignores the box). Without it the table is a full sphere, which is about twice what a complete data set needs and far more than a partial data set (one test made 287,000 reflections where the box gave 308). Copy the index range from your data reduction to keep the table small."},
+    {"key": "ed", "label": "Electron diffraction", "type": "bool", "flag": "-ED", "advanced": true,
+     "help": "Tick this for 3D electron-diffraction data. The table then holds electron scattering factors, worked out from the X-ray ones with the Mott-Bethe formula. NoSpherA2 then builds the table for every reflection down to d_min/2 - 0.001 Å (about eight times as many) and ignores the index range below."},
     {"key": "ecp", "label": "Core potentials (ECP)", "type": "choice", "default": "auto", "advanced": true,
      "help": "Only for heavy atoms computed with effective core potentials. For an ORCA .gbw the ECPs are found automatically; set this when they are not, or for xTB/pTB wavefunctions.",
      "choices": [

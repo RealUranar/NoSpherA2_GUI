@@ -27,7 +27,9 @@
        {"value": "elf", "needs": "orbitals", "label": "ELF (electron localisation function)", "flags": {"-elf": ""}, "help": "Between 0 and 1; high where electron pairs are localised."},
        {"value": "esp", "label": "Electrostatic potential", "flags": {"-esp": ""}, "help": "Where a positive charge would be attracted (negative) or repelled (positive). Slower than the others."},
        {"value": "def", "label": "Deformation density", "flags": {"-def": ""}, "help": "Molecule minus spherical free atoms: what bonding moved."},
-       {"value": "rdg", "label": "Reduced density gradient (NCI)", "flags": {"-rdg": ""}, "help": "Shows weak interactions such as hydrogen bonds; comes with a signed density to colour it."}
+       {"value": "rdg", "label": "Reduced density gradient (NCI)", "flags": {"-rdg": ""}, "help": "Shows weak interactions such as hydrogen bonds; comes with a signed density to colour it."},
+       {"value": "s_rho", "needs": "orbitals", "label": "Spin density (open shells)", "flags": {"-s_rho": ""}, "help": "Alpha minus beta density: where the unpaired electrons are. Zero everywhere for a closed shell."},
+       {"value": "eli_spin", "needs": "orbitals", "label": "ELI-D per spin (open shells)", "flags": {"-eli_spin": ""}, "help": "ELI-D of the alpha pairs, the beta pairs and the triplet (alpha-beta) part, from one pass. A closed shell gives the alpha part only, which equals ELI-D."}
      ]},
     {"key": "mo", "needs": "orbitals", "label": "Orbital numbers (HOMO = N/2 for N electrons)", "type": "repeat", "flag": "-MO", "base": 0, "match": "[1-9]\\d*|all",
      "placeholder": "e.g. 11 12, or all",
@@ -58,6 +60,8 @@
     {"key": "def", "pattern": "{wfn.stem}_def.{format}", "kind": "cube", "label": "Deformation density", "show_if": {"maps": "def"}},
     {"key": "rdg", "pattern": "{wfn.stem}_rdg.{format}", "kind": "cube", "label": "Reduced density gradient", "show_if": {"maps": "rdg"}},
     {"key": "signed_rho", "pattern": "{wfn.stem}_signed_rho.{format}", "kind": "cube", "label": "Signed density (colours the RDG)", "show_if": {"maps": "rdg"}},
+    {"key": "s_rho", "needs": "orbitals", "pattern": "{wfn.stem}_s_rho.{format}", "kind": "cube", "label": "Spin density", "show_if": {"maps": "s_rho"}},
+    {"key": "eli_spin", "needs": "orbitals", "pattern": "{wfn.stem}_eli_*.{format}", "kind": "cube", "label": "ELI-D per spin", "show_if": {"maps": "eli_spin"}},
     {"key": "mo", "needs": "orbitals", "pattern": "{wfn.stem}_MO_*.{format}", "kind": "cube", "label": "Orbitals", "show_if": {"mo": true}}
   ],
   "display": [
@@ -67,6 +71,8 @@
     {"output": "eli", "as": "isosurface"},
     {"output": "elf", "as": "isosurface"},
     {"output": "esp", "as": "isosurface", "both_signs": true},
+    {"output": "s_rho", "as": "isosurface", "both_signs": true, "iso": 0.004},
+    {"output": "eli_spin", "as": "isosurface"},
     {"output": "rdg", "as": "isosurface", "iso": 0.5, "colour_by": "signed_rho", "range": [-0.05, 0.05], "cmap": "jet"},
     {"output": "mo", "as": "isosurface", "both_signs": true}
   ],

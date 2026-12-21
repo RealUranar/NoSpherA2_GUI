@@ -119,6 +119,70 @@ def test_progress_counts_the_planned_scan():
     assert m.progress() == ("Step 3 of 6, λ = 0.02", 2 / 6)
 
 
+def _rows(m, lams):
+    for lam in lams:
+        m.line(f"XCW lambda row: {lam:.5f}\t5.0\t2.0\t0.03\t0.03\t-100.0\t1.0\t-99.0\t3.0\t0.05\t0.03\t0.036")
+
+
+def test_time_left_counts_down_from_the_median_step_after_the_first():
+    now = [1000.0]
+    m = XcwLog([round(0.01 * i, 2) for i in range(10)], clock=lambda: now[0])
+    m.ended = False
+    m.current = 0.0
+    _rows(m, [0, 0.01, 0.02])
+    m.done = [0, 90, 120, 150]  # the first interval carries the setup and is left out
+    assert m.time_left() is None and "left" not in m.progress()[0]  # two intervals past the first: too early
+    _rows(m, [0.03])
+    m.done.append(180)
+    now[0] = 180.0
+    assert m.time_left() == (180.0, 30.0, 0.0)  # six planned steps to come at 30 s
+    now[0] = 200.0
+    left, per, run = m.time_left()
+    assert (left, run) == (160.0, 20.0)  # counts down while the step runs ...
+    assert m.ends_near(left) == m.ends_near(180.0 - 20.0)
+    now[0] = 260.0
+    assert m.time_left()[0] == 150.0  # ... but never below the steps after the running one
+    assert "about 2 min 30 s left" in m.progress()[0] and "sooner at the target" in m.progress(target=True)[0]
+    assert "stops after this step" in m.progress(ending=True)[0] and "left" not in m.progress(ending=True)[0]
+    m.finished = True
+    assert m.time_left() is None
+
+
+def test_no_time_left_without_a_planned_scan_or_after_the_last_step():
+    m = XcwLog([], clock=lambda: 500.0)
+    m.ended, m.current = False, 0.0
+    _rows(m, [0, 0.01, 0.02, 0.03, 0.04])
+    m.done = [0, 100, 130, 160, 190]
+    assert m.time_left() is None  # "0 s left" would be wrong: the end is not known
+    m.planned = [0, 0.01, 0.02, 0.03, 0.04]
+    assert m.time_left() is None  # every planned step is in
+
+
+def test_the_end_shows_its_weekday_when_it_is_not_today():
+    import time
+    now = time.mktime((2026, 12, 21, 20, 0, 0, 0, 0, -1))
+    m = XcwLog(clock=lambda: now)
+    assert m.ends_near(3600) == "21:00" and m.ends_near(30 * 3600).startswith(time.strftime("%a", time.localtime(now + 30 * 3600)))
+    assert m.ends_near(10 * 86400) == time.strftime("%a %d %b %H:%M", time.localtime(now + 10 * 86400))  # a weekday alone would mislead
+
+
+def test_durations_round_to_what_they_say():
+    from nosgui.xcw_monitor import duration
+    assert [duration(s) for s in (40, 100, 119, 599, 600, 629, 631, 3570, 3600, 7200 + 89)] == \
+        ["40 s", "1 min 40 s", "1 min 59 s", "9 min 59 s", "10 min", "10 min", "11 min", "1 h 00 min", "1 h 00 min", "2 h 01 min"]
+
+
+def test_step_times_come_from_this_runs_files(app, tmp_path):
+    import os
+    for name, t in (("NA2_0000000.fchk", 900), ("NA2_0000000.tscb", 1000), ("NA2_0000000.wfn", 1001), ("NA2_0010000.tscb", 1030),
+                    ("NA2_0010000.fchk", 1031), ("earlier_NA2_0020000_1.fchk", 1040), ("NA2_0500000.fchk", 10)):
+        (tmp_path / name).write_text("x")
+        os.utime(tmp_path / name, (t, t))
+    w = XcwMonitor(tmp_path, since=950)
+    assert w._step_times() == [1000, 1030]  # earliest file per step, nothing older than the run, no set-aside copies
+    w.timer.stop()
+
+
 def test_xcw_logs_are_recognised():
     assert is_xcw_log(DATA / "printF/SCF.log") and is_xcw_log(DATA / "halt/NoSpherA2.log")
     assert not is_xcw_log(Path(__file__).parent / "data/npa.log")

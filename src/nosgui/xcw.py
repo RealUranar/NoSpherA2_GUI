@@ -6,7 +6,7 @@ no comments: any token that is not a keyword stops NoSpherA2 ("Unknown keyword")
 `extinction` and `broken_symmetry` take a variable number of tokens and end at the next keyword; `weight` takes
 numbers while the next token starts like one. The values dict holds only what the file says, keyed by lower-case
 keyword; the four groups of exclusive keywords are one key each (method, target, convergence, damping)."""
-import math
+import functools, math, re
 from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
@@ -47,7 +47,7 @@ KEYWORDS = [
     ("max_iter", "int", "Convergence", "Iterations per step", 100, "Maximum SCF iterations per lambda step."),
     ("save_eri", "path", "Performance and restart", "Save integrals to", None, "Write the stored two-electron integrals to this file, for later scans of the same structure and basis."),
     ("read_eri", "path", "Performance and restart", "Read integrals from", None, "Reuse saved two-electron integrals; a file of another basis or geometry is ignored and they are built anew."),
-    ("load_wfn", "flag", "Performance and restart", "Restart from earlier run", False, "Start the first lambda from NA2_<start>.fchk of an earlier run."),
+    ("load_wfn", "flag", "Performance and restart", "Restart from a wavefunction", False, "Start the first lambda from a wavefunction you choose in the task (“Start wavefunction”), e.g. NA2_0940000.fchk of an earlier scan; set “First lambda” to where the scan should go on."),
     ("guess_basis", "basis", "Performance and restart", "Guess basis", None, "Start the first lambda from a Hartree-Fock converged in this smaller basis."),
     ("df_basis", "fitbasis", "Performance and restart", "Density fitting basis", None, "Density-fit the Fock build with this auxiliary basis, e.g. def2-universal-jkfit."),
     ("hessian_df_basis", "fitbasis", "Performance and restart", "Hessian fitting basis", None, "Density-fit only the TRAH Hessian products. Unset: def2-universal-jkfit when the integrals do not fit in memory; 'none' keeps them exact."),
@@ -244,6 +244,81 @@ def format_settings(values: dict) -> str:
 
 def write_settings(path, values: dict):
     Path(path).write_text(format_settings(values), encoding="utf-8")
+
+
+def lambda_tag(lam) -> str:
+    """NoSpherA2's file tag of a lambda (XCW_wrapper's lambda_tag): std::to_string without the point, padded to 7
+    characters: 0 -> 0000000, 0.01 -> 0010000, 10 -> 10000000."""
+    return f"{lam:f}".replace(".", "").ljust(7, "0")
+
+
+def start_target(settings, cwd) -> Path:
+    """The file the run reads its start orbitals from (load_wfn): NA2_<tag of the first lambda>.fchk in its folder."""
+    return Path(cwd) / f"NA2_{lambda_tag(read_settings(settings).get('start', 0.0))}.fchk"
+
+
+@functools.lru_cache(maxsize=16)
+def _fchk_head(path, stamp):
+    """{"z": [atomic numbers], "nbf", "shells": [shell types], "mo": bool} of an fchk, from its header blocks."""
+    with open(path, "r", errors="replace") as f:
+        text = f.read(4_000_000)  # every block the check needs comes before the orbitals
+    def ints(name):
+        m = re.search(rf"^{name}\s+I\s+N=\s*(\d+)\n", text, re.M)
+        if not m:
+            return None
+        vals, pos = [], m.end()
+        for line in text[pos:].splitlines():
+            if len(vals) >= int(m[1]) or not re.fullmatch(r"[\s\d-]+", line):
+                break
+            vals += [int(v) for v in line.split()]
+        return vals[:int(m[1])]
+    nbf = re.search(r"^Number of basis functions\s+I\s+(\d+)", text, re.M)
+    return {"z": ints("Atomic numbers"), "nbf": int(nbf[1]) if nbf else None, "shells": ints("Shell types"),
+            "mo": re.search(r"^Alpha MO coefficients\s+R\s+N=", text, re.M) is not None}
+
+
+def start_problem(fchk, settings, model) -> str | None:
+    """Why `fchk` cannot start a run with these settings (load_wfn), or None. model: the Structure the fit runs on (the
+    CIF's asymmetric unit, or the grown molecule), or None when it cannot be read: then only the file itself is checked.
+    NoSpherA2 itself compares only the number of basis functions and the shells, and takes the orbitals of another
+    molecule in the same basis silently."""
+    name = Path(fchk).name
+    try:
+        values = read_settings(settings)
+    except (OSError, ValueError):
+        return None  # the settings slot reports its own problem
+    if values.get("start", 0.0) < 0:
+        return "A restart needs a first lambda of 0 or more."
+    if Path(fchk).suffix.lower() != ".fchk":
+        return f"{name} is not an .fchk file: the start wavefunction must be one (e.g. NA2_0940000.fchk of an earlier scan)."
+    try:
+        h = _fchk_head(str(fchk), Path(fchk).stat().st_mtime_ns)
+    except OSError as e:
+        return f"{name} cannot be read: {e.strerror or e}."
+    if not h["z"] or not h["mo"] or h["nbf"] is None:
+        return f"{name} holds no orbitals in the form NoSpherA2 reads (atomic numbers, basis functions, alpha orbitals)."
+    if h["shells"] and any(t >= 2 for t in h["shells"]):
+        return f"{name} has Cartesian d or f functions; XCW needs spherical ones."
+    if model is not None:
+        from collections import Counter
+        from nosgui.structure import BY_Z
+        z = [int(v) for v in model.z]
+        if Counter(z) != Counter(h["z"]):
+            formula = lambda zs: "".join(f"{BY_Z.get(k, (k,))[0]}{n if n > 1 else ''}" for k, n in sorted(Counter(zs).items()))
+            return f"{name} is a wavefunction of {formula(h['z'])}, but the fit runs on {formula(z)}: not this molecule."
+        if z != h["z"]:
+            return f"{name} has the atoms of this molecule in another order than the fit: its orbitals would land on the wrong atoms."
+    try:
+        import numpy as np
+        from nosgui.dusk import basis_functions
+        from nosgui.structure import Structure
+        want = basis_functions(Structure(np.array(h["z"]), np.zeros((len(h["z"]), 3)), None, Path(fchk)), values["basis_set"].lower())
+    except (KeyError, ValueError, TypeError, AttributeError):
+        want = None  # a basis the GUI has no counts for: NoSpherA2 checks it
+    if want is not None and want != h["nbf"]:
+        return (f"{name} has {h['nbf']} basis functions, but {values['basis_set']} gives {want} for its atoms: "
+                "it was computed in another basis.")
+    return None
 
 
 def _cround(x):  # std::round: halves away from zero

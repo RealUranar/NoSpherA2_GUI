@@ -25,6 +25,23 @@ In the Jobs tab select a job, then:
 A cancelled job says so in its task (*You cancelled this run*); the results of the run before stay shown, marked
 *From the previous run*. A failed or cancelled job does not stop the queue: the next job starts.
 
+## Start now, beside the running job
+
+While a job runs, each task panel and the DUSK panel show a tick box **Start now, beside the running job** under
+Run. Ticked, the job starts at once in its own worker process instead of waiting in the queue. Use it for a small job
+next to a long one, for example a map while an XCW scan runs. Two large jobs at once share the processor and the
+memory, and both get slower.
+
+- The **Log** tab and the progress bar stay with the queue's job. A job started beside it has its own log file: open
+  it from the Project tree or the job list.
+- The job list shows both jobs as running.
+- Jobs that follow a DUSK step started beside it also run beside the queue, one after another.
+- A job never starts beside another one in the same folder: the two would write over each other's log and files
+  (NoSpherA2.log, the form-factor table, the NA2_ files of an XCW). It waits in the queue instead, and the banner says so.
+- The tick is for one run: it is cleared after Run.
+- **Cancel** works as for any job.
+- Quitting the program stops every running job.
+
 ## Good to know
 
 - Jobs of DUSK's *Afterwards* boxes (maps, form factors, bonding analysis) start only when DUSK finished and wrote a

@@ -58,6 +58,26 @@ exchange; *none* means exact integrals), the **DFT grid**, and the number of **t
 
 **Spherical basis functions** are always used: DUSK refuses Cartesian ones, so the panel does not offer the choice.
 
+**Geometry and frequencies** (Hartree-Fock and DFT only). The box offers four choices under **Calculation**:
+
+- **Density at this geometry** (the default): the atoms stay where they are.
+- **Optimise the geometry first**: DUSK moves the atoms to the nearest energy minimum (a quasi-Newton RFO optimiser
+  in redundant internal coordinates). Everything written afterwards, the `.owf.fchk` wavefunction and the maps, belongs to the
+  optimised geometry, not to the one you loaded. That is why form factors cannot be chained to an optimisation: a
+  refinement needs the crystal's geometry. **Convergence** (Normal, Tight, Loose)
+  appears only with an optimisation.
+- **Frequencies and thermochemistry**: harmonic frequencies at the geometry as given. **Temperature** appears only
+  with frequencies (298.15 K by default, ideal gas at 1 atm).
+- **Optimise, then frequencies**: both, in that order.
+
+Frequencies are only meaningful at a geometry optimised with the same method and basis set; a molecule taken from a
+crystal structure is usually not at a minimum. DUSK uses its analytic Hessian where it has one (Hartree-Fock, LDA,
+GGA and hybrid functionals); otherwise it takes finite differences of gradients, which is slower (6N+1 gradients for
+N atoms). Correlated, CI and excited-state methods cannot be optimised: DUSK has no gradients for them.
+
+The box appears only when the NoSpherA2 library in use supports it (it needs a build with the `-occ` key `task`);
+with an older library it is hidden.
+
 ## Afterwards
 
 Tick what should run on the result:
@@ -85,6 +105,12 @@ it runs.
   stick spectrum, and for Hartree-Fock and DFT the **orbital energies** as a level diagram with the HOMO-LUMO gap.
 - **Files**: Hartree-Fock, DFT and correlated methods write `<name>.owf.fchk` (correlated: the natural orbitals); CI
   and excited states write `<name>.molden` with the natural orbitals of the chosen state.
+- **After an optimisation**: `<name>.opt.xyz` is the final geometry (its **Show** button loads it into the 3D view)
+  and `<name>.opt_traj.xyz` holds every step. A plot shows the energy per optimisation step.
+- **After frequencies**: a table of the vibrations (cm⁻¹ and reduced mass), the zero-point energy, and the enthalpy H
+  and free energy G at your temperature, in the energy table. `<name>.freq.molden` holds the normal modes; **Show** on
+  it opens [the table of frequencies](help:view-frequencies), where selecting a mode draws arrows on the atoms in the
+  3D view. A negative frequency is an imaginary one: the banner then warns that the structure is not a minimum.
 - **What next?**: form factors, maps or the bonding analysis with this wavefunction filled in.
 
 ## Problems

@@ -45,6 +45,24 @@ def broken(name, corr=False) -> str | None:
     return None if c is None or c["verdict"] == "fine" else f"{VERDICT[c['verdict']]} with this NoSpherA2 version"
 
 
+LIBRARY = None  # the NoSpherA2 library the app runs (main.set_library); None: the development build
+
+
+@functools.lru_cache(maxsize=8)
+def _library_has(path, stamp, text):
+    try:
+        return text in Path(path).read_bytes()
+    except OSError:
+        return False
+
+
+def can_opt() -> bool:
+    """The library in use reads -occ task (geometry optimisation, frequencies): its binary holds the key's name."""
+    from nosgui.project import find_library
+    lib = LIBRARY or find_library()
+    return lib is not None and "task" in toml_keys() and _library_has(str(lib), Path(lib).stat().st_mtime_ns, b"scf.task")
+
+
 def toml_keys() -> set[str]:
     return {k.removeprefix("scf.") for k in data()["keys"]}
 
@@ -56,6 +74,9 @@ CORRELATED = [("mp2", "MP2 (relaxed density)"), ("ri-mp2", "RI-MP2 (relaxed dens
               ("ccsd(t)", "CCSD(T)")]
 DH_NAMES = {"b2plyp": "B2PLYP", "b2gpplyp": "B2GP-PLYP", "mpw2plyp": "mPW2PLYP", "dsdpbep86": "DSD-PBEP86",
             "revdsdpbep86d4": "revDSD-PBEP86-D4", "pwpb95": "PWPB95", "pbe0dh": "PBE0-DH", "pbeqidh": "PBE-QIDH"}
+TASKS = [("energy", "Density at this geometry"), ("opt", "Optimise the geometry first"),
+         ("freq", "Frequencies and thermochemistry"), ("opt+freq", "Optimise, then frequencies")]
+OPT_FREQ = ("task", "opt_convergence", "opt_max_steps", "freq_method", "freq_temperature")
 EXCITED = [("cis", "CIS (excited state)"), ("tda", "TD-DFT, Tamm-Dancoff"), ("tdhf", "TDHF (RPA)"),
            ("tddft", "TD-DFT (RPA)"), ("casci", "CASCI (active space)"), ("fci", "Full CI (tiny molecules only)")]
 KINDS = {"hf": "hf", "rhf": "hf", "uhf": "hf", **{k: "correlated" for k, _ in CORRELATED if k[:3] not in ("ri-", "df-")},
@@ -230,7 +251,13 @@ def validate(settings: dict, structure) -> list[str]:
     m, k = bare(method), kind(method)
     if structure is None:
         out.append("Choose a molecule: an .xyz file or the structure shown in the 3D view.")
-    if unread := sorted(set(settings) - toml_keys()):
+    task = str(settings.get("task", "energy")).lower()
+    if any(x in settings for x in OPT_FREQ) and not can_opt():
+        out.append("This NoSpherA2 library cannot optimise geometries or compute frequencies: it needs a build with "
+                   "-occ task = opt / freq.")
+    elif task != "energy" and k not in ("hf", "dft"):
+        out.append("Geometry optimisation and frequencies need HF or DFT: DUSK has energy gradients for those only.")
+    if unread := sorted(set(settings) - toml_keys() - set(OPT_FREQ)):
         out.append(f"DUSK does not read {', '.join(unread)}: it would stop.")
     if not settings.get("spherical", True):
         out.append("DUSK refuses Cartesian basis functions: 'spherical' must be true.")
@@ -314,6 +341,9 @@ def estimate(structure, basis, method="hf") -> dict:
 _HEAD = re.compile(r"^DUSK SCF of .+?: (.+?), (.+?)(?:, RI with (.+?))?, grid level (\d+)$")
 _ITER = re.compile(r"^\s*(\d+)\s+(-?\d+\.\d+)\s+(\S+)\s+(\S+)( TRAH)?\s*$")
 _END = re.compile(r"^(NOT )?converged in (\d+) iterations, E = (-?\d+\.\d+)")
+_OPT = re.compile(r"^opt step\s+(\d+): E = (-?\d+\.\d+)\s+dE = (\S+)\s+grms = (\S+)\s+gmax = (\S+).*?(rejected)?$")
+_MODE = re.compile(r"^mode\s+(\d+)\s+(-?\d+\.\d+)\s+(\d+\.\d+)")
+_THERMO = re.compile(r"^(zero-point energy|E0 \+ ZPE|U|H|T\*S|G) (-?\d+\.\d+)$")
 _TD = re.compile(r"^root (\d+): ([\d.]+) Eh = ([\d.]+) eV, f = ([\d.]+)(\s+\(density\))?")
 _CI = re.compile(r"^root (\d+): E = (-?[\d.]+) Eh, <S\^2> = (-?[\d.]+)(\s+\(density\))?")
 
@@ -324,9 +354,28 @@ def parse_scf_log(text: str) -> dict:
     occupations line and the error text. Fine on a log still being written."""
     from nosgui.results import error_summary
     r = {"iterations": [], "converged": False, "total": None, "method": None, "basis": None, "aux": None, "grid": None,
-         "correlation": {}, "states": [], "excitations": [], "occupations": None, "error": None}
+         "correlation": {}, "states": [], "excitations": [], "occupations": None, "error": None,
+         "opt": [], "opt_message": None, "frequencies": [], "thermo": {}, "temperature": None}
+    thermo = False
     for line in text.splitlines():
         s = line.strip()
+        if m := _OPT.match(s):
+            r["opt"].append({"step": int(m[1]), "energy": float(m[2]), "grms": float(m[4]), "gmax": float(m[5]),
+                             "rejected": bool(m[6])})
+            continue
+        if m := re.match(r"Geometry optimisation \((.*?)\): (.+?) after (\d+) energy and gradient evaluations", s):
+            n = int(m[3]) - 1  # the evaluations count the start
+            r["opt_message"] = (f"optimised in {n} step{'s' * (n != 1)}" if m[2].endswith("converged") else m[2]) + \
+                (" (partly in Cartesian coordinates)" if "Cartesian" in m[1] else "")
+        elif m := _MODE.match(s):
+            r["frequencies"].append((int(m[1]), float(m[2]), float(m[3])))
+        elif m := re.match(r"Thermochemistry \(RRHO, ideal gas, ([\d.]+) K", s):
+            thermo, r["temperature"] = True, float(m[1])
+        elif thermo and (m := _THERMO.match(s)):
+            r["thermo"][m[1]] = float(m[2])
+            continue
+        else:
+            thermo = False
         if m := _HEAD.match(s):
             r.update(iterations=[], converged=False, total=None, method=m[1], basis=m[2], aux=m[3], grid=int(m[4]))
         elif (m := _ITER.match(line)) and r["total"] is None:
@@ -414,6 +463,7 @@ PRESETS = [("Quick look", "hf", "def2-svp", "HF / def2-SVP. Seconds for a small 
 GRIDS = [("Coarse (fast)", {"dft_grid_max_angular": 110}), ("Normal", {}), ("Fine", {"dft_grid_max_angular": 590})]
 GRID_KEYS = ("dft_grid_max_angular",)
 MANAGED = {"threads", "input", "method", "basis", "charge", "multiplicity", "spherical", "output", "df-basis",
+           "task", "opt_convergence", "freq_temperature",
            "ccsd_frozen_core", "ccsd_local", "ci_active_orbitals", "ci_active_electrons", "ci_roots", "ci_root",
            "td_roots", "td_root", "td_triplet", "td_relaxed", "td_functional"}
 UNITS = [("Hartree", 1.0, "{:.8f}"), ("kJ/mol", HARTREE_KJ, "{:.2f}"), ("eV", HARTREE_EV, "{:.4f}")]
@@ -848,6 +898,7 @@ class DuskPanel(QtWidgets.QWidget):
         v.addWidget(self.estimate)
         v.addWidget(self.spin_note)
         self.sections = {}
+        self._task_box(v)
         self._correlated_box(v)
         self._ci_box(v)
         self._td_box(v)
@@ -900,6 +951,23 @@ class DuskPanel(QtWidgets.QWidget):
                 getattr(w, "currentIndexChanged", getattr(w, "valueChanged", None)).connect(self._changed)
         self.sections[key] = box
         v.addWidget(box)
+
+    def _task_box(self, v):
+        self.task = QtWidgets.QComboBox(objectName="duskTask")
+        for key, text in TASKS:
+            self.task.addItem(text, key)
+        self.opt_conv = QtWidgets.QComboBox(objectName="duskOptConvergence")
+        for key, text in (("normal", "Normal"), ("tight", "Tight (for frequencies of floppy molecules)"), ("loose", "Loose (a quick pre-optimisation)")):
+            self.opt_conv.addItem(text, key)
+        self.temp = QtWidgets.QDoubleSpinBox(decimals=2, minimum=1.0, maximum=5000.0, value=298.15, suffix=" K", objectName="duskFreqTemperature")
+        self._section(v, "task", "Geometry and frequencies", [
+            ("Calculation", self.task, "Optimise: DUSK moves the atoms to the nearest energy minimum first; the density "
+             "and every file are then for that geometry (<name>.opt.xyz). Frequencies: harmonic vibrations at the "
+             "geometry, with zero-point energy, enthalpy and free energy; imaginary ones mean it is no minimum."),
+            ("Convergence", self.opt_conv, "How close to the minimum the optimisation goes (geomeTRIC's criteria)."),
+            ("Temperature", self.temp, "Temperature of the thermochemistry (ideal gas at 1 atm).")],
+            "HF and DFT only. Frequencies of a structure that is not optimised with the same method and basis are "
+            "not meaningful.")
 
     def _correlated_box(self, v):
         self.frozen = QtWidgets.QComboBox(objectName="duskFrozenCore")
@@ -979,6 +1047,9 @@ class DuskPanel(QtWidgets.QWidget):
         row.addWidget(self.run_btn, 0, QtCore.Qt.AlignTop)
         row.addWidget(self.problem, 1)
         v.addLayout(row)
+        self.now = QtWidgets.QCheckBox("Start &now, beside the running job", objectName="startNow", visible=False)
+        self.now.setToolTip("Another job is running. Ticked, this one starts now in its own worker instead of waiting in the queue: fine for small jobs; two large ones at once share the processor and memory.")
+        v.addWidget(self.now)
         tools = QtWidgets.QHBoxLayout()
         show = _disclosure("Show &input file", "inputToggle")
         save = QtWidgets.QPushButton("&Save input…", objectName="saveInput")
@@ -1046,6 +1117,13 @@ class DuskPanel(QtWidgets.QWidget):
         v.addWidget(self.occupations)
         self.states = _table("statesTable", 3)
         v.addWidget(self.states)
+        self.opt_plot = Plot("Optimisation step", "Energy / Eh")
+        self.opt_plot.setMinimumHeight(150)
+        self.opt_plot.setAccessibleName("Energy at each step of the geometry optimisation")
+        self.opt_plot.hide()
+        v.addWidget(self.opt_plot)
+        self.freqs = _table("frequencyTable", 3)
+        v.addWidget(self.freqs)
         self.spectrum = Plot("Excitation energy / eV", "Oscillator strength f")
         self.spectrum.setMinimumHeight(170)
         self.spectrum.setAccessibleName("Stick spectrum of the excitations")
@@ -1067,11 +1145,19 @@ class DuskPanel(QtWidgets.QWidget):
         """The TOML values the form gives, other keys DUSK reads from a loaded file kept."""
         m, b = self.method.key(), self.basis.key()
         k = kind(m)
-        s = {"threads": self.threads.value(), **{x: y for x, y in self.extra.items() if x not in MANAGED}}
+        s = {"threads": self.threads.value(), **{x: y for x, y in self.extra.items() if x not in MANAGED and x not in OPT_FREQ}}
         s.update({"input": self._xyz_ref(), "method": m, "basis": b, "charge": self.charge.value(),
                   "multiplicity": self.mult.value(), "spherical": True})
         if k not in ("ci", "td"):  # CI and TD write their .molden anyway
             s["output"] = "fchk"
+        task = self.task.currentData()
+        if k in ("hf", "dft") and task != "energy" and can_opt():
+            s["task"] = task
+            if "opt" in task and self.opt_conv.currentData() != "normal":
+                s["opt_convergence"] = self.opt_conv.currentData()
+            if "freq" in task and self.temp.value() != 298.15:
+                s["freq_temperature"] = self.temp.value()
+            s.update({x: self.extra[x] for x, used in (("opt_max_steps", "opt"), ("freq_method", "freq")) if x in self.extra and used in task})
         if self.df.key() and fit_used(m):
             s["df-basis"] = self.df.key()
         if k in ("dft", "td"):
@@ -1111,6 +1197,9 @@ class DuskPanel(QtWidgets.QWidget):
 
     def problems(self) -> list[str]:
         out = validate(self.settings(), self.mol)
+        if self.do_ff.isChecked() and "opt" in self.settings().get("task", ""):
+            out.append("Form factors need the crystal's geometry, and the optimisation moves the atoms away from the CIF's "
+                       "positions: untick one of the two.")
         if self.do_ff.isChecked():
             if not self.cif.text().strip():
                 out.append("Form factors need the crystal structure (.cif).")
@@ -1212,15 +1301,23 @@ class DuskPanel(QtWidgets.QWidget):
                         ("ci_root", self.ci_root), ("td_roots", self.td_roots), ("td_root", self.td_root)):
             if key in s:
                 wd.setValue(int(s[key]))
+        self.task.setCurrentIndex(max(self.task.findData(str(s.get("task", "energy")).lower()), 0))
+        self.opt_conv.setCurrentIndex(max(self.opt_conv.findData(str(s.get("opt_convergence", "normal")).lower()), 0))
+        self.temp.setValue(float(s.get("freq_temperature", 298.15)))
         self.td_triplet.setChecked(bool(s.get("td_triplet")))
         self.td_relaxed.setChecked(bool(s.get("td_relaxed")))
         if "td_functional" in s:
             self.td_func.setCurrentIndex(max(self.td_func.findData(s["td_functional"]), 0))
         self.preset_group.button(len(PRESETS)).setChecked(True)
         self._changed()
-        if dropped:
-            self._banner("warning", f"Left out of {path.name}, because DUSK does not read {'it' if len(dropped) == 1 else 'them'}: "
-                         + ", ".join(dropped) + ".")
+        task = str(s.get("task", "energy")).lower()
+        lost = [] if task == "energy" else [f"task = {task}"] if not can_opt() else \
+            [f"task = {task} (HF and DFT only)"] if kind(s.get("method", "hf")) not in ("hf", "dft") else []
+        if dropped or lost:
+            self._banner("warning", f"Left out of {path.name}: " + "; ".join(
+                ([f"{', '.join(dropped)}, because DUSK does not read {'it' if len(dropped) == 1 else 'them'}"] if dropped else []) +
+                [f"{x}, because this NoSpherA2 library cannot optimise geometries or compute frequencies" if not can_opt() else x
+                 for x in lost]) + ".")
 
     def save_input(self, path):
         write_input(path, self.settings())
@@ -1262,7 +1359,10 @@ class DuskPanel(QtWidgets.QWidget):
                 self._banner("error", "The calculation failed: " + (r["error"] or job.get("error") or "see the log."))
             else:
                 tot = f"E = {r['total']:.8f} Eh" if r["total"] is not None else "no SCF energy in the log"
-                self._banner("success", f"SCF converged in {len(r['iterations'])} iterations, {tot}"
+                imag = sum(f < 0 for _, f, _ in r["frequencies"])
+                self._banner("warning" if imag else "success", (f"Geometry {r['opt_message']}. " if r["opt_message"] else "")
+                             + f"SCF converged in {len(r['iterations'])} iterations, {tot}"
+                             + (f" · {imag} imaginary frequenc{'y' if imag == 1 else 'ies'}: not a minimum" if imag else "")
                              + (f" · {job['ended'] - job['started']:.1f} s" if job.get("ended") and job.get("started") else ""))
             wfn = self.wavefunction() if self.xyz else None
             d = None
@@ -1280,7 +1380,7 @@ class DuskPanel(QtWidgets.QWidget):
         elif failed:
             self._banner("warning", f"{job.get('title') or argv[0]} failed: {job.get('error') or 'see the log.'}")
         for o in job.get("outputs", []):
-            if Path(o["path"]).suffix.lower() in (".log", ".toml", ".xyz"):  # logs are in the app's Log tab
+            if Path(o["path"]).suffix.lower() in (".log", ".toml", ".xyz") and o["kind"] != "structure":  # logs are in the app's Log tab
                 continue
             if all(str(o["path"]) != str(f["path"]) for f in self.files):
                 self.files.append(o)
@@ -1296,6 +1396,10 @@ class DuskPanel(QtWidgets.QWidget):
         r, (unit, f, fmt) = self.parsed, UNITS[self.unit.currentIndex()]
         rows = [("Total SCF energy", r["total"])] if r["total"] is not None else []
         rows += [(f"E({k})", v) for k, v in r["correlation"].items()]
+        t, T = r["thermo"], r["temperature"]
+        rows += [(label, t[key]) for key, label in (("zero-point energy", "Zero-point energy"), ("E0 + ZPE", "E + zero-point energy"),
+                                                     ("H", f"Enthalpy H ({T:g} K)" if T else "H"), ("G", f"Free energy G ({T:g} K)" if T else "G"))
+                 if key in t]
         _fill(self.table, ["Component", f"Energy ({unit})"], [(label, (fmt.format(v * f), f"{v:.10f} Eh")) for label, v in rows],
               bold=("Total SCF energy",))
         self.occupations.setText(r["occupations"] or "")
@@ -1307,6 +1411,15 @@ class DuskPanel(QtWidgets.QWidget):
         else:
             _fill(self.states, ["State (root)", f"Energy ({unit})", "⟨S²⟩"],
                   [(mark(x), (fmt.format(x["hartree"] * f), f"{x['hartree']:.10f} Eh"), (f"{x['s2']:.4f}", "")) for x in r["states"]])
+        _fill(self.freqs, ["Vibration", "Frequency (cm⁻¹)", "Reduced mass (amu)"],
+              [(f"{n}" + (" · imaginary" if f < 0 else ""), (f"{f:.1f}", "negative: imaginary, not a minimum along this mode" if f < 0 else ""),
+                (f"{mu:.4f}", "")) for n, f, mu in r["frequencies"]])
+        self.opt_plot.clear()
+        if r["opt"]:
+            self.opt_plot.line([x["step"] for x in r["opt"]], [x["energy"] for x in r["opt"]],
+                               tips=[f"step {x['step']}: E = {x['energy']:.8f} Eh, largest gradient {x['gmax']:.2e}"
+                                     + (" (rejected)" if x["rejected"] else "") for x in r["opt"]])
+        self.opt_plot.setVisible(bool(r["opt"]))
         self.spectrum.clear()
         for x in r["excitations"]:
             self.spectrum.line([x["ev"], x["ev"]], [0, x["f"]], tips=[f"root {x['root']}: {x['ev']:.4f} eV, f = {x['f']:.4f}"] * 2)
@@ -1328,7 +1441,7 @@ class DuskPanel(QtWidgets.QWidget):
             lab = _label(f"{o.get('label') or o['kind']}: {name}", "outputLabel")
             lab.setToolTip(str(o["path"]))
             h.addWidget(lab, 1)
-            if o["kind"] in ("cube", "wavefunction", "surface"):
+            if o["kind"] in ("cube", "wavefunction", "surface", "structure", "frequencies"):
                 b = QtWidgets.QPushButton("Show", objectName="showButton")
                 b.setAccessibleName(f"Show {name}")
                 b.clicked.connect(lambda _=False, o=o: self.showRequested.emit(o))
@@ -1339,8 +1452,10 @@ class DuskPanel(QtWidgets.QWidget):
         if wfn is None:
             return
         self.files_box.addWidget(QtWidgets.QLabel("<b>What next?</b>", objectName="nextTitle"))
-        for text, wf in (("Use this wavefunction for form factors", "tsc_hkl"), ("Draw maps of this wavefunction", "maps"),
-                         ("Bonding analysis of this wavefunction", "basins")):
+        offers = [("Draw maps of this wavefunction", "maps"), ("Bonding analysis of this wavefunction", "basins")]
+        if not self.parsed["opt"]:  # an optimised molecule no longer has the crystal's geometry
+            offers.insert(0, ("Use this wavefunction for form factors", "tsc_hkl"))
+        for text, wf in offers:
             b = QtWidgets.QPushButton(text, objectName="nextButton")
             b.setStyleSheet("text-align: left; padding: 4px 8px;")
             b.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
@@ -1348,6 +1463,10 @@ class DuskPanel(QtWidgets.QWidget):
             self.files_box.addWidget(b)
 
     # -- reactions
+    def set_queue_busy(self, busy):
+        """Another job runs: offer to start this one beside it."""
+        self.now.setHidden(not busy)
+
     def _browse_xyz(self):
         p, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Choose a molecule", "", "XYZ geometry (*.xyz)")
         if p:
@@ -1386,11 +1505,14 @@ class DuskPanel(QtWidgets.QWidget):
         if self.problems():
             return
         jobs = self.jobs()
+        jobs[0]["now"] = not self.now.isHidden() and self.now.isChecked()
+        self.now.setChecked(False)  # once: a later run waits in the queue unless ticked again
         self.started, self.outlog, self.files = time.time(), "", []
         self.scf_text, self.scf_read = "", 0
         self.parsed = parse_scf_log("")
         self.plot.set_data([], False)
         self.levels.set_data(None)
+        self._fill_tables()
         self._fill_files()
         self._banner("info", "Running…")
         self.runRequested.emit(jobs)
@@ -1399,7 +1521,11 @@ class DuskPanel(QtWidgets.QWidget):
         m, b = self.method.key(), self.basis.key()
         k = kind(m)
         for key, box in self.sections.items():
-            box.setVisible(key == k)
+            box.setVisible(key == k or key == "task" and k in ("hf", "dft") and can_opt())
+        task = self.task.currentData()
+        for w, on in ((self.opt_conv, "opt" in task), (self.temp, "freq" in task)):
+            w.setVisible(on)
+            self.sections["task"].layout().labelForField(w).setVisible(on)
         for w, on in ((self.df, fit_used(m)), (self.df_label, fit_used(m)),
                       (self.grid, k in ("dft", "td")), (self.grid_label, k in ("dft", "td"))):
             w.setVisible(on)
@@ -1430,7 +1556,13 @@ class DuskPanel(QtWidgets.QWidget):
         if self.xyz is not None:
             what = {"hf": "Hartree-Fock", "dft": "DFT", "correlated": "correlated", "ci": "CI", "td": "excited-state"}[k]
             text = f"DUSK computes the {what} wavefunction of {self.xyz.name} with {method_name(m)}/{b}"
+            task = self.settings().get("task", "energy")
+            if "opt" in task:
+                text += f" at its optimised geometry ({(self.toml_path() or self.xyz).stem}.opt.xyz)"
             text += f" and writes {wfn.name}." if wfn else "."
+            if "freq" in task:
+                text += " Then the vibrational frequencies and thermochemistry (normal modes in " + (
+                    self.toml_path().stem if self.toml_path() else self.xyz.stem) + ".freq.molden)."
             if self.do_ff.isChecked():
                 text += " NoSpherA2 then computes the form factors (experimental.tscb) in the same run."
             steps = [x for x, cb in (("density and ESP maps", self.do_maps), ("the bonding analysis", self.do_basins)) if cb.isChecked()]

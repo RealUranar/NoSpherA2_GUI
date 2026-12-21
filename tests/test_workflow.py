@@ -501,7 +501,13 @@ def test_run_emits_the_job_and_shows_the_command(toy):
     jobs = []
     p.runRequested.connect(jobs.append)
     p.findChild(QtWidgets.QPushButton, "runButton").click()
-    assert jobs == [{"workflow": "toy", "argv": p.argv(), "cwd": tmp.resolve(), "title": "Toy", "before": []}]
+    assert jobs == [{"workflow": "toy", "argv": p.argv(), "cwd": tmp.resolve(), "title": "Toy", "before": [], "now": False, "stage": []}]
+    assert p.findChild(QtWidgets.QCheckBox, "startNow").isHidden()  # shown only while another job runs
+    p.set_job_state("idle")
+    p.set_queue_busy(True)
+    p.now.setChecked(True)
+    p.run_btn.click()
+    assert jobs[-1]["now"] is True
     assert "a.gbw" in p.findChild(QtWidgets.QPlainTextEdit, "commandText").toPlainText()
     assert "Density (a_rho.cube)" in p.findChild(QtWidgets.QLabel, "produceLabel").text()
 
@@ -742,6 +748,7 @@ SHOWN = {
     "tsc_disorder": (None, ["experimental.tscb"]),
     "tsc_dmin": (None, ["experimental.tsc"]),
     "tsc_hkl": (None, ["experimental.tscb"]),
+    "tsc_iam": (None, ["experimental.tscb"]),
     "tsc_rifit": (None, ["experimental.tscb"]),
     "tsc_salted": (None, ["experimental.tscb"]),
     "tsc_tools": (None, ["fixture.tsc"]),
@@ -945,3 +952,12 @@ def test_a_panel_refilled_while_its_job_runs_keeps_that_jobs_settings(tmp_path):
     p.set_job_state("running")
     p.apply_carry({"inputs": {}, "options": {"res": 0.3}})  # "Run again" of an older job meanwhile
     assert p.job == "running" and p.run_state == ran
+
+
+def test_maps_only_salted_less_items_ticked_do_not_count_as_a_map():
+    d = DEFS["maps"]
+    st = {"source": "salted", "maps": ["s_rho", "eli_spin"], "xyz": "a.xyz", "salted_model": "m"}
+    assert "Tick at least one map, or give an orbital number." in W.problems_for(d, st)
+    st["maps"] = ["s_rho", "rho"]
+    assert "Tick at least one map, or give an orbital number." not in W.problems_for(d, st)
+

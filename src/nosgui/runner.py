@@ -1,4 +1,4 @@
-import json, os, time
+import json, os, shutil, time
 from pathlib import Path
 from PySide6 import QtCore
 
@@ -74,7 +74,7 @@ class Runner(QtCore.QObject):
         self.proc.finished.connect(self._finished)
         self.proc.errorOccurred.connect(self._error)
         self.timer = QtCore.QTimer(self, interval=300, timeout=self._poll)
-        self.job = None
+        self.job, self.kept, self.staged, self.stage_kept = None, {}, [], {}
 
     def set_env(self, env):
         """Variables the next jobs get on top of this process's environment."""
@@ -87,9 +87,12 @@ class Runner(QtCore.QObject):
     def running(self):
         return self.proc.state() != QtCore.QProcess.NotRunning
 
-    def start(self, dll, cwd, argv, title=""):
+    def start(self, dll, cwd, argv, title="", stage=()):
         """Raises ValueError for an -out without a file name, before anything starts. A missing folder or a worker
-        that cannot start ends the job as failed (`finished` comes from the event loop, never from inside start)."""
+        that cannot start ends the job as failed (`finished` comes from the event loop, never from inside start).
+        stage: [(source, target)] files copied into place first (XCW's start wavefunction); target is a path or a
+        function giving it now (from the settings as they are when the job starts). A file already there, the source
+        itself included, is kept as earlier_<name>; it goes back if the job fails before rewriting the copy."""
         from nosgui.worker import START_DIR, command
         self.log = log_path(cwd, argv)
         if self.log is None:
@@ -99,12 +102,32 @@ class Runner(QtCore.QObject):
                     "ended": None, "code": None, "crashed": None, "outputs": [], "error": None, "stopped": None}
         # the previous run's log stays until NoSpherA2 rewrites it; stream only once it has changed
         self.old = self._stamp()
-        self.pos, self.stdout, self.bar, self.kept = 0, "", None, {}
+        self.pos, self.stdout, self.bar, self.kept, self.staged, self.stage_kept = 0, "", None, {}, [], {}
         if problem := folder_problem(cwd, self.log):
             return self._fail(problem)
+        src = None
         try:
-            self.kept = set_aside(cwd, argv)
-            self.job["set_aside"] = self.kept  # {original: numbered}; the queue repoints earlier jobs' outputs
+            for src, target in stage:
+                src = Path(src)
+                if not src.is_file():
+                    return self._fail(f"{src.name} is gone, so the job was not started: it was to be copied into its folder.")
+                dst = Path(cwd, target() if callable(target) else target)
+                if dst.exists():
+                    n = 1
+                    while (k := dst.with_name(f"earlier_{dst.stem}_{n}{dst.suffix}")).exists():
+                        n += 1
+                    same = os.path.samefile(src, dst)
+                    dst.rename(k)
+                    self.stage_kept[dst] = k
+                    src = k if same else src  # the run rewrites it: the chosen file itself is kept as earlier_
+                shutil.copy2(src, dst)
+                st = dst.stat()
+                self.staged.append((dst, st.st_mtime_ns, st.st_size))
+        except (OSError, ValueError) as e:
+            return self._fail(f"{src.name if src else 'A file'} could not be copied into the job's folder, so the job was not started: {e}")
+        try:
+            self.kept.update(set_aside(cwd, argv))
+            self.job["set_aside"] = {**self.kept, **self.stage_kept}  # {original: kept}; the queue repoints earlier jobs' outputs
         except OSError as e:
             return self._fail(f"An earlier form-factor table could not be set aside, so the job was not started: {e}")
         self.proc.setWorkingDirectory(START_DIR)  # not the job folder: the worker changes there after its imports
@@ -135,7 +158,20 @@ class Runner(QtCore.QObject):
     def _put_back(self, failed=False):
         """Tables set aside go back unless the job wrote a new one; returns the ones kept under numbered names.
         After a failed job the earlier table always goes back; what it wrote is kept as experimental_failed.<ext>."""
-        kept = []
+        kept, self.kept_starts = [], []
+        for dst, mtime, size in self.staged:
+            k = self.stage_kept.get(dst)
+            try:
+                if failed and (st := dst.stat()).st_mtime_ns == mtime and st.st_size == size:
+                    dst.unlink()  # the job never rewrote the copy: only a copy, gone again
+                if k and not dst.exists():
+                    k.rename(dst)
+                    continue
+            except OSError:
+                pass
+            if k:  # the run wrote its own file under the name: the earlier one stays kept
+                self.kept_starts.append(k)
+        self.staged, self.stage_kept = [], {}
         for p, k in self.kept.items():
             try:
                 if failed and p.exists():
@@ -228,6 +264,8 @@ class Runner(QtCore.QObject):
         finally:
             kept = self._put_back(failed)  # the earlier table goes back even if collecting failed
         outputs += [{"kind": "tsc", "path": k, "label": f"Earlier table, kept as {k.name}"} for k in kept]
+        outputs += [{"kind": "wavefunction", "path": k, "label": f"Earlier wavefunction, kept as {k.name}"}
+                    for k in getattr(self, "kept_starts", [])]
         if failed:
             try:
                 log = read_log(self.log) if self.old is None else ""
@@ -239,48 +277,82 @@ class Runner(QtCore.QObject):
 
 
 class JobQueue(QtCore.QObject):
-    """Queued jobs run one at a time through one Runner; a failed or cancelled job does not stop the queue."""
+    """Queued jobs run one at a time through one Runner; a failed or cancelled job does not stop the queue. A job added
+    with now=True while another runs starts at once in a Runner of its own (side; its record has "beside")."""
     changed = QtCore.Signal()
     jobStarted = QtCore.Signal(dict)
     jobFinished = QtCore.Signal(dict)
     output = QtCore.Signal(str)
-    progress = QtCore.Signal(str, float)
+    progress = QtCore.Signal(str, float)  # the queue's job (the Log tab's bar)
+    jobProgress = QtCore.Signal(int, str, float)  # any running job, by id (its task panel)
 
     def __init__(self, parent=None, env=None):
         super().__init__(parent)
         self.runner = Runner(self, env)
         self.runner.output.connect(self.output)
         self.runner.progress.connect(self.progress)
+        self.runner.progress.connect(lambda t, f: self.current and self.jobProgress.emit(self.current["id"], t, f))
         self.runner.finished.connect(self._finished)
-        self.jobs, self.current, self.next_id, self.finishing = [], None, 0, False
+        self.jobs, self.current, self.next_id, self.finishing, self.side = [], None, 0, False, {}
 
-    def add(self, dll, cwd, argv, title="", first=False):
+    def add(self, dll, cwd, argv, title="", first=False, now=False, stage=()):
         """Raises ValueError for an -out without a file name or a missing folder, before queueing. first: ahead of
-        every waiting job (a task after the SCF that made its wavefunction)."""
+        every waiting job (a task after the SCF that made its wavefunction); now: start at once, beside a running job."""
         if problem := folder_problem(cwd, log_path(cwd, argv)):
             raise ValueError(problem)
         self.next_id += 1
         at = next((i for i, j in enumerate(self.jobs) if j["status"] == "queued"), len(self.jobs)) if first else len(self.jobs)
         self.jobs.insert(at, {"id": self.next_id, "dll": dll, "cwd": Path(cwd), "argv": list(argv), "title": title,
-                              "status": "queued"})
+                              "status": "queued", "stage": list(stage)})
         self.changed.emit()
-        if not self.finishing:  # added from a jobFinished slot: _finished starts the next once every slot has run
+        if now and (self.current or self.runner.running()) and not self.busy_folder(cwd, argv):
+            self._beside(self.jobs[at])
+        elif not self.finishing:  # added from a jobFinished slot: _finished starts the next once every slot has run
             self._next()
         return self.next_id
+
+    def busy_folder(self, cwd, argv=()):
+        """A running job works in a folder this job would work in (its own, its -wfn's): the two would share the log
+        and the fixed output names (NoSpherA2.log, experimental.tsc, NA2_*) and claim each other's files, so this one
+        waits until that job has ended."""
+        def folders(c, a):
+            a = list(a)
+            return {os.path.normcase(os.path.abspath(f)) for f in
+                    [c, *([Path(c, a[a.index("-wfn") + 1]).parent] if "-wfn" in a[:-1] else [])]}
+        mine = folders(cwd, argv)
+        return any(mine & folders(j["cwd"], j["argv"]) for j in self.running_jobs())
+
+    def _beside(self, j):
+        r = self.side[j["id"]] = Runner(self)
+        r.proc.setProcessEnvironment(self.runner.proc.processEnvironment())
+        r.finished.connect(lambda record, j=j: self._finished(record, j))  # its log is its -out file, not the Log tab's
+        r.progress.connect(lambda t, f, id=j["id"]: self.jobProgress.emit(id, t, f))
+        r.start(j["dll"], j["cwd"], j["argv"], j["title"], j["stage"])
+        j.update(r.job, status="running", beside=True)
+        self._repoint(j.get("set_aside", {}), j)
+        self.jobStarted.emit(j)
+        self.changed.emit()
+
+    def running_jobs(self):
+        """The queue's job first, then the ones beside it."""
+        out = [j for j in self.jobs if j["status"] == "running" and j is not self.current]
+        return [self.current, *out] if self.current else out
 
     def cancel(self, id):
         j = next(j for j in self.jobs if j["id"] == id)
         if j["status"] == "queued":
             self.jobs.remove(j)
             self.changed.emit()
-        elif j is self.current:
+        elif j is self.current or j["id"] in self.side:
             j["status"] = "cancelled"
-            self.runner.cancel()
+            self.side.get(j["id"], self.runner).cancel()
 
     def stop(self, id, reason):
         """Ends the running job `id` as finished ("stopped", with `reason`), not as cancelled."""
         if self.current and self.current["id"] == id:
             self.runner.stop(reason)
+        elif id in self.side:
+            self.side[id].stop(reason)
 
     def clear_finished(self):
         self.jobs = [j for j in self.jobs if j["status"] in ("queued", "running")]
@@ -290,15 +362,20 @@ class JobQueue(QtCore.QObject):
         if self.current or self.runner.running():
             return
         if j := next((j for j in self.jobs if j["status"] == "queued"), None):
-            self.runner.start(j["dll"], j["cwd"], j["argv"], j["title"])
+            if self.busy_folder(j["cwd"], j["argv"]):
+                return  # a job beside the queue works there: this one starts when it has ended (its _finished calls _next)
+            self.runner.start(j["dll"], j["cwd"], j["argv"], j["title"], j["stage"])
             j.update(self.runner.job, status="running")
             self.current = j
             self._repoint(j.get("set_aside", {}), j)
             self.jobStarted.emit(j)
             self.changed.emit()
 
-    def _finished(self, record):
-        j, self.current = self.current, None
+    def _finished(self, record, j=None):
+        if j is None:
+            j, self.current = self.current, None
+        else:
+            self.side.pop(j["id"]).deleteLater()
         status = j["status"]
         j.update(record)
         j["status"] = "cancelled" if status == "cancelled" else "failed" if record["error"] or record["crashed"] or \
@@ -319,4 +396,4 @@ class JobQueue(QtCore.QObject):
         moved = {key(a): Path(b) for a, b in moved.items()}
         for o in (o for other in self.jobs if other is not job for o in other.get("outputs") or []):
             if (to := moved.get(key(o["path"]))) is not None:
-                o["path"], o["note"] = to, f"renamed to {to.name}: a later run in this folder wrote its own table"
+                o["path"], o["note"] = to, f"renamed to {to.name}: a later run in this folder wrote a file of this name"

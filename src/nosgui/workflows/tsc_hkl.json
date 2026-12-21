@@ -52,6 +52,8 @@
        {"value": "tscb", "label": "Binary (.tscb)"},
        {"value": "tsc", "label": "Text (.tsc)", "flags": {"-old_tsc": ""}}
      ]},
+    {"key": "ed", "label": "Electron diffraction", "type": "bool", "flag": "-ED", "advanced": true,
+     "help": "Tick this for 3D electron-diffraction data. The table then holds electron scattering factors, worked out from the X-ray ones with the Mott-Bethe formula."},
     {"key": "ecp", "label": "Core potentials (ECP)", "type": "choice", "default": "auto", "advanced": true,
      "help": "Only for heavy atoms computed with effective core potentials. For an ORCA .gbw the ECPs are found automatically; set this when they are not, or for xTB/pTB wavefunctions.",
      "choices": [

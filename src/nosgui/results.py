@@ -788,6 +788,15 @@ def _classify(p: Path) -> tuple[str, str]:
         return "tsc", "Form factors (binary)"
     if name.endswith(".nbo.json"):
         return "nbo", "NBO analysis"
+    if name.endswith(".freq.molden"):
+        return "frequencies", "Vibrational frequencies and normal modes"
+    if name.endswith(".opt.xyz"):
+        try:
+            with open(p, errors="replace") as f:
+                title = f.readline() and f.readline()
+        except OSError:
+            title = ""
+        return "structure", "Last geometry of the optimisation (not converged)" if "not converged" in title else "Optimised geometry"
     if name.endswith(".topology.json"):
         return "critical_points", "Critical points"
     if name.endswith(".basins.json"):
@@ -808,6 +817,33 @@ def _classify(p: Path) -> tuple[str, str]:
     if ext == ".log" or ext in _REPORTS:
         return "log", _REPORTS.get(ext, "Log")
     return "other", name
+
+
+def read_freq_molden(path) -> dict:
+    """[FREQ], [FR-COORD] and [FR-NORM-COORD] of a Molden file: {"freq": [cm^-1, imaginary negative], "symbols",
+    "xyz": (n, 3) bohr, "modes": (modes, n, 3) Cartesian displacements}."""
+    import numpy as np
+    sec, d = None, {"freq": [], "symbols": [], "xyz": [], "modes": []}
+    for line in Path(path).read_text(errors="replace").splitlines():
+        s = line.strip()
+        if s.startswith("["):
+            sec = s.lower()
+        elif not s:
+            continue
+        elif sec == "[freq]":
+            d["freq"].append(float(s.split()[0]))
+        elif sec == "[fr-coord]":
+            t = s.split()
+            d["symbols"].append(t[0])
+            d["xyz"].append([float(x) for x in t[1:4]])
+        elif sec == "[fr-norm-coord]":
+            if s.lower().startswith("vibration"):
+                d["modes"].append([])
+            elif d["modes"]:
+                d["modes"][-1].append([float(x) for x in s.split()[:3]])
+    if not d["xyz"] or len(d["modes"]) != len(d["freq"]) or any(len(m) != len(d["xyz"]) for m in d["modes"]):
+        raise ValueError("no complete [FREQ] / [FR-COORD] / [FR-NORM-COORD] sections")
+    return {**d, "xyz": np.array(d["xyz"]), "modes": np.array(d["modes"]).reshape(len(d["freq"]), len(d["xyz"]), 3)}
 
 
 def classify_outputs(folders, since: float) -> list[dict]:

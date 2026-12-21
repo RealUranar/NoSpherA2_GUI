@@ -1,0 +1,54 @@
+{
+  "id": "tsc_iam",
+  "title": "Spherical-atom form factors (IAM)",
+  "summary": "Make the form-factor table of plain spherical atoms (the independent atom model), with no wavefunction.",
+  "when": "Use this for a quick spherical-atom table to compare a Hirshfeld atom refinement (HAR) against, or to check that your CIF and reflection file work before you spend hours on a wavefunction. You give the CIF, the reflection file and the molecule as .xyz; you get the table of the ordinary refinement model, in seconds.",
+  "group": "Refinement",
+  "order": 11.5,
+  "icon": "table",
+  "inputs": [
+    {"key": "cif", "label": "Structure (CIF)", "flag": "-cif", "required": true,
+     "ext": [".cif"],
+     "missing": "Choose the CIF of your structure.",
+     "needs": "The CIF of the current model: cell, symmetry and atom positions.",
+     "help": "Tells NoSpherA2 which atoms are in the asymmetric unit and how the crystal symmetry maps them, so the table matches your model atom for atom."},
+    {"key": "hkl", "label": "Reflections", "flag": "-hkl", "required": true,
+     "ext": [".hkl"],
+     "missing": "Choose the reflection file (.hkl).",
+     "needs": "The .hkl file your refinement uses.",
+     "help": "Form factors are computed for these reflections (and their symmetry equivalents)."},
+    {"key": "xyz", "label": "Molecule", "flag": "-xyz", "required": true, "structure": true,
+     "ext": [".xyz"],
+     "missing": "Choose the molecule as an .xyz file.",
+     "needs": "The atoms of the molecule as .xyz, at the positions of the CIF.",
+     "help": "NoSpherA2 reads the atoms from this file, not from the CIF, and stops without it even though no wavefunction is involved."}
+  ],
+  "options": [
+    {"key": "table", "label": "Table format", "type": "choice", "default": "tscb",
+     "help": "Binary is smaller and faster to read; text can be opened in an editor and is what older Olex2 versions expect.",
+     "choices": [
+       {"value": "tscb", "label": "Binary (.tscb)"},
+       {"value": "tsc", "label": "Text (.tsc)", "flags": {"-old_tsc": ""}}
+     ]},
+    {"key": "ed", "label": "Electron diffraction", "type": "bool", "flag": "-ED", "advanced": true,
+     "help": "Tick this for 3D electron-diffraction data. The table then holds electron scattering factors, worked out from the X-ray ones with the Mott-Bethe formula."},
+    {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+     "min_text": "All",
+     "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
+  ],
+  "fixed": {"-IAM": ""},
+  "outputs": [
+    {"key": "tsc", "pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table"}
+  ],
+  "display": [
+    {"output": "tsc", "as": "table"}
+  ],
+  "next": [
+    {"text": "Make the real HAR table from a wavefunction, with the same CIF and reflections", "workflow": "tsc_hkl", "carry": {"cif": "cif", "hkl": "hkl"}}
+  ],
+  "example": {
+    "folder": "sucrose_iam",
+    "inputs": {"cif": "sucrose.cif", "hkl": "sucrose.hkl", "xyz": "sucrose.xyz"},
+    "test": "sucrose_IAM"
+  }
+}

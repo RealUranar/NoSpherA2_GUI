@@ -8,7 +8,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from nosgui.results import critical_points_for, read_face_values
 from nosgui.workflow import command_line
 
-VIEWABLE = {"salted_distance", "nbo", "fingerprint", "tsc", "table", "log", "charges", "bond_indices", "eqc", "interaction",
+VIEWABLE = {"salted_distance", "nbo", "fingerprint", "tsc", "table", "log", "charges", "bond_indices", "eqc", "interaction", "frequencies",
             "polarizability", "bond_profile", "fractal", "critical_points", "basins"}
 POINTS = ("log", "critical_points", "basins")  # outputs whose critical points the 3D view draws
 VECTORS = "Atomic dipole arrows"  # the scene key of the arrows a table asks for
@@ -154,6 +154,8 @@ class ResultsHost:
             self.results.setCurrentIndex(self.results.indexOf(first))
 
     def show_output(self, o):
+        if o["kind"] == "structure":  # an optimised geometry: shown as the structure
+            return self.load_structure(o["path"])
         if self.can_show(o):
             self.display(o)
             self.tree.setCurrentItem((self.tree.items_for(o["path"]) or [None])[0])
@@ -167,13 +169,19 @@ class ResultsHost:
         """Opens a table or plot of the output in the Results tab, in place of one of the same file opened before;
         quiet: no message when there is no view for it (one that cannot be read always says so); text: without a
         view, a text file opens as its text."""
-        live = getattr(self, "_xcw_live", None)
-        if live is not None and shiboken6.isValid(live) and (i := self.results.indexOf(live)) >= 0 \
-                and self.results.list.item(i).toolTip() == str(o["path"]):  # the monitor of the run: kept, its selection too
+        mons = [*getattr(self, "_xcw_lives", {}).values(), getattr(self, "_xcw_live", None)]  # running fits', the latest
+        for live in [w for w in mons if w is not None and shiboken6.isValid(w)]:
+            if (i := self.results.indexOf(live)) >= 0 and self.results.list.item(i).toolTip() == str(o["path"]):
+                break  # the monitor of a fit: kept, its selection too
+        else:
+            live = None
+        if live is not None:
             self.results.setCurrentIndex(i)
             self._reveal(self.bottom_dock)
             self.show_bottom(2)
             return live
+        if o["kind"] == "frequencies":
+            self.freq_geometry(Path(o["path"]))
         if o["kind"] == "tsc" and not o.get("cif") and str(self.shown_structure()).lower().endswith(".cif"):
             o = {**o, "cif": self.shown_structure()}  # ids it does not match stay ids
         try:
@@ -232,9 +240,25 @@ class ResultsHost:
             w.follow(True)
             w.progress.connect(lambda text, frac, id=j["id"]: self._xcw_progress(id, text, frac))
             w.stopRequested.connect(lambda reason, id=j["id"]: self.queue.stop(id, reason))
-            self._xcw_live, self._xcw_live_job = w, j["id"]
+            self._xcw_live = w  # the latest; every running fit's own in _xcw_lives
+            self._xcw_lives = {**getattr(self, "_xcw_lives", {}), j["id"]: w}
             # after open_view's own sizing (queued as well): half the window, unless the user gave it more already
             QtCore.QTimer.singleShot(0, lambda: self.bottom_dock.height() < 0.45 * self.height() and self.xcw_room(0.5))
+
+    def freq_geometry(self, path):
+        """The modes' arrows start at the geometry of the Hessian ([FR-COORD]): show the run's <stem>.opt.xyz when it is
+        that geometry (an optimisation's), and leave the view alone otherwise (a frequency run at its input)."""
+        from nosgui.results import read_freq_molden
+        from nosgui.structure import load_structure
+        opt = path.with_name(path.name.removesuffix(".freq.molden") + ".opt.xyz")
+        try:
+            if not opt.is_file() or Path(str(self.shown_structure())).resolve() == opt.resolve():
+                return
+            xyz, s = read_freq_molden(path)["xyz"], load_structure(opt)
+            if s.xyz.shape == xyz.shape and float(abs(s.xyz - xyz).max()) < 1e-3:  # both in bohr
+                self.load_structure(opt)
+        except (OSError, ValueError, KeyError):
+            pass
 
     def xcw_room(self, frac):
         """The Results dock at frac of the window's height for the XCW monitor; None gives back the height it had."""
@@ -263,15 +287,18 @@ class ResultsHost:
                 o["group"], o["group_note"] = f"λ = {lam:g}", f"GooF {r['goof']:.2f}" if r else ""
 
     def _xcw_progress(self, id, text, frac):
+        """A fit's progress to its task; to the Log tab's bar only for the queue's job (one beside it has none)."""
+        if not any(j["id"] == id for j in self.queue.running_jobs()):
+            return
         if (j := self.queue.current) and j["id"] == id:
             self._progress(text, frac)
-            if (p := self.meta.get(id, {}).get("panel")) is not None and p.job == "running":
-                p.set_job_state("running", text, frac)
+        if (p := self.meta.get(id, {}).get("panel")) is not None and p.job == "running":
+            p.set_job_state("running", text, frac)
 
     def xcw_finished(self, j):
         """The live monitor of this job stops reading; a density job of a clicked step draws its map."""
-        w = getattr(self, "_xcw_live", None)
-        if w is not None and shiboken6.isValid(w) and self._xcw_live_job == j["id"]:
+        w = getattr(self, "_xcw_lives", {}).pop(j["id"], None)
+        if w is not None and shiboken6.isValid(w):
             w.follow(False)
         cube = getattr(self, "_xcw_draw", {}).pop(j["id"], None)
         if cube is None or j["status"] != "done":

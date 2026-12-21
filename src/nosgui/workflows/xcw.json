@@ -23,13 +23,23 @@
      "needs": "Basis set, charge, multiplicity and the lambda steps. Make or change it with “Edit…”.",
      "help": "A text file of keywords. The fit builds its own wavefunction from the basis set named in it, so no wavefunction file is needed."},
     {"key": "xyz", "label": "Grown molecule", "flag": "-xyz",
+     "show_if": {"settings": {"keyword": "grown"}}, "required": {"settings": {"keyword": "grown"}},
+     "missing": "“Grown molecule” is ticked in the settings: choose the grown molecule as an .xyz file.",
      "ext": [".xyz"],
      "needs": "Only with “Grown molecule” in the settings: the complete, grown molecule as an .xyz file.",
      "help": "When the molecule lies on a symmetry element the CIF holds only part of it. With “Grown molecule” ticked in the settings the fit runs on the complete molecule, and this file gives its atoms (NoSpherA2's -xyz). Leave it empty otherwise."},
     {"key": "mask", "label": "Solvent mask", "flag": "-mask",
+     "show_if": {"settings": {"keyword": "mask"}}, "required": {"settings": {"keyword": "mask"}},
+     "missing": "“Solvent mask” is ticked in the settings: choose the .fab file of the mask.",
      "ext": [".fab"],
      "needs": "Only with “Solvent mask” in the settings: the .fab file of the mask.",
-     "help": "The solvent contribution to every reflection, as written by a solvent-mask routine (NoSpherA2's -mask). It is added to the calculated structure factors when “Solvent mask” is ticked in the settings. Leave it empty otherwise."}
+     "help": "The solvent contribution to every reflection, as written by a solvent-mask routine (NoSpherA2's -mask). It is added to the calculated structure factors when “Solvent mask” is ticked in the settings. Leave it empty otherwise."},
+    {"key": "restart", "label": "Start wavefunction", "stage": "xcw_start",
+     "show_if": {"settings": {"keyword": "load_wfn"}}, "required": {"settings": {"keyword": "load_wfn"}},
+     "ext": [".fchk"],
+     "missing": "“Restart from a wavefunction” is ticked in the settings: choose the .fchk to start from.",
+     "needs": "Only with “Restart from a wavefunction” in the settings: an .fchk of this molecule in the settings' basis, e.g. NA2_0940000.fchk of an earlier scan.",
+     "help": "The first lambda starts from these orbitals instead of a fresh guess. NoSpherA2 reads them from NA2_<first lambda>.fchk in the working folder, so the file is copied there when the run starts (a file of that name from an earlier run is kept as earlier_NA2_….fchk). To go on with an interrupted scan, choose its last NA2_ file and set “First lambda” in the settings to that lambda (it is computed again, in a few iterations) or the next one."}
   ],
   "options": [
     {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2",
@@ -73,7 +83,8 @@
     "differs": {
       "-print_F": "writes the per-reflection lists the monitor shows; the test does not compare them",
       "-XCW_settings": "test_settings.txt is test_settings_save.txt without save_eri, which would leave an 80 MB integral file in the example folder",
-      "-no_date": "only removes the date from the log header, for comparable test logs"
+      "-no_date": "only removes the date from the log header, for comparable test logs",
+      "-cpu_itensor_fp32": "the task runs the I-tensor in single precision unless the settings say i_double; the test keeps NoSpherA2's double default"
     }
   }
 }

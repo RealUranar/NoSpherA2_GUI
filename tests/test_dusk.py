@@ -420,3 +420,176 @@ def test_job_env_points_dusk_at_the_basis_files_beside_the_library(monkeypatch, 
     assert job_env(lib) == {"DUSK_BASIS_DIR": str(tmp_path / "basis")}
     monkeypatch.setenv("DUSK_BASIS_DIR", "mine")
     assert job_env(lib) == {}  # the user's own choice stays
+
+
+OPTFREQ = DATA / "dusk_optfreq"
+OPT_LIB = REPO.parent / ".nos-bin/win-optfreq/NoSpherA2.dll"
+
+
+def test_parse_an_optimisation_with_frequencies():
+    r = dusk.parse_scf_log((OPTFREQ / "NoSpherA2_OCC.log").read_text() + "\n" + (OPTFREQ / "water_dusk.log").read_text())
+    assert r["converged"] and r["total"] == pytest.approx(r["opt"][-1]["energy"], abs=1e-8)
+    assert [x["step"] for x in r["opt"]] == list(range(len(r["opt"]))) and r["opt"][0]["energy"] > r["opt"][-1]["energy"]
+    assert r["opt_message"].startswith("optimised in")
+    assert [n for n, _, _ in r["frequencies"]] == [1, 2, 3] and all(f > 1000 for _, f, _ in r["frequencies"])
+    t = r["thermo"]
+    assert r["temperature"] == 298.15 and set(t) == {"zero-point energy", "E0 + ZPE", "U", "H", "T*S", "G"}
+    assert t["G"] == pytest.approx(t["H"] - t["T*S"], abs=1e-8) and t["E0 + ZPE"] == pytest.approx(r["total"] + t["zero-point energy"], abs=1e-8)
+    assert not r["correlation"]  # no "E(...)" line among the new ones
+
+
+def test_freq_molden_reads_and_the_view_draws_the_chosen_mode(app):
+    from nosgui.results import classify, read_freq_molden
+    from nosgui.views import FrequenciesView, view_for
+    path = OPTFREQ / "water.freq.molden"
+    assert classify(path)["kind"] == "frequencies" and classify(OPTFREQ / "water.opt.xyz")["kind"] == "structure"
+    d = read_freq_molden(path)
+    assert d["symbols"] == ["O", "H", "H"] and d["xyz"].shape == (3, 3) and d["modes"].shape == (3, 3, 3)
+    assert np.allclose(np.linalg.norm(d["modes"].reshape(3, -1), axis=1), 1, atol=1e-3)  # columns normalised
+    w = view_for({"kind": "frequencies", "path": path})
+    assert isinstance(w, FrequenciesView)
+    got = []
+    w.vectorsRequested.connect(lambda xyz, v, t: got.append((xyz, v, t)))
+    w.table.view.selectRow(0)
+    assert got and np.allclose(got[-1][1], d["modes"][0]) and got[-1][2].startswith("Mode 1:")
+
+
+def test_optimisation_is_offered_only_with_a_library_that_has_it(app, tmp_path, monkeypatch):
+    p = panel(tmp_path, "hf", "def2-svp")
+    p.task.setCurrentIndex(p.task.findData("opt+freq"))
+    monkeypatch.setattr(dusk, "can_opt", lambda: False)
+    p._changed()
+    assert p.sections["task"].isHidden() and "task" not in p.settings()
+    assert dusk.validate({**p.settings(), "task": "opt"}, water())[0].startswith("This NoSpherA2 library cannot optimise")
+    monkeypatch.setattr(dusk, "can_opt", lambda: True)
+    p.opt_conv.setCurrentIndex(p.opt_conv.findData("tight"))
+    p.temp.setValue(350)
+    p._changed()
+    s = p.settings()
+    assert not p.sections["task"].isHidden() and (s["task"], s["opt_convergence"], s["freq_temperature"]) == ("opt+freq", "tight", 350)
+    assert set(s) <= dusk.toml_keys() and dusk.validate(s, water()) == []
+    assert "optimised geometry" in p.produce.text() and "freq.molden" in p.produce.text()
+    assert "HF or DFT" in " ".join(dusk.validate({**s, "method": "mp2", "basis": "cc-pvdz"}, water()))
+    p.method.set_key("mp2")
+    p._changed()
+    assert p.sections["task"].isHidden() and "task" not in p.settings()
+    toml = tmp_path / "again.toml"
+    dusk.write_input(toml, {**s, "input": "water.xyz"})
+    q = dusk.DuskPanel()
+    q.load_input(toml)
+    assert (q.task.currentData(), q.opt_conv.currentData(), q.temp.value()) == ("opt+freq", "tight", 350)
+
+
+def test_can_opt_looks_into_the_library(tmp_path, monkeypatch):
+    old, new = tmp_path / "old.dll", tmp_path / "new.dll"
+    old.write_bytes(b"MZ ... scf.guess ...")
+    new.write_bytes(b"MZ ... scf.task ...")
+    monkeypatch.setattr(dusk, "LIBRARY", old)
+    assert not dusk.can_opt()
+    monkeypatch.setattr(dusk, "LIBRARY", new)
+    assert dusk.can_opt()
+
+
+@pytest.mark.skipif(not OPT_LIB.exists(), reason=f"no library with -occ task at {OPT_LIB}")
+def test_optimisation_and_frequencies_run_end_to_end(app, tmp_path, monkeypatch):
+    import time
+    from nosgui.results import classify_outputs
+    monkeypatch.setattr(dusk, "LIBRARY", OPT_LIB)
+    shutil.copy(OPTFREQ / "water.xyz", tmp_path)
+    p = dusk.DuskPanel()
+    p.set_xyz(tmp_path / "water.xyz")
+    p.method.set_key("pbe")
+    p.basis.set_key("def2-svp")
+    p.task.setCurrentIndex(p.task.findData("opt+freq"))
+    p._changed()
+    assert not p.problems()
+    p.started = t0 = time.time()
+    j = p.jobs()[0]
+    r = run_worker(j["cwd"], j["argv"], OPT_LIB)
+    assert r.returncode == 0, r.stdout + r.stderr
+    p.show_results({**j, "log": j["cwd"] / j["argv"][-1], "code": 0, "crashed": False, "started": t0, "ended": time.time(),
+                    "outputs": classify_outputs([j["cwd"]], t0)})
+    assert p.parsed["opt"] and len(p.parsed["frequencies"]) == 3 and not p.opt_plot.isHidden() and not p.freqs.isHidden()
+    assert "Geometry optimised in" in p.banner.text()
+    assert any(p.table.item(i, 0).text().startswith("Free energy G") for i in range(p.table.rowCount()))
+    kinds = {o["kind"] for o in p.files}
+    assert {"structure", "frequencies", "wavefunction"} <= kinds
+    opt = load_structure(tmp_path / "water.opt.xyz")
+    assert np.linalg.norm(opt.xyz[1] - opt.xyz[0]) / ANGSTROM == pytest.approx(0.97, abs=0.03)  # PBE O-H, not the bent start
+
+
+def test_start_now_is_offered_while_another_job_runs(app, tmp_path):
+    p = panel(tmp_path, "hf", "def2-svp")
+    assert p.now.isHidden()
+    p.set_queue_busy(True)
+    assert not p.now.isHidden()
+    got = []
+    p.runRequested.connect(got.append)
+    p.now.setChecked(True)
+    p._emit_run()
+    assert got[0][0]["now"] is True
+    p.set_queue_busy(False)
+    p._emit_run()
+    assert got[1][0]["now"] is False  # nothing running: queued as usual
+
+
+def test_form_factors_are_refused_after_an_optimisation_and_not_offered(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(dusk, "can_opt", lambda: True)
+    p = panel(tmp_path, "hf", "def2-svp")
+    (tmp_path / "x.cif").write_text("data_x\n")
+    p.cif.setText(str(tmp_path / "x.cif"))
+    p.do_ff.setChecked(True)
+    p.task.setCurrentIndex(p.task.findData("opt"))
+    p._changed()
+    assert any("Form factors need the crystal's geometry" in x for x in p.problems())
+    p.task.setCurrentIndex(p.task.findData("freq"))
+    p._changed()
+    assert not any("crystal's geometry" in x for x in p.problems())
+    p.parsed = dusk.parse_scf_log((OPTFREQ / "NoSpherA2_OCC.log").read_text() + (OPTFREQ / "water_dusk.log").read_text())
+    p.files = [{"kind": "wavefunction", "path": tmp_path / "water.owf.fchk", "label": "Wavefunction (fchk)"}]
+    p._fill_files()
+    texts = [b.text() for b in p.findChildren(QtWidgets.QPushButton, "nextButton")]
+    assert texts and not any("form factors" in t for t in texts)  # an optimised molecule is not the crystal's
+    assert p.parsed["opt_message"] == "optimised in 5 steps"  # six evaluations: the start and five steps
+
+
+def test_a_loaded_task_the_library_cannot_run_is_named(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(dusk, "can_opt", lambda: False)
+    shutil.copy(OPTFREQ / "water.xyz", tmp_path)
+    shutil.copy(OPTFREQ / "water.toml", tmp_path)
+    p = dusk.DuskPanel()
+    p.load_input(tmp_path / "water.toml")
+    assert "task = opt+freq" in p.banner.text() and "cannot optimise" in p.banner.text()
+    assert "task" not in p.settings()
+
+
+def test_an_unconverged_optimisation_is_named_so(tmp_path):
+    from nosgui.results import classify
+    (tmp_path / "x.opt.xyz").write_text("1\nNoSpherA2 -occ task=opt, hf/def2-svp, E = -1.0 (not converged)\nH 0 0 0\n")
+    assert classify(tmp_path / "x.opt.xyz")["label"].startswith("Last geometry of the optimisation")
+    assert classify(OPTFREQ / "water.opt.xyz")["label"] == "Optimised geometry"
+
+
+def test_opt_keys_of_a_loaded_file_go_out_only_with_their_task(app, tmp_path, monkeypatch):
+    shutil.copy(OPTFREQ / "water.xyz", tmp_path)
+    (tmp_path / "w.toml").write_text('[scf]\ninput = "water.xyz"\nmethod = "hf"\nbasis = "def2-svp"\ntask = "opt"\n'
+                                     'opt_max_steps = 50\nfreq_method = "fd"\n')
+    monkeypatch.setattr(dusk, "can_opt", lambda: False)
+    p = dusk.DuskPanel()
+    p.load_input(tmp_path / "w.toml")
+    assert "opt_max_steps" not in p.settings() and not any("cannot optimise" in x for x in p.problems())
+    monkeypatch.setattr(dusk, "can_opt", lambda: True)
+    q = dusk.DuskPanel()
+    q.load_input(tmp_path / "w.toml")
+    s = q.settings()
+    assert s["task"] == "opt" and s["opt_max_steps"] == 50 and "freq_method" not in s  # fd is for frequencies only
+
+
+def test_one_atom_has_no_vibrations(app, tmp_path):
+    from nosgui.results import read_freq_molden
+    from nosgui.views import FrequenciesView
+    (tmp_path / "ne.freq.molden").write_text("[Molden Format]\n[FREQ]\n[FR-COORD]\nNe 0.0 0.0 0.0\n[FR-NORM-COORD]\n")
+    d = read_freq_molden(tmp_path / "ne.freq.molden")
+    assert d["freq"] == [] and d["modes"].shape == (0, 1, 3)
+    assert "no vibrations" in FrequenciesView(d).findChild(QtWidgets.QLabel).text()
+

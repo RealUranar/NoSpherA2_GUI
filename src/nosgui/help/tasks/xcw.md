@@ -4,13 +4,29 @@ The settings file is a short text file of keywords and values (basis set, the la
 it opens an editor for it, and the example has one to start from. No wavefunction file is needed: the fit computes
 its own from the basis set named there, for the molecule of the CIF.
 
-Two more files are needed only when the settings ask for them: **Grown molecule** (an .xyz file of the complete
-molecule) when *Grown molecule* is ticked, and **Solvent mask** (a .fab file) when *Solvent mask* is ticked. Without
-the file the fit stops at once and says which one is missing.
+Three more files are needed only when the settings ask for them, and their slots appear only then: **Grown
+molecule** (an .xyz file of the complete molecule) when *Grown molecule* is ticked, **Solvent mask** (a .fab file)
+when *Solvent mask* is ticked, and **Start wavefunction** (an .fchk) when *Restart from a wavefunction* is ticked.
+Run stays off until the file is chosen.
+
+## Going on with a scan, or restarting it
+
+*Restart from a wavefunction* (under Performance and restart in the settings) starts the first lambda from orbitals
+you choose instead of a fresh guess. Choose them as **Start wavefunction**: an .fchk of this molecule in the
+settings' basis set, usually `NA2_<lambda>.fchk` of an earlier scan. NoSpherA2 reads the start orbitals only from
+`NA2_<first lambda>.fchk` in the working folder, so the app copies your file there when the run starts; a file of
+that name from an earlier run is kept as `earlier_NA2_<lambda>_1.fchk`, and if the run fails the copy is removed and
+that file comes back. To go on with a scan that stopped after lambda 0.94, choose its `NA2_0940000.fchk` and set
+*First lambda* to 0.94 (that step is computed again, in a few iterations) or 0.95. Before Run the app checks that the
+file holds orbitals in spherical functions, that its atoms are the fit's atoms in the fit's order, and that it has as
+many basis functions as the basis set gives; NoSpherA2 itself would take the orbitals of another molecule in the same
+basis without a word.
 
 ## Using the results
 
-The **XCW monitor** opens under **Results** as soon as the fit starts and fills in while it runs: the goodness of fit
+The **XCW monitor** opens under **Results** as soon as the fit starts and fills in while it runs, with the time
+left once three steps after the first have finished (beside the progress bar, in this task and in the monitor's
+sentence; it counts down while a step runs): the goodness of fit
 against lambda, the energy each step costs, the R factors, the running step's SCF and, with **Write F_obs and F_calc
 of every step**, each reflection ([how to read it](help:view-xcw)). NoSpherA2 itself has no target and runs every
 planned step; tick **Stop when the target is reached** beside the target GooF, or press **Stop after this step**, to

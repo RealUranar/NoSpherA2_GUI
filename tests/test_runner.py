@@ -281,7 +281,8 @@ class FakeRunner(QtCore.QObject):
     def __init__(self, parent=None, env=None):
         super().__init__(parent)
         self.job, self.started = None, []
-        self.proc = types.SimpleNamespace(waitForFinished=lambda ms: True)  # the window waits on it when closed
+        self.proc = types.SimpleNamespace(waitForFinished=lambda ms: True,  # the window waits on it when closed
+                                          processEnvironment=lambda: None, setProcessEnvironment=lambda e: None)
 
     def set_env(self, env):
         pass
@@ -289,7 +290,7 @@ class FakeRunner(QtCore.QObject):
     def running(self):
         return bool(self.job) and self.job["ended"] is None
 
-    def start(self, dll, cwd, argv, title=""):
+    def start(self, dll, cwd, argv, title="", stage=()):
         self.started.append(title)
         self.job = {"title": title, "argv": list(argv), "cwd": Path(cwd), "log": Path(cwd, "NoSpherA2.log"),
                     "started": time.time(), "ended": None, "code": None, "crashed": False, "outputs": [], "error": None,
@@ -330,3 +331,46 @@ def test_a_job_added_while_one_finishes_starts_after_every_slot_ran(tmp_path, mo
     q.runner.end()
     assert seen == [None]
     assert wait(lambda: q.current and q.current["title"] == "fit", 5000) and q.runner.started == ["a", "fit"]
+
+
+def test_a_job_started_now_runs_beside_the_running_one(tmp_path):
+    long, quick = tmp_path / "long", tmp_path / "quick"
+    for d in (long, quick):
+        d.mkdir()
+        shutil.copy(EPOXIDE, d)
+    q = JobQueue(env={"OMP_NUM_THREADS": "2"})
+    finished, overlaps = [], []
+    q.jobStarted.connect(lambda j: overlaps.append(len(q.running_jobs())))
+    q.jobFinished.connect(lambda j: finished.append((j["title"], j["status"], j.get("beside", False))))
+    a = q.add(DLL, long, ["-wfn", "epoxide.gbw", "-rho", "-resolution", "0.03", "-radius", "5"], "long")
+    q.add(DLL, quick, ["-wfn", "epoxide.gbw", "-rho", "-out", "job.log"], "quick", now=True)
+    q.add(DLL, quick, ["-wfn", "epoxide.gbw", "-elf", "-out", "elf.log"], "queued")  # without now: waits
+    q.add(DLL, long, ["-wfn", "epoxide.gbw", "-lap", "-out", "lap.log"], "same folder", now=True)  # would share its files: waits
+    assert q.jobs[-1]["status"] == "queued" and q.busy_folder(long) and not q.busy_folder(tmp_path)
+    q.cancel(q.jobs[-1]["id"])
+    assert [j["status"] for j in q.jobs] == ["running", "running", "queued"] and overlaps == [1, 2]
+    assert wait(lambda: finished, 120000) and finished[0] == ("quick", "done", True)
+    assert q.current["id"] == a and q.side == {}  # the long one still runs, the side worker is gone
+    q.cancel(a)
+    assert wait(lambda: len(finished) == 3, 120000), finished
+    assert finished[1:] == [("long", "cancelled", False), ("queued", "done", False)]
+
+
+def test_the_queue_does_not_start_a_job_in_a_folder_where_a_job_beside_it_runs(tmp_path, monkeypatch):
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(), b.mkdir()
+    q = JobQueue()
+    q.add(DLL, b, ["-wfn", "x.gbw", "-rho"], "queue job in b")
+    q.add(DLL, a, ["-wfn", "x.gbw", "-rho"], "beside in a", now=True)
+    q.add(DLL, a, ["-wfn", "x.gbw", "-elf"], "queued for a")
+    q.add(DLL, tmp_path, ["-wfn", str(a / "x.gbw"), "-lap"], "reads a's folder", now=True)  # its -wfn folder is busy
+    assert [j["status"] for j in q.jobs] == ["running", "running", "queued", "queued"]
+    q.runner.end(0)
+    QtCore.QCoreApplication.processEvents()
+    assert [j["status"] for j in q.jobs][:3] == ["done", "running", "queued"]  # waits for the job beside it in a
+    q.side[q.jobs[1]["id"]].end(0)
+    for _ in range(5):
+        QtCore.QCoreApplication.processEvents()
+    assert q.jobs[2]["status"] == "running"
+
