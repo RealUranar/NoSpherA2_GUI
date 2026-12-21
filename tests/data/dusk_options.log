@@ -1,0 +1,15 @@
+DUSK SCF of m.toml: pbe0, def2-svp, grid level 3
+DUSK options: dispersion d3bj, solvent water (C-PCM, eps = 78.355300), cosx grid 1
+   1      -76.2148071786  -7.621e+01   1.038e-01
+   2      -76.2465506921  -3.174e-02   1.780e-02
+   3      -76.2857068854  -3.916e-02   2.779e-03
+   4      -76.2857361667  -2.928e-05   2.185e-04
+   5      -76.2857364409  -2.742e-07   1.479e-05
+   6      -76.2857462347  -9.794e-06   8.481e-06
+   7      -76.2857462358  -1.059e-09   1.617e-06
+   8      -76.2857462361  -3.204e-10   1.539e-07
+converged in 8 iterations, E = -76.2857462361
+Calculating WFN from input file:                                       m.toml
+  E(solvation) = -0.0104758557
+  E(dispersion D3BJ) = -0.0002768655
+ done!

@@ -96,6 +96,34 @@ N atoms). Correlated, CI and excited-state methods cannot be optimised: DUSK has
 The box appears only when the NoSpherA2 library in use supports it (it needs a build with the `-occ` key `task`);
 with an older library it is hidden.
 
+### Environment and corrections
+
+This box holds four options, each shown only for the methods that take it:
+
+- **Dispersion** (D3(BJ), D3 with zero damping, D4): Grimme's correction for the London dispersion that DFT and
+  Hartree-Fock miss, with the published parameters of the method. It matters for **geometry optimisations** and for
+  **weak interactions** (stacking, hydrogen-bonded or packing contacts); it does not change the density, so form
+  factors and maps are the same with or without it. The results show it as its own row and **SCF + dispersion**.
+  HF, DFT and double hybrids only. D4 has no gradient here: an optimisation or frequencies need D3. A functional
+  without published parameters stops the run with "no D3(BJ) parameters for functional ...". revDSD-PBEP86-D4 has its
+  D4 built in, so it takes none.
+- **Solvent** (implicit, a polarisable continuum: C-PCM, IEF-PCM or COSMO): mostly for a **molecule or ion that is
+  in solution**, or to mimic a polar surrounding, e.g. a charged fragment that in the crystal sits among counter-ions.
+  It changes the density; its energy (**Solvation**) is part of the SCF energy. Pick a solvent from the list or give
+  its dielectric constant. HF, DFT and excited states; not correlated methods, double hybrids or CI. Frequencies with
+  a solvent go by finite differences.
+- **Scalar-relativistic X2C**: relativistic contraction of the core of **heavy atoms** in an **all-electron** basis
+  set. With an ECP basis (def2 beyond Kr) the ECP already carries the relativistic effects, so X2C is refused there.
+  Energies only: no optimisation or frequencies. The total energy shifts a lot (HBr: about -25 Eh), the valence
+  density much less.
+- **COSX exchange**: semi-numerical exchange that makes **hybrid DFT** and Hartree-Fock of **large molecules** much
+  faster, with an energy error of about 1e-6 Eh on water. The **COSX grid** (1 to 5) is chosen automatically: 1 for a
+  density, 2 for an optimisation or frequencies, which need at least 2. Not for correlated, CI or excited-state
+  methods.
+
+The results list the options DUSK used ("DUSK options: ..."). The box appears only when the NoSpherA2 library in use
+reads these keys (`dispersion`, `solvent`, `relativistic`, `jk`); with an older library it is hidden.
+
 ## Afterwards
 
 Tick what should run on the result:

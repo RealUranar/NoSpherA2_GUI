@@ -685,3 +685,199 @@ def test_fci_states_need_a_spin_the_electrons_allow():
     assert "2 electrons have no states of multiplicity 5." in dusk.validate(s, h2)
     assert not any("no states of multiplicity" in x for x in dusk.validate({**s, "ci_multiplicity": 3}, h2))
 
+
+# -- dispersion, solvent, X2C and COSX (-occ [scf] dispersion, solvent, solvent_model, relativistic, jk, cosx_grid)
+@pytest.fixture
+def reads_all(monkeypatch):
+    monkeypatch.setattr(dusk, "library_reads", lambda key: key in dusk.toml_keys())
+
+
+@pytest.mark.parametrize("extra,expect", [
+    ({"dispersion": "d5"}, "DUSK knows dispersion = none, d3bj, d3zero or d4."),
+    ({"method": "mp2", "basis": "cc-pvdz", "dispersion": "d3bj"}, "A dispersion correction is for HF, DFT and double hybrids; MP2 takes none."),
+    ({"method": "casci", "dispersion": "d3bj"}, "A dispersion correction is for HF, DFT and double hybrids; CASCI takes none."),
+    ({"method": "tda", "dispersion": "d3bj"}, "A dispersion correction is for HF, DFT and double hybrids; TDA takes none."),
+    ({"method": "revdsdpbep86d4", "dispersion": "d3bj"}, "revDSD-PBEP86-D4 includes its D4 dispersion already: set the dispersion to none."),
+    ({"method": "dsdpbep86", "dispersion": "d4"}, "DUSK's D4 parameters for DSD-PBEP86 may belong to another parametrisation: use revDSD-PBEP86-D4, or D3(BJ)."),
+    ({"dispersion": "d4", "task": "opt"}, "D4 has no gradient in DUSK: an optimisation or frequencies need D3(BJ) or D3 (zero damping)."),
+    ({"solvent_model": "cpcm"}, "A solvent model needs a solvent: a name or a dielectric constant."),
+    ({"solvent": "water", "solvent_model": "smd"}, "DUSK knows solvent_model = cpcm, iefpcm or cosmo."),
+    ({"method": "ccsd", "basis": "cc-pvdz", "solvent": "water"}, "An implicit solvent is for HF, DFT and excited states: the CCSD density does not carry the reaction field."),
+    ({"method": "b2plyp", "solvent": "water"}, "An implicit solvent is for HF, DFT and excited states: the B2PLYP density does not carry the reaction field."),
+    ({"method": "fci", "solvent": "water"}, "An implicit solvent is for HF, DFT and excited states: the FCI density does not carry the reaction field."),
+    ({"solvent": "0.5"}, "The dielectric constant of the solvent must be larger than 1."),
+    ({"solvent": "water", "task": "freq", "freq_method": "analytic"}, "Frequencies with a solvent go by finite differences: freq_method must be fd or auto, not analytic."),
+    ({"relativistic": "dkh2"}, "DUSK knows relativistic = none or x2c."),
+    ({"relativistic": "x2c", "task": "opt"}, "X2C has no gradient in DUSK: only a density at this geometry, no optimisation or frequencies."),
+    ({"jk": "rijk"}, "DUSK knows jk = auto or cosx."),
+    ({"method": "mp2", "basis": "cc-pvdz", "jk": "cosx"}, "COSX is semi-numerical exchange for the SCF of HF and DFT; MP2 needs exact exchange."),
+    ({"method": "tddft", "jk": "cosx"}, "COSX is semi-numerical exchange for the SCF of HF and DFT; TDDFT needs exact exchange."),
+    ({"jk": "cosx", "task": "freq", "freq_method": "analytic"}, "COSX has no analytic Hessian: freq_method must be fd or auto, not analytic."),
+    ({"cosx_grid": 2}, "A COSX grid needs COSX exchange (jk = cosx)."),
+    ({"jk": "cosx", "cosx_grid": 6}, "The COSX grid level is 1 to 5."),
+    ({"jk": "cosx", "cosx_grid": 1, "task": "opt"}, "An optimisation or frequencies with COSX need a COSX grid of 2 or more.")])
+def test_option_refusals_in_plain_words(reads_all, monkeypatch, extra, expect):
+    monkeypatch.setattr(dusk, "can_opt", lambda: True)
+    s = {"input": "water.xyz", "method": "pbe0", "basis": "def2-svp", "spherical": True, **extra}
+    assert expect in dusk.validate(s, water())
+
+
+def test_options_dusk_accepts_pass(reads_all, monkeypatch):
+    monkeypatch.setattr(dusk, "can_opt", lambda: True)
+    base = {"input": "water.xyz", "method": "pbe0", "basis": "def2-svp", "spherical": True}
+    for extra in ({"dispersion": "d3bj", "task": "opt"}, {"dispersion": "d4", "method": "b2plyp"}, {"solvent": "78.4", "solvent_model": "cosmo"},
+                  {"solvent": "water", "method": "tda"}, {"solvent": "water", "task": "freq", "freq_method": "fd"},
+                  {"relativistic": "x2c", "method": "ccsd", "basis": "cc-pvdz"}, {"jk": "cosx", "cosx_grid": 2, "task": "opt+freq"},
+                  {"jk": "cosx", "method": "hf"}):
+        assert dusk.validate({**base, **extra}, water()) == [], extra
+
+
+def test_x2c_is_refused_with_an_ecp_basis(reads_all):
+    hi = Structure(np.array([1, 53]), np.array([[0, 0, 0], [0, 0, 3.0]]), None, Path("hi.xyz"))
+    s = {"input": "hi.xyz", "method": "hf", "basis": "def2-svp", "spherical": True, "relativistic": "x2c"}
+    assert "X2C needs an all-electron basis, but def2-svp replaces the core of I by an ECP; choose an all-electron set or " \
+           "switch X2C off." in dusk.validate(s, hi)
+    hbr = Structure(np.array([1, 35]), np.array([[0, 0, 0], [0, 0, 2.67]]), None, Path("hbr.xyz"))
+    assert dusk.validate({**s, "input": "hbr.xyz"}, hbr) == []  # def2 is all-electron up to Kr
+
+
+def test_library_reads_names_or_refusals(tmp_path, monkeypatch):
+    lib = tmp_path / "x.dll"
+    lib.write_bytes(b"MZ ... scf.task ... -occ: jk must be auto or cosx ... scf.solvent_model ...")
+    monkeypatch.setattr(dusk, "LIBRARY", lib)
+    assert [x for x in ("task", "jk", "solvent", "solvent_model", "dispersion", "cosx_grid", "relativistic") if dusk.library_reads(x)] \
+        == ["task", "jk", "solvent", "solvent_model"]
+    assert dusk.env_options("pbe0") == {"jk", "solvent", "solvent_model"}
+
+
+@live
+def test_the_installed_library_reads_every_option(monkeypatch):
+    monkeypatch.setattr(dusk, "LIBRARY", DLL)
+    assert dusk.env_options("pbe0") == set(dusk.ENV)
+
+
+def _shown(p):
+    return {x for x, w in (("dispersion", p.disp), ("solvent", p.solvent), ("relativistic", p.x2c), ("jk", p.cosx))
+            if not w.isHidden()} if not p.sections["env"].isHidden() else set()
+
+
+@pytest.mark.parametrize("method,basis,shown", [
+    ("hf", "def2-svp", {"dispersion", "solvent", "relativistic", "jk"}), ("pbe0", "def2-svp", {"dispersion", "solvent", "relativistic", "jk"}),
+    ("mp2", "cc-pvdz", {"relativistic"}), ("ccsd", "cc-pvdz", {"relativistic"}), ("b2plyp", "def2-svp", {"dispersion", "relativistic"}),
+    ("tda", "def2-svp", {"solvent", "relativistic"}), ("casci", "cc-pvdz", {"relativistic"})])
+def test_options_are_shown_for_the_methods_that_take_them(app, tmp_path, reads_all, method, basis, shown):
+    p = panel(tmp_path, method, basis)
+    assert _shown(p) == shown
+    for w in (p.disp, p.solvent, p.solv_model, p.cosx):  # whatever is ticked, what the method does not take stays out
+        w.setCurrentIndex(1) if isinstance(w, QtWidgets.QComboBox) else w.setChecked(True)
+    p.x2c.setChecked(True)
+    s = p.settings()
+    assert {x for x in ("dispersion", "solvent", "relativistic", "jk") if x in s} == shown
+    assert set(s) <= dusk.toml_keys()
+
+
+def test_options_are_hidden_when_the_library_lacks_them(app, tmp_path, monkeypatch):
+    old = tmp_path / "old.dll"
+    old.write_bytes(b"MZ ... scf.task ...")
+    monkeypatch.setattr(dusk, "LIBRARY", old)
+    p = panel(tmp_path, "pbe0", "def2-svp")
+    p.disp.setCurrentIndex(p.disp.findData("d3bj"))
+    p.x2c.setChecked(True)
+    assert p.sections["env"].isHidden() and not {"dispersion", "relativistic"} & set(p.settings())
+    s = {"input": "water.xyz", "method": "pbe0", "basis": "def2-svp", "spherical": True, "dispersion": "d3bj", "jk": "cosx"}
+    assert dusk.validate(s, water()) == ["This NoSpherA2 library does not read dispersion, jk: it needs a newer build."]
+    dusk.write_input(tmp_path / "w.toml", {**s, "input": "water.xyz"})
+    q = dusk.DuskPanel()
+    q.load_input(tmp_path / "w.toml")
+    assert "dispersion = d3bj, because this NoSpherA2 library does not read it" in q.banner.text()
+
+
+def test_options_round_trip_and_the_sentence(app, tmp_path, reads_all, monkeypatch):
+    monkeypatch.setattr(dusk, "can_opt", lambda: True)
+    p = panel(tmp_path, "pbe0", "def2-svp")
+    assert p.eps.isHidden() and p.solv_model.isHidden() and p.cosx_grid.isHidden()
+    p.disp.setCurrentIndex(p.disp.findData("d3bj"))
+    p.solvent.setCurrentIndex(p.solvent.findData("custom"))
+    p.eps.setValue(4.5)
+    p.solv_model.setCurrentIndex(p.solv_model.findData("iefpcm"))
+    p.x2c.setChecked(True)
+    p.cosx.setChecked(True)
+    p.cosx_grid.setValue(3)
+    s = p.settings()
+    assert {k: s[k] for k in dusk.ENV} == {"dispersion": "d3bj", "solvent": "4.5", "solvent_model": "iefpcm",
+                                         "relativistic": "x2c", "jk": "cosx", "cosx_grid": 3}
+    assert not p.eps.isHidden() and not p.solv_model.isHidden() and not p.cosx_grid.isHidden()
+    assert p.problems() == []
+    assert "With D3(BJ) dispersion (an energy beside the SCF's), IEF-PCM solvent of dielectric constant 4.5, " \
+           "scalar-relativistic X2C and COSX exchange (grid 3)." in p.produce.text()
+    p.save_input(tmp_path / "o.toml")
+    q = dusk.DuskPanel()
+    q.load_input(tmp_path / "o.toml")
+    assert {k: q.settings().get(k) for k in dusk.ENV} == {k: s[k] for k in dusk.ENV}
+    assert "Left out" not in q.banner.text()
+    dusk.write_input(tmp_path / "n.toml", {**s, "solvent": "pyridine", "solvent_model": "cpcm", "jk": "auto", "cosx_grid": None})
+    q.load_input(tmp_path / "n.toml")  # a name the list does not offer is kept
+    assert q.settings()["solvent"] == "pyridine" and "solvent_model" not in q.settings() and "jk" not in q.settings()
+    dusk.write_input(tmp_path / "mp2.toml", {**s, "method": "mp2", "basis": "cc-pvdz"})
+    q.load_input(tmp_path / "mp2.toml")
+    assert "dispersion = d3bj, because MP2 does not take it" in q.banner.text() and "solvent = 4.5" in q.banner.text()
+    assert q.settings()["relativistic"] == "x2c" and "dispersion" not in q.settings()
+
+
+def test_parse_option_energies(app, tmp_path):
+    r = dusk.parse_scf_log(log("options"))
+    assert r["options"] == "dispersion d3bj, solvent water (C-PCM, eps = 78.355300), cosx grid 1"
+    assert r["solvation"] == -0.0104758557 and r["dispersion"] == ("D3BJ", -0.0002768655) and r["correlation"] == {}
+    assert r["total"] == -76.2857462361 and r["converged"]
+    p = panel(tmp_path)
+    p.parsed = r
+    p._fill_tables()
+    rows = {p.table.item(i, 0).text(): p.table.item(i, 1).text() for i in range(p.table.rowCount())}
+    assert rows == {"Total SCF energy": "-76.28574624", "Solvation (included in the SCF energy)": "-0.01047586",
+                    "Dispersion D3BJ (not in the SCF energy)": "-0.00027687", "SCF + dispersion": "-76.28602310"}
+    assert p.run_options.text().startswith("DUSK options: dispersion d3bj") and not p.run_options.isHidden()
+    assert dusk.parse_scf_log(log("pbe_df"))["options"] is None
+
+
+def _energy_of(tmp, scf, xyz=None):
+    _run(tmp, xyz or WATER_XYZ.read_text(), 'threads = 2\n[scf]\ninput = "m.xyz"\n' + scf)
+    return dusk.parse_scf_log((tmp / dusk.SCF_LOG).read_text() + "\n" + (tmp / "job.log").read_text(errors="replace"))
+
+
+@live
+@pytest.mark.parametrize("widget,value,check", [
+    ("disp", "d3bj", lambda r: r["dispersion"][0] == "D3BJ" and r["dispersion"][1] == pytest.approx(-2.768655e-4, abs=1e-9)),
+    ("solvent", "water", lambda r: r["solvation"] == pytest.approx(-0.0104760805, abs=1e-7) and "C-PCM" in r["options"])])
+def test_options_reach_dusk(app, tmp_path, monkeypatch, widget, value, check):
+    monkeypatch.setattr(dusk, "LIBRARY", DLL)
+    p = panel(tmp_path, "pbe0", "def2-svp")
+    getattr(p, widget).setCurrentIndex(getattr(p, widget).findData(value))
+    assert p.problems() == []
+    _run_panel(p)
+    assert check(p.parsed) and p.parsed["correlation"] == {} and not p.run_options.isHidden()
+
+
+@live
+def test_cosx_matches_exact_exchange_and_x2c_shifts_hbr(tmp_path):
+    (tmp_path / "a").mkdir(), (tmp_path / "b").mkdir()
+    exact = _energy_of(tmp_path / "a", 'method = "pbe0"\nbasis = "def2-svp"\n')["total"]
+    cosx = _energy_of(tmp_path / "b", 'method = "pbe0"\nbasis = "def2-svp"\njk = "cosx"\n')
+    assert cosx["options"] == "cosx grid 1" and abs(cosx["total"] - exact) < 1e-6
+    hbr = "2\nHBr\nH 0 0 0\nBr 0 0 1.414\n"
+    (tmp_path / "c").mkdir(), (tmp_path / "d").mkdir()
+    nr = _energy_of(tmp_path / "c", 'method = "hf"\nbasis = "def2-svp"\n', hbr)["total"]
+    x2c = _energy_of(tmp_path / "d", 'method = "hf"\nbasis = "def2-svp"\nrelativistic = "x2c"\n', hbr)
+    assert x2c["options"] == "x2c" and x2c["total"] - nr == pytest.approx(-24.685, abs=0.01)
+
+
+@live
+def test_an_optimisation_with_d3bj_runs(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(dusk, "LIBRARY", DLL)
+    p = panel(tmp_path, "pbe0", "def2-svp")
+    p.task.setCurrentIndex(p.task.findData("opt"))
+    p.disp.setCurrentIndex(p.disp.findData("d3bj"))
+    p._changed()
+    assert p.settings()["task"] == "opt" and p.problems() == []
+    _run_panel(p)
+    assert p.parsed["opt"] and "optimised in" in p.parsed["opt_message"] and p.parsed["dispersion"][0] == "D3BJ"
+

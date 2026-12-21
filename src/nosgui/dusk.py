@@ -56,11 +56,20 @@ def _library_has(path, stamp, text):
         return False
 
 
-def can_opt() -> bool:
-    """The library in use reads -occ task (geometry optimisation, frequencies): its binary holds the key's name."""
+def library_reads(key) -> bool:
+    """The library in use reads [scf] `key`: its binary holds the key's name or the text of its refusal (the compiler
+    keeps short names such as scf.jk only in pieces)."""
     from nosgui.project import find_library
     lib = LIBRARY or find_library()
-    return lib is not None and "task" in toml_keys() and _library_has(str(lib), Path(lib).stat().st_mtime_ns, b"scf.task")
+    if lib is None or key not in toml_keys():
+        return False
+    stamp = Path(lib).stat().st_mtime_ns
+    return any(_library_has(str(lib), stamp, t) for t in (f"scf.{key}".encode(), f"{key} must be".encode()))
+
+
+def can_opt() -> bool:
+    """The library in use reads -occ task (geometry optimisation, frequencies)."""
+    return library_reads("task")
 
 
 def toml_keys() -> set[str]:
@@ -101,6 +110,32 @@ def double_hybrid(method) -> bool:
 def kind(method) -> str:
     """hf | dft | correlated | ci | td; a double hybrid is correlated (frozen core, natural orbitals)."""
     return "correlated" if double_hybrid(method) else KINDS.get(bare(method), "dft")
+
+
+ENV = ("dispersion", "solvent", "solvent_model", "relativistic", "jk", "cosx_grid")
+ENV_DEFAULT = {"dispersion": "none", "solvent_model": "cpcm", "relativistic": "none", "jk": "auto"}
+DISPERSION = [("none", "None"), ("d3bj", "D3(BJ)"), ("d3zero", "D3 (zero damping)"), ("d4", "D4 (energy only)")]
+SOLVENT_MODELS = [("cpcm", "C-PCM"), ("iefpcm", "IEF-PCM"), ("cosmo", "COSMO")]
+# common names of DUSK's solvent table (dusk::solvent_names) with their dielectric constants, most polar first
+SOLVENTS = [("water", 78.355), ("dimethylsulfoxide", 46.826), ("n,n-dimethylformamide", 37.219), ("acetonitrile", 35.688),
+            ("methanol", 32.613), ("ethanol", 24.852), ("acetone", 20.493), ("dichloromethane", 8.93),
+            ("tetrahydrofuran", 7.4257), ("chloroform", 4.7113), ("toluene", 2.3741), ("benzene", 2.2706), ("n-hexane", 1.8819)]
+
+
+def env_options(method) -> set[str]:
+    """The [scf] keys of dispersion, solvent, X2C and COSX that `method` takes and the library in use reads."""
+    k = kind(method)
+    scf = k in ("hf", "dft")
+    on = {"dispersion": scf or double_hybrid(method), "solvent": scf or k == "td", "solvent_model": scf or k == "td",
+          "relativistic": True, "jk": scf, "cosx_grid": scf}
+    return {x for x in ENV if on[x] and library_reads(x)}
+
+
+def _epsilon(solvent):
+    try:
+        return float(solvent)
+    except (TypeError, ValueError):
+        return None
 
 
 def fit_used(method) -> bool:
@@ -327,6 +362,66 @@ def validate(settings: dict, structure) -> list[str]:
             out.append(f"The fitting basis {aux} {why}; choose another under Advanced.")
         elif miss := [z for z in zs if z not in got]:
             out.append(f"The fitting basis {aux} has no functions for {_symbols(miss)}; choose another under Advanced.")
+    return out + _validate_env(settings, m, k, task, basis, zs)
+
+
+def _validate_env(settings, m, k, task, basis, zs) -> list[str]:
+    """The refusals of dispersion, solvent, relativistic and jk/cosx_grid (NoSpherA2's ccsd_density.cpp)."""
+    out, name = [], method_name(m)
+    if lacking := [x for x in ENV if x in settings and not library_reads(x)]:
+        return [f"This NoSpherA2 library does not read {', '.join(lacking)}: it needs a newer build."]
+    disp, flat = str(settings.get("dispersion", "none")).lower(), re.sub(r"[-_]", "", m)
+    freq_analytic = "freq" in task and str(settings.get("freq_method", "auto")).lower() == "analytic"
+    if disp not in dict(DISPERSION):
+        out.append("DUSK knows dispersion = none, d3bj, d3zero or d4.")
+    elif disp != "none":
+        if k in ("ci", "td") or k == "correlated" and not double_hybrid(m):
+            out.append(f"A dispersion correction is for HF, DFT and double hybrids; {name} takes none.")
+        elif flat == "revdsdpbep86d4":
+            out.append("revDSD-PBEP86-D4 includes its D4 dispersion already: set the dispersion to none.")
+        elif disp == "d4" and flat == "dsdpbep86":
+            out.append("DUSK's D4 parameters for DSD-PBEP86 may belong to another parametrisation: use revDSD-PBEP86-D4, "
+                       "or D3(BJ).")
+        if disp == "d4" and task != "energy":
+            out.append("D4 has no gradient in DUSK: an optimisation or frequencies need D3(BJ) or D3 (zero damping).")
+    solvent, model = settings.get("solvent"), settings.get("solvent_model")
+    if model is not None and not solvent:
+        out.append("A solvent model needs a solvent: a name or a dielectric constant.")
+    elif model is not None and str(model).lower() not in dict(SOLVENT_MODELS):
+        out.append("DUSK knows solvent_model = cpcm, iefpcm or cosmo.")
+    if solvent:
+        if k in ("correlated", "ci"):
+            out.append(f"An implicit solvent is for HF, DFT and excited states: the {name} density does not carry the "
+                       "reaction field.")
+        if (eps := _epsilon(solvent)) is not None and not eps > 1:
+            out.append("The dielectric constant of the solvent must be larger than 1.")
+        if freq_analytic:
+            out.append("Frequencies with a solvent go by finite differences: freq_method must be fd or auto, not analytic.")
+    rel = str(settings.get("relativistic", "none")).lower()
+    if rel not in ("none", "x2c"):
+        out.append("DUSK knows relativistic = none or x2c.")
+    elif rel == "x2c":
+        if task != "energy":
+            out.append("X2C has no gradient in DUSK: only a density at this geometry, no optimisation or frequencies.")
+        ecp = data()["ecp"].get(basis, {})
+        if heavy := [z for z in zs if ecp.get(str(z))]:
+            out.append(f"X2C needs an all-electron basis, but {basis} replaces the core of {_symbols(heavy)} by an ECP; "
+                       "choose an all-electron set or switch X2C off.")
+    jk, grid = str(settings.get("jk", "auto")).lower(), settings.get("cosx_grid")
+    if jk not in ("auto", "cosx"):
+        out.append("DUSK knows jk = auto or cosx.")
+    elif jk == "cosx":
+        if k not in ("hf", "dft"):
+            out.append(f"COSX is semi-numerical exchange for the SCF of HF and DFT; {name} needs exact exchange.")
+        if freq_analytic:
+            out.append("COSX has no analytic Hessian: freq_method must be fd or auto, not analytic.")
+    if grid is not None:
+        if jk != "cosx":
+            out.append("A COSX grid needs COSX exchange (jk = cosx).")
+        elif not 1 <= int(grid) <= 5:
+            out.append("The COSX grid level is 1 to 5.")
+        elif task != "energy" and int(grid) < 2:
+            out.append("An optimisation or frequencies with COSX need a COSX grid of 2 or more.")
     return out
 
 
@@ -363,12 +458,14 @@ _CI = re.compile(r"^root (\d+): E = (-?[\d.]+) Eh, <S\^2> = (-?[\d.]+)(\s+\(dens
 
 def parse_scf_log(text: str) -> dict:
     """NoSpherA2_OCC.log (optionally with the -out log appended): the last SCF's iterations [(n, E, |ΔE|, error, TRAH)],
-    converged, total (Eh), method, basis, aux, grid, the E(...) lines, CI states, TD excitations, the natural
+    converged, total (Eh), method, basis, aux, grid, the E(...) lines (correlation; solvation, part of the SCF energy;
+    dispersion (name, Eh), not part of it), the "DUSK options" line, CI states, TD excitations, the natural
     occupations line and the error text. Fine on a log still being written."""
     from nosgui.results import error_summary
     r = {"iterations": [], "converged": False, "total": None, "method": None, "basis": None, "aux": None, "grid": None,
          "correlation": {}, "states": [], "excitations": [], "occupations": None, "error": None,
-         "opt": [], "opt_message": None, "frequencies": [], "thermo": {}, "temperature": None}
+         "opt": [], "opt_message": None, "frequencies": [], "thermo": {}, "temperature": None,
+         "options": None, "solvation": None, "dispersion": None}
     thermo = False
     for line in text.splitlines():
         s = line.strip()
@@ -390,7 +487,7 @@ def parse_scf_log(text: str) -> dict:
         else:
             thermo = False
         if m := _HEAD.match(s):
-            r.update(iterations=[], converged=False, total=None, method=m[1], basis=m[2], aux=m[3], grid=int(m[4]))
+            r.update(iterations=[], converged=False, total=None, method=m[1], basis=m[2], aux=m[3], grid=int(m[4]), options=None)
         elif (m := _ITER.match(line)) and r["total"] is None:
             try:
                 r["iterations"].append((int(m[1]), float(m[2]), abs(float(m[3])), float(m[4]), bool(m[5])))
@@ -403,8 +500,15 @@ def parse_scf_log(text: str) -> dict:
                                      "density": bool(m[5])})
         elif m := _CI.match(s):
             r["states"].append({"root": int(m[1]), "hartree": float(m[2]), "s2": float(m[3]), "density": bool(m[4])})
-        if m := re.search(r"E\(([^)]*(?:\([^)]*\))?[^)]*)\) = (-?\d+\.\d+)", s):
-            r["correlation"][m[1]] = float(m[2])
+        if m := re.match(r"DUSK options: (.+)$", s):
+            r["options"] = m[1]
+        elif m := re.search(r"E\(([^)]*(?:\([^)]*\))?[^)]*)\) = (-?\d+\.\d+)", s):
+            if m[1] == "solvation":  # the reaction field: part of the SCF energy
+                r["solvation"] = float(m[2])
+            elif m[1].startswith("dispersion "):  # not in the SCF energy
+                r["dispersion"] = (m[1].split()[1], float(m[2]))
+            else:
+                r["correlation"][m[1]] = float(m[2])
         if m := re.search(r"((?:active )?natural occupations.*)$", s):
             r["occupations"] = m[1][0].upper() + m[1][1:]
         if m := re.search(r"(?:^|\s)-occ: (.+)$", s):
@@ -478,7 +582,7 @@ GRID_KEYS = ("dft_grid_max_angular",)
 MANAGED = {"threads", "input", "method", "basis", "charge", "multiplicity", "spherical", "output", "df-basis",
            "task", "opt_convergence", "freq_temperature",
            "ccsd_frozen_core", "ccsd_local", "ci_active_orbitals", "ci_active_electrons", "ci_roots", "ci_root",
-           "td_roots", "td_root", "td_triplet", "td_relaxed", "td_functional", "ci_multiplicity", "td_solver", "guess"}
+           "td_roots", "td_root", "td_triplet", "td_relaxed", "td_functional", "ci_multiplicity", "td_solver", "guess", *ENV}
 UNITS = [("Hartree", 1.0, "{:.8f}"), ("kJ/mol", HARTREE_KJ, "{:.2f}"), ("eV", HARTREE_EV, "{:.4f}")]
 
 
@@ -923,6 +1027,7 @@ class DuskPanel(QtWidgets.QWidget):
         self._correlated_box(v)
         self._ci_box(v)
         self._td_box(v)
+        self._env_box(v)
         adv = _disclosure("&Advanced", "advancedToggle")
         v.addWidget(adv, 0, QtCore.Qt.AlignLeft)
         self.advanced = QtWidgets.QWidget(objectName="advancedBox", visible=False)
@@ -1050,6 +1155,40 @@ class DuskPanel(QtWidgets.QWidget):
             (None, self.td_relaxed, "Orbital-relaxed density; singlets only.")],
             "Writes the excited state's natural orbitals (<name>.molden).")
 
+    def _env_box(self, v):
+        self.disp = QtWidgets.QComboBox(objectName="duskDispersion")
+        for key, text in DISPERSION:
+            self.disp.addItem(text, key)
+        self.solvent = QtWidgets.QComboBox(objectName="duskSolvent")
+        self.solvent.addItem("None (gas phase)", "")
+        for name, eps in SOLVENTS:
+            self.solvent.addItem(f"{name} (ε {eps:g})", name)
+        self.solvent.addItem("Other: give the dielectric constant", "custom")
+        self.eps = QtWidgets.QDoubleSpinBox(decimals=3, minimum=1.001, maximum=1000.0, value=78.355, objectName="duskEpsilon")
+        self.solv_model = QtWidgets.QComboBox(objectName="duskSolventModel")
+        for key, text in SOLVENT_MODELS:
+            self.solv_model.addItem(text, key)
+        self.x2c = QtWidgets.QCheckBox("Scalar-relativistic X2C (all-electron basis sets only)", objectName="duskX2c")
+        self.cosx = QtWidgets.QCheckBox("COSX exchange (faster hybrid DFT for large molecules)", objectName="duskCosx")
+        self.cosx_grid = QtWidgets.QSpinBox(minimum=0, maximum=5, objectName="duskCosxGrid",
+                                            specialValueText="Automatic (1; 2 for optimisation and frequencies)")
+        self._section(v, "env", "Environment and corrections", [
+            ("Dispersion", self.disp, "Grimme's dispersion correction with the published parameters of the method: for "
+             "geometry optimisations and weak interactions (stacking, packing contacts). Reported as its own energy; it "
+             "does not change the density. D4: energies only."),
+            ("Solvent", self.solvent, "Implicit solvent (polarisable continuum): for a molecule or ion that is in solution, "
+             "or to mimic a polar surrounding. Changes the density; its reaction-field energy is part of the SCF energy."),
+            ("Dielectric constant", self.eps, "ε of the solvent: 1 is vacuum, 78.4 water."),
+            ("Solvent model", self.solv_model, "How the continuum is treated; C-PCM is the usual choice, the others differ "
+             "little for polar solvents."),
+            (None, self.x2c, "Spin-free X2C: relativistic core contraction of heavy atoms with an all-electron basis (no "
+             "ECP). Energies only."),
+            (None, self.cosx, "Semi-numerical exchange: hybrid DFT and HF of large molecules much faster, with an error "
+             "of about 1e-6 Eh."),
+            ("COSX grid", self.cosx_grid, "Grid of the COSX exchange, 1 (coarse) to 5; an optimisation or frequencies "
+             "need 2 or more.")],
+            "HF and DFT; solvent also for excited states, dispersion also for double hybrids, X2C for every method.")
+
     def _run(self, v):
         self.produce = _label("", "produceLabel")
         v.addWidget(self.produce)
@@ -1153,6 +1292,8 @@ class DuskPanel(QtWidgets.QWidget):
         self.unit.currentIndexChanged.connect(self._fill_tables)
         units.addWidget(self.unit)
         v.addLayout(units)
+        self.run_options = _label("", "runOptions")
+        v.addWidget(self.run_options)
         self.table = _table("energyTable", 2)
         v.addWidget(self.table)
         self.occupations = _label("")
@@ -1225,6 +1366,19 @@ class DuskPanel(QtWidgets.QWidget):
                 s["td_triplet"] = True
             if self.td_relaxed.isChecked():
                 s["td_relaxed"] = True
+        env = env_options(m)
+        if "dispersion" in env and self.disp.currentData() != "none":
+            s["dispersion"] = self.disp.currentData()
+        if "solvent" in env and (sv := self.solvent.currentData()):
+            s["solvent"] = f"{self.eps.value():g}" if sv == "custom" else sv
+            if self.solv_model.currentData() != "cpcm":
+                s["solvent_model"] = self.solv_model.currentData()
+        if "relativistic" in env and self.x2c.isChecked():
+            s["relativistic"] = "x2c"
+        if "jk" in env and self.cosx.isChecked():
+            s["jk"] = "cosx"
+            if self.cosx_grid.value() and "cosx_grid" in env:
+                s["cosx_grid"] = self.cosx_grid.value()
         return s
 
     def _xyz_ref(self):
@@ -1355,11 +1509,20 @@ class DuskPanel(QtWidgets.QWidget):
         self.td_relaxed.setChecked(bool(s.get("td_relaxed")))
         if "td_functional" in s:
             self.td_func.setCurrentIndex(max(self.td_func.findData(s["td_functional"]), 0))
-        for combo, value in ((self.ci_mult, int(s.get("ci_multiplicity", 1))), (self.td_solver, str(s.get("td_solver", "auto")).lower())):
+        sv = s.get("solvent") or ""
+        if (eps := _epsilon(sv)) is not None:
+            self.eps.setValue(eps)
+            sv = "custom"
+        for combo, value in ((self.ci_mult, int(s.get("ci_multiplicity", 1))), (self.td_solver, str(s.get("td_solver", "auto")).lower()),
+                             (self.disp, str(s.get("dispersion", "none")).lower()), (self.solvent, str(sv)),
+                             (self.solv_model, str(s.get("solvent_model", "cpcm")).lower())):
             if combo.findData(value) < 0:  # shown as it is; validate names what DUSK would refuse
                 combo.addItem(str(value), value)
             combo.setCurrentIndex(combo.findData(value))
         self.fresh.setChecked(str(s.get("guess", "auto")).lower() == "sad")
+        self.x2c.setChecked(str(s.get("relativistic", "none")).lower() == "x2c")
+        self.cosx.setChecked(str(s.get("jk", "auto")).lower() == "cosx")
+        self.cosx_grid.setValue(int(s.get("cosx_grid", 0)))
         lno = s.get("lno_threshold")
         e = round(-math.log10(lno)) if isinstance(lno, (int, float)) and lno > 0 else None
         self.lno.blockSignals(True)
@@ -1372,11 +1535,16 @@ class DuskPanel(QtWidgets.QWidget):
         task = str(s.get("task", "energy")).lower()
         lost = [] if task == "energy" else [f"task = {task}"] if not can_opt() else \
             [f"task = {task} (HF and DFT only)"] if kind(s.get("method", "hf")) not in ("hf", "dft") else []
+        lost = [f"{x}, because this NoSpherA2 library cannot optimise geometries or compute frequencies" if not can_opt() else x
+                for x in lost]
+        now = self.settings()
+        lost += [f"{x} = {s[x]}, because " + (f"{method_name(s.get('method', 'hf'))} does not take it" if library_reads(x)
+                                              else "this NoSpherA2 library does not read it")
+                 for x in ENV if x in s and x not in now and str(s[x]).lower() != ENV_DEFAULT.get(x)]
         if dropped or lost:
             self._banner("warning", f"Left out of {path.name}: " + "; ".join(
                 ([f"{', '.join(dropped)}, because DUSK does not read {'it' if len(dropped) == 1 else 'them'}"] if dropped else []) +
-                [f"{x}, because this NoSpherA2 library cannot optimise geometries or compute frequencies" if not can_opt() else x
-                 for x in lost]) + ".")
+                lost) + ".")
 
     def save_input(self, path):
         write_input(path, self.settings())
@@ -1454,7 +1622,16 @@ class DuskPanel(QtWidgets.QWidget):
     def _fill_tables(self, *_):
         r, (unit, f, fmt) = self.parsed, UNITS[self.unit.currentIndex()]
         rows = [("Total SCF energy", r["total"])] if r["total"] is not None else []
+        if r["solvation"] is not None:
+            rows.append(("Solvation (included in the SCF energy)", r["solvation"]))
+        if r["dispersion"] is not None:
+            name, e = r["dispersion"]
+            rows.append((f"Dispersion {name} (not in the SCF energy)", e))
+            if r["total"] is not None:
+                rows.append(("SCF + dispersion", r["total"] + e))
         rows += [(f"E({k})", v) for k, v in r["correlation"].items()]
+        self.run_options.setText(f"DUSK options: {r['options']}" if r["options"] else "")
+        self.run_options.setVisible(bool(r["options"]))
         t, T = r["thermo"], r["temperature"]
         rows += [(label, t[key]) for key, label in (("zero-point energy", "Zero-point energy"), ("E0 + ZPE", "E + zero-point energy"),
                                                      ("H", f"Enthalpy H ({T:g} K)" if T else "H"), ("G", f"Free energy G ({T:g} K)" if T else "G"))
@@ -1576,15 +1753,36 @@ class DuskPanel(QtWidgets.QWidget):
         self._banner("info", "Running…")
         self.runRequested.emit(jobs)
 
+    @staticmethod
+    def _env_text(s):
+        parts = []
+        if (d := s.get("dispersion")) in dict(DISPERSION):
+            parts.append(f"{dict(DISPERSION)[d].split(' (')[0]} dispersion (an energy beside the SCF's)")
+        if sv := s.get("solvent"):
+            model = dict(SOLVENT_MODELS).get(str(s.get("solvent_model", "cpcm")), s.get("solvent_model"))
+            parts.append(f"{model} solvent " + (f"of dielectric constant {sv}" if _epsilon(sv) is not None else sv))
+        if s.get("relativistic") == "x2c":
+            parts.append("scalar-relativistic X2C")
+        if s.get("jk") == "cosx":
+            parts.append("COSX exchange" + (f" (grid {s['cosx_grid']})" if "cosx_grid" in s else ""))
+        return ", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else "".join(parts)
+
     def _changed(self, *_):
         m, b = self.method.key(), self.basis.key()
         k = kind(m)
+        env = env_options(m)
         for key, box in self.sections.items():
-            box.setVisible(key == k or key == "task" and k in ("hf", "dft") and can_opt())
+            box.setVisible(key == k or key == "task" and k in ("hf", "dft") and can_opt() or key == "env" and bool(env))
         task = self.task.currentData()
-        for w, on in ((self.opt_conv, "opt" in task), (self.temp, "freq" in task)):
+        solvent = "solvent" in env and bool(self.solvent.currentData())
+        for w, on, box in ((self.opt_conv, "opt" in task, "task"), (self.temp, "freq" in task, "task"),
+                           (self.disp, "dispersion" in env, "env"), (self.solvent, "solvent" in env, "env"),
+                           (self.eps, solvent and self.solvent.currentData() == "custom", "env"),
+                           (self.solv_model, solvent, "env"), (self.x2c, "relativistic" in env, "env"),
+                           (self.cosx, "jk" in env, "env"), (self.cosx_grid, "jk" in env and self.cosx.isChecked(), "env")):
             w.setVisible(on)
-            self.sections["task"].layout().labelForField(w).setVisible(on)
+            if label := self.sections[box].layout().labelForField(w):
+                label.setVisible(on)
         for w, on in ((self.df, fit_used(m)), (self.df_label, fit_used(m)),
                       (self.grid, k in ("dft", "td")), (self.grid_label, k in ("dft", "td"))):
             w.setVisible(on)
@@ -1621,6 +1819,8 @@ class DuskPanel(QtWidgets.QWidget):
             if "opt" in task:
                 text += f" at its optimised geometry ({(self.toml_path() or self.xyz).stem}.opt.xyz)"
             text += f" and writes {wfn.name}." if wfn else "."
+            if env_text := self._env_text(self.settings()):
+                text += f" With {env_text}."
             if "freq" in task:
                 text += " Then the vibrational frequencies and thermochemistry (normal modes in " + (
                     self.toml_path().stem if self.toml_path() else self.xyz.stem) + ".freq.molden)."
