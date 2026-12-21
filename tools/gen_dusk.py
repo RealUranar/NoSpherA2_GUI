@@ -1,6 +1,7 @@
 """Build src/nosgui/dusk_data.json, the lists the DUSK panel offers, from NoSpherA2's sources:
 - keys: the TOML keys the -occ driver reads (Src/core/wfn/ccsd_density.cpp, wavefunction_from_toml);
 - functionals: DUSK's aliases (dusk/src/dft/xc.cpp, kAlias) with the libxc functionals they stand for;
+- double_hybrids: the double hybrids DUSK has a density for (dusk/src/dft/xc.cpp, dh_table), names without '-' and '_';
 - basis: NoSpherA2's built-in basis-set library (Src/basis_data.cpp, which NoSpherA2's build writes: the clone must have been built once), each name with its spherical functions per
   element; orbital sets without their "-basis" suffix, as DUSK resolves them;
 - ecp: per .gbs file of DUSK (dusk/data/basis), the core electrons its ECP replaces per atomic number.
@@ -20,6 +21,12 @@ def functionals():
     text = (REPO / "dusk/src/dft/xc.cpp").read_text(encoding="utf-8")
     block = re.search(r"kAlias = \{(.*?)\};", text, re.S)[1]
     return dict(re.findall(r'\{"([^"]+)",\s*"([^"]+)"\}', block))
+
+
+def double_hybrids():
+    text = (REPO / "dusk/src/dft/xc.cpp").read_text(encoding="utf-8")
+    block = re.search(r"dh_table\(\) \{(.*?)\n  \};", text, re.S)
+    return re.findall(r'^\s*\{"(\w+)",', block[1], re.M) if block else []  # none before DUSK had them
 
 
 def basis_sets():
@@ -58,7 +65,7 @@ def keys():
 
 
 def build():
-    return {"keys": keys(), "functionals": functionals(), "basis": basis_sets(), "ecp": ecps()}
+    return {"keys": keys(), "functionals": functionals(), "double_hybrids": double_hybrids(), "basis": basis_sets(), "ecp": ecps()}
 
 
 def dump(d):

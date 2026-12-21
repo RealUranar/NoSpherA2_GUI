@@ -42,7 +42,13 @@ the fifth, CCSD with the sixth: twice the molecule is about 8 times the DFT time
 **Restricted or unrestricted.** A closed shell (multiplicity 1) runs restricted: one orbital for both spins. Any
 multiplicity above 1 runs unrestricted (separate orbitals per spin) by itself; the line under the method says which.
 The method **UHF** (type it) is unrestricted Hartree-Fock for a singlet. Correlated methods also run on an open shell
-(UHF reference); CI and excited states need a closed shell.
+(UHF reference), and so do excited states (CIS, TDA, TDHF, TD-DFT; no triplets there); CI needs a closed shell.
+
+**Fitted integrals and double hybrids.** *RI-MP2* and *DF-CCSD* are MP2 and CCSD with density-fitted correlation
+integrals: much faster for larger molecules, with a small fitting error. RI-MP2 needs a **Fitting basis** under
+Advanced (an RI set such as def2-svp-rifit); DF-CCSD builds its own when none is chosen, and gives the unrelaxed
+density without the local option. *Double hybrids* (B2PLYP, DSD-PBEP86, PWPB95, …) are DFT with an MP2 part; with a
+fitting basis that part is computed as RI-MP2.
 
 **Heavy elements.** Beyond krypton DUSK needs an effective core potential (ECP); it has them for def2-SVP and
 def2-TZVP. The electron count under the molecule leaves out the core electrons the ECP replaces.

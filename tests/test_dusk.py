@@ -96,7 +96,9 @@ def test_validate_in_plain_words():
     assert any("cannot have multiplicity 2" in p for p in dusk.validate({**ok, "multiplicity": 2}, water()))
     assert dusk.validate({**ok, "multiplicity": 2}, oh()) == []  # unrestricted by itself
     assert dusk.validate({**ok, "method": "ccsd(t)", "multiplicity": 2}, oh()) == []  # UHF reference
-    assert any("closed shell" in p for p in dusk.validate({**ok, "method": "cis", "multiplicity": 2}, oh()))
+    assert any("closed shell" in p for p in dusk.validate({**ok, "method": "fci", "multiplicity": 2}, oh()))
+    assert dusk.validate({**ok, "method": "cis", "multiplicity": 2}, oh()) == []  # UHF/UKS response
+    assert any("Triplet" in p for p in dusk.validate({**ok, "method": "tda", "multiplicity": 2, "td_triplet": True}, oh()))
     assert any("Local CCSD" in p for p in dusk.validate({**ok, "method": "ccsd(t)", "ccsd_local": True}, water()))
     assert any("Cartesian" in p for p in dusk.validate({**ok, "spherical": False}, water()))
     assert any("no basis set 'def2-xyz'" in p for p in dusk.validate({**ok, "basis": "def2-xyz"}, water()))
@@ -109,7 +111,23 @@ def test_validate_in_plain_words():
     assert dusk.validate({**ok, "basis": "def2-tzvp"}, xe) == []
     assert any("does not know the method 'pbe7'" in p for p in dusk.validate({**ok, "method": "pbe7"}, water()))
     assert dusk.validate({**ok, "method": "gga_x_pbe,gga_c_pbe"}, water()) == []
-    assert any("density-fitted correlation" in p for p in dusk.validate({**ok, "method": "df-mp2"}, water()))
+    fit = {**ok, "df-basis": "def2-svp-rifit"}
+    assert any("density-fitted correlation only for" in p for p in dusk.validate({**fit, "method": "df-ccsd(t)"}, water()))
+    assert any("needs a fitting basis" in p for p in dusk.validate({**ok, "method": "ri-mp2"}, water()))
+    assert any("needs a fitting basis" in p for p in dusk.validate({**ok, "method": "ri-b2plyp"}, water()))
+    for m in ("ri-mp2", "df-mp2", "df-ccsd", "b2plyp", "b2gp-plyp", "ri-dsd-pbep86"):
+        assert dusk.validate({**fit, "method": m}, water()) == [], m
+    assert dusk.validate({**ok, "method": "df-ccsd"}, water()) == dusk.validate({**ok, "method": "b2plyp"}, water()) == []
+    assert dusk.validate({**ok, "method": "ccsd", "ccsd_backend": "df"}, water()) == []
+    assert any("only with the method CCSD" in p for p in dusk.validate({**ok, "method": "mp2", "ccsd_backend": "df"}, water()))
+    assert any("exact or df" in p for p in dusk.validate({**ok, "method": "ccsd", "ccsd_backend": "ri"}, water()))
+    assert any("unrelaxed canonical" in p for p in dusk.validate({**ok, "method": "df-ccsd", "ccsd_local": True}, water()))
+    assert any("unrelaxed canonical" in p for p in dusk.validate({**ok, "method": "df-ccsd", "ccsd_density": "relaxed"}, water()))
+    assert any("fitting basis sarc2-qzv-dkh2-jkfit has no functions" in p
+               for p in dusk.validate({**ok, "method": "ri-mp2", "df-basis": "sarc2-qzv-dkh2-jkfit"}, water()))
+    assert [dusk.kind(m) for m in ("b2plyp", "ri-b2gp-plyp", "pbe0")] == ["correlated", "correlated", "dft"]
+    assert [dusk.fit_used(m) for m in ("pbe", "mp2", "ri-mp2", "ccsd", "df-ccsd", "ccsd(t)", "pwpb95", "fci")] == [
+        True, False, True, False, True, False, True, False]
     assert any("CASCI needs" in p for p in dusk.validate({**ok, "method": "casci"}, water()))
     assert any("one of the states" in p for p in dusk.validate({**ok, "method": "cis", "td_roots": 2, "td_root": 2}, water()))
     assert any("does not read solvent_name" in p for p in dusk.validate({**ok, "solvent_name": "water"}, water()))
@@ -339,7 +357,9 @@ def test_panel_jobs_run_end_to_end(app, tmp_path):
 @pytest.mark.parametrize("method,basis,extra", [("mp2", "cc-pvdz", {}), ("ccsd", "cc-pvdz", {"local": True}),
                                                 ("casci", "cc-pvdz", {"ci_orb": 4, "ci_el": 4, "ci_roots": 2}),
                                                 ("tddft", "def2-svp", {"td_roots": 3, "td_root": 1}),
-                                                ("b3lyp", "def2-svp", {"df": "def2-universal-jkfit"})])
+                                                ("b3lyp", "def2-svp", {"df": "def2-universal-jkfit"}),
+                                                ("ri-mp2", "def2-svp", {"df": "def2-svp-rifit"}), ("df-ccsd", "def2-svp", {}),
+                                                ("b2plyp", "def2-svp", {})])
 def test_each_method_family_runs_with_its_follow_ups(app, tmp_path, method, basis, extra):
     p = panel(tmp_path, method, basis)
     for name, v in extra.items():
@@ -358,7 +378,9 @@ def test_each_method_family_runs_with_its_follow_ups(app, tmp_path, method, basi
     if k == "td":
         assert p.states.rowCount() == 3 and p.states.item(1, 0).text() == "1 · density"
     if k == "correlated":
-        assert any("correlation" in p.table.item(i, 0).text() for i in range(p.table.rowCount()))
+        assert any("correlation" in p.table.item(i, 0).text() or "PT2" in p.table.item(i, 0).text() for i in range(p.table.rowCount()))
+    # isHidden: not offered (the picker sits in the folded Advanced box, so isVisibleTo is false either way)
+    assert p.df.isHidden() != dusk.fit_used(method) and ("df-basis" in p.settings()) == ("df" in extra)
 
 
 @live

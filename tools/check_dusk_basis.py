@@ -8,7 +8,9 @@ Molecules: water and H2S (all-electron), HI for the sets with an ECP. A set is "
 - is more than 0.02 Eh below the lowest energy of the sets with more basis functions (HF is variational in the basis).
 The size is that of the set NoSpherA2 really used ("resolved to ..." in NoSpherA2.log); such a resolved name is no
 reference for the others. A run stopped after 300 s fails. Fitting sets run as df-basis of HF/def2-SVP and are
-"wrong" when their energy is more than 0.01 Eh from the exact-integral one.
+"wrong" when their energy is more than 0.01 Eh from the exact-integral one; each also runs as df-basis of
+RI-MP2/def2-SVP ("corr": the verdict for RI-MP2, DF-CCSD and double hybrids) and is "wrong" there when the MP2
+correlation energy is more than 0.001 Eh from the exact-integral MP2 one.
 Also checked, for the record only (the panel does not offer them): names a user may type that NoSpherA2 resolves
 otherwise (DUSK's .gbs files that are not in the library), and the x2c sets.
 
@@ -29,12 +31,12 @@ TIMEOUT = 300
 EXTRA = ["def2-svpd", "def2-qzvppd", "aug-cc-pvtz", "cc-pv6z", "x2c-svpall", "x2c-tzvpall", "x2c-tzvppall"]
 
 
-def run(mol, basis, df=None):
-    """{"code", "energy", "message", "used", "seconds"} of HF on `mol` in `basis`."""
+def run(mol, basis, df=None, method="hf"):
+    """{"code", "energy", "corr", "message", "used", "seconds"} of `method` on `mol` in `basis` (corr: E(MP2 correlation))."""
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         (d / "mol.xyz").write_text(f"{len(Z[mol])}\n{mol}\n{MOLS[mol]}\n")
-        (d / "job.toml").write_text(dusk.format_input({"input": "mol.xyz", "method": "hf", "basis": basis, "spherical": True,
+        (d / "job.toml").write_text(dusk.format_input({"input": "mol.xyz", "method": method, "basis": basis, "spherical": True,
                                                        "df-basis": df}))
         t = time.time()
         try:
@@ -51,7 +53,8 @@ def run(mol, basis, df=None):
     used = re.findall(r"Basis set \S+ resolved to (\S+)", out)
     msg = None if ok else f"still running after {TIMEOUT} s, stopped" if code is None else \
         r["error"] or (out.strip().splitlines() or [f"exit code {code}"])[-1]
-    return {"code": code, "energy": r["total"] if ok else None, "message": msg,
+    mp2 = re.search(r"E\(MP2 correlation\) = (-?\d+\.\d+)", out)
+    return {"code": code, "energy": r["total"] if ok else None, "corr": float(mp2[1]) if ok and mp2 else None, "message": msg,
             "used": used[0].removesuffix("-basis") if used else None, "seconds": round(time.time() - t, 1)}
 
 
@@ -109,11 +112,20 @@ def main():
                if r["energy"] is not None and abs(r["energy"] - ref[m]) > 0.01]
         verdict[b] = ("fails", "; ".join(bad)) if bad else ("wrong", "; ".join(off)) if off else ("fine", "")
         print(f"{b:24s} {verdict[b]}", flush=True)
-    head = (REPO / ".git").read_text().split()[-1]
-    commit = (Path(head) / "HEAD").read_text().strip() if Path(head).is_dir() else head
+    mp2 = {m: run(m, "def2-svp", method="mp2")["corr"] for m in ref}
+    corr = {}
+    for b in groups[dusk.AUX]:
+        rs = {m: run(m, "def2-svp", b, "ri-mp2") for m in ref if nbf(b, m) is not None}
+        bad = [f"{m}: {r['message'] or 'no MP2 energy'}" for m, r in rs.items() if r["corr"] is None]
+        off = [f"{m}: {r['corr'] - mp2[m]:+.5f} Eh in the MP2 correlation energy" for m, r in rs.items()
+               if r["corr"] is not None and abs(r["corr"] - mp2[m]) > 0.001]
+        corr[b] = {"verdict": "fails" if bad else "wrong" if off else "fine", "reason": "; ".join(bad or off), "runs": rs}
+        print(f"{b:24s} RI-MP2 {corr[b]['verdict']} {corr[b]['reason']}", flush=True)
+    commit = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     data = {"nosphera2": commit[:8], "rule": __doc__.split("\n\n")[1].strip(),
             "sets": {b: {"verdict": verdict[b][0], "reason": verdict[b][1], "offered": b not in EXTRA,
-                         "runs": runs.get(b) or fit.get(b)} for b in orbital + EXTRA + groups[dusk.AUX]}}
+                         "runs": runs.get(b) or fit.get(b), **({"corr": corr[b]} if b in corr else {})}
+                     for b in orbital + EXTRA + groups[dusk.AUX]}}
     OUT.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
     print(OUT)
 

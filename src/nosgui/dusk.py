@@ -6,7 +6,9 @@ Read from NoSpherA2 dusk-bite (Src/core/wfn/ccsd_density.cpp, wavefunction_from_
   stops the run. The keys, functionals, basis sets and ECPs are in dusk_data.json (tools/gen_dusk.py).
 - HF, DFT and correlated runs write <toml stem>.owf.fchk into the working folder only with output = "fchk" (correlated:
   natural orbitals, occupations in place of orbital energies); CI and TD always write <toml stem>.molden beside the toml.
-- without df-basis the SCF uses exact integrals; df-basis is RI-J/K of the SCF only.
+- without df-basis the SCF uses exact integrals; df-basis is RI-J/K of the SCF for HF, DFT and TD, and the auxiliary
+  basis of the correlation integrals for ri-mp2 (required), df-ccsd (else DUSK's AutoAux) and double hybrids (then RI-MP2
+  part); the SCF of those stays exact. Other correlated methods ignore it.
 - the iterations go to NoSpherA2_OCC.log in the working folder (rewritten per run); the correlation energies, CI states
   and excitations go to the -out log."""
 import functools, json, math, os, re, time, tomllib
@@ -34,9 +36,12 @@ def checked() -> dict:
     return json.loads(DATA.with_name("dusk_basis.json").read_text(encoding="utf-8"))["sets"]
 
 
-def broken(name) -> str | None:
-    """Why a basis set is not offered, in plain words; None for one that ran right (or was never checked)."""
+def broken(name, corr=False) -> str | None:
+    """Why a basis set is not offered, in plain words; None for one that ran right (or was never checked).
+    corr: as the fitting basis of correlation integrals (RI-MP2, DF-CCSD, double hybrids), judged apart from the SCF's."""
     c = checked().get((name or "").lower())
+    if c is not None and corr:
+        c = c.get("corr")
     return None if c is None or c["verdict"] == "fine" else f"{VERDICT[c['verdict']]} with this NoSpherA2 version"
 
 
@@ -46,11 +51,14 @@ def toml_keys() -> set[str]:
 
 # -- methods and basis sets
 RECOMMENDED = {"r2scan": "r²SCAN", "pbe0": "PBE0", "b3lyp": "B3LYP", "wb97x": "ωB97X", "pbe": "PBE"}
-CORRELATED = [("mp2", "MP2 (relaxed density)"), ("mp3", "MP3"), ("mp4(sdq)", "MP4(SDQ)"), ("mp4", "MP4"),
-              ("ccsd", "CCSD"), ("ccsd(t)", "CCSD(T)")]
+CORRELATED = [("mp2", "MP2 (relaxed density)"), ("ri-mp2", "RI-MP2 (relaxed density, fitted integrals)"), ("mp3", "MP3"),
+              ("mp4(sdq)", "MP4(SDQ)"), ("mp4", "MP4"), ("ccsd", "CCSD"), ("df-ccsd", "DF-CCSD (fitted integrals)"),
+              ("ccsd(t)", "CCSD(T)")]
+DH_NAMES = {"b2plyp": "B2PLYP", "b2gpplyp": "B2GP-PLYP", "mpw2plyp": "mPW2PLYP", "dsdpbep86": "DSD-PBEP86",
+            "revdsdpbep86d4": "revDSD-PBEP86-D4", "pwpb95": "PWPB95", "pbe0dh": "PBE0-DH", "pbeqidh": "PBE-QIDH"}
 EXCITED = [("cis", "CIS (excited state)"), ("tda", "TD-DFT, Tamm-Dancoff"), ("tdhf", "TDHF (RPA)"),
            ("tddft", "TD-DFT (RPA)"), ("casci", "CASCI (active space)"), ("fci", "Full CI (tiny molecules only)")]
-KINDS = {"hf": "hf", "rhf": "hf", "uhf": "hf", **{k: "correlated" for k, _ in CORRELATED},
+KINDS = {"hf": "hf", "rhf": "hf", "uhf": "hf", **{k: "correlated" for k, _ in CORRELATED if k[:3] not in ("ri-", "df-")},
          **{k: "ci" for k in ("casci", "fci")}, **{k: "td" for k in ("cis", "tda", "tdhf", "tddft")}}
 LIBXC = re.compile(r"(hyb_)?(lda|gga|mgga)_\w+(,(hyb_)?(lda|gga|mgga)_\w+)*")  # DUSK takes any libxc name list
 
@@ -64,9 +72,20 @@ def method_name(method) -> str:
     return RECOMMENDED.get(m) or ("HF" if kind(m) == "hf" else m.upper())
 
 
+def double_hybrid(method) -> bool:
+    """One of the double hybrids DUSK has a density for; DUSK ignores '-' and '_' in the name (b2gp-plyp)."""
+    return re.sub(r"[-_]", "", bare(method)) in data().get("double_hybrids", [])
+
+
 def kind(method) -> str:
-    """hf | dft | correlated | ci | td"""
-    return KINDS.get(bare(method), "dft")
+    """hf | dft | correlated | ci | td; a double hybrid is correlated (frozen core, natural orbitals)."""
+    return "correlated" if double_hybrid(method) else KINDS.get(bare(method), "dft")
+
+
+def fit_used(method) -> bool:
+    """DUSK reads df-basis for this method: the SCF's RI-J/K, or the integrals of RI-MP2, DF-CCSD or a double hybrid."""
+    m = str(method or "").lower()
+    return kind(m) in ("hf", "dft", "td") or double_hybrid(m) or (m != bare(m) and bare(m) in ("mp2", "ccsd"))
 
 
 def _family(ids):
@@ -110,7 +129,10 @@ def methods() -> list[tuple[str, list[dict]]]:
         if items := [dft(k) for k in sorted(f) if f[k]["family"] == fam and k not in RECOMMENDED]:
             groups.append((f"DFT: {fam}", items))
     groups.append(("Correlated", [{"key": k, "label": l, "family": "", "kind": "correlated"} for k, l in CORRELATED]))
-    groups.append(("Excited states and CI (closed shell)", [{"key": k, "label": l, "family": "", "kind": kind(k)} for k, l in EXCITED]))
+    if dh := data().get("double_hybrids"):
+        groups.append(("Double hybrids (DFT with an MP2 part)",
+                       [{"key": k, "label": DH_NAMES.get(k, k.upper()), "family": "", "kind": "correlated"} for k in dh]))
+    groups.append(("Excited states and CI", [{"key": k, "label": l, "family": "", "kind": kind(k)} for k, l in EXCITED]))
     return groups
 
 
@@ -140,7 +162,8 @@ def basis_sets(every=False) -> list[tuple[str, list[str]]]:
     """[(group, names)] the panel offers: those whose check ran right (every: also the others)."""
     groups = {}
     for n in data()["basis"]:
-        if (g := _basis_group(n)) and (every or checked().get(n, {}).get("verdict") == "fine"):
+        c = checked().get(n, {})  # a fitting set is offered when it is right for the SCF or for correlation
+        if (g := _basis_group(n)) and (every or "fine" in (c.get("verdict"), c.get("corr", {}).get("verdict"))):
             groups.setdefault(g, []).append(n)
     return [(g, groups[g]) for g in BASIS_ORDER if g in groups]
 
@@ -214,8 +237,19 @@ def validate(settings: dict, structure) -> list[str]:
     if k == "dft" and not known_functional(m):
         out.append(f"DUSK does not know the method '{method}': choose one from the list, or give libxc names such as "
                    "gga_x_pbe,gga_c_pbe.")
-    if m != method and k in ("correlated", "ci"):
-        out.append(f"{method} needs density-fitted correlation, which DUSK does not have yet; use {m}.")
+    fitted, backend, aux = m != method, str(settings.get("ccsd_backend", "exact")).lower(), settings.get("df-basis")
+    dh, ri_mp2, df_cc = double_hybrid(m), fitted and m == "mp2", m == "ccsd" and (fitted or backend == "df")
+    if fitted and k in ("correlated", "ci") and not (ri_mp2 or df_cc or dh):
+        out.append(f"{method}: DUSK has density-fitted correlation only for MP2, CCSD and double hybrids; use {m}.")
+    if (ri_mp2 or dh and fitted) and not aux:
+        out.append(f"{method} needs a fitting basis for its MP2 integrals (an RI set such as def2-svp-rifit): choose one "
+                   "under Advanced.")
+    if backend not in ("exact", "df"):
+        out.append(f"DUSK knows ccsd_backend = exact or df, not '{backend}'.")
+    elif backend == "df" and not df_cc:
+        out.append("ccsd_backend = df is density-fitted CCSD: only with the method CCSD.")
+    if df_cc and (settings.get("ccsd_local") or str(settings.get("ccsd_density", "")).lower() == "relaxed"):
+        out.append("DF-CCSD gives the unrelaxed canonical density only: not with local CCSD or a relaxed density.")
     mult, charge = int(settings.get("multiplicity", 1)), int(settings.get("charge", 0))
     if structure is not None:
         n = electrons(structure, charge, basis)
@@ -224,8 +258,10 @@ def validate(settings: dict, structure) -> list[str]:
         elif mult < 1 or (n + mult - 1) % 2 or mult - 1 > n:
             out.append(f"{n} electrons cannot have multiplicity {mult}: an {'even' if n % 2 == 0 else 'odd'} count needs an "
                        f"{'odd' if n % 2 == 0 else 'even'} multiplicity ({'1, 3, 5' if n % 2 == 0 else '2, 4, 6'} …).")
-    if k in ("ci", "td") and mult != 1:
+    if k == "ci" and mult != 1:
         out.append(f"{m.upper()} here needs a closed shell: multiplicity 1.")
+    if k == "td" and mult != 1 and settings.get("td_triplet"):
+        out.append("Triplet excitations need a closed shell: multiplicity 1.")
     if settings.get("ccsd_local") and (m != "ccsd" or mult != 1):
         out.append("Local CCSD is for CCSD of a closed shell only.")
     if m == "casci" and not (settings.get("ci_active_orbitals") and "ci_active_electrons" in settings):
@@ -244,10 +280,10 @@ def validate(settings: dict, structure) -> list[str]:
     if (heavy := [z for z in zs if z > 36]) and basis not in data()["ecp"]:
         out.append(f"{_symbols(heavy)} need{'s' * (len(heavy) == 1)} an ECP, which DUSK has only for "
                    f"{', '.join(ecp_sets())}; choose one of these.")
-    if (aux := settings.get("df-basis")) and k in ("hf", "dft", "td"):
+    if aux and (fit_used(method) or df_cc):
         if (got := basis_elements(aux)) is None:
             out.append(f"NoSpherA2 has no fitting basis '{aux}'.")
-        elif why := broken(aux):
+        elif why := broken(aux, corr=k == "correlated"):
             out.append(f"The fitting basis {aux} {why}; choose another under Advanced.")
         elif miss := [z for z in zs if z not in got]:
             out.append(f"The fitting basis {aux} has no functions for {_symbols(miss)}; choose another under Advanced.")
@@ -824,8 +860,10 @@ class DuskPanel(QtWidgets.QWidget):
         self.advanced.setLayout(a)
         fit = [(g, [(n, n) for n in names]) for g, names in basis_sets() if g == AUX]
         self.df = Picker([(None, [("", "none: exact integrals")])] + fit, "duskFitBasis")
-        self.df.setToolTip("Auxiliary basis for density-fitted (RI) Coulomb and exchange in the SCF: faster for larger "
-                           "molecules, a small fitting error. def2-universal-jkfit suits the def2 sets.")
+        self.df.setToolTip("Auxiliary basis for density fitting (RI): faster for larger molecules, a small fitting error. "
+                           "HF, DFT, excited states: Coulomb and exchange of the SCF (def2-universal-jkfit suits the def2 "
+                           "sets). RI-MP2, DF-CCSD, double hybrids: the correlation integrals (a -rifit set); RI-MP2 "
+                           "needs one, DF-CCSD makes its own without.")
         self.grid = QtWidgets.QComboBox(objectName="duskGrid")
         self.grid.addItems([g for g, _ in GRIDS])
         self.grid.setCurrentIndex(1)
@@ -871,7 +909,7 @@ class DuskPanel(QtWidgets.QWidget):
         self._section(v, "correlated", "Correlated method", [
             ("Frozen core", self.frozen, "Core orbitals left out of the correlation treatment; NoSpherA2's default is the chemical core."),
             (None, self.local, "CCSD of a closed shell only: pair natural orbitals per localised orbital.")],
-            "Exact integrals. Writes the natural orbitals of the correlated density (<name>.owf.fchk).")
+            "Writes the natural orbitals of the correlated density (<name>.owf.fchk).")
 
     def _ci_box(self, v):
         self.ci_orb = QtWidgets.QSpinBox(maximum=64, objectName="duskCiOrbitals", specialValueText="not set")
@@ -1034,13 +1072,13 @@ class DuskPanel(QtWidgets.QWidget):
                   "multiplicity": self.mult.value(), "spherical": True})
         if k not in ("ci", "td"):  # CI and TD write their .molden anyway
             s["output"] = "fchk"
-        if self.df.key() and k in ("hf", "dft", "td"):
+        if self.df.key() and fit_used(m):
             s["df-basis"] = self.df.key()
         if k in ("dft", "td"):
             s.update(GRIDS[self.grid.currentIndex()][1])
         if k == "correlated":
             s["ccsd_frozen_core"] = self.frozen.currentData()
-            if self.local.isChecked() and bare(m) == "ccsd":
+            if self.local.isChecked() and m == "ccsd":  # not df-ccsd: canonical only
                 s["ccsd_local"] = True
         if k == "ci":
             if self.ci_orb.value():
@@ -1362,10 +1400,10 @@ class DuskPanel(QtWidgets.QWidget):
         k = kind(m)
         for key, box in self.sections.items():
             box.setVisible(key == k)
-        for w, on in ((self.df, k in ("hf", "dft", "td")), (self.df_label, k in ("hf", "dft", "td")),
+        for w, on in ((self.df, fit_used(m)), (self.df_label, fit_used(m)),
                       (self.grid, k in ("dft", "td")), (self.grid_label, k in ("dft", "td"))):
             w.setVisible(on)
-        self.local.setEnabled(bare(m) == "ccsd")
+        self.local.setEnabled(m == "ccsd")
         if self.mol is not None:
             self.electrons.setText(spin_text(electrons(self.mol, self.charge.value(), b), self.mult.value()))
         else:
@@ -1374,7 +1412,9 @@ class DuskPanel(QtWidgets.QWidget):
         self.spin_note.setText({"hf": "Unrestricted (UHF/UKS): set from the multiplicity." if mult > 1 else
                                       "Unrestricted Hartree-Fock (UHF)." if bare(m) == "uhf" else "Restricted: closed shell.",
                                 "correlated": "Unrestricted (UHF) reference: set from the multiplicity." if mult > 1 else
-                                              "Restricted (RHF) reference."}.get(k if k != "dft" else "hf", "Closed-shell reference (restricted)."))
+                                              "Restricted (RHF) reference.",
+                                "td": "Unrestricted (UHF/UKS) reference: set from the multiplicity." if mult > 1 else
+                                      "Closed-shell reference (restricted)."}.get(k if k != "dft" else "hf", "Closed-shell reference (restricted)."))
         try:
             self.estimate.setText(estimate(self.mol, b, m)["text"] if self.mol is not None and basis_elements(b) is not None else "")
         except KeyError:  # an element the basis lacks: validate says so
