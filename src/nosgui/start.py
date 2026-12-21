@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPainter, QPalette, QPen
 from PySide6.QtWidgets import (QApplication, QBoxLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
-from nosgui.workflow import SOURCE_KEYS, source_slot
+from nosgui.workflow import source_slot
 
 GROUPS = ["Refinement", "Maps and surfaces", "Analysis", "Tools"]
 CARD_MIN = 300   # px per card column
@@ -21,11 +21,11 @@ def _icon(name):
 
 
 def needs(wf):
-    """What a task always needs (not the conditional inputs); a density slot with "sources" says it can be made here."""
+    """What a task always needs (not inputs needed only under a show_if); a density slot with "sources" says it can be
+    made here."""
     slot = source_slot(wf)
-    made = SOURCE_KEYS if slot else ()  # the sources' molecule and model are what the note names
     text = ", ".join(i["label"] for i in wf.get("inputs", []) if i.get("required") is True and i is not slot
-                     and i.get("key") not in made)
+                     and not i.get("show_if"))
     if slot:
         how = "calculated here (DUSK)" + (" or predicted (SALTED)" if "salted" in slot["sources"] else "")
         note = f"{slot['label'].lower()} from a file, or {how} from the molecule (.xyz)"

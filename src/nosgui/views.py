@@ -2122,9 +2122,10 @@ def view_for(output: dict) -> QWidget | None:
             w.add(dipoles_view(dipoles), "Atomic dipoles")
         if pair:
             w.add(PairEnergyView(pair), "Interaction energy")
-        if ibo["orbitals"]:  # shortcut: the drawn cubes are looked for beside the log only, not beside a wavefunction elsewhere
+        if ibo["orbitals"]:  # NoSpherA2 writes <wavefunction stem>_IBO_<n>.cube beside the wavefunction the log read
+            wfn = (m := re.search(r'^Reading:\s+"(.+)" done', log, re.M)) and path.parent / m[1]
             cubes = {n: max(hits, key=lambda p: p.stat().st_mtime) for n in ibo["drawn"]
-                     if (hits := list(path.parent.glob(f"*_IBO_{n}.cube*")))}
+                     if wfn and (hits := [p for p in wfn.parent.glob(f"*_IBO_{n}.cube*") if p.name.startswith(f"{wfn.stem}_IBO_")])}
             w.add(IboView(ibo, cubes), "Intrinsic bond orbitals")
             w.add(AtomValuesView(ibo["charges"], [
                 ("label", "Atom", "", "", "Element and number, as labelled in the 3D view."),

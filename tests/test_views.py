@@ -307,8 +307,11 @@ def test_npa_and_dipoles_from_logs():
 
 
 def test_ibo_view_highlights_atoms_and_shows_the_drawn_cube(tmp_path):
-    shutil.copy(DATA / "ibo_cube.log", tmp_path / "NoSpherA2_cube.log")
-    (tmp_path / "epoxide_IBO_10.cube").write_text("")
+    # the log as the run wrote it, banner first: the cubes lie beside the wavefunction it read, named after it
+    (tmp_path / "NoSpherA2_cube.log").write_text('Reading:     "wfn/epoxide.gbw" done!\n' + (DATA / "ibo_cube.log").read_text())
+    (tmp_path / "wfn").mkdir()
+    (tmp_path / "wfn/epoxide_IBO_10.cube").write_text("")
+    (tmp_path / "wfn/other_IBO_10.cube").write_text("")  # newer, but another wavefunction's: not this run's
     w = views.view_for({"kind": "log", "path": tmp_path / "NoSpherA2_cube.log"})
     assert [w.tabText(i) for i in range(w.count())] == ["Intrinsic bond orbitals", "IAO charges"]
     v, atoms, shown = w.widget(0), spy(w.atomsSelected), spy(w.outputRequested)
@@ -319,7 +322,7 @@ def test_ibo_view_highlights_atoms_and_shows_the_drawn_cube(tmp_path):
     v.table.select_row(9)
     assert atoms[-1] == [1, 4] and v.show_cube.isEnabled()
     v.show_cube.click()
-    assert shown[-1]["kind"] == "cube" and shown[-1]["path"].name == "epoxide_IBO_10.cube"
+    assert shown[-1]["kind"] == "cube" and shown[-1]["path"] == tmp_path / "wfn/epoxide_IBO_10.cube"
     assert w.widget(1).values[0] == -0.40698
     assert view("ibo_cube.log").widget(0).show_cube.isHidden()  # the cube is not beside it: nothing to draw
 

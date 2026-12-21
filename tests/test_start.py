@@ -164,6 +164,10 @@ def test_needs_says_the_density_can_be_made_here():
     assert needs(wfs["charges"]) == "a wavefunction from a file, or calculated here (DUSK) from the molecule (.xyz)"
     assert needs(wfs["ibo"]) == "Wavefunction"  # no sources: plain list
     assert needs(wfs["tsc_iam"]) == "Structure (CIF), Reflections, Molecule"  # its own xyz, not a source's
+    # inputs needed only under a show_if are no "Needs": NCI's molecules are for the promolecule method only,
+    # convert_wfn's second fragment only for "combine"
+    assert needs(wfs["nci"]) == "a wavefunction from a file, or calculated here (DUSK) or predicted (SALTED) from the molecule (.xyz)"
+    assert needs(wfs["convert_wfn"]) == "a wavefunction from a file, or calculated here (DUSK) from the molecule (.xyz)"
 
 
 def test_columns(page):
