@@ -7,8 +7,12 @@ Olex2 out. Try the example first: it takes seconds.
 
 The three files must describe the same structure: the wavefunction computed for the molecule at the positions of
 the CIF, and the `.hkl` your refinement reads. In a HAR they change together: after each refinement cycle that
-moved the atoms, a new wavefunction is computed at the new positions. No wavefunction yet? [DUSK](help:dusk) computes
-one from the CIF's molecule.
+moved the atoms, a new wavefunction is computed at the new positions.
+
+**A HAR cycle in one click**: choose **Density from** *Calculate it now (DUSK)* (or a SALTED model). The molecule is
+then taken from the CIF and rebuilt on every Run ([how](help:sources)), so a cycle is: refine in Olex2, press Run
+here, load the new table in Olex2. The wavefunction is calculated again only when the atoms moved, starting from the
+previous cycle's orbitals. When the CIF is newer than the last table, the line under the box says so.
 
 ## Using the results
 

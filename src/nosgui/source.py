@@ -1,7 +1,7 @@
 """Where a task's density comes from when it is not a wavefunction file: calculated now by DUSK (NoSpherA2's own SCF,
 `-occ <stem>_<method>_<basis>.toml`, a stage run before the task) or predicted by a SALTED model (`-SALTED <model>` on the task's own
 command). Pure, no Qt; workflow.py builds the panel and the command from it."""
-import hashlib, json, os, re
+import dataclasses, hashlib, json, os, re
 from pathlib import Path
 
 # (label, value) for the [scf] keys; each value was run on alanine (methods, def2-SVP) or water (bases, PBE0), and
@@ -52,6 +52,30 @@ def reusable(stage, xyz) -> bool:
 
 def write_stage(stage):
     stage["path"].write_text(stage["toml"], encoding="utf-8", newline="\n")
+
+
+def cif_molecule(cif):
+    """(xyz text, what it holds, a warning or "") of the complete molecule(s) of a CIF's asymmetric unit, built as
+    "From 3D view" builds a crystal's (crystal.complete_molecules: every molecule of the asymmetric unit made whole,
+    atoms on special positions once). ValueError with a plain sentence when the CIF cannot give one."""
+    from nosgui import crystal as X
+    from nosgui.dusk import xyz_text
+    name = Path(cif).name
+    try:
+        c = X.read_crystal(cif)
+        if X.parts(c):
+            raise ValueError(f"{name} has disorder parts: one molecule cannot hold them all. The task for those is "
+                             "“Form factors for disorder and several molecules”.")
+        s, o = X.complete_molecules(c)
+    except OSError as e:
+        raise ValueError(f"{name} cannot be read: {e.strerror or e}.") from e
+    if not len(s.z):
+        raise ValueError(f"{name} holds no atoms.")
+    k, sym = len(set(o.mol.tolist())), int(((o.op != 0) | o.cell.any(1)).sum())
+    note = f"{len(s.z)} atoms" + f", {k} molecules" * (k > 1) + f", {sym} of them placed by symmetry" * (sym > 0)
+    warn = f"{name} has no hydrogen atoms: add them before a HAR, or the density is not your molecule's." \
+        if 6 in s.z and 1 not in s.z else ""
+    return xyz_text(dataclasses.replace(s, source=Path(cif))), note, warn
 
 
 def example_model() -> Path | None:

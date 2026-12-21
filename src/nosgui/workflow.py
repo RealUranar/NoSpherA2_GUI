@@ -1143,6 +1143,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         self._tick = QtCore.QTimer(self, interval=1000, timeout=self._changed)  # the running time
         self.labels, self.examples_root, self.blocked_reason = [], examples_root, None
         self.checks, self.reused, self._source_seen = {}, False, "file"  # check boxes per item; see _emit_run, _fit_source
+        self.mol_own, self._cifmol = False, (None, None)  # see cif_mode, cif_molecule
         self.scroll = scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         body = QtWidgets.QWidget(objectName="workflowPanel")
@@ -1214,6 +1215,14 @@ class WorkflowPanel(QtWidgets.QWidget):
         if source_slot(self.wf):
             self._source_box(v)
         for i in self.wf["inputs"]:
+            if i["key"] == "xyz" and self._cif_task():
+                self.mol_cif = QtWidgets.QCheckBox("Take the molecule from the CIF, rebuilt on every Run", objectName="moleculeFromCif")
+                self.mol_cif.setToolTip("Untick to give a molecule file (.xyz) of your own instead.")
+                self.mol_cif.toggled.connect(lambda on: (setattr(self, "mol_own", not on), self._touched(), self._changed()))
+                self.mol_line = QtWidgets.QLabel(objectName="cifMolecule", wordWrap=True)
+                self.mol_line.setTextFormat(QtCore.Qt.PlainText)
+                v.addWidget(self.mol_cif)
+                v.addWidget(self.mol_line)
             self.slots[i["key"]] = Slot(i, self)
             v.addWidget(self.slots[i["key"]])
             if i["key"] == "xyz" and "dusk_method" in self.opts:
@@ -1647,13 +1656,76 @@ class WorkflowPanel(QtWidgets.QWidget):
 
     def state(self):
         """Input paths and option values; the source slot holds what its source makes (see effective)."""
-        return effective(self.wf, {**self.files, **self.values}, self.cwd())
+        return effective(self.wf, {**self._files(), **self.values}, self.cwd())
+
+    def _cif_task(self):
+        """A form-factor task whose molecule (for DUSK or SALTED) can come from its CIF."""
+        return self.wf["group"] == "Refinement" and {"xyz", "cif"} <= self.files.keys() and source_slot(self.wf) is not None
+
+    def cif_mode(self):
+        """The molecule is taken from the CIF: the default while the density is calculated or predicted, until the user
+        gives a molecule file of their own (Browse, a drop, From 3D view, an example) or unticks the box."""
+        return self._cif_task() and not self.mol_own and self.source() != "file"
+
+    def cif_molecule(self):
+        """(path, line, problem) of the molecule taken from the CIF: <CIF stem>_from_cif.xyz in the working folder (else
+        next to the CIF), rebuilt when the CIF changed and rewritten only when its atoms did (so DUSK's wavefunction is
+        reused while they stay). path is None with a problem when the CIF gives no molecule."""
+        if not self.files["cif"]:
+            return None, "Molecule: from the CIF, once you choose it.", None
+        cif = Path(self.files["cif"])
+        try:
+            key = (cif.resolve(), cif.stat().st_mtime_ns, cif.stat().st_size)
+        except OSError:
+            return None, "", None  # the CIF's slot says what is wrong
+        if self._cifmol[0] != key:
+            try:
+                self._cifmol = key, SRC.cif_molecule(cif)
+            except ValueError as e:
+                self._cifmol = key, str(e)
+        got = self._cifmol[1]
+        if isinstance(got, str):
+            return None, f"Molecule: not from the CIF. {got}", f"{got} Or untick “Take the molecule from the CIF” and give a molecule file."
+        _, note, warn = got
+        # the working folder: the one given, else the CIF's (the CIF is the first input cwd() looks at)
+        path = (Path(self.folder.text().strip()) if self.folder.text().strip() else cif.parent) / f"{cif.stem}_from_cif.xyz"
+        return str(path), f"Molecule: from {cif.name} ({note}), rebuilt on every Run." + f" {warn}" * bool(warn), None
+
+    def _write_cif_molecule(self):
+        """On Run: write the CIF's molecule, only when its atoms changed (an unchanged file keeps its time, so DUSK's
+        wavefunction is reused). The stage's toml is written on the same Run, so a stable name is safe. Error or ""."""
+        path = self.cif_molecule()[0]
+        text = self._cifmol[1][0]
+        try:
+            if not Path(path).is_file() or Path(path).read_text(encoding="utf-8", errors="replace") != text:
+                Path(path).write_text(text, encoding="utf-8", newline="\n")
+        except OSError as e:
+            return f"Could not write the molecule {path}: {e.strerror or e}."
+        return ""
+
+    def _files(self):
+        """The input files, with the molecule taken from the CIF in cif_mode."""
+        return {**self.files, "xyz": self.cif_molecule()[0] or ""} if self.cif_mode() else self.files
+
+    def _stale_table(self):
+        """The warning when the CIF is newer than the task's last table in the working folder, else ""."""
+        st, cwd = self.state(), self.cwd()
+        if not self.files["cif"] or not cwd:
+            return ""
+        try:
+            cif = Path(self.files["cif"]).stat().st_mtime
+            tables = [f.stat().st_mtime for o in expected_outputs(self.wf, st) if o["kind"] == "tsc"
+                      for f in cwd.glob(output_name(o, self.wf, st))]
+        except OSError:
+            return ""
+        return "The CIF changed after the last table was written: Run makes a new one." if tables and cif > max(tables) else ""
 
     def cwd(self):
         if self.folder.text().strip():
             return Path(self.folder.text().strip())
-        st = {**self.files, **self.values}
-        main = next((self.files[i["key"]] for i in self.wf["inputs"] if self.files[i["key"]] and visible(self.wf, i, st)
+        files = self._files()
+        st = {**files, **self.values}
+        main = next((files[i["key"]] for i in self.wf["inputs"] if files[i["key"]] and visible(self.wf, i, st)
                      and not sourced(i, st)), "")
         return Path(main).resolve().parent if main else None
 
@@ -1672,6 +1744,11 @@ class WorkflowPanel(QtWidgets.QWidget):
 
     def problems(self):
         out = problems_for(self.wf, self.state(), self.errors)
+        if self.cif_mode():  # the molecule slot is hidden and its file written on Run: say only why the CIF gives none
+            path, _, problem = self.cif_molecule()
+            spec = self.slots["xyz"].spec
+            drop = {spec["missing"], path and input_problem(spec, path)}
+            out = [problem] * bool(problem) + [p for p in out if p not in drop]
         if self.folder.text().strip() and not Path(self.folder.text().strip()).is_dir():
             out.append("The working folder under Advanced settings does not exist.")
         elif not out and self.cwd() is None:
@@ -1703,6 +1780,7 @@ class WorkflowPanel(QtWidgets.QWidget):
     def set_input(self, key, path, note=""):
         """note: shown in the slot in place of "Ready." (what a file made for it holds)."""
         self.files[key] = str(path)
+        self.mol_own |= key == "xyz"  # a molecule file given is the user's choice over the CIF's
         self.slots[key].note = note
         self._touched()
         self._changed()
@@ -1963,6 +2041,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         self._batch = True
         for k in self.files:
             self.files[k] = ""
+        self.mol_own = False
         for k, o in self.opts.items():
             self.set_option(k, default(o))
         self.folder.clear()
@@ -2214,9 +2293,9 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.scroll.verticalScrollBar().setValue(head.mapTo(self.scroll.widget(), QtCore.QPoint(0, 0)).y() - 6)
 
     def _collapse(self):
-        st = self.state()
-        ins = [f"{i['label']}: {Path(self.files[i['key']]).name}" for i in self.wf["inputs"]
-               if self.files[i["key"]] and visible(self.wf, i, st) and not sourced(i, st)]
+        st, files = self.state(), self._files()
+        ins = [f"{i['label']}: {Path(files[i['key']]).name}" for i in self.wf["inputs"]
+               if files[i["key"]] and visible(self.wf, i, st) and not sourced(i, st)]
         if st.get("source") == "dusk":
             word = lambda k: next(c["label"] for c in self.opts[k]["choices"] if c["value"] == st[k]).split(" (")[0]
             ins.insert(1, f"DUSK {word('dusk_method')}/{word('dusk_basis')}")
@@ -2315,11 +2394,13 @@ class WorkflowPanel(QtWidgets.QWidget):
         if self.job in BUSY:
             return self.cancelRequested.emit()
         if not self.problems():
+            if self.cif_mode() and (err := self._write_cif_molecule()):  # before the stage's hash and the command
+                return self.show_results([], False, err)
             job = {"workflow": self.wf["id"], "argv": self.argv(), "cwd": self.cwd(), "title": self.wf["title"], "before": [],
                    "now": not self.now.isHidden() and self.now.isChecked(), "stage": stage_files(self.wf, self.state(), self.cwd())}
             stage, self.reused = self.dusk_stage(), False
             if stage:  # the SCF first, as one job to the user (the host chains them); skipped when its result is there
-                self.reused = SRC.reusable(stage, self.files["xyz"])
+                self.reused = SRC.reusable(stage, self._files()["xyz"])
                 job["dusk_toml"] = stage["toml"]  # into the task's run record: what made its wavefunction
                 if not self.reused:
                     try:
@@ -2347,11 +2428,19 @@ class WorkflowPanel(QtWidgets.QWidget):
         if not self._batch and self.source() != self._source_seen:
             self._source_seen = self.source()
             self._fit_source()
-        state, probs = self.state(), self.problems()
+        state, probs, files, from_cif = self.state(), self.problems(), self._files(), self.cif_mode()
+        if self._cif_task():
+            on = self.source() != "file"
+            line = " ".join(filter(None, [self.cif_molecule()[1] if from_cif else "", self._stale_table() if on else ""]))
+            with QtCore.QSignalBlocker(self.mol_cif):
+                self.mol_cif.setChecked(not self.mol_own)
+            self.mol_cif.setVisible(on)
+            self.mol_line.setText(line)
+            self.mol_line.setVisible(on and bool(line))
         for i in self.wf["inputs"]:
-            p, shown = self.files[i["key"]], visible(self.wf, i, state)
+            p, shown = files[i["key"]], visible(self.wf, i, state)
             slot = self.slots[i["key"]]
-            slot.setVisible(shown and not sourced(i, state))
+            slot.setVisible(shown and not sourced(i, state) and not (from_cif and i["key"] == "xyz"))
             slot.show_state(p, p and input_problem(i, p), required(self.wf, i, state))
             if slot.edit:  # shown only once the host listens
                 slot.edit.setVisible(self.receivers(QtCore.SIGNAL("editRequested(QString,QString)")) > 0)
@@ -2413,8 +2502,8 @@ class WorkflowPanel(QtWidgets.QWidget):
         from nosgui import theme  # late: theme pulls in the icon machinery
         theme.set_prop(self.problem, "state", "problem" if (probs or self.job == "failed") and not busy else "warning" if note else "ok")
         self.command.setPlainText(command_line(self.argv()))
-        n_in = sum(1 for i in self.wf["inputs"] for p in [self.files[i["key"]]] if visible(self.wf, i, state) and not sourced(i, state)
-                   and ((not p and required(self.wf, i, state)) or (p and input_problem(i, p))))
+        n_in = sum(1 for i in self.wf["inputs"] for p in [files[i["key"]]] if visible(self.wf, i, state) and not sourced(i, state)
+                   and not (from_cif and i["key"] == "xyz") and ((not p and required(self.wf, i, state)) or (p and input_problem(i, p))))
         done = [n_in == 0, n_in == 0 and not probs, self.job == "done", self.result_box is not None and self.job == "done"]
         current = done.index(False) if False in done else None
         texts = {"done": "Done", "current": "Now", "todo": "", "problem": "Failed"}

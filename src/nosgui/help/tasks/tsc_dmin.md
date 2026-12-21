@@ -1,3 +1,9 @@
+## Where the molecule comes from
+
+With **Density from** *Calculate it now (DUSK)* or a SALTED model, the molecule is taken from the CIF and rebuilt
+on every Run, as in *Form factors for a refinement* ([how](help:sources)): after each refinement cycle press Run
+again for a table at the new positions.
+
 ## Using the results
 
 The table covers every reflection to the resolution you gave, written next to the CIF; its summary opens under

@@ -31,6 +31,19 @@ taken, never the cell) it writes `<name>_molecule.xyz` into the working folder (
 fills the slot with it. A file of that name with other content (one you edited) is kept: it writes
 `<name>_molecule_2.xyz`, `_3`, … instead.
 
+**In a form-factor task the molecule comes from the CIF.** *Form factors for a refinement*, *Form factors without a
+reflection file* and *Form factors from a fitted density (RI)* tick **Take the molecule from the CIF, rebuilt on every Run**: there is no Molecule
+slot, and under the box a line says *Molecule: from `<name>.cif` (n atoms), rebuilt on every Run*. On every Run the
+CIF is read again and its molecule built as **From 3D view** builds a crystal's (every molecule of the asymmetric unit
+made whole, atoms on a special position once, so Z' > 1 gives all of them in one calculation); it is written on Run as
+`<name>_from_cif.xyz` in the working folder (the CIF's, unless you chose one), only when its atoms moved. So a HAR cycle is: refine in
+Olex2, press Run, load the new table. The calculation is repeated only when the molecule changed, and it then starts
+from the orbitals of the previous cycle, which is quicker. A CIF with disorder parts is refused (*Form factors for
+disorder and several molecules* is the task for those), and so is one that cannot be read or completed; a CIF with
+carbon but no hydrogen atoms is used with a warning. When the CIF is newer than the task's last table, the line says
+so: Run makes a new one. Untick the box to use an `.xyz` of your own instead (the Molecule slot then shows: Browse, From 3D
+view), or drop one on the panel: it is then used as it is, and the CIF does not change it.
+
 **What it writes**, in the molecule's folder (the working folder), named after the molecule and the settings, so that
 runs with other settings never share a file: `<molecule>_<method>_<basis>`, with `_q<charge>` when the charge is not 0
 and `_m<multiplicity>` when the multiplicity is not 1 (`alanine_r2scan_def2-svp`, `water_hf_sto-3g_q1_m2`):

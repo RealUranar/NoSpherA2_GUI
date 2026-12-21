@@ -203,6 +203,151 @@ def test_a_users_own_toml_blocks_the_run(tmp_path):
     assert p.problems()[0].startswith("alanine_r2scan_def2-svp.toml in the working folder is not one this app wrote")
 
 
+# ---- HAR in one click: the molecule comes from the CIF on every Run ------------------------------
+
+def har_panel(folder, wid="tsc_hkl", **options):
+    """The form-factor task on a copy of the epoxide's CIF and .hkl (no .xyz), density from DUSK."""
+    for f in ("epoxide.cif", "epoxide.hkl"):
+        shutil.copy(W.EXAMPLES / "epoxide_xyz" / f, folder)
+    p = W.WorkflowPanel(DEFS[wid])
+    p.set_option("source", "dusk")
+    for k, v in options.items():
+        p.set_option(k, v)
+    p.set_input("cif", folder / "epoxide.cif")
+    if "hkl" in p.files:
+        p.set_input("hkl", folder / "epoxide.hkl")
+    return p
+
+
+def xyz_atoms(path):
+    return [(l.split()[0], *map(float, l.split()[1:])) for l in Path(path).read_text().splitlines()[2:]]
+
+
+def move_o1(cif, dx):
+    """The CIF as a refinement cycle leaves it: O1 moved along x, the file rewritten (newer)."""
+    text = cif.read_text()
+    old = next(l for l in text.splitlines() if l.startswith(" O1 O "))
+    x = float(old.split()[2].split("(")[0])
+    cif.write_text(text.replace(old, old.replace(old.split()[2], f"{x + dx:.5f}")))
+    t = time.time() + 2
+    os.utime(cif, (t, t))
+
+
+@pytest.mark.parametrize("wid", ["tsc_hkl", "tsc_dmin", "tsc_rifit"])
+def test_a_form_factor_task_takes_its_molecule_from_the_cif(wid, tmp_path):
+    p = har_panel(tmp_path, wid)
+    assert p.cif_mode() and p.problems() == [] and p.slots["xyz"].isHidden() and not p.mol_cif.isHidden()
+    assert p.mol_line.text() == "Molecule: from epoxide.cif (7 atoms), rebuilt on every Run."
+    assert not (tmp_path / "epoxide_from_cif.xyz").exists()  # written on Run, not while the panel is filled in
+    assert p.argv()[:2] == ["-wfn", "epoxide_from_cif_r2scan_def2-svp.owf.fchk"]
+    p.run_btn.click()
+    assert [x for a in xyz_atoms(tmp_path / "epoxide_from_cif.xyz") for x in a[1:]] == \
+        pytest.approx([x for a in xyz_atoms(W.EXAMPLES / "epoxide_xyz/epoxide.xyz") for x in a[1:]], abs=2e-3)
+    p.set_option("source", "file")  # a wavefunction file: no molecule, and nothing said about one
+    assert not p.cif_mode() and p.mol_cif.isHidden() and p.mol_line.isHidden()
+
+
+def test_every_run_rebuilds_the_molecule_from_the_cif(tmp_path):
+    p = har_panel(tmp_path)
+    jobs = []
+    p.runRequested.connect(jobs.append)
+    p.run_btn.click()
+    xyz, toml = tmp_path / "epoxide_from_cif.xyz", tmp_path / "epoxide_from_cif_r2scan_def2-svp.toml"
+    first = xyz_atoms(xyz)
+    assert jobs[0]["before"][0]["argv"] == ["-occ", toml.name] and toml.read_text().startswith(SRC.MARK)
+    time.sleep(0.05)
+    (tmp_path / "epoxide_from_cif_r2scan_def2-svp.owf.fchk").write_text("made")
+    p.show_results([], True, "Took 1 s.")
+    p.run_btn.click()  # the CIF did not change: the molecule is not rewritten and the wavefunction is reused
+    assert jobs[1]["before"] == [] and p.reused
+    p.show_results([], True, "Took 1 s.")
+    move_o1(tmp_path / "epoxide.cif", 0.01)  # Olex2 wrote the refined CIF; the user only presses Run
+    p.run_btn.click()
+    now = xyz_atoms(xyz)
+    assert xyz.read_text() == SRC.cif_molecule(tmp_path / "epoxide.cif")[0] and now[0] != first[0] and now[1:] == first[1:]
+    # the same toml (so NoSpherA2 starts the SCF from the previous orbitals), but for the new molecule: it runs again
+    assert jobs[2]["before"][0]["argv"] == ["-occ", toml.name] and not p.reused
+
+
+def test_a_molecule_file_of_ones_own_is_kept(tmp_path):
+    p = har_panel(tmp_path)
+    own = tmp_path / "mine.xyz"
+    shutil.copy(W.EXAMPLES / "epoxide_xyz/epoxide.xyz", own)
+    p.set_input("xyz", own)  # Browse, a drop, From 3D view or an example
+    assert not p.cif_mode() and not p.mol_cif.isChecked() and not p.slots["xyz"].isHidden()
+    move_o1(tmp_path / "epoxide.cif", 0.01)
+    assert p.problems() == [] and p.state()["xyz"] == str(own) and own.read_bytes() == (W.EXAMPLES / "epoxide_xyz/epoxide.xyz").read_bytes()
+    assert "mine_r2scan" in p.argv()[1]
+    p.mol_cif.setChecked(True)  # back to the CIF's
+    assert p.cif_mode() and p.state()["xyz"] == str(tmp_path / "epoxide_from_cif.xyz")
+    p.reset()
+    assert not p.mol_own
+
+
+def test_a_cif_newer_than_the_last_table_is_pointed_out(tmp_path):
+    p = har_panel(tmp_path)
+    (tmp_path / "experimental.tscb").write_text("table")
+    p.set_option("acc", "1")
+    assert "changed after the last table" not in p.mol_line.text()
+    move_o1(tmp_path / "epoxide.cif", 0.01)
+    p.set_option("acc", "2")
+    assert p.mol_line.text().endswith("The CIF changed after the last table was written: Run makes a new one.")
+    assert p.problems() == []  # a warning, Run stays on
+
+
+@pytest.mark.parametrize("cif, message", [
+    ("disorder_zp2/ZP2.cif", "ZP2.cif has disorder parts: one molecule cannot hold them all. The task for those is "
+                             "“Form factors for disorder and several molecules”."),
+    ("copper_complex/test.cif", None),  # half the molecule on a special position: made whole by symmetry
+])
+def test_what_a_cif_gives_as_its_molecule(cif, message, tmp_path):
+    shutil.copy(W.EXAMPLES / cif, tmp_path)
+    p = W.WorkflowPanel(DEFS["tsc_dmin"])
+    p.set_option("source", "dusk")
+    p.set_input("cif", tmp_path / Path(cif).name)
+    if message:
+        assert p.problems()[0] == message + " Or untick “Take the molecule from the CIF” and give a molecule file."
+        assert p.mol_line.text().startswith("Molecule: not from the CIF.")
+    else:
+        assert p.problems() == [] and p.mol_line.text() == "Molecule: from test.cif (36 atoms, 18 of them placed by symmetry), rebuilt on every Run."
+
+
+def test_a_task_without_a_density_source_keeps_its_molecule_slot():
+    p = W.WorkflowPanel(DEFS["tsc_iam"])  # the IAM table reads the .xyz itself: no CIF box
+    assert not p._cif_task() and not p.cif_mode() and not hasattr(p, "mol_cif")
+
+
+def test_a_cif_without_hydrogens_is_warned_about(tmp_path):
+    cif = tmp_path / "noh.cif"
+    cif.write_text("".join(l + "\n" for l in (W.EXAMPLES / "epoxide_xyz/epoxide.cif").read_text().splitlines() if not l.startswith(" H")))
+    text, note, warn = SRC.cif_molecule(cif)
+    assert note == "3 atoms" and warn.startswith("noh.cif has no hydrogen atoms")
+    with pytest.raises(ValueError, match="no complete unit cell"):
+        (tmp_path / "bad.cif").write_text("data_x\n_atom_site_fract_x 0.1\n")
+        SRC.cif_molecule(tmp_path / "bad.cif")
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+def test_har_cycle_from_the_cif_through_the_library(tmp_path):
+    """Two cycles of the form-factor task with DUSK from the CIF alone: the second, after the CIF moved, starts its
+    SCF from the first one's orbitals and writes a new table."""
+    p = har_panel(tmp_path, dusk_basis="sto-3g", acc="1", dusk_method="hf")
+    jobs = []
+    p.runRequested.connect(jobs.append)
+    for cycle in range(2):
+        p.run_btn.click()
+        (scf,), task = jobs[-1]["before"], jobs[-1]
+        r = run_worker(p.cwd(), [*scf["argv"], "-out", "scf.log", "-no_date"])
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert ("start guess: the orbitals of" in read_log(tmp_path / "NoSpherA2_OCC.log")) == (cycle == 1)
+        run(p, task["argv"])
+        p.show_results([], True, "Took 1 s.")
+        assert (tmp_path / "experimental.tscb").stat().st_size > 100
+        move_o1(tmp_path / "epoxide.cif", 0.005)
+        p.set_option("acc", "1")
+        assert "changed after the last table" in p.mol_line.text()
+
+
 # ---- end to end through the library, per task and source -------------------------------------
 
 # primary 3D result and the tables opened, per example run (as SHOWN in test_workflow.py)
