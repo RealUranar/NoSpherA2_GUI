@@ -446,7 +446,8 @@ def test_basins_json():
 def test_basin_run_points_name_the_traced_bond_path():
     cps = read_topology_json(SAMPLES / "epoxide.basins.json")
     b = cps[7]
-    assert b["atoms"] == [4, 5] and b["bond_path"] == {"atoms": [4, 5], "length": pytest.approx(1.80775507)}
+    assert b["atoms"] == [4, 5] and b["bond_path"] == {"atoms": [4, 5], "length": pytest.approx(1.80775507),
+                                                   "geometric_length": pytest.approx(1.80381310)}
     assert all(c["non_nuclear"] is False and c["atoms"] == [c["near"]] for c in cps if c["kind"] == "nuclear")
     assert sum("bond_path" in c for c in cps) == 7 and "nearest_atoms" not in b
 
