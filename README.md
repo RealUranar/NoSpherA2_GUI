@@ -107,13 +107,13 @@ Around the tasks:
 
 ## Building the zips
 
-Each zip is self-contained, so recipients need neither uv nor Python: a relocatable CPython 3.12 (python-build-standalone) with the locked dependencies and this project's wheel, NoSpherA2's library and OpenMP runtime, DUSK's basis files, NoSpherA2's licence, a launcher (`NoSpherA2-GUI.cmd`, `nosphera2-gui`, `NoSpherA2-GUI.command`) and a `README.txt` with the GUI's commit and the library version you name. All zips can be built on this Windows machine; only uv is needed. No NoSpherA2 clone or build is involved.
+Each zip is self-contained, so recipients need neither uv nor Python: a relocatable CPython 3.12 (python-build-standalone) with the locked dependencies and this project's wheel, NoSpherA2's library and OpenMP runtime, DUSK's basis files, NoSpherA2's licence and third-party notices, a launcher (`NoSpherA2-GUI.cmd`, `nosphera2-gui`, `NoSpherA2-GUI.command`) and a `README.txt` with the GUI's commit and the library version you name. All zips can be built on this Windows machine; only uv is needed. No NoSpherA2 clone or build is involved.
 
 1. Fill one folder per target, `.nos-bin/<win|linux|macos>/`, with everything of NoSpherA2 that ships:
 
    - the library and its OpenMP runtime: `NoSpherA2.dll` + `libiomp5md.dll`, `libNoSpherA2.so` + `libiomp5.so`, `libNoSpherA2.dylib` + `libomp.dylib`;
    - `basis/`: DUSK's `.gbs` basis files (`bin/basis` of a NoSpherA2 build, or `dusk/data/basis` in the source), the same for every target; the GUI hands the folder to jobs as `DUSK_BASIS_DIR`;
-   - `LICENSE`: NoSpherA2's licence.
+   - `LICENSE`: NoSpherA2's licence, and `THIRD_PARTY_LICENSES.md`, the notices of its third-party code (when the folder has none, the one of the NoSpherA2 checkout in `.nosphera2/` is used).
 
    The library can be your own build, or master's CI binaries (run id from `gh run list --repo AK-Kleemiss/NoSpherA2 --branch master --workflow c-cpp_all.yml --status success`):
 

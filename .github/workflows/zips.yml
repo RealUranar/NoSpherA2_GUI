@@ -51,6 +51,8 @@ jobs:
             preset: release-windows
             lib: NoSpherA2.dll
             compiler-flags: -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
+            # configure and build in pwsh, as NoSpherA2's CI: in Git Bash /usr/bin/link can shadow MSVC's link.exe
+            build-shell: pwsh
           # the bootstrap's clang links against a glibc 2.28 sysroot, so the library runs on RHEL 8+
           - variant: linux-x86_64
             os: ubuntu-24.04
@@ -134,6 +136,7 @@ jobs:
 
       - name: Configure NoSpherA2
         working-directory: .nosphera2
+        shell: ${{ matrix.build-shell || 'bash' }}
         run: >-
           cmake --preset ${{ matrix.preset }}
           -DNOSPHERA2_BUILD_TESTS=OFF
@@ -144,6 +147,7 @@ jobs:
 
       - name: Build NoSpherA2
         working-directory: .nosphera2
+        shell: ${{ matrix.build-shell || 'bash' }}
         run: cmake --build --preset ${{ matrix.preset }} --parallel 4
 
       - name: Stop sccache
@@ -169,12 +173,13 @@ jobs:
           --sort created_at --order desc --limit 100 --json id --jq '.[1:][].id'
           | xargs -r -n1 gh cache delete --repo "$GITHUB_REPOSITORY"
 
-      # build/<preset>/bin holds the library, the OpenMP runtime and basis/; the licence is the source's
+      # build/<preset>/bin holds the library, the OpenMP runtime and basis/; the licence and the
+      # third-party notices (MIT, BSD and MPL notices go with the binaries) are the source's
       - name: Collect the library
         run: |
           mkdir -p .nos-bin/ci
           cp -R .nosphera2/build/${{ matrix.preset }}/bin/. .nos-bin/ci/
-          cp .nosphera2/LICENSE .nos-bin/ci/
+          cp .nosphera2/LICENSE .nosphera2/THIRD_PARTY_LICENSES.md .nos-bin/ci/
           ls -la .nos-bin/ci
 
       - name: Set up uv
@@ -183,12 +188,16 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
+      # run-unique key: uv may pick a newer CPython patch release with uv.lock unchanged, and an
+      # exact hit would never save the new tarball
       - name: Cache the Python runtime
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: dist/.cache
-          key: python-standalone-v1-${{ matrix.variant }}-${{ hashFiles('uv.lock') }}
-          restore-keys: python-standalone-v1-${{ matrix.variant }}-
+          key: python-standalone-v1-${{ matrix.variant }}-${{ hashFiles('uv.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            python-standalone-v1-${{ matrix.variant }}-${{ hashFiles('uv.lock') }}-
+            python-standalone-v1-${{ matrix.variant }}-
 
       - name: Build the zip
         run: >-

@@ -10,9 +10,10 @@ Linux/macOS symlinks, executable bits and case-sensitive names survive a Windows
 usage: python tools/make_bundle.py [--target windows|linux|macos|<variant>] [--lib-dir .nos-bin/<target>]
                                    [--basis-dir <lib-dir>/basis] [--nos-version TEXT] [--out dist] [--suffix TEXT]
 --lib-dir holds everything of NoSpherA2 that ships: the library, its OpenMP runtime, basis/ (DUSK's .gbs files:
-bin/basis of a build, dusk/data/basis of the source; --basis-dir names another folder) and LICENSE. No NoSpherA2
-clone or build is needed. --target macos writes two zips (arm64, x86_64) from one universal dylib; a variant
-(macos-arm64, windows-x86_64, ...) writes only its own zip, as CI does with each runner's library.
+bin/basis of a build, dusk/data/basis of the source; --basis-dir names another folder), LICENSE and
+THIRD_PARTY_LICENSES.md (taken from .nosphera2/ when the folder has none). No NoSpherA2 clone or build is
+needed. --target macos writes two zips (arm64, x86_64) from one universal dylib; a variant (macos-arm64,
+windows-x86_64, ...) writes only its own zip, as CI does with each runner's library.
 --suffix is appended to the zip's file name (nosgui-<variant><suffix>.zip), not to the folder inside.
 """
 import argparse, io, json, re, shutil, stat, subprocess, sys, tarfile, tempfile, urllib.request, zipfile
@@ -58,8 +59,8 @@ library and its basis sets and says what is missing. Errors go to crash.log in t
 data folder (the doctor prints where).
 
   python/      a private Python {pyver} with the GUI and its packages (PySide6, PyVista, VTK, numpy)
-  nosphera2/   the NoSpherA2 library the GUI runs, its runtime library, DUSK's basis sets (basis/) and
-               NoSpherA2's licence
+  nosphera2/   the NoSpherA2 library the GUI runs, its runtime library, DUSK's basis sets (basis/),
+               NoSpherA2's licence (LICENSE) and the notices of its third-party code (THIRD_PARTY_LICENSES.md)
 
 Jobs run in a separate process that loads the library, so a crash or Cancel never takes
 the window down. The library can be changed in the window (DLL field).
@@ -81,7 +82,7 @@ Optional: libxcursor1 (apt) / libXcursor (dnf) may silence the "Failed to load X
 line every window prints; it does not change what is drawn.
 """,
     "macos": """
-macOS: this zip is {arch} and has not been run on a Mac by hand (CI only starts a job headless).
+macOS: this zip is for {arch} Macs. It has not been run on a Mac by hand.
 The app is not signed or notarised, so Gatekeeper blocks the first start. After
 unzipping, once:
   xattr -dr com.apple.quarantine <this folder>
@@ -89,6 +90,9 @@ then double-click NoSpherA2-GUI.command (or run it in Terminal). If the .command
 start, run: chmod +x NoSpherA2-GUI.command
 """,
 }
+
+
+THIRD = "THIRD_PARTY_LICENSES.md"  # NoSpherA2's CMake installs it with the binaries
 
 
 def sh(*cmd, **kw):
@@ -193,6 +197,8 @@ def build(variant, a, wheel, req, cache):
     basis = Path(a.basis_dir) if a.basis_dir else lib_dir / "basis"
     assert any(basis.glob("*.gbs")), f"{basis} must hold DUSK's .gbs files (bin/basis of a NoSpherA2 build or dusk/data/basis; --basis-dir)"
     assert (lib_dir / "LICENSE").is_file(), f"{lib_dir / 'LICENSE'} missing: NoSpherA2's licence has to ship with its library"
+    notices = next((p for p in (lib_dir / THIRD, ROOT / ".nosphera2" / THIRD) if p.is_file()), None)
+    assert notices, f"{lib_dir / THIRD} missing: the MIT, BSD and MPL notices of NoSpherA2's dependencies ship with it"
 
     tar, pyver = python_tarball(variant, a.python, cache)
     gui = out("git", "rev-parse", "--short", "HEAD")
@@ -217,6 +223,7 @@ def build(variant, a, wheel, req, cache):
             z.file(f"{name}/nosphera2/{f}", (lib_dir / f).read_bytes(), 0o755)
         add_tree(z, basis, f"{name}/nosphera2/basis")
         z.file(f"{name}/nosphera2/LICENSE", (lib_dir / "LICENSE").read_bytes())
+        z.file(f"{name}/nosphera2/{THIRD}", notices.read_bytes())
         z.file(f"{name}/{launcher}", text.encode(), 0o755)
         z.file(f"{name}/README.txt", README.format(launcher=launcher, pyver=pyver, gui=gui, nos=a.nos_version,
                                                     extra=EXTRA[target].format(arch=arch)).encode())
