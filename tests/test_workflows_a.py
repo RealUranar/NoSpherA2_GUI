@@ -11,7 +11,9 @@ from nosgui import workflow as W
 from test_workflow import flat
 
 IDS = ["tsc_dmin", "tsc_disorder", "tsc_rifit", "tsc_salted", "tsc_tools"]
-DEFS = {i: W.validate(json.loads((W.WORKFLOWS / f"{i}.json").read_text(encoding="utf-8")), f"{i}.json") for i in IDS}
+TWIN = ["tsc_hkl", "tsc_dmin", "tsc_iam"]
+DEFS = {i: W.validate(json.loads((W.WORKFLOWS / f"{i}.json").read_text(encoding="utf-8")), f"{i}.json")
+        for i in [*IDS, "tsc_hkl", "tsc_iam"]}
 SCHEMA = {f["flag"] for f in json.loads((W.HERE / "flags.json").read_text(encoding="utf-8"))}
 MODEL = REPO / "tests/SALTED/Model/model.salted"
 
@@ -43,6 +45,34 @@ def test_index_box_is_six_numbers_and_stays_six_tokens(tmp_path):
     p.findChild(QtWidgets.QLineEdit, "option_box").setText("-3 3 -3 3 0 4")
     i = p.argv().index("-hkl_min_max")
     assert p.argv()[i:i + 7] == ["-hkl_min_max", "-3", "3", "-3", "3", "0", "4"]
+
+
+LAW1, LAW2 = "1 0 0 0 -1 0 0 1 -2", "0 1 0 1 0 0 0 0 -1"  # LAW1 is tests.toml's sucrose_twin
+
+
+@pytest.mark.parametrize("wid", TWIN)
+def test_each_twin_law_is_a_flag_of_its_own(wid, tmp_path):
+    p = panel(wid, tmp_path)
+    box = p.findChild(QtWidgets.QLineEdit, "option_twin")
+    box.setText("1 0 0 0 -1 0 0 1")
+    assert "“Twin laws”: 1 0 0 0 -1 0 0 1 does not look right." in p.problems()
+    box.setText(f"{LAW1}; {LAW2}")
+    assert p.problems() == []
+    a = p.argv()
+    i = a.index("-twin")
+    # NoSpherA2 reads nine numbers per -twin: one -twin with eighteen would silently drop the second law
+    assert a[i:i + 20] == ["-twin", *LAW1.split(), "-twin", *LAW2.split()]
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+@pytest.mark.parametrize("wid, twin, n", [("tsc_hkl", f"{LAW1}; {LAW2}", 43), ("tsc_iam", LAW1, 6364)])
+def test_twin_laws_add_their_reflections_to_the_table(wid, twin, n, tmp_path):
+    p = panel(wid, tmp_path, twin=twin)  # without twin laws: 23 and 3318 reflections, LAW1 alone in tsc_hkl: 42
+    r = run_worker(p.cwd(), [*p.argv(), "-out", "NoSpherA2.log", "-no_date"])
+    log = (p.cwd() / "NoSpherA2.log").read_text(errors="replace")
+    assert r.returncode == 0, " ".join(p.argv()) + "\n" + r.stdout + r.stderr + log[-2000:]
+    assert re.search(rf"reflections to be used:\s+{n}\b", log), log[-2000:]
+    assert (p.cwd() / "experimental.tscb").exists()
 
 
 def test_fragments_put_mult_charge_ecp_after_the_whole_list(tmp_path):

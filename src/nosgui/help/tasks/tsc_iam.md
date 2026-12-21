@@ -20,7 +20,8 @@ positions); [DUSK](help:dusk) and other tasks produce such files too.
 The table (`experimental.tscb`, or `.tsc` as text) is written next to the CIF and summarised under **Results**
 ([how to read it](help:view-tsc)). Both table formats work here. Use it in Olex2 like any other table. For 3D
 electron-diffraction data tick **Electron diffraction** (advanced): the table then holds electron scattering
-factors.
+factors. For a twinned crystal give the **Twin laws** (advanced), nine numbers per law as in SHELXL's TWIN
+instruction: the table then also holds the reflections each law turns yours into.
 
 ## Common problems
 

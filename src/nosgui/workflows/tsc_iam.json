@@ -30,6 +30,9 @@
        {"value": "tscb", "label": "Binary (.tscb)"},
        {"value": "tsc", "label": "Text (.tsc)", "flags": {"-old_tsc": ""}}
      ]},
+    {"key": "twin", "label": "Twin laws", "type": "text", "flag": "-twin", "advanced": true, "placeholder": "e.g. -1 0 0 0 -1 0 0 0 -1",
+     "match": "-?(\\d+\\.?\\d*|\\.\\d+)(\\s+-?(\\d+\\.?\\d*|\\.\\d+)){8}(\\s*;\\s*-?(\\d+\\.?\\d*|\\.\\d+)(\\s+-?(\\d+\\.?\\d*|\\.\\d+)){8})*",
+     "help": "Only for a twinned crystal. Nine numbers: the twin law as a 3x3 matrix, row by row, as in SHELXL's TWIN instruction. The table then also holds every reflection the law turns your reflections into, so the refinement has form factors for the other twin component too. For several laws, separate them with ';'."},
     {"key": "ed", "label": "Electron diffraction", "type": "bool", "flag": "-ED", "advanced": true,
      "help": "Tick this for 3D electron-diffraction data. The table then holds electron scattering factors, worked out from the X-ray ones with the Mott-Bethe formula."},
     {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
