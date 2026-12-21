@@ -7,11 +7,13 @@ Nothing is unpacked onto the build host's disk except the wheels (installed with
 `uv pip install --target --python-platform`); the Python tarball is streamed into the zip, so
 Linux/macOS symlinks, executable bits and case-sensitive names survive a Windows host.
 
-usage: python tools/make_bundle.py [--target windows|linux|macos] [--lib-dir .nos-bin/<target>]
-                                   [--nos-version TEXT] [--out dist]
+usage: python tools/make_bundle.py [--target windows|linux|macos|<variant>] [--lib-dir .nos-bin/<target>]
+                                   [--basis-dir <lib-dir>/basis] [--nos-version TEXT] [--out dist] [--suffix TEXT]
 --lib-dir holds everything of NoSpherA2 that ships: the library, its OpenMP runtime, basis/ (DUSK's .gbs files:
-bin/basis of a build, dusk/data/basis of the source) and LICENSE. No NoSpherA2 clone or build is needed.
-macos writes two zips (arm64, x86_64), each with the universal dylib.
+bin/basis of a build, dusk/data/basis of the source; --basis-dir names another folder) and LICENSE. No NoSpherA2
+clone or build is needed. --target macos writes two zips (arm64, x86_64) from one universal dylib; a variant
+(macos-arm64, windows-x86_64, ...) writes only its own zip, as CI does with each runner's library.
+--suffix is appended to the zip's file name (nosgui-<variant><suffix>.zip), not to the folder inside.
 """
 import argparse, io, json, re, shutil, stat, subprocess, sys, tarfile, tempfile, urllib.request, zipfile
 from pathlib import Path
@@ -79,8 +81,8 @@ Optional: libxcursor1 (apt) / libXcursor (dnf) may silence the "Failed to load X
 line every window prints; it does not change what is drawn.
 """,
     "macos": """
-macOS: this zip is UNTESTED (the build host has no Mac). It is {arch}; the NoSpherA2 library
-is universal. The app is not signed or notarised, so Gatekeeper blocks the first start. After
+macOS: this zip is {arch} and has not been run on a Mac by hand (CI only starts a job headless).
+The app is not signed or notarised, so Gatekeeper blocks the first start. After
 unzipping, once:
   xattr -dr com.apple.quarantine <this folder>
 then double-click NoSpherA2-GUI.command (or run it in Terminal). If the .command file does not
@@ -188,7 +190,8 @@ def build(variant, a, wheel, req, cache):
     for f in LIBS[target]:
         assert (lib_dir / f).is_file(), f"{lib_dir / f} missing (see README, Building the zips)"
     # DUSK's .gbs files (ECPs of -occ, -eqc_basis); the GUI points jobs at nosphera2/basis (project.job_env)
-    assert any((lib_dir / "basis").glob("*.gbs")), f"{lib_dir / 'basis'} must hold DUSK's .gbs files (bin/basis of a NoSpherA2 build)"
+    basis = Path(a.basis_dir) if a.basis_dir else lib_dir / "basis"
+    assert any(basis.glob("*.gbs")), f"{basis} must hold DUSK's .gbs files (bin/basis of a NoSpherA2 build or dusk/data/basis; --basis-dir)"
     assert (lib_dir / "LICENSE").is_file(), f"{lib_dir / 'LICENSE'} missing: NoSpherA2's licence has to ship with its library"
 
     tar, pyver = python_tarball(variant, a.python, cache)
@@ -199,7 +202,7 @@ def build(variant, a, wheel, req, cache):
     launcher, text = LAUNCHERS[target]
 
     a.out.mkdir(parents=True, exist_ok=True)
-    archive = a.out / f"{name}.zip"
+    archive = a.out / f"{name}{a.suffix}.zip"
     with tempfile.TemporaryDirectory() as tmp:
         site = Path(tmp) / "site"
         sh("uv", "pip", "install", "--target", site, "--python-platform", UV_PLATFORM[variant],
@@ -212,7 +215,7 @@ def build(variant, a, wheel, req, cache):
         add_tree(z, site, f"{name}/{site_rel}", skip_dirs=("bin", "Scripts"), exec_magic=target != "windows")
         for f in LIBS[target]:
             z.file(f"{name}/nosphera2/{f}", (lib_dir / f).read_bytes(), 0o755)
-        add_tree(z, lib_dir / "basis", f"{name}/nosphera2/basis")
+        add_tree(z, basis, f"{name}/nosphera2/basis")
         z.file(f"{name}/nosphera2/LICENSE", (lib_dir / "LICENSE").read_bytes())
         z.file(f"{name}/{launcher}", text.encode(), 0o755)
         z.file(f"{name}/README.txt", README.format(launcher=launcher, pyver=pyver, gui=gui, nos=a.nos_version,
@@ -225,10 +228,12 @@ def build(variant, a, wheel, req, cache):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--target", choices=VARIANTS, default=HOST)
+    ap.add_argument("--target", choices=[*VARIANTS, *TRIPLE], default=HOST, help="a platform (all its zips) or one variant")
     ap.add_argument("--lib-dir", help="folder with the NoSpherA2 library, OpenMP runtime, basis/ and LICENSE (default .nos-bin/win, linux or macos)")
+    ap.add_argument("--basis-dir", help="DUSK's .gbs files (default <lib-dir>/basis; or dusk/data/basis of the NoSpherA2 source)")
     ap.add_argument("--nos-version", default="version not recorded", help="what the zip's README.txt says about the library, e.g. a commit hash")
     ap.add_argument("--out", default=ROOT / "dist", type=Path)
+    ap.add_argument("--suffix", default="", help="appended to the zip's file name, e.g. --suffix=-v1.2")
     ap.add_argument("--python", default="3.12")
     a = ap.parse_args()
     cache = a.out / ".cache"
@@ -244,7 +249,7 @@ def main():
         if missing:
             sys.exit(f"files in src/nosgui missing from the wheel (fix package data in pyproject.toml): {missing}")
         sh("uv", "export", "--no-dev", "--no-hashes", "--no-emit-project", "--frozen", "-o", tmp / "req.txt", cwd=ROOT)
-        for v in VARIANTS[a.target]:
+        for v in VARIANTS.get(a.target, [a.target]):
             build(v, a, wheel, tmp / "req.txt", cache)
 
 

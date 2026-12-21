@@ -141,7 +141,20 @@ Each zip is self-contained, so recipients need neither uv nor Python: a relocata
    python -I tools/test_bundle/macos_check.py dist/nosgui-macos-arm64.zip
    ```
 
+   Options for scripts and CI: `--target` also takes one variant (`windows-x86_64`, `linux-x86_64`, `macos-arm64`, `macos-x86_64`) and writes only that zip; `--basis-dir` takes DUSK's `.gbs` files from elsewhere (for example `dusk/data/basis` of a NoSpherA2 clone) instead of `<lib-dir>/basis`; `--suffix=-v1.2` is appended to the zip's file name.
+
    `win.ps1` unzips into a path with a space, imports the GUI, runs a cube job through `nosgui.worker`, runs `smoke.py` (offscreen: builds `Main`, loads the workflows, example folders and help pages, runs the "maps" example through the app's queue and checks the cube; `linux.sh` does the same) and starts the launcher until a window titled `NoSpherA2` has lived 5 s. `linux.sh` does the same in a clean Docker container (Linux engine) under Xvfb with only the packages from the zip's `README.txt` (plus `unzip` and Xvfb), and lists unresolved libraries; the install command is `apt-get update && apt-get install -y unzip xvfb xauth <packages>` or `dnf install -y epel-release && dnf install -y unzip xorg-x11-server-Xvfb xorg-x11-xauth <packages>`. `macos_check.py` only inspects the zip (dylibs, modes, Mach-O architecture, no Windows/Linux binaries): the macOS zips are untested, there is no Mac here.
+
+### Zips from GitHub Actions
+
+`.github/workflows/zips.yml` builds all four zips on GitHub's runners: for each platform it builds NoSpherA2's library from source (its own presets and micromamba bootstrap, release, tests off, SSE4.2 as NoSpherA2's CI ships; Linux with the bootstrap's clang and glibc 2.28 sysroot), runs `make_bundle.py --target <variant>` with that library and `dusk/data/basis`, unzips the result and runs one real job with the zip's own Python (`tools/test_bundle/job.py`), and uploads `nosgui-<variant>` as an artifact. Each macOS zip carries its own architecture's library, not a universal one.
+
+- **Start it by hand**: Actions, "Zips", "Run workflow"; the inputs choose the NoSpherA2 repository and ref (default `AK-Kleemiss/NoSpherA2`, `dusk-bite`). From a shell: `gh workflow run zips.yml -R RealUranar/NoSpherA2_GUI -f nosphera2_ref=dusk-bite`, then `gh run download <run id> -R RealUranar/NoSpherA2_GUI`.
+- **Automatically**: on every push to `main` that touches `src/`, `tools/`, `uv.lock`, `pyproject.toml` or the workflow (with `dusk-bite`), and on a tag `v*`, which also attaches the zips (named `nosgui-<variant>-<tag>.zip`) to a **draft** release; publishing it is left to you.
+- **Caches**: micromamba package downloads (keyed on NoSpherA2's environment files), Cargo downloads, sccache for all C++/Rust compilation (one entry per platform, restored from the newest; older entries are deleted after each save), uv's package cache and the python-build-standalone tarball.
+- **Cost**, estimated from NoSpherA2's own CI runs of 15-21 Dec 2026, which build the same presets with tests on (this build leaves the tests out, so somewhat less): build step without a usable cache 22-36 min Linux, 28-43 min Windows, 29-33 min macOS arm64, 35-46 min macOS x86_64; with a warm sccache 9-16, 21-24, 5-13 and 17-25 min. Add about 5 min per job for checkout, bootstrap, the zip and the test. The four jobs run in parallel, so a run takes about 45 min cold and 25 min warm. On a public repository Actions minutes are free; on a private one Windows minutes count twice and macOS minutes ten times against the plan's quota. The cache budget is 10 GB per repository; each sccache entry is up to 3 GB.
+
+The workflow has not run yet (it cannot be run from here); expect the first run to need fixes.
 
 ## Known limits
 
