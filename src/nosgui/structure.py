@@ -194,7 +194,7 @@ def load_structure(path, dll=None):
     ext = path.suffix.lower()
     if ext in (".gbw", ".mp2nat", ".nat"):  # ORCA's natural orbitals are .gbw files under another name
         if dll is None or not Path(dll).exists():
-            raise ValueError("An ORCA .gbw file can only be shown once the NoSpherA2 library is found.")
+            raise ValueError(f"An ORCA {path.suffix} file can only be shown once the NoSpherA2 library is found.")
         return gbw_structure(path, dll)
     if ext not in _READERS or (ext == ".input" and not path.name.lower().endswith(".molden.input")):
         raise ValueError(f"{path.name}: this kind of file has no atoms the viewer can read.")

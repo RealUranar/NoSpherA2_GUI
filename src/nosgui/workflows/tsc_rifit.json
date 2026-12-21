@@ -126,7 +126,7 @@
     {"output": "cube", "as": "isosurface"}
   ],
   "next": [
-    {"text": "Write a copy of the table with the atom names of the CIF", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}, "options": {"task": "labels"}},
+    {"text": "Write a copy of the table with the atom names of the CIF", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}, "options": {"task": "labels"}, "show_if": {"coefs_only": false}},
     {"text": "Convert the table to text, to read it or for an older Olex2", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_text"}, "show_if": {"table": "tscb"}},
     {"text": "Convert the table to binary: smaller and faster to read", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_binary"}, "show_if": {"table": "tsc"}},
     {"text": "Make the table from the full density instead, for comparison (this table is kept under a numbered name)", "workflow": "tsc_hkl", "carry": {"wfn": "wfn", "cif": "cif", "hkl": "hkl"}, "show_if": {"coefs_only": false}}

@@ -667,3 +667,14 @@ def test_fresh_start_ignores_the_orbitals_of_the_last_run(app, tmp_path):
     _run_panel(p)
     assert "start guess" not in (tmp_path / dusk.SCF_LOG).read_text()
 
+
+def test_a_fresh_start_is_not_offered_for_an_optimisation(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(dusk, "can_opt", lambda: True)
+    p = panel(tmp_path, "hf", "def2-svp")
+    p.fresh.setChecked(True)
+    p._changed()
+    assert not p.fresh.isHidden() and p.settings()["guess"] == "sad"
+    p.task.setCurrentIndex(p.task.findData("opt"))
+    p._changed()
+    assert p.fresh.isHidden() and "guess" not in p.settings()  # an optimisation never starts from old orbitals
+

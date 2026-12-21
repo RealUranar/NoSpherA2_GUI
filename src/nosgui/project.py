@@ -9,7 +9,7 @@ from nosgui.workflow import EXAMPLES
 
 REPO = Path(__file__).resolve().parents[2]
 DEV_LIB = REPO / ".nos-bin" / ("win/NoSpherA2.dll" if os.name == "nt" else "linux/libNoSpherA2.so")
-STRUCTURE_EXT = {".xyz", ".molden", ".input", ".fchk", ".fch", ".wfn", ".wfx", ".cif", ".gbw"}
+STRUCTURE_EXT = {".xyz", ".molden", ".input", ".fchk", ".fch", ".wfn", ".wfx", ".cif", ".gbw", ".mp2nat", ".nat"}
 KIND_ICON = {"cube": "isosurface", "surface": "surface", "tsc": "tsc", "nbo": "table", "fingerprint": "chart",
              "table": "table", "wavefunction": "wavefunction", "log": "file", "other": "file", "points": "analysis",
              "structure": "wavefunction", "frequencies": "table",

@@ -18,7 +18,7 @@ The table (`experimental.tscb`, or `.tsc` as text) is written next to the CIF an
 earlier table as `experimental_1.tscb`. *Form-factor table tools* converts between `.tscb` and `.tsc` and writes
 a copy keyed by atom names.
 For 3D electron-diffraction data tick **Electron diffraction** (advanced): the table then holds electron scattering factors.
-For a twinned crystal give the **Twin laws** (advanced), nine numbers per law as in SHELXL's TWIN instruction: the
+For a twinned crystal give the **Twin laws** (advanced), nine numbers per law, the 3x3 matrix row by row, which NoSpherA2 applies as h' = M h (each row times h k l): the
 table then also holds the reflections each law turns yours into, so it has more reflections than your `.hkl` (in
 one test 42 instead of 23).
 

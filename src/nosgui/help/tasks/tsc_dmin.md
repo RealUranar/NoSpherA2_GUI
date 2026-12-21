@@ -3,7 +3,7 @@
 The table covers every reflection to the resolution you gave, written next to the CIF; its summary opens under
 **Results** ([how to read it](help:view-tsc)). Use it in Olex2 like a table from *Form factors for a refinement*.
 For 3D electron-diffraction data tick **Electron diffraction** (advanced): the table then holds electron scattering factors, and NoSpherA2 builds it for every reflection down to d_min/2 - 0.001 Å: about eight times as many reflections, and the index range is ignored.
-For a twinned crystal give the **Twin laws** (advanced), nine numbers per law as in SHELXL's TWIN instruction: the
+For a twinned crystal give the **Twin laws** (advanced), nine numbers per law, the 3x3 matrix row by row, which NoSpherA2 applies as h' = M h (each row times h k l): the
 table then also holds the reflections each law turns the generated ones into, which can lie outside the sphere or
 the index range.
 

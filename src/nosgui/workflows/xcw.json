@@ -73,7 +73,7 @@
        {"value": "grid", "label": "Hirshfeld weights on the grid",
         "help": "The usual partition."},
        {"value": "ri", "label": "A density fit (RI)", "flags": {"-xcw_partition": "ri"},
-        "help": "The density is fitted with atom-centred auxiliary functions, which are then the atoms' shares. Another partition, so R1 and the goodness of fit differ slightly from the grid's (about 0.1 % in R1 on the example)."}
+        "help": "The density is fitted with atom-centred auxiliary functions, which are then the atoms' shares. Another partition, so R1 and the goodness of fit differ slightly from the grid's (on the example R1 0.0218 against 0.0209 with the grid)."}
      ]},
     {"key": "incremental", "label": "Build the Fock matrix from the change of the density", "type": "bool", "advanced": true,
      "show_if": {"fit": "orbitals"}, "flags": {"-xcw_incremental": "", "-xcw_int_precision": "1e-12"},

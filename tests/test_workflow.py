@@ -962,3 +962,20 @@ def test_maps_only_salted_less_items_ticked_do_not_count_as_a_map():
     st["maps"] = ["s_rho", "rho"]
     assert "Tick at least one map, or give an orbital number." not in W.problems_for(d, st)
 
+
+def test_rifit_offers_the_table_tools_only_when_a_table_is_written():
+    d = DEFS["tsc_rifit"]
+    labels = next(x for x in d["next"] if "atom names of the CIF" in x["text"])
+    assert labels["show_if"] == {"coefs_only": False}
+
+
+def test_nbo_view_says_why_natural_orbitals_have_no_e2(app):
+    from nosgui.views import NboView
+    from PySide6.QtWidgets import QLabel
+    d = {"npa": [], "nbos": [], "e2": [], "nrt": {}, "density_transfer": {"e2_refused": "natural orbitals: no Fock matrix"}}
+    w = NboView(d)
+    assert any("no single Fock matrix" in l.text() for l in w.findChildren(QLabel))
+    d["density_transfer"] = {"e2_refused": "", "fock": "this wavefunction"}  # a native SCF run writes the block too
+    w = NboView(d)
+    assert any("No donor-acceptor interactions above the threshold" in l.text() for l in w.findChildren(QLabel))
+

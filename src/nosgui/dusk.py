@@ -1194,7 +1194,7 @@ class DuskPanel(QtWidgets.QWidget):
             s["df-basis"] = self.df.key()
         if k in ("dft", "td"):
             s.update(GRIDS[self.grid.currentIndex()][1])
-        if k in ("hf", "dft") and self.fresh.isChecked():
+        if k in ("hf", "dft") and self.fresh.isChecked() and "opt" not in s.get("task", ""):  # an optimisation starts fresh anyway
             s["guess"] = "sad"
         if k == "correlated":
             s["ccsd_frozen_core"] = self.frozen.currentData()
@@ -1580,7 +1580,7 @@ class DuskPanel(QtWidgets.QWidget):
             w.setVisible(on)
         self.local.setEnabled(m == "ccsd")
         self.lno.setEnabled(m == "ccsd" and self.local.isChecked())
-        self.fresh.setVisible(k in ("hf", "dft"))
+        self.fresh.setVisible(k in ("hf", "dft") and "opt" not in (self.task.currentData() or ""))
         if self.mol is not None:
             self.electrons.setText(spin_text(electrons(self.mol, self.charge.value(), b), self.mult.value()))
         else:

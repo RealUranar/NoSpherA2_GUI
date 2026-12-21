@@ -488,7 +488,8 @@ class NboView(QTabWidget):
             elements.update((h["atom"], h["element"]) for h in n.get("hybrids", []))
         lab = lambda a: f"{elements.get(a, '')}{a}"
         self.addTab(self._orbitals(nbo.get("nbos", []), lab, spin if open_shell else []), "Orbitals")
-        self.addTab(self._e2(nbo.get("e2", []), nbo.get("nbos", []), spin if open_shell else []), "Donor-acceptor")
+        self.addTab(self._e2(nbo.get("e2", []), nbo.get("nbos", []), spin if open_shell else [], nbo.get("density_transfer")),
+                    "Donor-acceptor")
         self.addTab(self._nrt(nbo.get("nrt", {}), lab), "Resonance")
 
     def _orbitals(self, nbos, lab, spin):
@@ -515,7 +516,11 @@ class NboView(QTabWidget):
         return _column(_note("Natural bond orbitals: the molecule's electrons as bonds, lone pairs and cores. "
                              "Rydberg orbitals are hidden; they hold almost no electrons."), ry, t)
 
-    def _e2(self, e2, nbos, spin):
+    def _e2(self, e2, nbos, spin, transfer=None):
+        if not e2 and (transfer or {}).get("e2_refused"):  # natural orbitals: E(2) refused, the reason given
+            return _column(_note("A correlated density (natural orbitals) has no single Fock matrix, so there is no E(2) "
+                                 "list. The donations and their energies from the reference SCF, E2(D), are in the NBO report "
+                                 "(<name>.nbo_log)."))
         if not e2:
             return _column(_note("No donor-acceptor interactions above the threshold in this file."))
         centers = {n["index"]: n.get("centers", []) for n in nbos}

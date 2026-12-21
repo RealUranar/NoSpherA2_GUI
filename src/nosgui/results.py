@@ -68,7 +68,8 @@ def read_nbo(path) -> dict:
     d = json.loads(read_text(path))
     if not isinstance(d, dict):
         raise ValueError(f"{Path(path).name} is not an NBO result (no JSON object).")
-    return {"npa": d.get("npa", []), "nbos": d.get("nbos", []), "e2": d.get("e2", []), "nrt": d.get("nrt", {})}
+    return {"npa": d.get("npa", []), "nbos": d.get("nbos", []), "e2": d.get("e2", []), "nrt": d.get("nrt", {}),
+            "density_transfer": d.get("density_transfer")}
 
 
 def read_face_values(path) -> dict[str, np.ndarray]:
