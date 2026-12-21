@@ -10,8 +10,14 @@ _NAMES = {"CubePart": "Cube-partition", "ML": "SALTED", "Charge_RI": "RI-fit"}  
 
 def cif_atoms(path) -> int:
     """Atoms of the CIF's asymmetric unit, as NoSpherA2 reads them (all disorder parts, no dummy atoms)."""
-    from nosgui.crystal import read_crystal
-    return int((read_crystal(path).z > 0).sum())
+    from nosgui.crystal import cif_blocks, read_crystal
+    z = read_crystal(path).z
+    block = next(b for _, b in cif_blocks(path) if "_atom_site_fract_x" in b)
+    col = lambda tag: block[tag] if tag in block and len(block[tag]) == len(z) else ["."] * len(z)
+    # a dummy (type Du, which reads as D, or Q peaks, or calc_flag dum) is no atom
+    dummy = [f.lower() == "dum" or re.match(r"(du|q)", t if t not in "?." else l, re.I) is not None
+             for t, l, f in zip(col("_atom_site_type_symbol"), col("_atom_site_label"), col("_atom_site_calc_flag"))]
+    return sum(int(a > 0 and not d) for a, d in zip(z, dummy))
 
 
 def wfn_atoms(path) -> int | None:
@@ -40,7 +46,7 @@ def atom_count_note(wfn, cif) -> str | None:
         return None
     if m is None or n == m:
         return None
-    return (f"the wavefunction has {n} atoms, the CIF's asymmetric unit {m}. Atoms are matched by position: fine for a "
+    return (f"the wavefunction has {n} atom{'s' * (n != 1)}, the CIF's asymmetric unit {m}. Atoms are matched by position: fine for a "
             "molecule on a symmetry element, otherwise check both describe the same molecule.")
 
 
@@ -89,22 +95,22 @@ def table_check(tsc, cif=None, logs=(), partition=None) -> tuple[str, bool]:
     parts, warn = [], False
     try:
         n = len(tsc_summary(tsc, count=False)["scatterers"])
-    except (OSError, ValueError):
+    except Exception:  # advisory: a check that cannot be made never breaks step 4
         n = None
     try:
         m = cif_atoms(cif) if cif else None
-    except (OSError, ValueError):
+    except Exception:
         m = None
     if n is not None and m is not None:
         warn = n != m
-        parts.append(f"{n} scatterers in the table, {m} atoms in the CIF's asymmetric unit"
+        parts.append(f"{n} scatterer{'s' * (n != 1)} in the table, {m} atom{'s' * (m != 1)} in the CIF's asymmetric unit"
                      + (": they differ, so check that every atom you refine has a form factor." if warn else "."))
     elif n is not None:
-        parts.append(f"{n} scatterers in the table.")
+        parts.append(f"{n} scatterer{'s' * (n != 1)} in the table.")
     for log in logs:
         try:
             tables = charge_tables(read_log(log), partition)
-        except OSError:
+        except Exception:
             continue
         if tables:
             many = len(tables) > 1

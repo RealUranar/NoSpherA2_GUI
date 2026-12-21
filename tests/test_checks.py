@@ -78,3 +78,25 @@ def test_atom_count_warns_before_run_without_blocking():
     st = {"source": "model", "wfn": str(EX / "epoxide_xyz/epoxide.xyz"), "cif": str(EX / "copper_complex/test.cif")}
     assert W.atom_count_warning(DEFS["tsc_salted"], st).startswith("the wavefunction has 7 atoms")
     assert W.atom_count_warning(DEFS["tsc_tools"], st) is None
+
+
+def test_dummy_atoms_are_no_atoms_and_one_is_singular(tmp_path):
+    cif = tmp_path / "du.cif"
+    cif.write_text("data_t\n_cell_length_a 10\n_cell_length_b 10\n_cell_length_c 10\n_cell_angle_alpha 90\n"
+                   "_cell_angle_beta 90\n_cell_angle_gamma 90\nloop_\n_atom_site_label\n_atom_site_type_symbol\n"
+                   "_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\n_atom_site_calc_flag\n"
+                   "C1 C 0 0 0 .\nDu1 Du 0.1 0.1 0.1 .\nX2 C 0.2 0.2 0.2 dum\nQ1 Q 0.3 0.3 0.3 .\nD1 D 0.4 0.4 0.4 .\n")
+    assert checks.cif_atoms(cif) == 2  # C1 and the deuterium D1
+    text, warn = checks.table_check(EX / "tsc_tables/fixture.tsc", cif)
+    assert warn and text.startswith("7 scatterers in the table, 2 atoms in the CIF's")
+    cif.write_text(cif.read_text().replace("D1 D", "Du2 Du"))
+    assert checks.table_check(EX / "tsc_tables/fixture.tsc", cif)[0].startswith("7 scatterers in the table, 1 atom in the")
+
+
+def test_table_check_never_raises(monkeypatch):
+    def boom(*a, **k):
+        raise KeyError("broken header")
+    monkeypatch.setattr(checks, "tsc_summary", boom)
+    monkeypatch.setattr(checks, "cif_atoms", boom)
+    monkeypatch.setattr(checks, "charge_tables", boom)
+    assert checks.table_check(EX / "tsc_tables/fixture.tsc", EX / "tsc_tables/epoxide.cif", [DATA / "epoxide.partition_log"]) == ("", False)
