@@ -233,6 +233,7 @@ QPlainTextEdit:focus, QTextEdit:focus { border-color: $focus; }
 #inputSlot QLabel { background: transparent; }
 #problemLabel { color: $error; background: transparent; }
 #problemLabel[state="ok"] { color: $success; }
+#problemLabel[state="warning"], #tableCheck[state="warning"] { color: $warning; }
 #hintLabel { color: $text_muted; font-size: ${font_small}pt; background: transparent; }
 
 #runButton { padding: 8px 22px; font-size: ${font_title}pt; border-radius: ${radius}px; }

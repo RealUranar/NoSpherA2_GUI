@@ -12,6 +12,9 @@ When a job ends, step 4 says *Finished* (or why it failed) and lists what it mad
   (below): the program, its library's build and SHA-256, and the settings this run used, e.g. *Aspherical form
   factors were computed with NoSpherA2 (library SHA-256 …), from a r2scan/def2-tzvp wavefunction computed with DUSK,
   Hirshfeld partition, integration accuracy 2.* It says only what the record holds; add the rest yourself.
+- After a form-factor table, one line checks it: its scatterers against the atoms of the CIF's asymmetric unit
+  (shown in orange when they differ), and the electron balance from the log, e.g. *Hirshfeld charges sum to
+  +0.001 e; 23.999 electrons partitioned of 24*. The charges should sum to the molecule's charge.
 - **What next?** opens a follow-up task with this run's files (and only those) filled in.
 
 Steps 1 and 2 fold into one line each (the files, and *Default settings* or what you changed). Click a line to see

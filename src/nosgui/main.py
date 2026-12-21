@@ -1009,6 +1009,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             o["structure"], o["since"] = meta.get("structure"), j["started"]
             if cif and o["kind"] == "tsc":
                 o["cif"] = cif  # a table's hashed scatterer ids are shown as this CIF's labels
+            if o["kind"] == "tsc":
+                o["log"] = j.get("log")  # its charge table, for the check in step 4
             if p is not None and (decl := declared(p.wf, p.run_state or p.state(), o["path"])):
                 o["declared"] = decl["label"]  # the task's own words for it, in the Project tree as in step 4
         self.xcw_groups(j, outs)

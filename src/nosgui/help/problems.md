@@ -68,7 +68,9 @@ library…** at it.
 ## The CIF does not match the wavefunction
 
 **You see:** "0 asym atoms is imposible! something is wrong with reading the CIF!", "More asymmetric unit atoms
-detected than in the wavefunction", or a log line saying a CIF atom "was not matching".
+detected than in the wavefunction", or a log line saying a CIF atom "was not matching". Before Run, *Ready to run,
+but the wavefunction has n atoms, the CIF's asymmetric unit m*; after it, step 4 in orange when the table's
+scatterers and the CIF's atoms differ.
 
 **Why:** NoSpherA2 finds each CIF atom in the wavefunction by its position. A calculation at another geometry, of
 another molecule, or with the atoms of a different asymmetric unit matches nothing.

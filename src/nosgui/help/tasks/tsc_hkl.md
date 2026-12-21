@@ -13,7 +13,9 @@ one from the CIF's molecule.
 ## Using the results
 
 The table (`experimental.tscb`, or `.tsc` as text) is written next to the CIF and summarised under **Results**
-([how to read it](help:view-tsc)): check that its atom count is that of your asymmetric unit. Point
+([how to read it](help:view-tsc)); step 4 checks that its atom count is that of your asymmetric unit and shows the
+electron balance of the partition. Before Run, a `.wfn`, `.fchk` or `.xyz` whose atom count differs from the CIF's
+asymmetric unit gets a warning (it does not stop the run: a molecule on a symmetry element has more atoms). Point
 `olex2.refine` at it, or select it in the NoSpherA2 tab of Olex2, and refine as usual. A second run keeps the
 earlier table as `experimental_1.tscb`. *Form-factor table tools* converts between `.tscb` and `.tsc` and writes
 a copy keyed by atom names.

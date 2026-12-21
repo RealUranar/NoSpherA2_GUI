@@ -497,6 +497,24 @@ def settings_have(path, keyword):
         return False
 
 
+@functools.lru_cache(maxsize=32)
+def _atom_note(wfn, cif, stamps):
+    from nosgui.checks import atom_count_note
+    return atom_count_note(wfn, cif)
+
+
+def atom_count_warning(d, state):
+    """Before Run of a table from a wavefunction: a warning (not a problem) when its atom count, read from a cheap header,
+    differs from the CIF's asymmetric unit; None otherwise. Read once per version of the two files."""
+    if d["id"] not in ("tsc_hkl", "tsc_dmin", "tsc_salted", "tsc_rifit") or not state.get("cif"):
+        return None
+    wfn = state.get("xyz") if source_slot(d) and state.get("source", "file") != "file" else state.get("wfn")  # DUSK: its molecule
+    try:
+        return wfn and _atom_note(str(wfn), str(state["cif"]), tuple(os.stat(p).st_mtime_ns for p in (wfn, state["cif"])))
+    except OSError:
+        return None
+
+
 def _xcw_start_check(path, d, state):
     from nosgui.structure import load_structure
     from nosgui.xcw import start_problem
@@ -2117,6 +2135,15 @@ class WorkflowPanel(QtWidgets.QWidget):
                             "SHA-256 and the settings of this run, from " + Path(self.record).name)
             cite.clicked.connect(lambda _=False, r=self.record: copy_methods(r))
             v.addWidget(cite, 0, QtCore.Qt.AlignLeft)
+        if ok and self.wf["id"] != "tsc_tools" and (tsc := next((o for o in self.outputs if o["kind"] == "tsc"), None)):
+            from nosgui.checks import table_check
+            logs = [p for p in [tsc.get("log"), *(o["path"] for o in self.outputs if o["kind"] == "log")] if p]
+            text, warn = table_check(tsc["path"], tsc.get("cif") or st.get("cif"), logs, st.get("partition"))
+            if text:
+                check = QtWidgets.QLabel(text, objectName="tableCheck", wordWrap=True)
+                check.setTextFormat(QtCore.Qt.PlainText)
+                check.setProperty("state", "warning" if warn else "ok")
+                v.addWidget(check)
         self.offered = []
         if ok:
             for x in self.wf.get("next", []):
@@ -2374,6 +2401,9 @@ class WorkflowPanel(QtWidgets.QWidget):
             text = "The run failed: Results below says why. Press Run again once it is fixed."
         else:
             text = f"Finished {_ago(time.time() - self.finished)}. Run again to recompute." if again else "Ready to run."
+        note = text == "Ready to run." and atom_count_warning(self.wf, state)
+        if note:
+            text = f"Ready to run, but {note}"
         self.problem.setText(text)
         self.progress.setVisible(self.job == "running")
         self.progress.setRange(0, 0 if self.fraction is None else 100)
@@ -2381,7 +2411,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         if again != self._clock.isActive():
             self._clock.start() if again else self._clock.stop()
         from nosgui import theme  # late: theme pulls in the icon machinery
-        theme.set_prop(self.problem, "state", "problem" if (probs or self.job == "failed") and not busy else "ok")
+        theme.set_prop(self.problem, "state", "problem" if (probs or self.job == "failed") and not busy else "warning" if note else "ok")
         self.command.setPlainText(command_line(self.argv()))
         n_in = sum(1 for i in self.wf["inputs"] for p in [self.files[i["key"]]] if visible(self.wf, i, state) and not sourced(i, state)
                    and ((not p and required(self.wf, i, state)) or (p and input_problem(i, p))))

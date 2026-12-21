@@ -1,0 +1,118 @@
+"""Quick sanity checks around a form-factor table: counts and sums read from headers and the log, no extra run."""
+import itertools, re
+from pathlib import Path
+
+from nosgui.results import read_log, tsc_summary
+
+_SCHEMES = {"hirshfeld": "Hirshfeld", "becke": "Becke", "tfvc": "TFVC", "mbis": "MBIS", "embis": "EMBIS"}
+_NAMES = {"CubePart": "Cube-partition", "ML": "SALTED", "Charge_RI": "RI-fit"}  # the one-column tables of other routes
+
+
+def cif_atoms(path) -> int:
+    """Atoms of the CIF's asymmetric unit, as NoSpherA2 reads them (all disorder parts, no dummy atoms)."""
+    from nosgui.crystal import read_crystal
+    return int((read_crystal(path).z > 0).sum())
+
+
+def wfn_atoms(path) -> int | None:
+    """Atom count from the first lines of an .xyz, .fchk or .wfn; None for anything not that cheap to read (.gbw ...)."""
+    ext = Path(path).suffix.lower()
+    if ext not in (".xyz", ".fchk", ".fch", ".wfn"):
+        return None
+    try:
+        with open(path, errors="replace") as f:
+            head = list(itertools.islice(f, 40))
+        if ext == ".xyz":
+            return int(head[0].split()[0])
+        pat = r"^Number of atoms\s+I\s+(\d+)" if ext != ".wfn" else r"(\d+)\s+NUCLEI"
+        return next(int(m[1]) for l in head if (m := re.search(pat, l)))
+    except (OSError, ValueError, IndexError, StopIteration):
+        return None
+
+
+def atom_count_note(wfn, cif) -> str | None:
+    """A warning when the wavefunction and the CIF's asymmetric unit have different atom counts (not a block: a molecule
+    on a symmetry element legitimately has more)."""
+    n = wfn_atoms(wfn)
+    try:
+        m = cif_atoms(cif) if n is not None else None
+    except (OSError, ValueError):
+        return None
+    if m is None or n == m:
+        return None
+    return (f"the wavefunction has {n} atoms, the CIF's asymmetric unit {m}. Atoms are matched by position: fine for a "
+            "molecule on a symmetry element, otherwise check both describe the same molecule.")
+
+
+def charge_tables(text: str, partition=None) -> list[dict]:
+    """Each "Table of Charges in electrons" of a run log: {"scheme", "sum" (charges, e), "partitioned", "electrons"
+    (the molecule's, from the last "Number of electrons:" before it, or None)}. A multi-column table (-all_charges) is
+    read in the run's partition (`partition`, e.g. "hirshfeld"), else Hirshfeld, else its first column."""
+    if (at := text.find("Table of Charges in electrons")) < 0:
+        return []
+    # only from the electron count before the first table: a long log is split into lines in milliseconds, not 100
+    text = text[e if (e := text.rfind("Number of electrons:", 0, at)) >= 0 else at:]
+    lines, out, electrons = text.splitlines(), [], None
+    for i, l in enumerate(lines):
+        if m := re.match(r"Number of electrons:\s+(\S+)", l):
+            electrons = float(m[1])
+        if l.strip() != "Table of Charges in electrons" or i + 1 >= len(lines):
+            continue
+        schemes = lines[i + 1].split()[1:]
+        if not schemes:
+            continue
+        want = _SCHEMES.get(partition or "", "Hirshfeld")
+        col = schemes.index(want) if want in schemes else 0
+        total, partitioned, j = 0.0, None, i + 2
+        while j < len(lines) and not lines[j].startswith("Total number of"):
+            try:
+                total += float(lines[j].split()[1 + col])
+            except (ValueError, IndexError):
+                break
+            j += 1
+        if j < len(lines) and lines[j].startswith("Total number of"):
+            if v := lines[j].split(":", 1)[1].strip():  # "... from cube: 182.0012", "... analytical Electrons: 182"
+                partitioned = float(v)
+            else:  # " Hirshfeld:  181.998665" lines, one per scheme (TFVC's is spelt TVFC)
+                names = {schemes[col], "TVFC" if schemes[col] == "TFVC" else schemes[col]}
+                for r in lines[j + 1:j + 1 + len(_SCHEMES)]:
+                    if (t := r.split()) and t[0].rstrip(":") in names:
+                        partitioned = float(t[1])
+        out.append({"scheme": _NAMES.get(schemes[col], schemes[col]), "sum": total, "partitioned": partitioned,
+                    "electrons": electrons})
+    return out
+
+
+def table_check(tsc, cif=None, logs=(), partition=None) -> tuple[str, bool]:
+    """One line for step 4 of a table job and whether it is a warning: scatterers against the CIF's asymmetric unit,
+    and the electron balance of the log's charge table(s)."""
+    parts, warn = [], False
+    try:
+        n = len(tsc_summary(tsc, count=False)["scatterers"])
+    except (OSError, ValueError):
+        n = None
+    try:
+        m = cif_atoms(cif) if cif else None
+    except (OSError, ValueError):
+        m = None
+    if n is not None and m is not None:
+        warn = n != m
+        parts.append(f"{n} scatterers in the table, {m} atoms in the CIF's asymmetric unit"
+                     + (": they differ, so check that every atom you refine has a form factor." if warn else "."))
+    elif n is not None:
+        parts.append(f"{n} scatterers in the table.")
+    for log in logs:
+        try:
+            tables = charge_tables(read_log(log), partition)
+        except OSError:
+            continue
+        if tables:
+            many = len(tables) > 1
+            for k, t in enumerate(tables, 1):
+                s = f"{'Fragment %d: ' % k if many else ''}{t['scheme']} charges sum to {round(t['sum'], 3) + 0.0:+.3f} e"
+                if t["partitioned"] is not None:
+                    s += f"; {t['partitioned']:.3f} electrons partitioned" + (
+                        f" of {t['electrons']:g}" if t["electrons"] is not None else "")
+                parts.append(s + ".")
+            break
+    return " ".join(parts), warn
