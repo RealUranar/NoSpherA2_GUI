@@ -29,6 +29,8 @@ LAUNCHERS = {
     "windows": ("NoSpherA2-GUI.cmd", """@echo off
 rem NoSpherA2 GUI: everything it needs is in this folder
 set "NOSGUI_LIB=%~dp0nosphera2\\NoSpherA2.dll"
+rem --doctor needs a console, which pythonw has not
+if /i "%~1"=="--doctor" ( "%~dp0python\\python.exe" -m nosgui --doctor & pause & exit /b )
 start "" "%~dp0python\\pythonw.exe" -m nosgui %*
 """.replace("\n", "\r\n")),
     "linux": ("nosphera2-gui", """#!/bin/sh
@@ -49,6 +51,9 @@ README = """NoSpherA2 GUI
 
 Start: {launcher}
 Nothing needs to be installed; the folder can live anywhere and be moved.
+If the window does not open, run "{launcher} --doctor" in a terminal: it checks Qt, the
+library and its basis sets and says what is missing. Errors go to crash.log in the app's
+data folder (the doctor prints where).
 
   python/      a private Python {pyver} with the GUI and its packages (PySide6, PyVista, VTK, numpy)
   nosphera2/   the NoSpherA2 library the GUI runs, its runtime library, DUSK's basis sets (basis/) and

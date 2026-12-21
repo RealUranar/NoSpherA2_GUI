@@ -188,6 +188,25 @@ leave it empty to use the folder of the first input.
 **Do:** open the log (**Show details**) and read its last lines. If it ends without a reason, run the job again
 (Jobs tab › **Run again…**); if it fails again, report it with the log.
 
+## Something went wrong inside the program
+
+**You see:** "Something went wrong inside the program. The details are in …crash.log", or the window closed
+by itself.
+
+**Do:** send `crash.log` with your report. It lies in the app's data folder (on Windows
+`%APPDATA%\AKL\nosgui`) and holds, for every error, the time, the versions and the library in use; a hard crash
+of the window appends Python's stack there too. Errors inside a job do not land here: those are in the job's
+`NoSpherA2.log`.
+
+## The window does not open
+
+**Do:** check the installation from a terminal: `nosgui --doctor` (or `python -m nosgui --doctor`; in the zip
+`NoSpherA2-GUI.cmd --doctor` on Windows, `./nosphera2-gui --doctor` on Linux). It prints the GUI, Python and Qt
+versions, whether a Qt window can start, the library with its size and SHA-256 and whether it loads, the basis
+folder beside it, whether the library knows `-occ task`, and where the settings and `crash.log` are. A failed
+check is written in capitals, and the command then ends with exit code 1. On Linux it also names the libraries
+Qt's X11 plugin cannot find and gives the `sudo dnf install` line for them.
+
 ## The processor is too old for this build
 
 **You see:** "NoSpherA2 cannot run on this computer: the processor lacks the instruction set (AVX/AVX2)".

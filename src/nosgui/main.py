@@ -1133,11 +1133,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         dlg.open()
 
     def about(self):
-        try:
-            from importlib.metadata import version
-            v = version("nosgui")
-        except Exception:
-            v = "development copy"
+        from nosgui.debug import version
+        v = version()
         h = _git_hash()
         QtWidgets.QMessageBox.about(self, "About", (
             f"<h3>NoSpherA2</h3><p>Graphical interface {v}" + (f" (git {h})" if h else "") + "</p>"
@@ -1167,6 +1164,8 @@ def run():
     app.setOrganizationName("AKL")
     app.setApplicationName("nosgui")
     settings, data_dir = settings_for()
+    from nosgui import debug
+    debug.install(debug.data_folder())
     theme.apply(app, settings.value("theme", "auto"))
     w = Main(settings, data_dir, defer_scene=True)
     w.show()
