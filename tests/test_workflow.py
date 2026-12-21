@@ -209,8 +209,9 @@ def test_problems_name_missing_and_wrong_inputs(tmp_path):
     (tmp_path / "e.wfn").write_text("x")  # refused, and the note on the slot that says why comes with it
     n = W.WorkflowPanel(DEFS["nbo"])
     n.set_input("wfn", tmp_path / "e.wfn")
-    assert n.problems()[0].endswith("takes .gbw, .fchk, .fch, .molden. Needs the basis set of the calculation: ORCA .gbw, "
-                                    "Gaussian .fchk or .molden. A .wfn or .wfx file cannot be used.")
+    assert n.problems()[0].endswith("takes .gbw, .fchk, .fch, .molden, .mp2nat, .nat. Needs the basis set of the calculation: "
+                                    "ORCA .gbw, Gaussian .fchk or .molden, or ORCA's natural orbitals of a correlated run "
+                                    "(.mp2nat, .mdci.nat). A .wfn or .wfx file cannot be used.")
 
 
 def test_working_folder_defaults_to_the_main_input_and_can_be_changed(toy):

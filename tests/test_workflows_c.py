@@ -1,9 +1,9 @@
 """Analysis workflows (nbo, charges, rgbi, ibo, fba, eqc): settings the generic tests in test_workflow.py do not reach."""
-import os, shutil
+import json, os, shutil
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PySide6 import QtWidgets
-from test_worker import DLL, run_worker
+from test_worker import DLL, REPO, run_worker
 from nosgui import workflow as W
 from test_workflow import flat
 
@@ -49,6 +49,34 @@ def test_cubes_and_analyses_are_separate_runs():
     assert "-nbo" not in c.argv() and "-nbo_cube" in c.argv()
     assert "Fill in “Orbitals to draw”." in panel("ibo", W.EXAMPLES, {"orbitals": ""}).problems()
     assert "-ibo" not in panel("ibo", W.EXAMPLES, {}).argv()
+
+
+@pytest.mark.skipif(not (DLL.exists() and (REPO / "tests/ccsd_water").is_dir()), reason=f"no DLL at {DLL} or no repo")
+def test_nbo_of_natural_orbitals_prices_donations_with_the_reference_scf(tmp_path):
+    # the autoci .gbw is an SCF in the same basis and geometry as the MP2 natural orbitals (the library checks the overlap)
+    (tmp_path / "ref").mkdir()
+    shutil.copy(REPO / "tests/ccsd_water/water_mp2.mp2nat", tmp_path)
+    shutil.copy(REPO / "tests/ccsd_water/water_ccsdt_autoci.gbw", tmp_path / "ref")
+    p = panel("nbo", W.EXAMPLES, {"what": "nbo"})
+    assert "-nbo_ref" not in p.argv() and "ref" not in visible_keys(p)  # an SCF input has its own Fock matrix
+    p.set_input("wfn", tmp_path / "water_mp2.mp2nat")
+    assert "ref" in visible_keys(p) and "-nbo_ref" not in p.argv()  # empty: the library looks for job.gbw beside it
+    p.set_option("ref", str(tmp_path / "ref/water_ccsdt_autoci.gbw"))
+    a = p.argv()
+    assert a.index("-nbo") < a.index("-nbo_ref") and a[a.index("-nbo_ref") + 1].endswith("water_ccsdt_autoci.gbw")
+    assert p.problems() == []
+    r = run_worker(p.cwd(), [*a, "-out", "NoSpherA2.log", "-no_date"])
+    assert r.returncode == 0, r.stderr
+    for o in W.expected_outputs(DEFS["nbo"], p.state()):
+        assert list(tmp_path.glob(W.output_name(o, DEFS["nbo"], p.state()))), o
+    d = json.loads((tmp_path / "water_mp2.native.nbo.json").read_text())
+    t = d["density_transfer"]
+    assert d["e2"] == [] and t["fock"] == "reference SCF water_ccsdt_autoci.gbw"
+    assert t["transfers"] and all(x["e2d_kcal"] is not None for x in t["transfers"])
+
+
+def visible_keys(p):
+    return {o["key"] for o in DEFS["nbo"]["options"] if W.visible(DEFS["nbo"], o, p.state())}
 
 
 COMBOS = [

@@ -192,7 +192,7 @@ def gbw_structure(path, dll):
 def load_structure(path, dll=None):
     path = Path(path)
     ext = path.suffix.lower()
-    if ext == ".gbw":
+    if ext in (".gbw", ".mp2nat", ".nat"):  # ORCA's natural orbitals are .gbw files under another name
         if dll is None or not Path(dll).exists():
             raise ValueError("An ORCA .gbw file can only be shown once the NoSpherA2 library is found.")
         return gbw_structure(path, dll)

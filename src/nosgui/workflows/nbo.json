@@ -8,9 +8,9 @@
   "icon": "bonds",
   "inputs": [
     {"key": "wfn", "label": "Wavefunction", "sources": ["dusk"], "flag": "-wfn", "required": true, "structure": true,
-     "ext": [".gbw", ".fchk", ".fch", ".molden"],
+     "ext": [".gbw", ".fchk", ".fch", ".molden", ".mp2nat", ".nat"],
      "missing": "Choose a wavefunction file first.",
-     "needs": "Needs the basis set of the calculation: ORCA .gbw, Gaussian .fchk or .molden. A .wfn or .wfx file cannot be used.",
+     "needs": "Needs the basis set of the calculation: ORCA .gbw, Gaussian .fchk or .molden, or ORCA's natural orbitals of a correlated run (.mp2nat, .mdci.nat). A .wfn or .wfx file cannot be used.",
      "help": "The calculation whose orbitals are turned into natural bond orbitals. The results are written next to it."}
   ],
   "options": [
@@ -28,6 +28,9 @@
      "default": 0.5, "min": 0.0, "max": 100.0, "step": 0.1, "decimals": 2, "unit": "kcal/mol",
      "show_if": {"what": ["nbo", "nrt"]},
      "help": "Donations weaker than this are left out of the table. Lower it to see weak hyperconjugation, raise it to keep the table short for a large molecule."},
+    {"key": "ref", "label": "SCF of the same calculation", "type": "file", "flag": "-nbo_ref", "ext": [".gbw"],
+     "show_if": {"what": ["nbo", "nrt"], "wfn": {"ext": [".mp2nat", ".nat"]}},
+     "help": "Only for natural orbitals of a correlated run. Donor-acceptor energies need the orbital energies of a single determinant, so a correlated density gets none. The report lists instead how many electrons each donation moves, and with the SCF .gbw of the same calculation also its energy, E2(D), in kcal/mol. Leave it empty if job.gbw lies beside job.mp2nat or job.mdci.nat: that file is then used."},
     {"key": "orbitals", "label": "Orbitals to draw", "type": "text", "required": true, "match": "[A-Za-z0-9:*,()-]+",
      "placeholder": "e.g. 12,13 or lewis or LP:O1",
      "show_if": {"what": "cubes"},

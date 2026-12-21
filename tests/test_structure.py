@@ -116,6 +116,13 @@ def test_gbw_matches_molden_and_cif():
 
 
 @needs_dll
+def test_orca_natural_orbitals_show_their_molecule():
+    n = load_structure(T / "ccsd_water/water_mp2.mp2nat", DLL)
+    x = read_structure(T / "ccsd_water/water.xyz")
+    assert n.symbols == x.symbols and np.abs(n.xyz - x.xyz).max() < 1e-3
+
+
+@needs_dll
 def test_gbw_ch3f_matches_wfx():
     g = load_structure(T / "eqc_ch3f_pbe0/parent.gbw", DLL)
     x = read_structure(T / "eqc_ch3f_wfx/parent.wfx")
