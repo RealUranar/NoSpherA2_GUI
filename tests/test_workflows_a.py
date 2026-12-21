@@ -1,6 +1,7 @@
 """Form-factor workflows (tsc_dmin, tsc_disorder, tsc_rifit, tsc_salted, tsc_tools): flags known to the schema,
 parser details the generic tests do not see, and non-default settings run through the library."""
-import json, os, shutil
+import json, os, re, shutil
+import numpy as np
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from pathlib import Path
 import pytest
@@ -146,6 +147,49 @@ def test_salted_asks_for_what_the_chosen_source_needs(tmp_path):
     assert p.problems() == [] and flat(p.chosen())["-SALTED"] == "."
     p.set_option("source", "model")
     assert p.problems() == ["Choose the SALTED model (.salted)."]
+
+
+def test_rifit_cube_draws_saved_coefficients_instead_of_fitting(tmp_path):
+    p = panel("tsc_rifit", tmp_path, cube=True)
+    assert p.problems() == ["Choose the saved coefficients (.npy)."]
+    p.set_input("coefs", str(p.cwd() / "RI_COEFS.npy"))
+    a = p.argv()
+    assert a[a.index("-ri_fit"):a.index("-ri_fit") + 2] == ["-ri_fit", "combo_basis_fit"]
+    assert a[-2:] == ["-ri_cube", "RI_COEFS.npy"]  # one-shot: after the wavefunction and the fitting basis
+    assert not {"-dmin", "-multipole_moments", "-write_ri_coefs", "-tshb", "-old_tsc"} & set(a)
+    d = DEFS["tsc_rifit"]
+    assert [W.output_name(o, d, p.state()) for o in W.expected_outputs(d, p.state())] == ["_PySCF_COEFS_rho.cube"]
+
+
+def test_salted_cube_from_saved_coefficients_needs_their_basis(tmp_path):
+    p = panel("tsc_salted", tmp_path, table="cube")
+    assert p.problems() == []  # the example names cc-pvqz-jkfit; no reflections are asked for
+    assert p.argv() == ["-wfn", "test_cysteine.xyz", "-cif", "test_cysteine.cif", "-coef", "test_cysteine.npy", "cc-pvqz-jkfit",
+                        "-all_charges", "-no_gpu_salted", "-ri_cube", "test_cysteine.npy"]  # -coef names the basis -ri_cube needs
+    p.set_option("coef_basis", "")
+    assert p.problems() == ["Fill in “Fitting basis of the saved coefficients”."]
+    p.set_option("source", "model")
+    assert "“No table: a density map of the coefficients (.cube)” needs other settings." in p.problems()
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+def test_cubes_of_saved_coefficients_through_the_library(tmp_path):
+    p = panel("tsc_rifit", tmp_path, coefs_only=True)  # first the coefficients, then their map
+    assert run_worker(p.cwd(), p.argv()).returncode == 0 and (p.cwd() / "RI_COEFS.npy").is_file()
+    p.set_option("cube", True)
+    p.set_input("coefs", str(p.cwd() / "RI_COEFS.npy"))
+    s = panel("tsc_salted", tmp_path / "s", table="cube")
+    for q, wid in ((p, "tsc_rifit"), (s, "tsc_salted")):
+        assert q.problems() == []
+        r = run_worker(q.cwd(), q.argv())
+        log = (q.cwd() / "NoSpherA2.log").read_text(errors="replace")
+        assert r.returncode == 0, " ".join(q.argv()) + "\n" + r.stdout + r.stderr + log[-2000:]
+        n = len(np.load(q.cwd() / ("RI_COEFS.npy" if q is p else "test_cysteine.npy")))
+        assert f"{n} vs. {n} ceofficients" in log  # the basis fits the coefficients
+        electrons = float(re.search(r"Number of electrons: (\S+)", log)[1])
+        assert abs(electrons - (24 if q is p else 64)) < 1.5, electrons  # epoxide, cysteine; the cube's coarse grid
+        outs = W.expected_outputs(DEFS[wid], q.state())
+        assert [o["key"] for o in outs] == ["cube"] and (q.cwd() / "_PySCF_COEFS_rho.cube").stat().st_size > 100000
 
 
 @pytest.mark.skipif(not DLL.exists() or not MODEL.exists(), reason="needs the DLL and the SALTED test model (28 MB, not bundled)")

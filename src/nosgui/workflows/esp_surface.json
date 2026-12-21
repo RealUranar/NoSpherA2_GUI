@@ -20,6 +20,9 @@
      "help": "Spacing of the grid the surface is cut from. 0.1 Å gives a smooth surface; 0.3-0.5 Å is quick for a first look but looks faceted."},
     {"key": "radius", "label": "Margin around the molecule", "type": "float", "flag": "-radius", "default": 2.0, "min": 0.5, "max": 30.0, "step": 0.5, "unit": "Å", "advanced": true,
      "help": "How far the grid reaches beyond the atoms. Values below 2.5 Å are raised to 2.5 Å, which holds the usual surface. Raise it only for a very low surface density on an anion."},
+    {"key": "farfield", "label": "Potential: exact only within", "type": "float", "flag": "-esp_farfield", "default": 0.0, "min": 0.0, "max": 100.0, "step": 2.0, "unit": "bohr",
+     "min_text": "Exact everywhere", "advanced": true, "show_if": {"source": "salted"},
+     "help": "For large molecules and proteins, where the exact potential on every triangle takes long. Atoms further than this from a triangle count only as their net charge. 16 bohr changes the colours very little; 0 is exact everywhere."},
     {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
      "min_text": "All",
      "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}

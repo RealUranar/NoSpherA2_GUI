@@ -1,8 +1,13 @@
 """Branches of the maps-and-surfaces workflows that their examples do not take (the generic tests run the examples)."""
-import json
+import json, re, shutil
+import pytest
 from nosgui import workflow as W
+from nosgui import source as SRC
 from test_workflow import flat
+from test_worker import DLL, run_worker
 from nosgui.forms import build_argv
+
+MODEL = SRC.example_model()
 
 
 def load(wid):
@@ -63,6 +68,39 @@ def test_esp_surface_bare_flag_at_the_default_isovalue(tmp_path):
     st = {"wfn": str(tmp_path / "e.gbw"), "iso": 0.002, "res": 0.1, "radius": 2.0, "cpus": 0}
     assert flat(W.chosen_for(d, st, tmp_path)) == {"-wfn": "e.gbw", "-esp_isosurface": ""}
     assert build_argv(flat(W.chosen_for(d, st, tmp_path))) == ["-wfn", "e.gbw", "-esp_isosurface"]
+
+
+def test_esp_farfield_only_for_a_predicted_density(tmp_path):
+    for wid, extra in (("esp_surface", {}), ("maps", {"maps": ["rho", "esp"]})):
+        d = load(wid)
+        st = {**{o["key"]: W.default(o) for o in d["options"]}, **{i["key"]: "" for i in d["inputs"]}, **extra,
+              "wfn": str(tmp_path / "e.gbw"), "farfield": 16.0}
+        assert "-esp_farfield" not in W.chosen_for(d, st, tmp_path)  # a wavefunction file: the exact potential
+        st.update(source="salted", xyz=str(tmp_path / "ala.xyz"), salted_model=str(tmp_path / "Model"))
+        argv = build_argv(W.chosen_for(d, W.effective(d, st, tmp_path), tmp_path))
+        assert argv[argv.index("-esp_farfield"):][:2] == ["-esp_farfield", "16"], argv
+        assert names(d, st) == names(d, {**st, "farfield": 0.0})  # the same files
+    st.update(maps=["rho"])  # maps: only with the potential ticked
+    assert "-esp_farfield" not in W.chosen_for(d, W.effective(d, st, tmp_path), tmp_path)
+
+
+@pytest.mark.skipif(not DLL.exists() or MODEL is None, reason="needs the DLL and the SALTED test model")
+def test_esp_farfield_through_the_library(tmp_path):
+    d = load("esp_surface")
+    shutil.copy(W.EXAMPLES / "alanine/alanine.xyz", tmp_path)
+    ranges = {}
+    for r in (0.0, 4.0):
+        st = {**{o["key"]: W.default(o) for o in d["options"]}, "wfn": "", "xyz": str(tmp_path / "alanine.xyz"),
+              "salted_model": str(MODEL), "source": "salted", "iso": 0.01, "res": 0.5, "farfield": r, "cpus": 8}
+        argv = build_argv(W.chosen_for(d, W.effective(d, st, tmp_path), tmp_path))
+        assert run_worker(tmp_path, argv).returncode == 0, argv
+        log = (tmp_path / "NoSpherA2_cube.log").read_text(errors="replace")
+        assert ("Surface ESP far field: net point charges beyond 4 bohr" in log) == (r > 0)
+        ranges[r] = re.findall(r"ESP on the surface from (\S+) to (\S+) au", log)[-1]
+        for o in W.expected_outputs(d, st):
+            assert list(tmp_path.glob(W.output_name(o, d, W.effective(d, st, tmp_path)))), o
+    assert ranges[0.0] != ranges[4.0]  # the point charges move the potential a little
+    assert all(abs(float(a) - float(b)) < 0.01 for a, b in zip(ranges[0.0], ranges[4.0])), ranges
 
 
 def test_fukui_binary_cubes(tmp_path):

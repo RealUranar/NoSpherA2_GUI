@@ -12,5 +12,8 @@ values give larger surfaces. For a picture see [making figures](help:figures). C
   (*Fast preview*), 0.1 Å for figures.
 - **Electrons are missing at the edge**: for anions and heavy atoms raise **Margin around the molecule**.
 - **With a CIF it takes much longer**: maps in the crystal cost about 30 times as much as for the molecule alone.
+- **The potential of a predicted density of a large molecule takes long**: set **Potential: exact only within** (16
+  bohr is a good start). Atoms further from a grid point then count only as their net charge; the file names stay
+  the same. Only offered for a SALTED density.
 - **ELF, orbitals or RDG are all zero**: the wavefunction is a fitted density without orbitals
   ([why](help:problems#the-density-has-no-orbitals)).

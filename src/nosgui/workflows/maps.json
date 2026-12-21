@@ -38,6 +38,9 @@
      "help": "Distance between grid points. 0.1 Å gives smooth pictures; 0.2-0.5 Å is quick for a first look. Halving it makes the files 8 times larger."},
     {"key": "radius", "label": "Margin around the molecule", "type": "float", "flag": "-radius", "default": 2.0, "min": 0.5, "max": 30.0, "step": 0.5, "unit": "Å",
      "help": "How far the box reaches beyond the outermost atoms. Points further than this from every atom are set to zero, so raise it for diffuse densities (anions, heavy atoms)."},
+    {"key": "farfield", "label": "Potential: exact only within", "type": "float", "flag": "-esp_farfield", "default": 0.0, "min": 0.0, "max": 100.0, "step": 2.0, "unit": "bohr",
+     "min_text": "Exact everywhere", "advanced": true, "show_if": {"source": "salted", "maps": "esp"},
+     "help": "For large molecules and proteins, where the exact potential takes long. Atoms further than this from a grid point count only as their net charge. 16 bohr changes the potential very little; 0 is exact everywhere."},
     {"key": "format", "label": "File format", "type": "choice", "default": "cube", "advanced": true,
      "help": "Text cubes can be read by every program; binary cubes are about a third smaller and faster to load here.",
      "choices": [

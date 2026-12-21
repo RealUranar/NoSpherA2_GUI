@@ -17,10 +17,15 @@
      "missing": "Choose the CIF of your structure.",
      "needs": "The CIF of the current model: cell, symmetry and atom positions.",
      "help": "Tells NoSpherA2 which atoms are in the asymmetric unit and how the crystal symmetry maps them, so the table matches your model atom for atom."},
-    {"key": "hkl", "label": "Reflections", "flag": "-hkl",
+    {"key": "hkl", "label": "Reflections", "flag": "-hkl", "show_if": {"coefs_only": false},
      "ext": [".hkl"],
      "needs": "The .hkl file your refinement uses. Without it, set a resolution limit below.",
-     "help": "Form factors are computed exactly for these reflections (and their symmetry equivalents)."}
+     "help": "Form factors are computed exactly for these reflections (and their symmetry equivalents)."},
+    {"key": "coefs", "label": "Saved coefficients", "required": true, "show_if": {"cube": true},
+     "ext": [".npy"],
+     "missing": "Choose the saved coefficients (.npy).",
+     "needs": "RI_COEFS.npy from an earlier fit of this wavefunction, or SALTED_COEFS.npy of a prediction for the same atoms.",
+     "help": "The fitted density to draw. It must belong to this wavefunction's atoms and to the fitting basis chosen below; with another basis the map is meaningless."}
   ],
   "options": [
     {"key": "aux", "label": "Fitting basis", "type": "choice", "default": "combo", "emit_default": true,
@@ -40,7 +45,7 @@
     {"key": "aux_names", "label": "Fitting basis names", "type": "text", "flag": "-ri_fit", "show_if": {"aux": "other"}, "required": true,
      "placeholder": "e.g. cc-pvqz-jkfit, or auto_aux H def2-universal-jkfit",
      "help": "Names of fitting sets from the library, separated by spaces. 'auto_aux' generates one; element symbols right after it restrict the generated set to those elements, and the names after them fill in the rest."},
-    {"key": "restrain", "label": "Restraints", "type": "choice", "default": "none",
+    {"key": "restrain", "label": "Restraints", "type": "choice", "default": "none", "show_if": {"cube": false},
      "help": "A free fit can shift electrons between neighbouring atoms. A restraint holds each atom's charge (and, with a higher order, its dipole, quadrupole, ...) close to what a partitioning of the real density gives, so the fitted atoms stay chemically sensible. Hirshfeld is the usual choice.",
      "choices": [
        {"value": "none", "label": "Nothing (free fit)"},
@@ -66,7 +71,10 @@
      "advanced": true, "show_if": {"restrain": ["hirshfeld", "tfvc", "mbis", "embis", "mulliken", "sanderson", "nuclear"]},
      "help": "How strongly the moments are held, relative to fitting the density itself. Lower it (e.g. 0.5) if the fit of the density gets visibly worse; raise it if the charges still drift."},
     {"key": "coefs_only", "label": "Only save the fitted coefficients (no table)", "type": "bool", "flag": "-write_ri_coefs", "advanced": true,
+     "show_if": {"cube": false},
      "help": "Writes the fit as RI_COEFS.npy (a numpy array, one number per fitting function) and stops; no form-factor table is made. Useful as training data or to look at the fit elsewhere."},
+    {"key": "cube", "label": "Only draw saved coefficients as a density map (no fit, no table)", "type": "bool", "flags": {"-ri_cube": "{coefs}"}, "advanced": true,
+     "help": "Turns saved coefficients back into a density you can look at: a cube of the fitted density on a fixed grid of about 0.19 bohr around the molecule. Choose the same fitting basis the coefficients were made with."},
     {"key": "dmin", "label": "Resolution limit (d_min)", "type": "float", "flag": "-dmin", "default": 0.0, "min": 0.0, "max": 10.0, "step": 0.05, "decimals": 2, "unit": "Å",
      "min_text": "From the reflection file", "show_if": {"coefs_only": false},
      "help": "Only when you have no reflection file: the table then covers every reflection up to this resolution, Friedel mates included, so about twice as many as a unique data set."},
@@ -105,21 +113,23 @@
   ],
   "fixed": {"-all_charges": ""},
   "requires": [
-    {"any": ["hkl", "dmin", "coefs_only"], "message": "Choose the reflection file (.hkl), or set a resolution limit."}
+    {"any": ["hkl", "dmin", "coefs_only", "cube"], "message": "Choose the reflection file (.hkl), or set a resolution limit."}
   ],
   "outputs": [
     {"key": "tsc", "pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table", "show_if": {"coefs_only": false}},
-    {"key": "coefficients", "pattern": "RI_COEFS.npy", "kind": "other", "label": "Fitted coefficients", "show_if": {"coefs_only": true}}
+    {"key": "coefficients", "pattern": "RI_COEFS.npy", "kind": "other", "label": "Fitted coefficients", "show_if": {"coefs_only": true}},
+    {"key": "cube", "pattern": "_PySCF_COEFS_rho.cube", "kind": "cube", "label": "Density map of the coefficients", "show_if": {"cube": true}}
   ],
   "display": [
     {"output": "tsc", "as": "table"},
-    {"output": "coefficients", "as": "none"}
+    {"output": "coefficients", "as": "none"},
+    {"output": "cube", "as": "isosurface"}
   ],
   "next": [
     {"text": "Write a copy of the table with the atom names of the CIF", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}, "options": {"task": "labels"}},
     {"text": "Convert the table to text, to read it or for an older Olex2", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_text"}, "show_if": {"table": "tscb"}},
     {"text": "Convert the table to binary: smaller and faster to read", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_binary"}, "show_if": {"table": "tsc"}},
-    {"text": "Make the table from the full density instead, for comparison (this table is kept under a numbered name)", "workflow": "tsc_hkl", "carry": {"wfn": "wfn", "cif": "cif", "hkl": "hkl"}}
+    {"text": "Make the table from the full density instead, for comparison (this table is kept under a numbered name)", "workflow": "tsc_hkl", "carry": {"wfn": "wfn", "cif": "cif", "hkl": "hkl"}, "show_if": {"coefs_only": false}}
   ],
   "source_examples": {
     "dusk": {"folder": "epoxide_xyz", "inputs": {"xyz": "epoxide.xyz", "cif": "epoxide.cif"}, "options": {"dmin": 0.8}, "verified": "DUSK r2SCAN/def2-SVP of epoxide, then this task; tests/test_workflow_sources.py runs both steps through the library and checks every declared output and what is drawn."}

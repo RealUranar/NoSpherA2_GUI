@@ -31,7 +31,7 @@
      "ext": [".npy"],
      "needs": "The .npy file an earlier prediction or fit wrote for this same structure.",
      "help": "One number per fitting function, in the order of the atoms in the structure file."},
-    {"key": "hkl", "label": "Reflections", "flag": "-hkl",
+    {"key": "hkl", "label": "Reflections", "flag": "-hkl", "show_if": {"table": ["tscb", "tsc", "tshb"]},
      "ext": [".hkl"],
      "needs": "The .hkl file your refinement uses. Without it, set a resolution limit below.",
      "help": "Form factors are computed exactly for these reflections (and their symmetry equivalents)."}
@@ -45,11 +45,11 @@
         "help": "Several element models in one folder; each atom gets the model of its element."},
        {"value": "coef", "label": "Saved coefficients (.npy)", "flags": {"-coef": "{coef} [{coef_basis}]"}}
      ]},
-    {"key": "coef_basis", "label": "Fitting basis of the saved coefficients", "type": "text", "show_if": {"source": "coef"},
+    {"key": "coef_basis", "label": "Fitting basis of the saved coefficients", "type": "text", "show_if": {"source": "coef"}, "required": {"table": "cube"},
      "placeholder": "e.g. cc-pvqz-jkfit",
      "help": "The name of the fitting set the coefficients belong to, as the model or the fit used it. Left empty, NoSpherA2 assumes a generated set (auto_aux), which is right only if the coefficients were made with one."},
     {"key": "dmin", "label": "Resolution limit (d_min)", "type": "float", "flag": "-dmin", "default": 0.0, "min": 0.0, "max": 10.0, "step": 0.05, "decimals": 2, "unit": "Å",
-     "min_text": "From the reflection file",
+     "min_text": "From the reflection file", "show_if": {"table": ["tscb", "tsc", "tshb"]},
      "help": "Only when you have no reflection file: the table then covers every reflection up to this resolution, Friedel mates included, so about twice as many as a unique data set."},
     {"key": "charge", "label": "Charge", "type": "int", "flag": "-charge", "default": 0, "min": -20, "max": 20,
      "help": "Total charge of the molecule, e.g. -1 for an anion. An .xyz file does not say, so set it here: the predicted density is scaled to hold exactly this many electrons."},
@@ -58,7 +58,9 @@
      "choices": [
        {"value": "tscb", "label": "Binary table (.tscb)"},
        {"value": "tsc", "label": "Text table (.tsc)", "flags": {"-old_tsc": ""}},
-       {"value": "tshb", "label": "Fitted densities (.tshb)", "flags": {"-tshb": ""}}
+       {"value": "tshb", "label": "Fitted densities (.tshb)", "flags": {"-tshb": ""}},
+       {"value": "cube", "label": "No table: a density map of the coefficients (.cube)", "flags": {"-ri_cube": "{coef}"}, "show_if": {"source": "coef"},
+        "help": "Draws the saved coefficients as a density on a fixed grid of about 0.19 bohr around the molecule, to look at the fit; no table is made. Needs the fitting basis named above."}
      ]},
     {"key": "no_gpu", "label": "Predict on the processor, not the graphics card", "type": "bool", "flag": "-no_gpu_salted", "advanced": true,
      "help": "By default the prediction uses a graphics card when there is one. Tick this if it fails or gives a different answer on your machine; the result is the same, only slower."},
@@ -83,13 +85,15 @@
     {"any": ["hkl", "dmin"], "message": "Choose the reflection file (.hkl), or set a resolution limit."}
   ],
   "outputs": [
-    {"key": "tsc", "pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table"}
+    {"key": "tsc", "pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table", "show_if": {"table": ["tscb", "tsc", "tshb"]}},
+    {"key": "cube", "pattern": "_PySCF_COEFS_rho.cube", "kind": "cube", "label": "Density map of the coefficients", "show_if": {"table": "cube"}}
   ],
   "display": [
-    {"output": "tsc", "as": "table"}
+    {"output": "tsc", "as": "table"},
+    {"output": "cube", "as": "isosurface"}
   ],
   "next": [
-    {"text": "Write a copy of the table with the atom names of the CIF", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}, "options": {"task": "labels"}},
+    {"text": "Write a copy of the table with the atom names of the CIF", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}, "options": {"task": "labels"}, "show_if": {"table": ["tscb", "tsc", "tshb"]}},
     {"text": "Convert the table to text, to read it or for an older Olex2", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_text"}, "show_if": {"table": "tscb"}},
     {"text": "Convert the table to binary: smaller and faster to read", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_binary"}, "show_if": {"table": "tsc"}}
   ],

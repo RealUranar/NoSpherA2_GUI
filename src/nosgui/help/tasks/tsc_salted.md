@@ -11,6 +11,10 @@ were fitted in.
 The table is written next to the CIF and summarised under **Results** ([how to read it](help:view-tsc)); use it in
 Olex2 like any other.
 
+With saved coefficients, **Table format › No table: a density map of the coefficients** draws them instead: you get
+`_PySCF_COEFS_rho.cube` (fixed grid of about 0.19 bohr) in the 3D view and no table. It needs **Fitting basis of the
+saved coefficients**.
+
 ## Common problems
 
 - **The model does not know an element** or has never seen molecules like yours: the prediction is only as good as
