@@ -28,9 +28,18 @@ THEME = dict(
     bond="#bebebe",  # bonds while the atoms are coloured by a value
     background={"light": ["#dde3ea", "white", "#202428"], "dark": ["#07080b", "#272c36", "#e8e8e8"]},  # bottom, top, text
     font=FONT, font_scale=1.0,
-    bar=dict(place="right", max=8, labels=5, format="%-#6.2g"),  # place: right, left, bottom, hidden; max: bars shown
-    material=dict(smooth_shading=True, ambient=0.3, diffuse=0.75, specular=0.25, specular_power=30),
-    lights=None,  # None: the plotter's own light kit
+    # place: right, left, bottom, hidden; max: bars shown; format None: from the range (looks.bar_format);
+    # density "A": e/Å³ instead of atomic units; potential "kJ" (kJ/mol e⁻¹) or "V"
+    bar=dict(place="right", max=8, labels=5, format=None, density="au", potential="au"),
+    material=dict(smooth_shading=True, lighting=True, ambient=0.3, diffuse=0.75, specular=0.25, specular_power=30,
+                  pbr=False, metallic=0.0, roughness=0.5),  # looks.MATERIALS["soft"]
+    lights=None,  # None or "kit": the plotter's light kit; "three": three lights; "none"
+    # what looks.apply_render puts on a renderer; background [bottom, top, text]: instead of the light or dark one
+    render=dict(ao=False, aa=True, peels=8, outline=False, outline_colour="#101010", outline_width=2.0, background=None),
+    look="Default",  # the look put on last (SceneView.apply_look)
+    ellipsoids="rings",  # plain, rings, cut (an octant cut out, with rings)
+    bond_one=False,  # every bond in the colour `bond` instead of its atoms' colours
+    label=dict(size=1.0, colour=None, bold=True, plate=False),  # atom labels; colour None: the background's text colour
 )
 
 
@@ -41,7 +50,9 @@ LAYER = _BASE | dict(opacity=None, style="solid",  # style: solid, mesh, dots
                      iso=0.05, pm=False, colours={"+": None, "-": None},  # pm: the negative lobe too
                      colour_by=None,  # a cube file for an isosurface; "own" for a mesh that brings values or colours
                      clim=None, symmetric=True,  # automatic range: symmetric about 0, or the values' own ends
-                     smooth=None, clip=True)  # clip: the view's clip plane cuts this layer
+                     smooth=None, clip=True,  # clip: the view's clip plane cuts this layer
+                     material=None, outline=None,  # looks.MATERIALS name; outline True / False; None: as the look has it
+                     centre=None)  # the value the colour scale's middle colour is pinned to (d_norm: 0)
 SLICE = _BASE | dict(type="slice", axis="z", normal=(0.0, 0.0, 1.0), origin=None, contours=True, interval=None,
                      slim=None, slog=None)  # colour range and log scale
 ATOM = ("style", "colour", "scale", "hidden", "label")  # what single atoms can be given (SceneView.set_atoms)
@@ -73,6 +84,13 @@ def partial(d):
     v = d.get("clim")
     if v is not None and not (isinstance(v, (list, tuple)) and len(v) == 2 and all(map(num, v))):
         raise ValueError(f"a layer's clim is [low, high], not {v!r}")
+    from nosgui.looks import MATERIALS  # here: looks imports nothing of this module
+    if d.get("material") not in (None, *MATERIALS):
+        raise ValueError(f"a layer's material is one of {', '.join(MATERIALS)}, not {d['material']!r}")
+    if d.get("outline") not in (None, True, False):
+        raise ValueError(f"a layer's outline is true, false or null, not {d['outline']!r}")
+    if d.get("centre") is not None and not num(d["centre"]):
+        raise ValueError(f"a layer's centre is a number, not {d['centre']!r}")
     for k in ("pm", "visible", "reversed", "symmetric", "clip"):
         if not isinstance(d.get(k, True), bool):
             raise ValueError(f"a layer's {k} is true or false, not {d[k]!r}")
@@ -89,7 +107,7 @@ def partials(layers, first):
 # A look: what SceneView.apply_preset puts on and a file in the user's looks folder holds. Its parts, all optional:
 # "theme" (entries of THEME), "mol" (molecule settings, MOL) and "layer" (LOOK_LAYER, for every surface shown).
 MOL = ("style", "labels", "label_mode", "colouring", "atom_scale", "bond_scale", "hydrogens")
-LOOK_LAYER = ("opacity", "style", "colours", "cmap", "reversed")
+LOOK_LAYER = ("opacity", "style", "colours", "cmap", "reversed", "material", "outline")
 
 
 def look(d):
@@ -150,6 +168,8 @@ def upgrade(d):
 
 def colormap(c, reverse=False):
     """What add_mesh takes as cmap: a matplotlib name as it is, a list of colours as a map through them."""
+    from nosgui.looks import CUSTOM  # the colour scales that are lists of colours under a name
+    c = CUSTOM.get(c, c) if isinstance(c, str) else c
     if isinstance(c, str):
         return (c[:-2] if c.endswith("_r") else c + "_r") if reverse else c
     from matplotlib.colors import LinearSegmentedColormap  # here: the task definitions check their layers without it

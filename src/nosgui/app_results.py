@@ -84,8 +84,10 @@ class ResultsHost:
                 elif o["kind"] == "surface":
                     m, values, title = mesh or (None, *surface_values(o))
                     try:
-                        self.scene.add_surface(key, path, values, title, mesh=m, cmap=look.get("cmap"),
-                                               clim=values is not None and colour_range(values, look) or None, **how)
+                        # "centre" alone: the middle colour pinned there, the range the values' own (d_norm)
+                        pin = {"centre": float(look["centre"]), "symmetric": False} if "centre" in look and "range" not in look else {}
+                        self.scene.add_surface(key, path, values, title, mesh=m, cmap=look.get("cmap"), **pin,
+                                               clim=not pin and values is not None and colour_range(values, look) or None, **how)
                     except (ValueError, IndexError):  # values that do not fit the mesh: draw it plain
                         self.scene.add_surface(key, path, mesh=m)
                 elif o["kind"] in POINTS:

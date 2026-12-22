@@ -14,9 +14,11 @@ import vtk
 from pyvistaqt import QtInteractor
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from nosgui import looks
 from nosgui.cube import ANGSTROM, Cube, read_cube
 from nosgui.scene_crystal import CrystalTools, read_cif_crystal
 from nosgui.scene_io import Export, read_obj
+from nosgui.scene_looks import Looks
 from nosgui.scene_style import FONT, LAYER, MOL, SLICE, THEME, colormap, look, new_layer, partials
 from nosgui.scene_tools import STYLES, SURFACES, Tools, lines_mesh, part_of, polylines, segments
 from nosgui.scene_undo import step, tag, undoable
@@ -57,7 +59,7 @@ SURF, DIVERGING, NCI_CMAP = THEME["material"], THEME["cmap_diverging"], colormap
 def preset(path):
     """(kind, isovalue, title) from a cube's file name; 'other' when nothing matches."""
     name = Path(path).stem.lower()
-    for kind, (pat, iso, title) in PRESETS.items():
+    for kind, (pat, iso, title) in (*looks.patterns(), *PRESETS.items()):  # the newer kinds first: _s_rho is no rho
         if re.search(pat, name):
             return kind, iso, title
     return "other", 0.05, _prop(path)
@@ -240,7 +242,7 @@ class Obj(dict):
             return default
 
 
-class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
+class SceneView(Tools, CrystalTools, Export, Looks, QtWidgets.QWidget):
     atomPicked = QtCore.Signal(int)  # every click on an atom, whatever the mode; asymmetric-unit index for a crystal
     atomClicked = QtCore.Signal(dict)  # the same click described: atom_info() (label, parent atom, symmetry code)
     selectionChanged = QtCore.Signal(str)  # key of the scene object whose controls are shown
@@ -266,7 +268,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.undo, self._muted = QtGui.QUndoStack(self), False  # every step is a scene_undo.Change
         self._gesture = 0  # counts drags: steps merge within one only (settle)
         self.theme = deepcopy(THEME)
-        self.look(self.pl)
+        self._init_looks()  # the renderer state of the look (scene_looks)
         vtk.vtkMapper.SetResolveCoincidentTopologyToPolygonOffset()  # contour lines drawn on the slice stay in front
         self.structure, self.objs, self.sel, self.bars, self._grids = None, {}, "", {}, {}
         self.style, self.labels_on, self.halo, self.atom_values, self.atom_title = "ball-stick", False, [], None, ""
@@ -281,15 +283,6 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self._build_controls()
         self.set_background("light")
         self.undo.clear()
-
-    @staticmethod
-    def look(p, export=False):
-        """Rendering settings shared by the live view and the off-screen export copy."""
-        p.enable_depth_peeling(number_of_peels=8)  # translucent surfaces with the molecule inside
-        try:
-            p.enable_anti_aliasing("ssaa" if export else "fxaa")
-        except Exception:  # shortcut: some drivers refuse a pass; the picture is only less smooth
-            pass
 
     # ---- structure -------------------------------------------------------------------------------------------
     def set_structure(self, s, crystal=None):
@@ -404,6 +397,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             self.atom_values, self.halo = None, []
             self.notice.emit("error", f"The atoms could not be drawn that way ({e}); they are shown in element colours.")
             self._build_structure()
+        self._dress_mol()
 
     def _build_structure(self):
         for n in ("atoms", "rings", "bonds", "bondlines", "halo", "cell", "cellaxes", *(f"cellaxis-{a}-labels" for a in "abc")):
@@ -424,7 +418,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         pts = pv.PolyData(np.asarray(s.xyz, float)[vis])
         pts["r"] = r[vis]
         sphere = pv.Sphere(radius=1, theta_resolution=28 if fine else 12, phi_resolution=28 if fine else 12)
-        look = dict(self.theme["material"], specular=0.35, reset_camera=False, render=False)
+        m = self._material()  # atoms shine a little more than surfaces in the soft material; another one is kept
+        look = dict(m, specular=0.35 if m == looks.MATERIALS["soft"] else m["specular"], reset_camera=False, render=False)
         thin = self._cp_on()
         atom_look = dict(look, opacity=0.35) if thin else look
         if not vis.any():
@@ -451,7 +446,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             # each half of a bond is its atom's: the colour, and the width its style has (0: a line)
             bw = self.bond_scale * (np.full(len(s.z), CP_THIN) if thin else ANGSTROM * np.array(
                 [{"sticks": 0.2, "ellipsoids": 0.07, "wireframe": 0.0}.get(x, 0.12) for x in st]))
-            col = np.tile(np.array(pv.Color(self.theme["bond"]).int_rgb, np.uint8), (len(s.z), 1)) if self.atom_values is not None else rgb
+            one = self.atom_values is not None or self.theme["bond_one"]
+            col = np.tile(np.array(pv.Color(self.theme["bond"]).int_rgb, np.uint8), (len(s.z), 1)) if one else rgb
             h, mid = b.T.ravel(), (s.xyz[b[:, 0]] + s.xyz[b[:, 1]]) / 2
             ends, line = np.r_[mid, mid], bw[h] == 0
             for sel in (~line, line):
@@ -564,6 +560,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         if self.structure is None:
             self.set_structure(Structure(c.atoms_z, c.atoms_xyz, source=Path(path)))
         kind, iso0, title = preset(path)
+        new = kind not in PRESETS and kind != "other"  # a kind named in looks.py: it starts as that says, and its
+        custom, top = (looks.data_preset(kind), 0.9) if new else ({}, 0.5)  # isovalue is kept (LOL 0.55 of at most 1)
         a = np.abs(v)
         signed = bool(v.min() < 0 < v.max())
         if signed:
@@ -581,8 +579,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         thr = 0.02 * max(abs(slim[0]), abs(slim[1])) if signed else slim[0]
         self._new(key, fit, kind="cube", path=str(path), stamp=st, natoms=len(c.atoms_z), grid=g, fine=fine, preset=kind, title=title,
                   slim0=slim, slog0=slog, signed=signed, box=self._data_box(fine, thr), maps={}, active=0,
-                  layers=[new_layer(id=n, iso=max(min(iso, 0.5 * float(a.max())), 10.0**LO), pm=bool(v.min() < 0) and kind != "nci")
-                          | {**l, "colour_by": None} for n, l in enumerate(ls)])
+                  layers=[new_layer(id=n, iso=max(min(iso, top * float(a.max())), 10.0**LO), pm=bool(v.min() < 0) and kind != "nci")
+                          | custom | {**l, "colour_by": None} for n, l in enumerate(ls)])
         for n, by in enumerate([colour_by, *(l.get("colour_by") for l in ls[1:])]):
             if by:  # part of adding it: not a step to undo; an isovalue asked for is not swapped for the customary one
                 own = {"iso": self.objs[key].layer(n)["iso"]} if n == 0 or "iso" in ls[n] else {}
@@ -607,9 +605,11 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         m = read_obj(obj_path) if mesh is None else mesh.copy()  # NoSpherA2 writes .obj in bohr: no scaling
         if values is not None:
             m.cell_data["values"] = np.asarray(values, float)[: m.n_cells]
+        # the customary colours of d_norm, shape index and curvedness, unless the caller chose
+        custom = looks.surface_preset(title) if values is not None and cmap is None and clim is None else {}
         self._new(key, kind="surface", path=str(obj_path), mesh=m, title=title or _prop(obj_path),
                   has_values=values is not None, maps={}, active=0,
-                  layers=[new_layer("surf", id=n, colour_by="own", cmap=cmap, clim=clim and list(clim)) | l
+                  layers=[new_layer("surf", id=n, colour_by="own", cmap=cmap, clim=clim and list(clim)) | custom | l
                           for n, l in enumerate(ls)])
 
     def add_vectors(self, key, xyz_bohr, vectors, title=""):
@@ -702,7 +702,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             return
         r = CP_SIZE * CP_THIN * self.bond_scale
         self._mesh(key, "pick", pv.Sphere(radius=1.7 * r, center=o["mesh"].points[i]), color=self.theme["select"], opacity=0.4,
-                   pickable=False, **self.theme["material"])
+                   pickable=False, **self._material())
         lab = self.crystal.labels if self.origin is not None else self.structure.labels if self.structure is not None else []
         o["actors"].add(f"{key}:card")
         a = self.pl.add_text(cp_card(self.point_row(key, i), lambda j: lab[j] if 0 <= j < len(lab) else f"#{j + 1}"),
@@ -769,7 +769,9 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         a = self.pl.add_mesh(mesh, name=name, reset_camera=False, render=False, **kw)
         kind, i = part_of(name)
         if kind in SURFACES:
-            self._apply_clip(a, (self.objs[key].layer(i) or {}).get("clip", True))
+            l = self.objs[key].layer(i) or {}
+            self._apply_clip(a, l.get("clip", True))
+            self._dress(key, name, a, l)  # outline, faces (scene_looks)
         return a
 
     def _draw(self, key):
@@ -798,7 +800,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         p["vec"] = o["vec"] * o["scale"]
         arrow = pv.Arrow(tip_length=0.3, tip_radius=0.12, shaft_radius=0.045)
         self._mesh(key, "arrows", p.glyph(orient="vec", scale="vec", factor=1.0, geom=arrow), color=self.theme["arrow"],
-                   opacity=o["opacity"], pickable=False, **self.theme["material"])
+                   opacity=o["opacity"], pickable=False, **self._material())
         name, _, unit = o["title"].partition(" / ")
         big = float(np.linalg.norm(o["vec"], axis=1).max()) if len(o["vec"]) else 0.0
         o["actors"].add(f"{key}:legend")
@@ -814,7 +816,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                             np.uint8).reshape(-1, 3)
         sphere = pv.Sphere(radius=CP_SIZE * CP_THIN * self.bond_scale, theta_resolution=16, phi_resolution=16)
         self._mesh(key, "pts", m.glyph(orient=False, scale=False, geom=sphere), scalars="rgb", rgb=True,
-                   opacity=o["opacity"], pickable=False, **self.theme["material"])
+                   opacity=o["opacity"], pickable=False, **self._material())
         if o["labels"]:
             o["actors"].add(f"{key}:lab-labels")
             self.pl.add_point_labels(m.points, [l for l, k in zip(o["labels"], keep) if k], name=f"{key}:lab",
@@ -863,6 +865,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
     def _restyle(self, key, o, l, fields):
         """Opacity, colours, style, range and visibility of surface layer l put on the actors it has, which stay the
         same objects (nothing is contoured). False when it has none and should: then it is drawn."""
+        if l.get("centre") is not None and fields & {"clim", "symmetric"}:
+            return False  # a pinned colour scale is made for its range: drawn again
         sfx = f"#{l['id']}" if l["id"] else ""
         acts = [(part, self.pl.actors[n]) for part in SURFACES if (n := f"{key}:{part}{sfx}") in o["actors"] and n in self.pl.actors]
         if not acts:
@@ -885,14 +889,19 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         bar = f"{key}:{'surf' if surf else '+'}{sfx}"  # where _draw_layer puts it
         if mapped and l["visible"] != (bar in self.bars):
             self._bar(bar, acts[-1][1] if l["visible"] else None, o["title"] if surf else preset(l["colour_by"])[2])
+        self._restyled(key, o, l, acts, fields)
         return True
 
     def _layer_kw(self, o, l):
         """What add_mesh gets for every surface of layer l: material, opacity, solid / mesh / dots."""
-        return dict(self.theme["material"], opacity=self._opacity(l),
+        return dict(self._material(l.get("material")), opacity=self._opacity(l),
                     style={"mesh": "wireframe", "dots": "points"}.get(l["style"], "surface"))
 
-    def _cmap(self, l, auto):
+    def _cmap(self, l, auto, clim=None):
+        """Layer l's colour scale; with its range `clim` and a centre inside it, the middle colour pinned there."""
+        c = l.get("centre")
+        if clim is not None and c is not None and clim[0] < c < clim[1]:
+            return looks.pinned(l["cmap"] or self.theme[auto], clim[0], clim[1], c, l["reversed"])
         return colormap(l["cmap"] or self.theme[auto], l["reversed"])
 
     @staticmethod
@@ -910,8 +919,9 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         if l["type"] == "surf":
             m = o["mesh"]
             if by and o["has_values"]:
-                a = self._mesh(key, "surf" + sfx, m, scalars="values", cmap=self._cmap(l, "cmap_diverging"),
-                               clim=self._clim(o, l, m["values"]), show_scalar_bar=False, **kw)
+                clim = self._clim(o, l, m["values"])
+                a = self._mesh(key, "surf" + sfx, m, scalars="values", cmap=self._cmap(l, "cmap_diverging", clim),
+                               clim=clim, show_scalar_bar=False, **kw)
                 self._bar(f"{key}:surf{sfx}", a, o["title"])
             elif by and "rgb" in m.point_data:
                 self._mesh(key, "surf" + sfx, m, scalars="rgb", rgb=True, **kw)
@@ -945,7 +955,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                 if not m.n_points:
                     continue
             clim = clim or self._clim(o, l, m["mapped"])
-            a = self._mesh(key, part + sfx, m, scalars="mapped", cmap=self._cmap(l, "cmap_nci" if nci else "cmap_diverging"),
+            a = self._mesh(key, part + sfx, m, scalars="mapped", cmap=self._cmap(l, "cmap_nci" if nci else "cmap_diverging", clim),
                            clim=clim, nan_color=self.theme["nan"], show_scalar_bar=False, **kw)
             self._bar(f"{key}:+{sfx}", a, preset(by)[2])
 
@@ -995,6 +1005,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
     def _bar(self, name, actor, title=""):
         """Scalar bar `name` for `actor`'s lookup table; actor None removes it. Bars stack from the right edge."""
         if name in self.bars:
+            self._bar_src.pop(self.bars[name], None)
             self.pl.remove_actor(self.bars.pop(name), reset_camera=False, render=False)
         if actor is not None:
             b = vtk.vtkScalarBarActor()
@@ -1004,6 +1015,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             b.UnconstrainedFontSizeOn()
             b.SetUseOpacity(False)
             self.bars[name] = b
+            self._bar_src[b] = (actor.mapper.lookup_table, title)  # the bar may show them in another unit
             self.pl.add_actor(b, reset_camera=False, render=False, pickable=False)
         self._style_bars()
 
@@ -1012,7 +1024,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         for i, b in enumerate(reversed(list(self.bars.values()))):
             b.SetVisibility(bar["place"] != "hidden" and i < bar["max"])
             b.SetNumberOfLabels(bar["labels"])
-            b.SetLabelFormat(bar["format"])
+            self._dress_bar(b, bar)  # unit, title, number format (scene_looks)
             if bar["place"] == "bottom":  # lying bars stack upwards
                 b.SetOrientationToHorizontal()
                 b.SetPosition(0.3, 0.02 + 0.12 * i)
@@ -1062,9 +1074,10 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.pl.render()
 
     def _show_theme(self):
-        bottom, top, _ = self.theme["background"][self.bg]
+        bottom, top, _ = self._bg()
         self.pl.set_background(bottom, top=top)
         self._redraw_all()
+        self._render_state()
 
     def _put_theme(self, t):
         self.theme.clear()  # in place: the scene objects read from this dict
@@ -1115,7 +1128,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
 
     def set_background(self, mode):
         self.bg = mode
-        bottom, top, _ = self.theme["background"][mode]
+        bottom, top, _ = self._bg()
         self.pl.set_background(bottom, top=top)
         self._draw_structure()
         for k, o in self.objs.items():

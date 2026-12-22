@@ -17,11 +17,13 @@ from nosgui import crystal as X
 from nosgui.cube import ANGSTROM
 from nosgui.scene_style import THEME
 from nosgui.scene_tools import lines_mesh, segments
+from nosgui.scene_undo import undoable
 from nosgui.structure import Structure
 
 SHOW = {"asu": "Asymmetric unit", "molecules": "Complete molecules", "cell": "Unit cell contents",
         "packing": "Packing", "cluster": "Cluster around the molecule"}
 PROBABILITIES = (0.3, 0.5, 0.7, 0.9)
+ELLIPSOIDS = {"plain": "Plain", "rings": "With principal ellipses", "cut": "Octant cut out, with ellipses"}
 H_RADIUS = 0.12 * ANGSTROM  # riding hydrogens: small fixed spheres (ORTEP convention)
 CUBE_HALF = 0.22 * ANGSTROM  # marker of a non-positive-definite ADP
 NO_ADP = 0.25 * ANGSTROM
@@ -81,19 +83,53 @@ def _instances(geom, centres, M):
     return m
 
 
-def ellipsoid_mesh(xyz, M, kind, fine=True):
+def cut_sphere(res=24):
+    """The unit sphere without its +x +y +z octant, the cut closed by three quarter discs (point data 'light' = 1 on
+    them: they are drawn lighter, as ORTEP shades the cut). res: a multiple of 4, so the cut runs along the mesh."""
+    s = pv.Sphere(radius=1, theta_resolution=res, phi_resolution=res + 1)
+    f = s.faces.reshape(-1, 4)
+    body = pv.PolyData(s.points, f[~(s.points[f[:, 1:]].mean(1) > 1e-9).all(1)].ravel()).clean()
+    t = np.linspace(0, np.pi / 2, res // 4 + 1)
+    c, sn, o, k = np.cos(t), np.sin(t), np.zeros_like(t), len(t) - 1
+    pts, faces, n = [body.points], [body.faces.reshape(-1, 4)], body.n_points
+    for arc in (np.c_[c, sn, o], np.c_[o, c, sn], np.c_[sn, o, c]):  # each a fan from the centre, facing the octant
+        pts += [np.zeros((1, 3)), arc]
+        faces.append(np.c_[np.full(k, 3), np.full(k, n), n + 1 + np.arange(k), n + 2 + np.arange(k)])
+        n += k + 2
+    m = pv.PolyData(np.vstack(pts), np.vstack(faces).ravel())
+    m["light"] = (np.arange(m.n_points) >= body.n_points).astype(np.uint8)
+    return m
+
+
+def _facing(M, toward):
+    """The frames M with each principal axis turned to the side `toward` points to (an axis has no sign), so the
+    octant between them faces the viewer; still proper rotations (two axes swapped where one flip would mirror)."""
+    sign = np.where(np.einsum("nij,i->nj", M, np.asarray(toward, float)) < 0, -1.0, 1.0)
+    M = M * sign[:, None, :]
+    odd = np.linalg.det(M) < 0
+    M[odd] = M[odd][:, :, [1, 0, 2]]
+    return M
+
+
+def ellipsoid_mesh(xyz, M, kind, fine=True, style="rings", toward=None):
     """(surfaces, rings): one mesh of every atom's ellipsoid, sphere or cube (point data 'atom' = its index in xyz)
-    and the three principal ellipses of each true ellipsoid as lines."""
+    and the three principal ellipses of each true ellipsoid as lines. style: "plain" (no ellipses), "rings", or "cut":
+    an octant cut out of each true ellipsoid (the one facing `toward`, a direction to the viewer), its faces marked
+    by point data 'light'."""
     xyz = np.asarray(xyz, float)
-    res = 24 if fine else 12
-    shapes = ((pv.Sphere(radius=1, theta_resolution=res, phi_resolution=res), kind != 2),
-              (pv.Cube(x_length=2, y_length=2, z_length=2).triangulate(), kind == 2))
+    res, cut = 24 if fine else 12, style == "cut"
+    shapes = [(pv.Sphere(radius=1, theta_resolution=res, phi_resolution=res), (kind != 2) & ~(cut & (kind == 0)), M),
+              (pv.Cube(x_length=2, y_length=2, z_length=2).triangulate(), kind == 2, M)]
+    if cut:
+        shapes.append((cut_sphere(res), kind == 0, M if toward is None else _facing(M, toward)))
     parts = []
-    for geom, sel in shapes:
+    for geom, sel, frames in shapes:
         idx = np.flatnonzero(sel)
         if len(idx):
-            m = _instances(geom, xyz[idx], M[idx])
+            m = _instances(geom, xyz[idx], frames[idx])
             m["atom"] = idx[m["n"]]
+            if cut:  # on every part: merging keeps only the arrays all of them have
+                m["light"] = np.tile(geom["light"], len(idx)) if "light" in geom.point_data else np.zeros(m.n_points, np.uint8)
             parts.append(m)
     surf = pv.merge(parts, merge_points=False) if len(parts) > 1 else parts[0]
     t = np.linspace(0, 2 * np.pi, 49)
@@ -103,7 +139,7 @@ def ellipsoid_mesh(xyz, M, kind, fine=True):
     pts = (xyz[idx, None, :] + np.einsum("nij,kj->nki", M[idx], ring)).reshape(-1, 3)
     starts = np.arange(len(idx) * 3) * len(t)
     lines = np.column_stack([np.full(len(starts), len(t)), starts[:, None] + np.arange(len(t))]).ravel()
-    return surf, pv.PolyData(pts, lines=lines) if len(idx) else None
+    return surf, pv.PolyData(pts, lines=lines) if len(idx) and style != "plain" else None
 
 
 class CrystalTools:
@@ -202,8 +238,10 @@ class CrystalTools:
         self.pl.render()
 
     # ---- ellipsoids ------------------------------------------------------------------------------------------
+    @undoable("ellipsoid probability", "probability")
     def set_probability(self, p):
-        self.probability = float(p)
+        """The probability the ellipsoids enclose: 0.01 to 0.99 (0.5 is the usual figure)."""
+        self.probability = float(np.clip(p, 0.01, 0.99))
         self._redraw_atoms()
 
     def set_h_spheres(self, on):
@@ -231,9 +269,15 @@ class CrystalTools:
             return None
         M, kind = f
         idx = np.flatnonzero(vis)
-        surf, rings = ellipsoid_mesh(np.asarray(self.structure.xyz, float)[idx], M[idx], kind[idx], len(idx) < 500)
+        cam = self.pl.camera  # a cut-out octant faces the viewer as the picture is drawn
+        surf, rings = ellipsoid_mesh(np.asarray(self.structure.xyz, float)[idx], M[idx], kind[idx], len(idx) < 500,
+                                     self.theme["ellipsoids"], np.subtract(cam.position, cam.focal_point))
         surf["atom"] = idx[surf["atom"]]
         surf["rgb"] = rgb[surf["atom"]]
+        if "light" in surf.point_data:  # the faces of the cut: the atom's colour, lighter
+            c, cutface = surf["rgb"].astype(float), surf["light"] > 0
+            c[cutface] += 0.55 * (255 - c[cutface])
+            surf["rgb"] = c.astype(np.uint8)
         a = self.pl.add_mesh(surf, scalars="rgb", rgb=True, name="atoms", **look)
         if rings is not None:
             self.pl.add_mesh(rings, color=self.theme["ring"], line_width=1.2 * self._px, name="rings", pickable=False,
@@ -372,7 +416,19 @@ class CrystalTools:
         self.x_prob = QtWidgets.QComboBox()
         for p in PROBABILITIES:
             self.x_prob.addItem(f"{p:.0%} probability", p)
+        self.x_prob.addItem("Other", None)
         self.x_prob.setToolTip("Ellipsoid size (style “Displacement ellipsoids”)")
+        self.x_prob.setAccessibleName("Ellipsoid probability")
+        self.x_pc = QtWidgets.QSpinBox(minimum=1, maximum=99, suffix=" %", keyboardTracking=False,
+                                       accessibleName="Ellipsoid probability in per cent")
+        self.x_pc.setToolTip("Any probability from 1 to 99 %")
+        prob = QtWidgets.QHBoxLayout()
+        prob.addWidget(self.x_prob, 1)
+        prob.addWidget(self.x_pc)
+        self.x_ell = QtWidgets.QComboBox(accessibleName="Ellipsoid style")
+        for k, text in ELLIPSOIDS.items():
+            self.x_ell.addItem(text, k)
+        self.x_ell.setToolTip("The cut-out octant shows an ellipsoid's shape in print, as ORTEP draws it")
         self.x_h = QtWidgets.QCheckBox("hydrogens as small spheres")
         self.x_hb, self.x_sc = QtWidgets.QCheckBox("hydrogen bonds"), QtWidgets.QCheckBox("short contacts")
         self.x_hb.setToolTip("D–H···A with H···A ≤ 2.7 Å and angle ≥ 110°, dashed blue")
@@ -384,7 +440,8 @@ class CrystalTools:
         f.addRow(self.x_info)
         self.x_rows = {}
         for key, label, w in (("show", "Show", self.x_show), ("pack", "Cells", self.x_pack), ("radius", "Radius", self.x_radius),
-                              ("part", "Disorder", self.x_part), ("prob", "Ellipsoids", self.x_prob), ("h", "", self.x_h),
+                              ("part", "Disorder", self.x_part), ("prob", "Ellipsoids", prob), ("ell", "", self.x_ell),
+                              ("h", "", self.x_h),
                               ("contacts", "Contacts", contacts), ("codes", "", self.x_codes)):
             f.addRow(label, w)
             self.x_rows[key] = w
@@ -395,7 +452,9 @@ class CrystalTools:
         self.x_whole.toggled.connect(lambda on: self.set_crystal_view(whole=on))
         self.x_radius.editingFinished.connect(lambda: self.set_crystal_view(radius=self.x_radius.value()))
         self.x_part.currentIndexChanged.connect(lambda i: self.set_crystal_view(part=self.x_part.itemData(i)))
-        self.x_prob.currentIndexChanged.connect(lambda i: self.set_probability(self.x_prob.itemData(i)))
+        self.x_prob.currentIndexChanged.connect(lambda i: self.x_prob.itemData(i) and self.set_probability(self.x_prob.itemData(i)))
+        self.x_pc.valueChanged.connect(lambda v: self.set_probability(v / 100))
+        self.x_ell.currentIndexChanged.connect(lambda i: self.set_theme(ellipsoids=self.x_ell.itemData(i)))
         self.x_h.toggled.connect(self.set_h_spheres)
         self.x_hb.toggled.connect(self.set_hbonds)
         self.x_sc.toggled.connect(self.set_contacts)
@@ -405,7 +464,7 @@ class CrystalTools:
         c = self.crystal
         self.crystal_box.setVisible(c is not None)
         ws = (self.x_show, *self.x_n, self.x_whole, self.x_radius, self.x_part, self.x_prob, self.x_h, self.x_hb,
-              self.x_sc, self.x_codes)
+              self.x_sc, self.x_codes, self.x_pc, self.x_ell)
         for w in ws:
             w.blockSignals(True)
         self.x_hb.setChecked(self.hbonds_on)
@@ -424,7 +483,10 @@ class CrystalTools:
             for p in X.parts(c):
                 self.x_part.addItem(f"PART {p}", p)
             self.x_part.setCurrentIndex(max(self.x_part.findData(self.part), 0))
-            self.x_prob.setCurrentIndex(min(range(len(PROBABILITIES)), key=lambda i: abs(PROBABILITIES[i] - self.probability)))
+            self.x_prob.setCurrentIndex(next((i for i, p in enumerate(PROBABILITIES) if abs(p - self.probability) < 5e-3),
+                                             len(PROBABILITIES)))  # "Other": the box beside it says which
+            self.x_pc.setValue(round(self.probability * 100))
+            self.x_ell.setCurrentIndex(max(self.x_ell.findData(self.theme["ellipsoids"]), 0))
             self.x_h.setChecked(self.h_spheres)
             self.x_codes.setChecked(self.sym_codes)
             for key, on in (("pack", self.show_mode in ("cell", "packing")), ("radius", self.show_mode == "cluster"),

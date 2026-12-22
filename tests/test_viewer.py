@@ -542,12 +542,11 @@ def test_display_options(w):
     w.set_scale_bar(True)
     length, frac = w.scale_bar_length()
     assert length in (0.5, 1, 2, 5, 10, 20) and 0.05 < frac <= 0.2 + 1e-9
-    w.set_depth_cue(True)
     w.set_ssao(True)
     w.set_axes(True)
-    assert w.depth_cue and w.ssao and w.axes_on and w.actions()["scale_bar"].isChecked()
+    assert w.ssao and w.axes_on and w.actions()["scale_bar"].isChecked() and w.actions()["ssao"].isChecked()
     w.set_ssao(False)
-    w.set_depth_cue(False)
+    assert not w.actions()["ssao"].isChecked() and "depth_cue" not in w.actions()  # the eye-dome depth cue is gone
 
 
 def test_clip_plane_only_cuts_surfaces_and_probe(w, tmp_path):
@@ -986,7 +985,8 @@ def test_a_version_1_scene_restores_unchanged(w, tmp_path):
     assert w.objs["rho"]["cb"] == "same" and {"rho:+", "t:surf", "mo:slice"} <= set(w.bars)
     assert w.pl.actors["rho:+"].prop.opacity == 0.5 and w.pl.actors["t:surf"].mapper.scalar_range == (0.0, 1.0)
     new = w.state()
-    assert new["version"] == 2 and new["display"] == old["display"] and new["selected"] == old["selected"] and new["theme"] == {}
+    gone = {"depth_cue": False, "ssao": False}  # the eye-dome cue is no more; ambient occlusion is the look's (theme)
+    assert new["version"] == 2 and new["display"] | gone == old["display"] and new["selected"] == old["selected"] and new["theme"] == {}
     assert np.allclose(new["camera"]["position"], old["camera"]["position"])
     (tmp_path / "m_esp.cube").unlink()  # a colouring cube that is gone: the surface comes back in its own colour
     assert w.restore(old) == [] and w.objs["rho"]["colour_by"] is None and "rho:+" in names(w)

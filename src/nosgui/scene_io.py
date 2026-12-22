@@ -70,17 +70,13 @@ class Export:
         if publication:
             p.set_background("white")
         else:
-            bottom, top, _ = self.theme["background"][self.bg]
+            bottom, top, _ = self._bg()
             p.set_background(bottom, top=top)
-        self.look(p, export=True)
         props = self.pl.renderer.GetViewProps()
         for i in range(props.GetNumberOfItems()):
             p.renderer.AddViewProp(props.GetItemAsObject(i))
         p.camera = self.pl.camera.copy()
-        if self.ssao:
-            p.enable_ssao(radius=0.5 * ANGSTROM, kernel_size=128)
-        if self.depth_cue:
-            p.enable_eye_dome_lighting()
+        self._render_state(p, export=True)  # after the props: ambient occlusion takes its radius from their size
         # Mesa llvmpipe (Linux): the first off-screen window that draws a new vtkLegendBoxActor (the critical-point
         # legend) comes out black or without the legend; a throw-away window of the same scene takes that frame
         if _warm and any(isinstance(props.GetItemAsObject(i), vtk.vtkLegendBoxActor) for i in range(props.GetNumberOfItems())):
@@ -187,7 +183,7 @@ class Export:
                          atom_scale=self.atom_scale, bond_scale=self.bond_scale, colouring=self.colouring,
                          element_colours=dict(self.elem_colours), hydrogens=self.hydrogens, hidden=sorted(self.hidden),
                          selection=list(self.selected), measurements=[m["atoms"] for m in self.meas], clip=self.clip,
-                         axes=self.axes_on, scale_bar=self.scale_bar_on, depth_cue=self.depth_cue, ssao=self.ssao,
+                         axes=self.axes_on, scale_bar=self.scale_bar_on,
                          hbonds=self.hbonds_on, contacts=self.contacts_on),
             crystal=None if self.crystal is None else dict(
                 mode=self.show_mode, part=self.part, n=list(self.pack_n), whole=self.whole, radius=self.cluster_radius,
@@ -247,11 +243,11 @@ class Export:
             if max(atoms) < n:
                 self.add_measurement(atoms)
         self.select_atoms(v.get("selection", []))
-        for name, fn in (("axes", self.set_axes), ("scale_bar", self.set_scale_bar), ("depth_cue", self.set_depth_cue),
-                         ("ssao", self.set_ssao)):
-            if v.get(name, False) != getattr(self, "axes_on" if name == "axes" else
-                                              "scale_bar_on" if name == "scale_bar" else name):
+        for name, fn in (("axes", self.set_axes), ("scale_bar", self.set_scale_bar)):
+            if v.get(name, False) != getattr(self, name + "_on"):
                 fn(v.get(name, False))
+        if v.get("ssao") and not self.ssao:  # a scene from before looks: ambient occlusion was a display setting.
+            self.set_ssao(True)  # Its "depth_cue" (eye-dome lighting) is gone: such a scene opens without it
         clip = v.get("clip")
         self.set_clip(bool(clip), **(clip or {}))
         self.views = dict(d.get("views", {}))
