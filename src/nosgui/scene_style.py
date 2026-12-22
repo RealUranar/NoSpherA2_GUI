@@ -1,5 +1,6 @@
 """How the 3D scene looks: every colour, font, bar placement and material in one JSON-ready dict. A SceneView holds a
 copy (view.theme) that view.set_theme() changes; a saved scene keeps what differs from THEME."""
+import json
 from copy import deepcopy
 from pathlib import Path
 
@@ -74,6 +75,46 @@ def partials(layers, first):
     first one, under what that one says itself."""
     ls = [dict(partial(l)) for l in layers or [{}]]
     return [partial(first) | ls[0], *ls[1:]]
+
+
+# A look: what SceneView.apply_preset puts on and a file in the user's looks folder holds. Its parts, all optional:
+# "theme" (entries of THEME), "mol" (molecule settings, MOL) and "layer" (LOOK_LAYER, for every surface shown).
+MOL = ("style", "labels", "label_mode", "colouring", "atom_scale", "bond_scale", "hydrogens")
+LOOK_LAYER = ("opacity", "style", "colours", "cmap", "reversed")
+
+
+def look(d):
+    """d as a look: its three parts with the entries known here (those of a newer program are left out). ValueError
+    when it is not one."""
+    known = dict(theme=THEME, mol=MOL, layer=LOOK_LAYER)
+    if not isinstance(d, dict) or not all(isinstance(d.get(k, {}), dict) for k in known):
+        raise ValueError('a look is {"theme": {...}, "mol": {...}, "layer": {...}}')
+    out = {k: {f: v for f, v in d[k].items() if f in known[k]} for k in known if k in d}
+    partial(out.get("layer", {}))
+    return out
+
+
+def load_presets(folder):
+    """{name: look} of the *.json files in `folder` (none when there is no such folder); a file that holds no look
+    is left out."""
+    out = {}
+    for p in sorted(Path(folder).glob("*.json")):
+        try:
+            out[p.stem] = look(json.loads(p.read_text(encoding="utf-8")))
+        except (OSError, ValueError):  # unreadable, not JSON, not a look
+            continue
+    return out
+
+
+def save_preset(folder, name, d):
+    """Look d written as <folder>/<name>.json (replacing one of that name); returns the path."""
+    if not name.strip() or set(name) & set('<>:"/\\|?*') or name != Path(name).name:
+        raise ValueError(f"'{name}' cannot be a file name")
+    p = Path(folder) / f"{name}.json"
+    text = json.dumps(look(d), indent=1)  # before anything is written: a look that does not fit leaves no file
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+    return p
 
 
 def upgrade(d):

@@ -1404,3 +1404,42 @@ def test_a_cube_and_a_surface_are_added_with_the_layers_asked_for(w, tmp_path):
         with pytest.raises(ValueError, match=said):
             w.add_cube("x", c, layers=[bad])
     assert "x" not in w.keys()
+
+
+def test_a_look_is_saved_read_and_put_on_as_one_undo_step(w, tmp_path):
+    from nosgui.scene_style import THEME, load_presets, save_preset
+    w.set_structure(water())
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * (gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0)))))
+    w.edit("mo", slice=True)
+    d = {"theme": {"lobe_pos": "#00ff00", "bar": {"place": "left"}, "of_a_later_version": 1},
+         "mol": {"style": "sticks", "labels": True, "atom_scale": 1.3}, "layer": {"opacity": 0.4, "style": "mesh", "iso": 9}, "more": 1}
+    looks = tmp_path / "looks"
+    assert save_preset(looks, "Green mesh", d) == looks / "Green mesh.json"
+    (looks / "broken.json").write_text("{not json")
+    (looks / "odd.json").write_text('{"layer": {"style": "wire"}}')
+    (looks / "list.json").write_text("[1]")
+    known = {"theme": {"lobe_pos": "#00ff00", "bar": {"place": "left"}}, "mol": d["mol"], "layer": {"opacity": 0.4, "style": "mesh"}}
+    assert load_presets(looks) == {"Green mesh": known} and load_presets(tmp_path / "none") == {}
+    for name, bad in (("a/b", d), ("", d), ("x", {"layer": {"opacity": 7}}), ("x", {"mol": 1})):
+        with pytest.raises(ValueError):
+            save_preset(looks, name, bad)
+    assert sorted(p.name for p in looks.iterdir()) == ["Green mesh.json", "broken.json", "list.json", "odd.json"]
+    u, told = w.undo, []
+    n = u.count()
+    w.themeChanged.connect(lambda: told.append(1))
+
+    def now():
+        l = w.layers("mo")[0]
+        return (w.theme["lobe_pos"], w.theme["bar"]["place"], w.style, w.labels_on, w.atom_scale, l["opacity"], l["style"],
+                w.pl.actors["mo:+"].prop.opacity, w.pl.actors["mo:+"].prop.style)
+    before = now()
+    w.apply_preset(load_presets(looks)["Green mesh"])
+    on = ("#00ff00", "left", "sticks", True, 1.3, 0.4, "mesh", 0.4, "Wireframe")
+    assert now() == on and u.count() == n + 1 and w.theme["bar"]["max"] == THEME["bar"]["max"] and told
+    assert w.layers("mo")[0]["iso"] != 9 and "mo:slice" in names(w)  # a look sets no isovalue and leaves the slice alone
+    u.undo()
+    assert now() == before == (THEME["lobe_pos"], "right", "ball-stick", False, 1.0, None, "solid", THEME["opacity"], "Surface")
+    u.redo()
+    assert now() == on
+    w.apply_preset({})  # nothing in it: no step
+    assert u.count() == n + 1

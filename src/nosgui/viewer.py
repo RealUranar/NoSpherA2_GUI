@@ -17,7 +17,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from nosgui.cube import ANGSTROM, Cube, read_cube
 from nosgui.scene_crystal import CrystalTools, read_cif_crystal
 from nosgui.scene_io import Export, read_obj
-from nosgui.scene_style import FONT, LAYER, SLICE, THEME, colormap, new_layer, partials
+from nosgui.scene_style import FONT, LAYER, MOL, SLICE, THEME, colormap, look, new_layer, partials
 from nosgui.scene_tools import SURFACES, Tools, lines_mesh, part_of, polylines, segments
 from nosgui.scene_undo import step, tag, undoable
 from nosgui.structure import BY_Z, UNKNOWN, Structure, bonds
@@ -1051,6 +1051,32 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.theme.clear()  # in place: the scene objects read from this dict
         self.theme.update(t)
         self.set_theme()
+
+    def apply_preset(self, d):
+        """Put on a look (scene_style.look, e.g. one of load_presets): its theme entries, its molecule settings, and
+        its layer part on every surface shown. One undo step."""
+        d = look(d)
+        with step(self, "look", self._look_state, self._put_look):
+            if d.get("theme"):
+                self.set_theme(**d["theme"])
+            for k, v in d.get("mol", {}).items():
+                getattr(self, "set_" + k)(v)
+            for key, o in self.objs.items() if d.get("layer") else ():
+                for l in dict.get(o, "layers", ()):
+                    if l["type"] != "slice":
+                        self.edit(key, l["id"], **d["layer"])
+
+    def _look_state(self):
+        """Everything a look can change, as apply_preset's undo step keeps it."""
+        return dict(theme=self.theme, mol={k: getattr(self, "labels_on" if k == "labels" else k) for k in MOL},
+                    layers={k: self._layer_state(k) for k, o in self.objs.items() if "layers" in o})
+
+    def _put_look(self, s):
+        self._put_theme(s["theme"])
+        for k, v in s["mol"].items():
+            getattr(self, "set_" + k)(v)
+        for k, state in s["layers"].items():
+            self._put_layers(k, state)
 
     def set_background(self, mode):
         self.bg = mode
