@@ -310,3 +310,19 @@ def test_a_task_after_dusk_counts_its_time_from_the_dusk_job(main, tmp_path):
          "argv": []}
     main._job_finished(j)
     assert main.elapsed.text() == "1 min 40 s"
+
+
+def test_the_help_uses_the_words_of_the_window():
+    """Look is the whole-scene look alone: the menu of axes, scale bar and clipping is Scene extras, a camera
+    direction is View along, a layer has a style; and the pages name controls that exist."""
+    import nosgui.tour
+    folder = Path(H.__file__).parent / "help"
+    text = {p.relative_to(folder).as_posix(): p.read_text(encoding="utf-8") for p in folder.rglob("*.md")}
+    text["tour.py"] = Path(nosgui.tour.__file__).read_text(encoding="utf-8")
+    for gone in ("3D view › Look", "Clear look", "Apply this look", "Look along", "Look at plane", "Selected result",
+                 "selected result"):
+        assert [n for n, t in text.items() if gone in t] == [], gone
+    assert "| **Look** |" in text["figures.md"] and "3D view › Scene extras" in text["figures.md"]
+    assert "put on a **Look**" in text["viewer.md"] and "**Look** in the toolbar" in text["user-guide.md"]
+    assert "Embed session" in text["views/interaction.md"] and "not kept with the scene" not in text["views/interaction.md"]
+    assert "**Look** in the toolbar" in text["tour.py"]

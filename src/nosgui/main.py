@@ -504,7 +504,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                   ("Atoms", ("select_", "invert_", "hide_", "show_", "hydrogens")),
                   ("Measure", ("distance", "angle", "dihedral", "probe", "clear_measurements")),
                   ("Crystal", ("crystal_",)),
-                  ("Look", ("axes", "scale_bar", "ssao", "clip", "save_legend"))]
+                  ("Scene extras", ("axes", "scale_bar", "ssao", "clip", "save_legend"))]
         used = set()
         m.addMenu(self.style_menu)
         m.addAction(self.a_labels)

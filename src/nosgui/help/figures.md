@@ -2,10 +2,10 @@
 
 ## A picture of the 3D view
 
-1. Set up the view: style and labels under **Display › Molecule and crystal**, the surface under **Selected result**.
+1. Set up the view: style and labels under **Display › Molecule and crystal**, the surfaces under **Display › In the view** (click a row for its controls).
 2. Choose a look: **Publication** (white, matt, black outlines) or **Illustrative** (flat, like a drawing) for
-   print, **Dark presentation** for slides. See [looks, materials and colours](help:looks).
-3. Optional, under **3D view › Look**: **Axes triad**, **Scale bar**, **Ambient occlusion** (soft shadows where
+   print, **Dark presentation** for slides: the **Look** button in the toolbar of the 3D view. See [looks, materials and colours](help:looks).
+3. Optional, under **3D view › Scene extras**: **Axes triad**, **Scale bar**, **Ambient occlusion** (soft shadows where
    atoms and surfaces meet, which show depth), **Clip surfaces** (K), **Save colour bar…** (the colour bar alone as an
    SVG or PDF drawing). **O** gives an orthographic projection, usual for crystal structures.
 4. **Export image…** (Ctrl + Alt + S, toolbar, File menu) opens the export window. It stays open while you turn the
@@ -21,6 +21,7 @@ text and lines keep their proportions.
 | **Width**, **DPI** | The width in pixels, cm or inches. DPI: 300 for pictures, 600 for line drawings, or type a value. The line below says the size in pixels and in cm. |
 | **Shape** | *As view*, a fixed ratio (1:1, 4:3, 3:2, 16:9), or *Crop to content*: only what is drawn, with the **Margin** around it; the width stays as chosen and the height follows. |
 | **Background** | *As shown*, *White* (plain white, dark text) or *Transparent* (for a slide or a composed figure). |
+| **Look** | *As shown*, or a built-in or saved [look](help:looks) put on for the picture only; the view keeps its own. |
 | **Supersampling** | Draws the picture 2 or 3 times larger and scales it down: smoother edges, slower. |
 | **Include** | Leave out the colour bars, the scale bar or the labels without changing the view. |
 

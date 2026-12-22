@@ -169,12 +169,14 @@ def test_the_inspector_takes_the_flat_controls_and_shows_the_sections_that_apply
 
 def test_colour_scale_range_modes_and_the_pin_survive_an_isovalue_change(w, mo):
     insp = Inspector(w)
-    assert not insp.r_cmap.isEnabled() and insp.one.isChecked() and not insp.by.isEnabled()  # nothing to colour by yet
+    scale_rows = lambda: [insp.s_colour.form.isRowVisible(r) for r in (insp.r_cmap, insp.r_mode, insp.r_range)]
+    assert scale_rows() == [False] * 3 and insp.s_colour.form.isRowVisible(insp.r_one)  # one colour: no scale to set
+    assert insp.one.isChecked() and not insp.by.isEnabled()  # nothing to colour by yet
     w.add_cube("esp", mo)
     w.select("mo")
     insp.by.click()
     l, a = w.layers("mo")[0], lambda: w.pl.actors["mo:+"].mapper
-    assert l["colour_by"] == str(mo) and insp.by.isChecked() and insp.r_cmap.isEnabled() and insp.mode.currentIndex() == 1
+    assert l["colour_by"] == str(mo) and insp.by.isChecked() and scale_rows() == [True] * 3 and insp.mode.currentIndex() == 1
     sym = a().scalar_range
     assert sym[0] == -sym[1] and insp.hi.text() == f"{sym[1]:.4g}" and not insp.hi.isEnabled()
     insp.mode.setCurrentIndex(0)  # Automatic: the ends of the values
@@ -322,7 +324,7 @@ def test_a_cube_dropped_on_an_isosurface_row_colours_it(w, mo):
     assert told == ["error"] and w.layers("mo")[0]["colour_by"] == str(mo)
 
 
-def test_the_look_button_shows_the_scene_in_every_look_and_the_saved_ones(w, mo, tmp_path):
+def test_the_look_button_shows_the_scene_in_every_look_and_the_saved_ones(w, mo, tmp_path, monkeypatch):
     insp = Inspector(w)  # its colour scales are those of looks.py, under their headings
     assert [c for c in insp._cmaps if c not in (None, ...)] == [c for group in looks.CMAPS.values() for c in group]
     assert [insp.material.itemData(i) for i in range(1, insp.material.count())] == list(looks.MATERIALS)
@@ -346,6 +348,25 @@ def test_the_look_button_shows_the_scene_in_every_look_and_the_saved_ones(w, mo,
     assert w.theme["look"] == "Mine" and not w.theme["render"]["outline"] and "mo:outline:+" not in names(w)
     w.undo.undo()
     assert w.theme["look"] == "Publication"
+    # the saved look wherever a look is chosen: by its name, and in the export window (also one saved while it is open)
+    assert w.looks_folder == tmp_path and w.look_names() == [*looks.names(), "Mine"]
+    assert w.apply_look("Mine") == "Mine" and w.theme["lobe_pos"] == "#00aa00"
+    dlg = w._ask_save_image()
+    items = lambda: [dlg.look.itemText(i) for i in range(dlg.look.count())]
+    assert items() == ["As shown", *looks.names(), "Mine"]
+    dlg.look.setCurrentText("Mine")
+    dlg.hide()
+    b.save("Other")
+    dlg.show()
+    assert items()[-2:] == ["Mine", "Other"] and dlg.look.currentText() == "Mine"
+    dlg.close()
+    # a look that cannot be previewed is offered by name, and the view says so once
+    said = []
+    w.notice.connect(lambda *a: said.append(a))
+    monkeypatch.setattr(looks, "thumbnail", lambda *a: 1 / 0)
+    b.fill()
+    assert len(said) == 1 and said[0][0] == "warning" and "Default" in said[0][1]
+    assert len(b.menu().actions()[0].defaultWidget().findChildren(QtWidgets.QToolButton)) == len(looks.names())
 
 
 def test_outline_is_as_the_look_has_it_until_chosen_and_reset_returns_to_that(w, mo):
@@ -448,6 +469,10 @@ def test_the_display_tab_has_the_list_and_inspector_and_every_control_a_name(mak
     w.scene.edit(key, 0, opacity=0.3)
     assert w.a_undo.isEnabled() and w.a_undo.shortcut().toString() == "Ctrl+Z" and w.a_redo.shortcut().toString() == "Ctrl+Y"
     assert w.a_undo in w.edit_menu.actions() and w.a_undo in w.toolbar.actions() and isinstance(w.look_btn, LookButton)
+    view3d = next(a.menu() for a in w.menuBar().actions() if a.text() == "&3D view")
+    subs = [a.text() for a in view3d.actions() if a.menu()]
+    assert "Scene extras" in subs and "Look" not in subs  # Look is the toolbar's whole-scene look alone
+    assert w.scene.looks_folder == w.look_btn.folder
     w.a_undo.trigger()
     assert w.scene.layers(key)[0]["opacity"] is None and w.a_redo.isEnabled()
     w.layer_list.remove(("obj", key))

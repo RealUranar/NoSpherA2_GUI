@@ -16,7 +16,7 @@ The first line names the space group, Z and the number of atoms in the asymmetri
   molecules cut by the cell edges.
 - **Cluster around the molecule**: the molecules with an atom closer than **Radius** to the central one.
 
-**Look along** an axis with the keys A, B, C (Shift: a*, b*, c*), or X, Y, Z for the screen axes.
+**View along** an axis with the keys A, B, C (Shift: a*, b*, c*), or X, Y, Z for the screen axes.
 
 ## Displacement ellipsoids
 

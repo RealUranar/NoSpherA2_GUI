@@ -75,6 +75,16 @@ def start_iso(kind):
     return looks.DATA_PRESETS[kind]["iso"], 0.9
 
 
+def default_iso(o, l):
+    """The customary isovalue of layer l for this cube's kind of data, as add_cube starts it (start_iso): what
+    "Reset to default" gives and the slider's tooltip names."""
+    top = dict.get(o, "top")
+    if top is None:
+        top = o["top"] = float(np.abs(o["grid"]["values"]).max())
+    iso, cap = start_iso(o["preset"])
+    return max(min(MAPPED_ISO if o["preset"] == "rho" and l["colour_by"] else iso, cap * top), 10.0**LO)
+
+
 def _prop(path):
     return Path(path).stem.split("_", 1)[-1]  # epoxide_esp -> esp
 
@@ -1455,7 +1465,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         if cube:
             self.c_iso.setValue(round((np.log10(o["iso"]) - LO) / (HI - LO) * STEPS))
             self.c_iso_box.setText(f"{o['iso'] * self.iso_unit:.4g}")
-            self.c_iso.setToolTip(f"{o['title']}: default {start_iso(o['preset'])[0]:g} for this kind of data")
+            self.c_iso.setToolTip(f"{o['title']}: default {default_iso(o, o.layer(None, 'iso')):.4g} for this data")
             self.c_pm.setChecked(o["pm"])
             for k, x in self.objs.items():
                 if x["kind"] == "cube" and k != self.sel:

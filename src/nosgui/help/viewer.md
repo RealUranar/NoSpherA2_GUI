@@ -9,7 +9,7 @@ window. **Help › Tours › The 3D viewer** shows the main tools on an example 
 - **Rotate**: drag with the left mouse button, or the arrow keys.
 - **Zoom**: the mouse wheel, right-drag, or + and -.
 - **Move**: drag with the middle button, or Shift + drag.
-- **Reset**: R. **Fit to the selection**: F. **Look along an axis**: X, Y, Z; for a crystal A, B, C (Shift: a*, b*, c*).
+- **Reset**: R. **Fit to the selection**: F. **View along an axis**: X, Y, Z; for a crystal A, B, C (Shift: a*, b*, c*).
 - **Spin** (Space) and **rock** (Shift + Space) the molecule; O switches to an orthographic projection.
 
 The keys work while the 3D view has the focus: click into it first.
@@ -19,19 +19,19 @@ orientation **axes** and the **orthographic** projection. The axes are clickable
 along it. **Views** keeps camera positions, each with a small picture: **Save this view** (Ctrl + B) adds the one
 you see, a click on a picture goes back to it. The views are kept with the scene.
 
-With two atoms selected, **Look along bond** (in the box of the selected atoms, under Display) looks down the
-line through them; with three, **Look at plane** looks straight at their plane.
+With two atoms selected, **View along bond** (in the box of the selected atoms, under Display) looks down the
+line through them; with three, **View onto plane** looks straight at their plane.
 
 ## Right-click, hover, double-click
 
 - **Right-click an atom**: select its molecule, hide it, give it a style or colour of its own, label it, measure
   from it, or centre the view on it. On a selected atom this applies to the whole selection.
 - **Right-click a surface**: hide it, show only this one, a colour, the opacity, or select it in the list.
-- **Right-click the empty view**: select atoms, reset the view, export an image. Right-drag still zooms.
+- **Right-click the empty view**: put on a **Look**, select atoms, reset the view, export an image. Right-drag still zooms.
 - **Rest the mouse** on an atom for its label and element; on a coloured surface or a slice for the value under
   the cursor; on an isosurface for its name and isovalue.
 - **Double-click** an atom or a surface to centre the view there.
-- **Double-click a colour bar** to set its range: **Automatic**, **Symmetric** (0 in the middle) or **Fixed**
+- **Double-click a colour bar** to set its range: **Automatic**, **Symmetric about zero** or **Fixed**
   with two numbers. **Keep this range** fixes the range shown now, so two results are coloured alike.
 
 ## The Display tab
@@ -47,7 +47,7 @@ line through them; with three, **Look at plane** looks straight at their plane.
    for the usual one.
 
 While atoms are selected, a box on top of this part says how many ("7 atoms selected (C, N)") and gives them a
-look of their own: **Style**, size, **Colour…**, **Label**, **Hide**; **Clear look** draws them like the others again.
+style of their own: **Style**, size, **Colour…**, **Label**, **Hide**; **Reset atoms** draws them like the others again.
 **Select** changes the selection: by element, the whole molecule, one bond further (Ctrl + G), inverted, the
 hydrogens, or everything within 4 Å of it.
 
@@ -60,7 +60,7 @@ for example two isosurfaces at different values.
   scale); click it to choose another colour.
 - **+ Add** gives the chosen map another **Isosurface**, a **Slice**, or a **Surface coloured by** another map.
 - The **…** button (or a right click) has **Rename** (F2), **Duplicate** (Ctrl + D), **Delete** (Del),
-  **Show only this**, **Show all**, **Reset to default**, **Apply this look to all of this kind** (every layer of
+  **Show only this**, **Show all**, **Reset to default**, **Apply this style to all of this kind** (every layer of
   the same kind of data takes this one's colours, opacity and style) and **Remove from view**.
 - Drag a map (from this list or from the Project tree) onto an isosurface row to colour the surface by it: the
   ESP on the density.
@@ -113,7 +113,7 @@ Click an atom to select it, Ctrl + click for more, Shift + click for its whole m
 
 ## Clipping
 
-**Clip surfaces** (K, 3D view › Look) cuts the near half of every surface away along a plane through the centre of
+**Clip surfaces** (K, 3D view › Scene extras) cuts the near half of every surface away along a plane through the centre of
 the view, so you see inside a density; the molecule stays whole. Drag the plane's handle to move it.
 
 ## Pictures and scenes

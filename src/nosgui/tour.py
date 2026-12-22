@@ -87,12 +87,12 @@ TOURS = {
          "text": "Press **M** or this button, then click two atoms. Shift+M measures angles, Ctrl+Shift+M dihedrals; "
                  "Esc ends the tool."},
         {"anchor": "molecule", "before": "tab:display", "wait": "style", "title": "Styles",
-         "text": "Under **Display**, below the selected result, **Molecule and crystal**: ball and stick, sticks, "
+         "text": "Under **Display**, below the list of what is in the view, **Molecule and crystal**: ball and stick, sticks, "
                  "space filling, wireframe or displacement ellipsoids (keys **1** to **5**), sizes, labels, colours "
                  "and your measurements."},
         {"anchor": "selectionChip", "before": "tab:display", "title": "The selected atoms",
-         "text": "While atoms are selected, this box gives them a look of their own: **Style**, size, **Colour…**, "
-                 "**Label**, **Hide**; **Clear look** takes it back. **Select** widens the selection: by element, the whole "
+         "text": "While atoms are selected, this box gives them a style of their own: **Style**, size, **Colour…**, "
+                 "**Label**, **Hide**; **Reset atoms** takes it back. **Select** widens the selection: by element, the whole "
                  "molecule, one bond further (**Ctrl+G**), within 4 Å."},
         {"anchor": "scene", "title": "Right-click, hover, double-click",
          "text": "**Right-click** an atom, a surface or the empty view for what can be done there. Rest the mouse on "
@@ -130,7 +130,7 @@ TOURS = {
          "text": "Press **M** (or this button) and click two atoms, also symmetry copies. The distance appears in "
                  "the view and in Display's list of measurements; **Esc** ends the tool."},
         {"anchor": "tool:save_image", "title": "Save an image",
-         "text": "This button (Ctrl+Alt+S) opens **Export image**: size, DPI, background. **3D view › Look** adds axes and a "
+         "text": "This button (Ctrl+Alt+S) opens **Export image**: size, DPI, background. **Look** in the toolbar puts on a whole look, **3D view › Scene extras** adds axes and a "
                  "scale bar. F1 › *Making figures* has more."},
     ]},
     "results": {"title": "Reading results", "steps": [

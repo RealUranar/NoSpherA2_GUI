@@ -12,7 +12,7 @@ from nosgui.scene_framework import COMPONENTS
 from nosgui.scene_style import LOOK_LAYER, MOL, NAMES, colormap, load_presets, save_preset
 from nosgui.scene_tools import PALETTE
 from nosgui.scene_undo import step
-from nosgui.viewer import HI, LO, MAPPED_ISO, start_iso
+from nosgui.viewer import HI, LO, default_iso
 
 Qt = QtCore.Qt
 # a layer's material and outline (scene_style.LAYER); None: as the look has it
@@ -51,15 +51,6 @@ def swatch(*colours, size=14):
         p.drawRect(i * size, 0, size - 1, size - 1)
     p.end()
     return pm
-
-
-def default_iso(o, l):
-    """The customary isovalue of layer l for this cube's kind of data, as add_cube starts it (viewer.start_iso)."""
-    top = dict.get(o, "top")
-    if top is None:
-        top = o["top"] = float(np.abs(o["grid"]["values"]).max())
-    iso, cap = start_iso(o["preset"])
-    return max(min(MAPPED_ISO if o["preset"] == "rho" and l["colour_by"] else iso, cap * top), 10.0**LO)
 
 
 def born(o, l):
@@ -495,8 +486,8 @@ class Inspector(QtWidgets.QWidget):
             for w, x in zip((self.lo, self.hi), r or ("", "")):
                 w.setText(f"{x:.4g}" if r else "")
                 w.setEnabled(bool(fixed))
-            for row in (self.r_cmap, self.r_mode, self.r_range):
-                row.setEnabled(scale)
+            for row in (self.r_cmap, self.r_mode, self.r_range):  # nothing to set while the layer has one colour
+                self.s_colour.form.setRowVisible(row, scale)
             self.style.setCurrentIndex(max(self.style.findData(l.get("style")), 0))
             self.material.setCurrentIndex(max(self.material.findData(l.get("material")), 0))
             self.outline.setCurrentIndex([None, True, False].index(l.get("outline")))
@@ -745,7 +736,7 @@ class LayerList(QtWidgets.QWidget):
                    ("Delete\tDel", self.delete, obj and (not l or self._removable(d))), None,
                    ("Show only this", self.show_only, True), ("Show all", lambda _: self.show_all(), True), None,
                    ("Reset to default", self.reset, layered),
-                   ("Apply this look to all of this kind", self.apply_to_kind, bool(l) and l["type"] != "slice"), None,
+                   ("Apply this style to all of this kind", self.apply_to_kind, bool(l) and l["type"] != "slice"), None,
                    ("Remove from view", self.remove, obj)]
         for e in entries:
             if e is None:
@@ -908,6 +899,7 @@ class LookButton(QtWidgets.QToolButton):
         super().__init__(text="Look", popupMode=QtWidgets.QToolButton.InstantPopup, autoRaise=True,
                          toolTip="Put a whole look on the scene, or save the current one")
         self.view, self.folder = view, folder
+        view.looks_folder = folder  # the export window and the right-click menu offer the saved looks too
         self.setAccessibleName("Look")
         self.setMenu(QtWidgets.QMenu(self))
         self.menu().aboutToShow.connect(self.fill)
@@ -918,19 +910,22 @@ class LookButton(QtWidgets.QToolButton):
         m.clear()
         grid = QtWidgets.QWidget()
         g = QtWidgets.QGridLayout(grid)
+        failed = None
         for i, name in enumerate(looks.names()):
             b = QtWidgets.QToolButton(text=name, autoRaise=True, toolButtonStyle=Qt.ToolButtonTextUnderIcon)
             b.setAccessibleName(f"Look: {name}")
             try:
                 b.setIcon(QtGui.QIcon(_pixmap(looks.thumbnail(self.view, name, (self.SIZE, self.SIZE)))))
                 b.setIconSize(QtCore.QSize(self.SIZE, self.SIZE))
-            except Exception:  # shortcut: a look that cannot be previewed is offered by name only
-                pass
+            except Exception as e:  # a look that cannot be previewed is offered by name only
+                failed = failed or f"{name}: {e}"
             b.clicked.connect(lambda _=False, name=name: (m.close(), self.apply(name)))
             g.addWidget(b, i // 3, i % 3)
         a = QtWidgets.QWidgetAction(m)
         a.setDefaultWidget(grid)
         m.addAction(a)
+        if failed:
+            self.view.notice.emit("warning", f"A look has no preview picture ({failed}).")
         m.addSeparator()
         for name, d in load_presets(self.folder).items():
             m.addAction(name, lambda name=name, d=d: self.apply({**d, "name": name}))

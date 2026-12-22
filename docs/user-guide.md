@@ -45,13 +45,14 @@ calculation with DUSK.
 
 ![The main window after a task has run](user-guide/window.png)
 
-1. **Toolbar**: Home (all tasks), Open file, the style of the molecule, labels, measuring, reset view, save image;
+1. **Toolbar**: Home (all tasks), Open file, the style of the molecule, the **Look** of the whole scene, labels,
+   measuring, reset view, save image;
    on the right the running jobs, dark mode and Help.
 2. **Project**: the structure on screen, the files of the current task, and every job with the files it made.
    Tick a result to draw it in 3D.
 3. **3D view**: the molecule or crystal and every result you ticked.
-4. **Task / Display**: the task you are doing (or the start page); under **Display** the selected result's look on
-   top and the molecule and crystal below.
+4. **Task / Display**: the task you are doing (or the start page); under **Display** the list of what is in the view on
+   top, the controls of the row you click there, and the molecule and crystal below.
 5. **Log, Jobs, Results**: what NoSpherA2 writes while it runs, the queue of jobs, and one list of result tables
    and plots.
 
@@ -80,12 +81,13 @@ into a tick when it is complete; Run stays disabled, with the reason next to it,
 
    ![The result](user-guide/maps-result.png)
 
-5. Click **Adjust the look** (or open the **Display** tab). Under the result's name, drag the **Isovalue** slider or
-   type a value: the surface encloses everything denser than that; smaller values give larger, rounder surfaces.
-   **Opacity**, **Colour by** another map and a **Slice plane** are there too; **Molecule and crystal** below sets
+5. Click **Adjust the look** (or open the **Display** tab). The result is a row under **In the view**; below it,
+   under **Surface**, drag the **Isovalue** slider or type a value: the surface encloses everything denser than
+   that; smaller values give larger, rounder surfaces. **Colour** (one colour or by another map), **Style** (opacity,
+   material) and **Slice** are there too; **Molecule and crystal** below sets
    the style of the atoms.
 
-   ![Display: the selected result on top, the molecule below](user-guide/display.png)
+   ![Display: what is in the view on top, the molecule below](user-guide/display.png)
 
 6. Under **What next?** the task suggests follow-ups that take this run's files over, such as critical points and
    basins from the same wavefunction.
@@ -340,7 +342,7 @@ Open any structure, cube or surface with **File › Open** (Ctrl+O), by dropping
 Open recent**. A CIF opens as a crystal. Click into the view first so its keys work.
 
 - **Rotate**: left-drag, or the arrow keys. **Zoom**: wheel or right-drag. **Move**: middle-drag or Shift+drag.
-- **Reset** the view: R. **Look along** x, y, z: X, Y, Z (a, b, c of a crystal: A, B, C).
+- **Reset** the view: R. **View along** x, y, z: X, Y, Z (a, b, c of a crystal: A, B, C).
 - **Clip surfaces** (K) cuts the near half of every surface away so you see inside; **Probe** (P) reads the values of
   the maps at a click.
 
@@ -431,7 +433,8 @@ For a Hirshfeld surface, **Make asu.xyz and pack.xyz** above the task writes the
 ## 11 Making figures
 
 1. Set the style, labels (*non-hydrogen* is often clearest) and the surface under **Display**.
-2. **3D view › Look**: axes triad, scale bar, ambient occlusion; **O** for an orthographic view.
+2. **Look** in the toolbar puts a whole look on the scene (*Publication* for print, *Dark presentation* for
+   slides). **3D view › Scene extras**: axes triad, scale bar, ambient occlusion; **O** for an orthographic view.
 3. **Export image…** (Ctrl+Alt+S) opens a window with a preview: a journal's column width or any size in pixels, cm
    or inches at a DPI, a white or transparent background, PNG, TIFF, JPEG, WebP or PDF. **Ctrl+Shift+S** then saves
    the next picture with the same settings; **Copy image** (Ctrl+Shift+C) puts the view on the clipboard. The same

@@ -363,3 +363,18 @@ def test_cut_out_ellipsoids_face_the_camera_of_every_frame(w):
     dirs = [np.array(w._cut_dir) for _ in X.frames(w, "turntable", 4, size=(120, 90))]
     assert not np.allclose(dirs[0], dirs[1]) and not np.allclose(dirs[1], dirs[2])  # redrawn for each frame's camera
     assert not w._cut_stale()  # and for the view's own afterwards
+
+
+def test_what_the_view_says_during_an_export_is_said_afterwards(w):
+    said = []
+    w.notice.connect(lambda *a: said.append(a))
+    with X.stage(w, size=(80, 60)) as shot:
+        w.notice.emit("info", "told meanwhile")
+        w.notice.emit("info", "told meanwhile")  # once is enough
+        with X.stage(w, size=(80, 60)):  # a stage inside this one leaves the keeping to it
+            w.notice.emit("warning", "inside")
+        shot()
+        assert said == [] and w.signalsBlocked()
+    assert said == [("info", "told meanwhile"), ("warning", "inside")] and not w.signalsBlocked()
+    w.notice.emit("info", "live again")
+    assert said[-1] == ("info", "live again")

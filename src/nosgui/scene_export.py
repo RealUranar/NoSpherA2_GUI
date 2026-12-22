@@ -13,7 +13,6 @@ import numpy as np
 from PIL import Image, PngImagePlugin
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from nosgui import looks
 from nosgui.cube import ANGSTROM
 
 MAX_EDGE = 8192  # pixels drawn along the longer edge (the size times the supersampling): what graphics cards take
@@ -58,12 +57,18 @@ def _hide(view, bars, scale_bar, labels):
     return out
 
 
+class _Held(list):
+    """Stands in for SceneView.notice while stage() blocks the view's signals: keeps what is emitted."""
+    def emit(self, *args):
+        self.append(args)
+
+
 @contextmanager
 def stage(view, size=None, background="shown", ss=1, look=None, bars=True, scale_bar=True, labels=True, publication=None, **_):
     """Gives shot(): the scene as it is at that moment as a PIL picture of exactly `size` = (w, h) pixels (None: the
     view's), all from one off-screen window. Fonts and line widths grow with the picture's height; ss (1-3) draws it
     that many times larger and scales it down. background: "shown", "white" (with dark text; `publication` says so on
-    its own) or "transparent". look: a look's name (looks.names()), put on for the pictures only. The live view is not drawn meanwhile, and is as it
+    its own) or "transparent". look: a look's name (view.look_names()), put on for the pictures only. The live view is not drawn meanwhile, and is as it
     was afterwards, its camera too: between shots, move the live camera (outlines are computed for it)."""
     (vw, vh), (w, h) = view_size(view), size or view_size(view)
     if max(w, h) * ss > MAX_EDGE:
@@ -75,6 +80,9 @@ def stage(view, size=None, background="shown", ss=1, look=None, bars=True, scale
     muted, view._muted = view._muted, True  # nothing here is an undo step
     silent = view.blockSignals(True)  # nor a change of the scene: a look put on and taken off again tells nobody (the
     # export window draws its preview anew on themeChanged, and would do so for ever)
+    said, held = view.notice, _Held()  # over the signal: what the view has to say meanwhile is said afterwards
+    if not isinstance(said, _Held):  # (else a stage inside another one, which keeps them)
+        view.notice = held
     quiet, view.pl.suppress_rendering = view.pl.suppress_rendering, True
     try:
         if look:
@@ -122,6 +130,9 @@ def stage(view, size=None, background="shown", ss=1, look=None, bars=True, scale
         view.pl.render()
         view.blockSignals(silent)
         view._muted = muted
+        view.notice = said
+        for n in dict.fromkeys(held):
+            said.emit(*n)
 
 
 def render(view, crop=None, **o):
@@ -376,10 +387,10 @@ class ExportDialog(QtWidgets.QDialog):
         self.size = QtWidgets.QLabel(objectName="hintLabel", accessibleName="Picture size")
         self.background = _combo("Background", ("As shown", "White", "Transparent"),
                                  "White: plain white with dark text. Transparent: nothing behind the scene (not for JPEG)")
-        self.look = _combo("Look", ("As shown", *looks.names()), "A look put on for the picture only")
+        self.look = _combo("Look", ("As shown", *view.look_names()), "A look put on for the picture only")
         self.ss = _combo("Supersampling", ("1x (off)", "2x", "3x"), "Drawn 2 or 3 times larger and scaled down: smoother edges, slower")
         self.bars = QtWidgets.QCheckBox("Colour bars", checked=True)
-        self.scale_bar = QtWidgets.QCheckBox("Scale bar", checked=True, toolTip="When the view shows one (3D view › Look)")
+        self.scale_bar = QtWidgets.QCheckBox("Scale bar", checked=True, toolTip="When the view shows one (3D view › Scene extras)")
         self.labels = QtWidgets.QCheckBox("Labels", checked=True)
         self.embed = QtWidgets.QCheckBox("Embed session (contains file paths)", toolTip=(
             "Keeps the scene inside a PNG or TIFF file: File › Open session from image brings it back. The paths of "
@@ -502,6 +513,13 @@ class ExportDialog(QtWidgets.QDialog):
 
     def showEvent(self, e):
         super().showEvent(e)
+        names = ["As shown", *self.view.look_names()]
+        if names != [self.look.itemText(i) for i in range(self.look.count())]:  # a look was saved or removed meanwhile
+            block, now = QtCore.QSignalBlocker(self.look), self.look.currentText()
+            self.look.clear()
+            self.look.addItems(names)
+            self.look.setCurrentIndex(max(self.look.findText(now), 0))
+            del block
         # the view may have another size and scene by now; shortcut: not followed while the window stays open
         self._preset("Screen") if self.preset.currentText() == "Screen" else self._changed()
 

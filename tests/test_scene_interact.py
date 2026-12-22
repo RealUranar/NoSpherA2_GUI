@@ -65,7 +65,7 @@ def test_chip_appears_with_the_selection_and_gives_the_atoms_their_own_look(w, m
     assert form.itemAt(0, QtWidgets.QFormLayout.SpanningRole).widget() is ia.chip and ia.chip.isHidden()
     w.select_atoms([0, 1, 2])
     assert not ia.chip.isHidden() and ia.c_text.text() == "3 atoms selected (C, O)" and not ia.c_look.isHidden()
-    assert ia.c_look.text() == "Look at plane" and not ia.c_clear.isEnabled()
+    assert ia.c_look.text() == "View onto plane" and not ia.c_clear.isEnabled()
     r0, n = w.atom_r.copy(), w.undo.count()
     ia.c_style.setCurrentIndex(3)
     ia.c_style.activated.emit(3)  # Space filling
@@ -85,7 +85,7 @@ def test_chip_appears_with_the_selection_and_gives_the_atoms_their_own_look(w, m
     assert not w.visible_mask()[:3].any() and w.visible_mask()[3:].all()
     assert w.selected == [] and ia.chip.isHidden()  # nothing unseen stays selected
     w.select_atoms([0, 1, 2])
-    assert ia.c_clear.text() == "Clear look" and ia.c_clear.accessibleName() in ("", "Clear look")
+    assert ia.c_clear.text() == "Reset atoms" and ia.c_clear.accessibleName() in ("", "Reset atoms")
     ia.c_clear.click()
     assert not w.atom_over and w.visible_mask().all() and ia.c_style.currentIndex() == 0 and ia.c_size.value() == 1.0
     w.undo.undo()
@@ -194,6 +194,20 @@ def test_context_menu_has_the_actions_of_its_target(w, tmp_path, monkeypatch):
     m = ia.menu(dict(kind="empty"))
     assert texts(m) == ["Look", "Select", "Reset view", "Export image…"]
     assert texts(m.actions()[0].menu()) == looks.names()
+    from nosgui.scene_style import save_preset  # a saved look is offered here too, and its name puts it on
+    save_preset(tmp_path, "Mine", {"theme": {"lobe_pos": "#00aa00"}})
+    save_preset(tmp_path, "Glossy", {"theme": {}})  # named like a built-in look: that one is meant
+    w.looks_folder = tmp_path
+    sub = ia.menu(dict(kind="empty")).actions()[0].menu()
+    assert texts(sub) == [*looks.names(), "Mine"]
+    sub.actions()[-1].trigger()
+    assert w.theme["look"] == "Mine" and w.theme["lobe_pos"] == "#00aa00"
+    w.undo.undo()
+    said = []
+    w.notice.connect(lambda *a: said.append(a))
+    (tmp_path / "Mine.json").unlink()
+    sub.actions()[-1].trigger()  # its file went meanwhile: said, not raised
+    assert said and said[0][0] == "error" and "Mine" in said[0][1] and w.theme["look"] == "Default"
     next(a for a in m.actions()[0].menu().actions() if a.text() == "Publication").trigger()
     assert w.theme["look"] == "Publication" and w.undo.undoText() == "look"
     w.undo.undo()
@@ -279,6 +293,8 @@ def test_double_click_on_a_colour_bar_edits_the_range_of_its_layer(w):
     assert ia.bar_layer("surf:surf") == ("surf", l) and ia.bar_layer("atoms") is None
     e = ia.double_click(x, y)
     assert isinstance(e, SI.RangeEditor) and e.sym.isChecked() and l["clim"] is None
+    assert e.sym.text() == "Symmetric about zero" and e.lo.accessibleName() == "Lowest value of the colour range"  # the Inspector's words
+    assert e.findChild(QtWidgets.QLabel, "groupHeading").text() == "Colour range of surf"
     lo, hi = e.shown()
     assert np.isclose(lo, -hi) and e.lo.text() == f"{lo:.6g}"
     n = w.undo.count()
@@ -344,7 +360,7 @@ def test_look_along_a_bond_and_at_a_plane(w):
     w.set_structure(s)
     ia = w.interact
     w.select_atoms([0, 1])
-    assert ia.c_look.text() == "Look along bond" and not ia.c_look.isHidden()
+    assert ia.c_look.text() == "View along bond" and not ia.c_look.isHidden()
     ia.c_look.click()
     c = w.pl.camera
     d = np.subtract(c.position, c.focal_point)

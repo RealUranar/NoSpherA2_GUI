@@ -424,3 +424,13 @@ def test_other_probability_leads_to_the_box_beside_it(w, monkeypatch):
     monkeypatch.setattr(w.x_pc, "setFocus", lambda *a: told.append("focus"), raising=False)
     w.x_prob.setCurrentIndex(w.x_prob.count() - 1)
     assert told == ["focus"] and w.probability == 0.5
+
+
+def test_the_isovalue_tooltip_and_the_help_name_the_value_the_map_really_starts_with(w, tmp_path):
+    w.add_cube("elf", write_grid_cube(tmp_path / "e_elf.cube", 0.98 * gauss()))
+    iso = w.objs["elf"]["iso"]
+    assert w.objs["elf"]["preset"] == "elf" and 0.3 < iso < 0.5  # half the largest value, not 0.8
+    w.select("elf")
+    assert f"default {iso:.4g} " in w.c_iso.toolTip() and "0.8" not in w.c_iso.toolTip()
+    page = (Path(looks.__file__).parent / "help" / "looks.md").read_text(encoding="utf-8")
+    assert "at most half the largest value" in page and "Save current look…" in page and "“Custom”" not in page

@@ -10,6 +10,7 @@ import vtk
 from PySide6 import QtCore, QtWidgets
 
 from nosgui import looks
+from nosgui.scene_style import load_presets
 from nosgui.scene_tools import part_of
 
 OUTLINE_MAX = 300_000  # cells: above this a silhouette, found again for every camera move, would slow the view
@@ -44,10 +45,23 @@ class Looks:
         self._render_state()
 
     # ---- looks -----------------------------------------------------------------------------------------------
+    looks_folder = None  # where the user's own looks are saved (the window says: scene_panel.LookButton)
+
+    def saved_looks(self):
+        """{name: look} of the looks saved in looks_folder; one named like a built-in look is left out."""
+        saved = load_presets(self.looks_folder) if self.looks_folder else {}
+        return {n: d for n, d in saved.items() if n not in looks.LOOKS}
+
+    def look_names(self):
+        """Every look a chooser offers: the built-in ones, then the saved ones."""
+        return [*looks.names(), *self.saved_looks()]
+
     def apply_look(self, look):
-        """Put on a look: the name of a built-in one (looks.names()) or a look dict (one of scene_style.load_presets).
+        """Put on a look: a name of look_names() or a look dict (one of scene_style.load_presets).
         A look is complete: what it does not say is as in the Default look. One undo step; saved with the scene
         (theme["look"] names it). Returns the name."""
+        if isinstance(look, str) and look not in looks.LOOKS and look in (saved := self.saved_looks()):
+            look = {**saved[look], "name": look}
         name, d = looks.resolve(look)
         self.apply_preset(d)
         return name

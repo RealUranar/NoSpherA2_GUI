@@ -33,7 +33,8 @@ which the crystal is held, stand out at a glance.
 Selecting a row marks its cylinder with a shell in the selection colour. The cylinders start at the reference
 molecule only, not between the neighbours as in a full energy framework, and a pair that stands for two neighbours
 (**Neighbours** 2) is drawn once, for the one in the table. To see them among the neighbours, show a cluster or packed cells in the [crystal tools](help:crystal).
-The framework is gone when the table is closed and is not kept with the scene.
+The framework is gone when the table is closed. A picture exported with **Embed session** keeps it; the scene
+remembered for the structure's file does not.
 
 ## Two molecules
 

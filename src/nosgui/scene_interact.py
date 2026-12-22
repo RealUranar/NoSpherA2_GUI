@@ -12,7 +12,6 @@ import vtk
 from PySide6 import QtCore, QtGui, QtWidgets
 from shiboken6 import isValid
 
-from nosgui import looks
 from nosgui.cube import ANGSTROM
 from nosgui.scene_tools import STYLES, SURFACES, part_of
 from nosgui.scene_undo import step
@@ -102,18 +101,18 @@ class RangeEditor(QtWidgets.QFrame):
         self.key, l = ia.bar_layer(bar)
         self.layer, self.slice = l["id"], l["type"] == "slice"
         fixed = l["slim" if self.slice else "clim"]
-        self.auto, self.sym, self.fixed = (QtWidgets.QRadioButton(t) for t in ("Automatic", "Symmetric", "Fixed"))
+        self.auto, self.sym, self.fixed = (QtWidgets.QRadioButton(t) for t in ("Automatic", "Symmetric about zero", "Fixed"))
         self.sym.setToolTip("Automatic, with 0 in the middle")
         self.sym.setVisible(not self.slice)  # a slice's automatic range follows the sign of its data
         (self.fixed if fixed else self.sym if not self.slice and l["symmetric"] else self.auto).setChecked(True)
         val = QtGui.QDoubleValidator()
         val.setLocale(QtCore.QLocale.c())  # float() reads it
-        self.lo = QtWidgets.QLineEdit(accessibleName="Lowest value of the colour scale", validator=val, maximumWidth=90)
-        self.hi = QtWidgets.QLineEdit(accessibleName="Highest value of the colour scale", validator=val, maximumWidth=90)
+        self.lo = QtWidgets.QLineEdit(accessibleName="Lowest value of the colour range", validator=val, maximumWidth=90)
+        self.hi = QtWidgets.QLineEdit(accessibleName="Highest value of the colour range", validator=val, maximumWidth=90)
         self.keep = QtWidgets.QPushButton("Keep this range", toolTip="Fix the range shown now")
         self.note = QtWidgets.QLabel(objectName="hintLabel", wordWrap=True, visible=False)
         f = QtWidgets.QFormLayout(self)
-        f.addRow(QtWidgets.QLabel(f"Colour scale of {self.key}", objectName="groupHeading"))
+        f.addRow(QtWidgets.QLabel(f"Colour range of {self.key}", objectName="groupHeading"))
         for b in (self.auto, self.sym, self.fixed):
             f.addRow(b)
             b.clicked.connect(self.apply)
@@ -281,8 +280,8 @@ class Interact(QtCore.QObject):
         self.c_colour = QtWidgets.QPushButton("Colour…", toolTip="A colour for the selected atoms")
         self.c_label = QtWidgets.QPushButton("Label", checkable=True, toolTip="Always label the selected atoms")
         self.c_hide = QtWidgets.QPushButton("Hide", toolTip="Hide the selected atoms")
-        self.c_clear = QtWidgets.QPushButton("Clear look", toolTip="Draw the selected atoms like the others again")
-        self.c_look = QtWidgets.QPushButton("Look along bond", visible=False)  # named before it is first shown
+        self.c_clear = QtWidgets.QPushButton("Reset atoms", toolTip="Draw the selected atoms like the others again")
+        self.c_look = QtWidgets.QPushButton("View along bond", visible=False)  # named before it is first shown
         g = QtWidgets.QGridLayout(c)
         g.addWidget(self.c_text, 0, 0, 1, 3)
         g.addWidget(self.c_select, 0, 3)
@@ -333,7 +332,7 @@ class Interact(QtCore.QObject):
             w.blockSignals(False)
         self.c_clear.setEnabled(any(over))
         self.c_look.setVisible(len(sel) in (2, 3))
-        self.c_look.setText("Look along bond" if len(sel) == 2 else "Look at plane")
+        self.c_look.setText("View along bond" if len(sel) == 2 else "View onto plane")
         self.c_look.setToolTip("Look along the line through the two selected atoms" if len(sel) == 2 else
                                "Look straight at the plane of the three selected atoms")
 
@@ -570,13 +569,19 @@ class Interact(QtCore.QObject):
             m.addAction("Select in list", lambda: (v.select(key), v.set_active(key, lid)))
         else:
             sub = _submenu(m, "Look")
-            for n in looks.names():
-                sub.addAction(n, lambda n=n: v.apply_look(n))
+            for n in v.look_names():
+                sub.addAction(n, lambda n=n: self.put_look(n))
             if v.structure is not None:
                 m.addMenu(self.select_menu(m))
             m.addAction(acts["reset_view"])
             m.addAction(acts["save_image"])
         return m
+
+    def put_look(self, name):
+        try:
+            self.v.apply_look(name)
+        except ValueError as e:  # a saved look whose file is gone or no longer a look
+            self.v.notice.emit("error", f"That look could not be put on: {e}")
 
     def show_only(self, key, layer):
         """Every other surface and slice hidden: one undo step."""

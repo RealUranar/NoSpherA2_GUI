@@ -24,7 +24,7 @@ The screenshots, as the guide uses them (docs/user-guide/<name>.png):
 | maps-settings | Maps task scrolled to step 2 (presets row, settings) and step 3 (Run) |
 | presets | Maps step 2 after choosing the preset "Every field at once": the note of what changed |
 | maps-result | Maps after its run: density in 3D, steps 1-2 folded, step 4 with Show / Adjust the look / What next? |
-| display | Display tab: the selected result's controls on top, Molecule and crystal below |
+| display | Display tab: In the view and the chosen row's controls on top, Molecule and crystal below |
 | window | The whole window after a run, with numbered marks on toolbar, Project, 3D view, Task, bottom panel |
 | queue | Jobs tab with one job running and two queued; the task's step 3 shows Cancel |
 | help | Help pane opened with F1 on the grid-spacing setting |
