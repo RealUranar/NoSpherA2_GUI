@@ -48,6 +48,7 @@ CP_NAMES = {"nuclear": "nuclear (3,−3)", "bond": "bond (3,−1)", "ring": "rin
 CP_THIN = 0.06 * ANGSTROM  # bond radius while critical points are shown; atoms twice that, translucent
 CP_SIZE = 2.6  # critical-point sphere radius in bond radii: clearly bigger than a bond, smaller than an atom
 ARROW, ARROW_COLOUR = 1.2 * ANGSTROM, THEME["arrow"]  # longest vector arrow: about a bond, so it is seen beside the atoms
+RESTYLE = {"opacity", "colours", "style", "visible", "clim", "symmetric", "name"}  # layer fields set on its actors, no redraw
 CP_SURFACE = 0.3  # surface opacity while critical points are shown: the points inside a density stay visible
 SURF, DIVERGING, NCI_CMAP = THEME["material"], THEME["cmap_diverging"], colormap(THEME["cmap_nci"])
 
@@ -791,9 +792,9 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         if self._cp_pick and self._cp_pick[0] == key:  # redrawn (size, nuclear on/off): the picked point keeps its card
             self._draw_cp_pick(key, o)
 
-    def _draw_layers(self, key, o):
+    def _draw_layers(self, key, o, only=None):
         for l in o["layers"]:
-            if not l["visible"]:
+            if not l["visible"] or only is not None and l is not only:
                 continue
             if l["type"] != "slice":
                 self._draw_layer(key, o, l)
@@ -806,6 +807,50 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                     bounds=o["box"], factor=1.0, assign_to_axis=None if free else l["axis"], normal_rotation=free,
                     interaction_event="always", outline_opacity=0.15, color=self.theme["plane"], test_callback=False)
 
+    def _redraw_layer(self, key, o, l):
+        """Layer l alone drawn again: the object's other layers keep their actors (no second contouring)."""
+        mine = lambda n: n.startswith(key + ":") and part_of(n)[0] in SURFACES and part_of(n)[1] == l["id"]
+        try:
+            if l["type"] == "slice":  # one at most, its actors carry no id
+                self._clear(key, o, ("slice", "lines", "widget"))
+            for n in filter(mine, list(o["actors"])):
+                self.pl.remove_actor(n, reset_camera=False, render=False)
+                o["actors"].discard(n)
+            for n in filter(mine, list(self.bars)):
+                self._bar(n, None)
+            if o["visible"]:
+                self._draw_layers(key, o, only=l)
+        except Exception:  # as _draw: nothing half drawn stays
+            self._clear(key, o)
+            raise
+
+    def _restyle(self, key, o, l, fields):
+        """Opacity, colours, style, range and visibility of surface layer l put on the actors it has, which stay the
+        same objects (nothing is contoured). False when it has none and should: then it is drawn."""
+        sfx = f"#{l['id']}" if l["id"] else ""
+        acts = [(part, self.pl.actors[n]) for part in SURFACES if (n := f"{key}:{part}{sfx}") in o["actors"] and n in self.pl.actors]
+        if not acts:
+            return not (l["visible"] and o["visible"])
+        surf = l["type"] == "surf"
+        mapped = bool(l["colour_by"] and o["has_values"]) if surf else l["colour_by"] in o["maps"]
+        kw = self._layer_kw(o, l)
+        for part, a in acts:
+            a.SetVisibility(l["visible"])
+            for k, v in kw.items():  # what add_mesh would have set on the actor's property
+                if hasattr(a.prop, k):
+                    setattr(a.prop, k, v)
+            if not mapped and not surf:
+                a.prop.color = l["colours"][part] or self.theme["lobe_pos" if part == "+" else "lobe_neg"]
+        if mapped and fields & {"clim", "symmetric"}:
+            acts[0][1].mapper.Update()  # the pipeline's output: the values the automatic range is taken from
+            clim = self._clim(o, l, acts[0][1].mapper.dataset["values" if surf else "mapped"])
+            for _, a in acts:
+                a.mapper.scalar_range = a.mapper.lookup_table.scalar_range = clim
+        bar = f"{key}:{'surf' if surf else '+'}{sfx}"  # where _draw_layer puts it
+        if mapped and l["visible"] != (bar in self.bars):
+            self._bar(bar, acts[-1][1] if l["visible"] else None, o["title"] if surf else preset(l["colour_by"])[2])
+        return True
+
     def _layer_kw(self, o, l):
         """What add_mesh gets for every surface of layer l: material, opacity, solid / mesh / dots."""
         return dict(self.theme["material"], opacity=self._opacity(l),
@@ -815,9 +860,11 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         return colormap(l["cmap"] or self.theme[auto], l["reversed"])
 
     @staticmethod
-    def _clim(l, v):
+    def _clim(o, l, v):
         if l["clim"]:
             return tuple(l["clim"])
+        if l["type"] == "iso" and o["preset"] == "nci":
+            return -NCI_LIM, NCI_LIM
         return _symmetric(v) if l["symmetric"] else (float(np.nanmin(v)), float(np.nanmax(v)))
 
     def _draw_layer(self, key, o, l):
@@ -828,7 +875,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             m = o["mesh"]
             if by and o["has_values"]:
                 a = self._mesh(key, "surf" + sfx, m, scalars="values", cmap=self._cmap(l, "cmap_diverging"),
-                               clim=self._clim(l, m["values"]), show_scalar_bar=False, **kw)
+                               clim=self._clim(o, l, m["values"]), show_scalar_bar=False, **kw)
                 self._bar(f"{key}:surf{sfx}", a, o["title"])
             elif by and "rgb" in m.point_data:
                 self._mesh(key, "surf" + sfx, m, scalars="rgb", rgb=True, **kw)
@@ -861,7 +908,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                 m = m.clip_scalar(scalars="abs", invert=True, value=NCI_CUT)
                 if not m.n_points:
                     continue
-            clim = clim or ((-NCI_LIM, NCI_LIM) if nci and not l["clim"] else self._clim(l, m["mapped"]))
+            clim = clim or self._clim(o, l, m["mapped"])
             a = self._mesh(key, part + sfx, m, scalars="mapped", cmap=self._cmap(l, "cmap_nci" if nci else "cmap_diverging"),
                            clim=clim, nan_color=self.theme["nan"], show_scalar_bar=False, **kw)
             self._bar(f"{key}:+{sfx}", a, preset(by)[2])
@@ -1051,7 +1098,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         """Iso slider released: the coarse preview drawn while dragging is replaced by the refined surface."""
         self._coarse = False
         if self.sel in self.objs:
-            self._edit(self.sel)
+            self._edit(self.sel, iso=self.objs[self.sel]["iso"])  # that layer alone
 
     # ---- layers ----------------------------------------------------------------------------------------------
     def layers(self, key):
@@ -1148,18 +1195,23 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         cube = o["kind"] == "cube"
         by = cube and o.layer(layer, "colour_by")
         was = by and by["colour_by"]
+        hit, whole = {}, not kw  # layer id: the fields set on it; whole: the object itself changed
         for k, v in kw.items():
             if k == "slice":
-                if v or o["slice"]:
-                    self._slice_layer(o)["visible"] = bool(v)
+                if not (v or o["slice"]):  # hiding a plane that is not there
+                    continue
+                l, k, v = self._slice_layer(o), "visible", bool(v)
             elif k == "plain":
-                o.layer(layer, "colour_by")["colour_by"] = None if v else "own"
+                l, k, v = o.layer(layer, "colour_by"), "colour_by", None if v else "own"
             elif cube and k in SLICE and k not in LAYER:
-                self._slice_layer(o)[k] = v
-            elif (l := o.layer(layer, k)) is not None:
-                l[k] = v
+                l = self._slice_layer(o)
             else:
-                o[k] = v
+                l = o.layer(layer, k)
+            if l is not None:
+                l[k] = v
+                hit.setdefault(l["id"], set()).add(k)
+            else:
+                o[k], whole = v, True
         if cube:
             try:
                 self._maps(o)
@@ -1169,11 +1221,15 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             if by["colour_by"] != was and "iso" not in kw and o["preset"] == "rho" and by["iso"] in (PRESETS["rho"][1], MAPPED_ISO):
                 by["iso"] = MAPPED_ISO if by["colour_by"] else PRESETS["rho"][1]  # the customary surface for each
         try:
-            if kw and kw.keys() <= {"contours", "interval"}:
-                if o["slice"]:
-                    self._draw_slice(key)
-            else:
+            if whole:
                 self._draw(key)
+            for i, fields in () if whole else hit.items():
+                l = o.layer(i)
+                if l["type"] == "slice" and fields <= {"contours", "interval"}:
+                    if l["visible"] and o["visible"]:
+                        self._draw_slice(key)
+                elif l["type"] == "slice" or not (fields <= RESTYLE and self._restyle(key, o, l, fields)):
+                    self._redraw_layer(key, o, l)
         except Exception as e:  # a control's slot: say so, keep the window
             self.notice.emit("error", f"{key} could not be drawn: {e}")
         self._sync()

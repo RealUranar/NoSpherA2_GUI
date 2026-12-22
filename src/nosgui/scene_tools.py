@@ -449,7 +449,7 @@ class Tools:
         for o in self.objs.values():
             for n in o["actors"] if o["visible"] else ():
                 a = self.pl.actors.get(n)
-                if a is not None and part_of(n)[0] in (*SURFACES, "pts"):
+                if a is not None and a.GetVisibility() and part_of(n)[0] in (*SURFACES, "pts"):  # not a hidden layer's
                     a.mapper.Update()  # pyvista feeds mappers through a pipeline that is only current after a render
                     p = a.mapper.dataset.points
                     pts.append(p[:: max(1, len(p) // 5000)].reshape(-1, 3))

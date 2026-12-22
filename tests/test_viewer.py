@@ -1051,3 +1051,66 @@ def test_a_layer_that_does_not_fit_or_does_not_exist_is_refused(w, tmp_path):
     assert len(w.layers("mo")) == 1 and len(w.layers("t")) == 1 and w.objs["mo"]["iso"] == iso
     w.set_theme(opacity=0.5)  # everything can still be drawn
     assert w.add_layer("t", "surf") == 1 and {"t:surf", "t:surf#1"} <= names(w)
+
+
+def two_layers(w, tmp_path):
+    """An orbital with a second, ESP-coloured isosurface (layer 1); returns its object and the ESP cube's path."""
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * (gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0)))))
+    esp = write_grid_cube(tmp_path / "s_esp.cube", gauss(sign=-0.1, centre=(1, 0, 0)) + 0.02)
+    w.add_layer("mo", iso=0.01, pm=False, colour_by=str(esp))
+    return w.objs["mo"], str(esp)
+
+
+def count_contours(o, monkeypatch):
+    calls, grid = [], type(o["fine"])
+    real = grid.contour
+    monkeypatch.setattr(grid, "contour", lambda g, *a, **k: calls.append(1) or real(g, *a, **k), raising=False)
+    return calls
+
+
+def test_cheap_layer_edits_keep_the_actors_and_contour_nothing(w, tmp_path, monkeypatch):
+    o, esp = two_layers(w, tmp_path)
+    had = {n: w.pl.actors[n] for n in ("mo:+", "mo:-", "mo:+#1")}
+    calls = count_contours(o, monkeypatch)
+    w.edit("mo", 0, opacity=0.3, style="mesh", colours={"+": "#00ff00", "-": "#ff00ff"})
+    w.edit("mo", 1, clim=[-0.02, 0.04], opacity=0.5, name="ESP on the tail")
+    w.edit("mo", 1, visible=False)
+    assert not had["mo:+#1"].GetVisibility() and "mo:+#1" not in w.bars and had["mo:+"].GetVisibility()
+    n = len(w._scene_points())
+    w.edit("mo", 1, visible=True)
+    assert len(w._scene_points()) > n  # the camera does not frame a hidden layer
+    assert not calls and all(w.pl.actors[k] is a for k, a in had.items())
+    p, q = had["mo:+"].prop, had["mo:+#1"]
+    assert (p.opacity, p.style, p.color) == (0.3, "Wireframe", pv.Color("#00ff00")) and had["mo:-"].prop.color == pv.Color("#ff00ff")
+    assert q.GetVisibility() and q.prop.opacity == 0.5 and q.prop.style == "Surface" and q.mapper.scalar_range == (-0.02, 0.04)
+    assert w.bars["mo:+#1"].GetLookupTable().GetRange() == (-0.02, 0.04) and w.layers("mo")[1]["name"] == "ESP on the tail"
+    w.edit("mo", 1, clim=None, symmetric=False)  # automatic again: the values' own ends
+    m = ds(w, "mo:+#1")["mapped"]
+    assert q.mapper.scalar_range == pytest.approx((m.min(), m.max())) and not calls
+    w.set_visible("mo", False)  # nothing to restyle: the edit is kept and drawn when the object is shown
+    w.edit("mo", 0, opacity=0.9)
+    assert not calls and "mo:+" not in names(w)
+    w.set_visible("mo", True)
+    assert w.pl.actors["mo:+"].prop.opacity == 0.9
+
+
+def test_an_isovalue_recontours_its_own_layer_only(w, tmp_path, monkeypatch):
+    o, esp = two_layers(w, tmp_path)
+    other, first = w.pl.actors["mo:+#1"], w.pl.actors["mo:+"]
+    calls = count_contours(o, monkeypatch)
+    w.edit("mo", 0, iso=0.08)
+    assert len(calls) == 2 and w.pl.actors["mo:+#1"] is other and w.pl.actors["mo:+"] is not first  # both lobes of layer 0
+    assert ds(w, "mo:+").n_points < ds(w, "mo:+#1").n_points and "mo:+#1" in w.bars
+    w.select("mo")
+    w.set_active("mo", 0)
+    w.c_iso.sliderPressed.emit()  # a drag: coarse previews, then the refined surface on release
+    w.c_iso.setValue(w.c_iso.value() - 40)
+    w.c_iso.setValue(w.c_iso.value() - 40)
+    w.c_iso.sliderReleased.emit()
+    assert len(calls) == 8 and w.pl.actors["mo:+#1"] is other and o["iso"] < 0.08
+    w.edit("mo", slice=True)  # the plane comes and goes without touching the surfaces
+    w.edit("mo", axis="x")
+    w.edit("mo", slice=False)
+    assert len(calls) == 8 and w.pl.actors["mo:+#1"] is other and "mo:slice" not in names(w) and o["widget"] is None
+    w.edit("mo", 1, iso=0.02)  # the mapped layer: its bar follows the new actor
+    assert w.pl.actors["mo:+#1"] is not other and w.bars["mo:+#1"].GetLookupTable() is w.pl.actors["mo:+#1"].mapper.lookup_table
