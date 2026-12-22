@@ -264,6 +264,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.layout().setContentsMargins(0, 0, 0, 0)
         self.setFocusPolicy(QtCore.Qt.StrongFocus)
         self.undo, self._muted = QtGui.QUndoStack(self), False  # every step is a scene_undo.Change
+        self._gesture = 0  # counts drags: steps merge within one only (settle)
         self.theme = deepcopy(THEME)
         self.look(self.pl)
         vtk.vtkMapper.SetResolveCoincidentTopologyToPolygonOffset()  # contour lines drawn on the slice stay in front
@@ -1088,7 +1089,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.c_iso.valueChanged.connect(lambda v: self._edit(self.sel, iso=10 ** (LO + (HI - LO) * v / STEPS)))
         self.c_iso.sliderPressed.connect(lambda: setattr(self, "_coarse", True))
         self.c_iso.sliderReleased.connect(self._refine)
-        self.c_iso_box.editingFinished.connect(lambda: self._edit(self.sel, iso=float(self.c_iso_box.text())))
+        self.c_opacity.sliderReleased.connect(self.settle)
+        self.c_iso_box.editingFinished.connect(lambda: self._typed(iso=float(self.c_iso_box.text())))
         self.c_pm.toggled.connect(lambda on: self._edit(self.sel, pm=on))
         self.c_opacity.valueChanged.connect(lambda v: self._edit(self.sel, opacity=v / 100))
         self.c_cb.currentIndexChanged.connect(self._pick_colour)
@@ -1097,7 +1099,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.c_contours.toggled.connect(lambda on: self._edit(self.sel, contours=on))
         self.c_nuclear.toggled.connect(lambda on: self._edit(self.sel, nuclear=on))
         self.c_interval.editingFinished.connect(
-            lambda: self._edit(self.sel, interval=float(self.c_interval.text()) if self.c_interval.text() else None))
+            lambda: self._typed(interval=float(self.c_interval.text()) if self.c_interval.text() else None))
         self._sync()
 
     def _pick_colour(self, i):
@@ -1112,6 +1114,18 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self._coarse = False
         if self.sel in self.objs:
             self._edit(self.sel, iso=self.objs[self.sel]["iso"])  # that layer alone
+        self.settle()
+
+    def settle(self):
+        """A drag has ended (a slider released): the next change is a new undo step, also when it is of the same
+        kind."""
+        self._gesture += 1
+
+    def _typed(self, **kw):
+        """A value typed into a box: always a step of its own."""
+        self.settle()
+        self._edit(self.sel, **kw)
+        self.settle()
 
     # ---- layers ----------------------------------------------------------------------------------------------
     def layers(self, key):
@@ -1211,10 +1225,13 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
 
     _edit = edit  # the name from before layers
 
-    def _layer_state(self, key, fields=()):
-        """What an edit of `key` changes: its layers, the active one, and those of `fields` the object itself holds."""
+    def _layer_state(self, key, fields=None):
+        """What a change of `key` reads and puts back: its layers, and those of `fields` the object itself holds (...
+        for one it has not). Without `fields` (a layer added or removed) the active layer too; an edit leaves the
+        choice of layer alone."""
         o = self.objs.get(key)
-        return o and (dict.get(o, "layers"), dict.get(o, "active"), {k: o[k] for k in fields if k in o and o.layer(field=k) is None})
+        return o and (dict.get(o, "layers"), dict.get(o, "active") if fields is None else None,
+                      {k: dict.get(o, k, ...) for k in fields or () if o.layer(field=k) is None})
 
     def _put_layers(self, key, state):
         """Undo and redo: `key` as _layer_state() read it."""
@@ -1223,12 +1240,19 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             return
         layers, active, own = state
         if layers is not None:
-            o["layers"], o["active"] = layers, active
-        o.update(own)
+            o["layers"] = layers
+            active = dict.get(o, "active") if active is None else active
+            o["active"] = active if o.layer(active) is not None else layers[0]["id"]
+        for k, v in own.items():
+            o.pop(k, None) if v is ... else o.__setitem__(k, v)
         try:
             self._apply(key)
-        except Exception as e:  # a colouring cube that is gone meanwhile
-            self.notice.emit("error", f"{key} could not be drawn: {e}")
+        except Exception as e:  # a colouring cube that is gone meanwhile: those layers are drawn plain
+            self.notice.emit("error", f"{key} could not be drawn as it was: {e}")
+            for l in o["layers"]:
+                if l.get("colour_by") not in (None, "own", *dict.get(o, "maps", ())):
+                    l["colour_by"] = None
+            self._apply(key)
         self._release()
 
     def _apply(self, key, layer=None, **kw):

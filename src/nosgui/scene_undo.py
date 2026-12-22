@@ -43,7 +43,7 @@ class Change(QtGui.QUndoCommand):
 def step(view, text, get, put, tag=None):
     """What happens inside is one undo step of `view`: get() reads the state it changes (plain, comparable data),
     put(state) sets it. Steps inside a step are part of it; one that changed nothing is not recorded. Steps with the
-    same tag that follow each other merge into one (a slider's drag)."""
+    same tag that follow each other merge into one (a slider's drag) until view.settle() ends the gesture."""
     if view._muted:
         yield
         return
@@ -54,7 +54,7 @@ def step(view, text, get, put, tag=None):
         view._muted = False
         after = deepcopy(get())
         if after != before:
-            view.undo.push(Change(text, view, put, before, after, tag))
+            view.undo.push(Change(text, view, put, before, after, tag and (tag, view._gesture)))
 
 
 def tag(*what, **kw):

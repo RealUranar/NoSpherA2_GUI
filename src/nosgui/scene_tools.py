@@ -874,7 +874,7 @@ class Tools:
             f.addRow(label, w)
         self.m_style.currentIndexChanged.connect(lambda i: self.set_style(STYLES[i]))
         for s, fn in ((self.m_atom, self.set_atom_scale), (self.m_bond, self.set_bond_scale)):  # redraw on release
-            s.sliderReleased.connect(lambda s=s, fn=fn: fn(s.value() / 100))
+            s.sliderReleased.connect(lambda s=s, fn=fn: (fn(s.value() / 100), self.settle()))
             s.valueChanged.connect(lambda v, s=s, fn=fn: None if s.isSliderDown() else fn(v / 100))
         self.m_labels.currentIndexChanged.connect(self._labels_combo)
         self.m_colour.currentIndexChanged.connect(lambda i: self.set_colouring(("element", "fragment")[i]))
@@ -905,9 +905,11 @@ class Tools:
         self._sync_mol()
 
     def _labels_combo(self, i):
-        if i:
-            self.label_mode = LABEL_MODES[i - 1]
-        self.set_labels(i > 0)
+        with step(self, "labels", lambda: (self.label_mode, self.labels_on),
+                  lambda s: (self.set_label_mode(s[0]), self.set_labels(s[1]))):
+            if i:
+                self.set_label_mode(LABEL_MODES[i - 1])
+            self.set_labels(i > 0)
 
     def _sync_mol(self):
         ws = (self.m_style, self.m_atom, self.m_bond, self.m_labels, self.m_colour, self.m_h)

@@ -1208,6 +1208,83 @@ def test_a_drag_is_one_undo_step(w, tmp_path):
     assert o.layer(0)["iso"] == iso and u.count() == n + 5 and u.index() == n
 
 
+def test_two_drags_are_two_undo_steps_and_a_typed_value_is_its_own(w, tmp_path):
+    w.set_structure(water())
+    o, esp = two_layers(w, tmp_path)
+    w.select("mo")
+    w.set_active("mo", 0)
+    u, isos = w.undo, [o["iso"]]
+    n = u.count()
+    for _ in range(2):  # the same slider dragged twice
+        w.c_iso.sliderPressed.emit()
+        for _ in range(2):
+            w.c_iso.setValue(w.c_iso.value() - 20)
+        w.c_iso.sliderReleased.emit()
+        isos.append(o["iso"])
+    assert u.count() == n + 2
+    u.undo()
+    assert o["iso"] == isos[1]  # the value between the drags, not the one before both
+    u.redo()
+    for v in (60, 50):
+        w.c_opacity.setValue(v)
+    w.c_opacity.sliderReleased.emit()
+    w.c_opacity.setValue(40)
+    for text in ("0.05", "0.06"):  # typed one after the other
+        w.c_iso_box.setText(text)
+        w.c_iso_box.editingFinished.emit()
+    assert u.count() == n + 6
+    u.undo()
+    assert o["iso"] == 0.05 and o["opacity"] == 0.4
+    u.undo()
+    u.undo()
+    assert o["iso"] == isos[2] and o["opacity"] == 0.5
+    for f in (1.2, 1.4):  # the molecule's sliders set on release
+        w.m_atom.setSliderDown(True)
+        w.m_atom.setValue(round(f * 100))
+        w.m_atom.setSliderDown(False)
+    assert u.count() == n + 3 + 2  # three steps were undone
+    u.undo()
+    assert w.atom_scale == 1.2
+
+
+def test_label_choice_from_the_list_is_one_undo_step(w):
+    w.set_structure(water())
+    u = w.undo
+    w.m_labels.setCurrentIndex(1)  # all atoms
+    w.m_labels.setCurrentIndex(2)  # all -> heavy: labels stay on, the choice alone changes
+    assert u.count() == 2 and (w.labels_on, w.label_mode) == (True, "heavy")
+    u.undo()
+    assert (w.labels_on, w.label_mode) == (True, "all") and w.m_labels.currentIndex() == 1
+    u.undo()
+    w.m_labels.setCurrentIndex(3)  # off -> selected: one step for both
+    assert u.count() == 1 and (w.labels_on, w.label_mode) == (True, "selected")
+    u.undo()
+    assert (w.labels_on, w.label_mode) == (False, "all")
+
+
+def test_undo_keeps_the_chosen_layer_a_new_field_and_a_lost_colouring_cube(w, tmp_path):
+    w.set_structure(water())
+    o, esp = two_layers(w, tmp_path)
+    u, told = w.undo, []
+    w.notice.connect(lambda kind, text: told.append(kind))
+    w.edit("mo", 1, opacity=0.3)
+    w.set_active("mo", 0)
+    u.undo()  # an edit of layer 1 undone while layer 0 is chosen
+    assert o["active"] == 0 and w.layers("mo")[1]["opacity"] is None
+    w.edit("mo", foo=1)  # a field the object had not
+    u.undo()
+    assert "foo" not in o
+    u.redo()
+    assert dict.get(o, "foo") == 1
+    w.remove_layer("mo", 1)
+    os.remove(esp)
+    u.undo()  # the layer comes back without the cube it was coloured by: drawn plain, and still to be edited
+    assert told == ["error"] and len(w.layers("mo")) == 2 and "mo:+#1" in names(w) and "mo:+#1" not in w.bars
+    assert w.layers("mo")[1]["colour_by"] is None and o["maps"] == {}
+    w.edit("mo", 1, opacity=0.5)
+    assert w.pl.actors["mo:+#1"].prop.opacity == 0.5
+
+
 def test_molecule_settings_and_the_theme_are_undone_and_the_history_ends_with_its_objects(w, tmp_path):
     from nosgui.scene_style import THEME
     w.set_structure(water())
