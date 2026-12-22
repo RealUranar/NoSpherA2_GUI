@@ -1,5 +1,6 @@
 """SceneView export and session state: images, clipboard, 3D scene files, state() / restore(). A mixin of SceneView."""
 import re
+from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
@@ -8,6 +9,7 @@ import vtk
 from PySide6 import QtGui, QtWidgets
 
 from nosgui.cube import ANGSTROM
+from nosgui.scene_style import THEME, upgrade
 
 SCENE_FORMATS = {".gltf": "glTF", ".glb": "glTF", ".obj": "Wavefront OBJ", ".wrl": "VRML", ".vrml": "VRML", ".pov": "POV-Ray"}
 
@@ -166,20 +168,20 @@ class Export:
         for k, o in self.objs.items():
             if o["kind"] == "vectors":  # arrows belong to the open table that drew them
                 continue
-            d = dict(key=k, kind=o["kind"], visible=o["visible"], opacity=o["opacity"])
-            if o["kind"] == "cube":
-                d |= {n: o[n] for n in ("path", "colour_by", "iso", "pm", "slice", "axis", "contours", "interval")}
-                d |= dict(normal=list(o["normal"]), origin=list(o["origin"]))
-            elif o["kind"] == "surface":
-                d |= dict(path=o["path"], title=o["title"], cmap=o.get("cmap"), clim=o.get("clim"),
-                          values=o["mesh"]["values"].tolist() if o["has_values"] else None)
+            d = dict(key=k, kind=o["kind"], visible=o["visible"])
+            if o["kind"] in ("cube", "surface"):
+                d |= dict(path=o["path"], active=o["active"],
+                          layers=[{f: list(v) if isinstance(v, tuple) else v for f, v in deepcopy(l).items()} for l in o["layers"]])
+                if o["kind"] == "surface":
+                    d |= dict(title=o["title"], values=o["mesh"]["values"].tolist() if o["has_values"] else None)
             else:
-                d |= dict(xyz=o["mesh"].points.tolist(), kinds=o["kinds"], labels=o["labels"], nuclear=o["nuclear"],
+                d |= dict(opacity=o["opacity"], xyz=o["mesh"].points.tolist(), kinds=o["kinds"], labels=o["labels"], nuclear=o["nuclear"],
                           path=o.get("path"), cps=o.get("cps"))
             objs.append(d)
         s = self.structure
         return dict(
-            version=1, structure=str(s.source) if s is not None and s.source else None, objects=objs, selected=self.sel,
+            version=2, structure=str(s.source) if s is not None and s.source else None, objects=objs, selected=self.sel,
+            theme={k: deepcopy(v) for k, v in self.theme.items() if v != THEME[k]},  # what differs from the defaults
             display=dict(style=self.style, labels=self.labels_on, label_mode=self.label_mode, background=self.bg,
                          atom_scale=self.atom_scale, bond_scale=self.bond_scale, colouring=self.colouring,
                          element_colours=dict(self.elem_colours), hydrogens=self.hydrogens, hidden=sorted(self.hidden),
@@ -192,11 +194,15 @@ class Export:
             camera=self.camera_state(), views=dict(self.views))
 
     def restore(self, d):
-        """Rebuild the scene from state(). Returns the files that could not be shown (moved or deleted)."""
+        """Rebuild the scene from state() (of this or an earlier version). Returns the files that could not be shown
+        (moved or deleted)."""
         from nosgui.structure import load_structure
-        missing = []
+        d, missing = upgrade(d), []
         for k in list(self.objs):
             self.remove(k)
+        self.theme.clear()  # in place: the scene objects read from this dict
+        self.theme.update(deepcopy(THEME))
+        self.set_theme(**{k: v for k, v in d.get("theme", {}).items() if k in THEME})  # a newer program's entries: left out
         src = d.get("structure")
         cur = self.structure.source if self.structure is not None else None
         if src and (cur is None or Path(cur) != Path(src)):
@@ -215,13 +221,11 @@ class Export:
             k = o["key"]
             try:
                 if o["kind"] == "cube":
-                    cb = o["colour_by"] if o["colour_by"] and Path(o["colour_by"]).exists() else None
-                    self.add_cube(k, o["path"], colour_by=cb, iso=o["iso"])
-                    self._edit(k, **{n: o[n] for n in ("pm", "opacity", "slice", "axis", "contours", "interval")},
-                               normal=tuple(o["normal"]), origin=tuple(o["origin"]))
+                    self.add_cube(k, o["path"])
+                    self.set_layers(k, o["layers"], o.get("active"))
                 elif o["kind"] == "surface":
-                    self.add_surface(k, o["path"], values=o["values"], title=o["title"], cmap=o.get("cmap"), clim=o.get("clim"))
-                    self._edit(k, opacity=o["opacity"])
+                    self.add_surface(k, o["path"], values=o["values"], title=o["title"])
+                    self.set_layers(k, o["layers"], o.get("active"))
                 else:
                     self.add_points(k, o["xyz"], o["kinds"], o["labels"], o.get("nuclear", False), o.get("path"), o.get("cps"))
             except (OSError, ValueError):

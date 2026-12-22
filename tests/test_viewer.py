@@ -958,3 +958,52 @@ def test_a_cube_draws_every_layer_and_old_reads_reach_the_active_one(w, tmp_path
     assert [l["id"] for l in w.layers("mo")] == [0, 2]
     w.edit("mo", slice=False)
     assert not o["slice"] and "mo:slice" not in names(w) and w.layers("mo")[1]["visible"] is False
+
+
+def test_a_version_1_scene_restores_unchanged(w, tmp_path):
+    import json
+    from pathlib import Path
+    from nosgui.scene_style import THEME
+    v1_files(tmp_path)
+    text = (Path(__file__).parent / "data/scene_v1.json").read_text()
+    old = json.loads(text.replace("@DIR@", json.dumps(str(tmp_path))[1:-1]))
+    w.set_theme(lobe_pos="#00ff00")  # a version-1 scene had the default look: it comes back
+    assert old["version"] == 1 and w.restore(old) == [] and w.keys() == ["mo", "rho", "t", "cp"] and w.theme == THEME
+    for d in old["objects"]:  # every field the old scene kept, read as before
+        o = w.objs[d["key"]]
+        for k in set(d) - {"key", "values", "xyz"}:
+            assert d[k] == (list(o[k]) if isinstance(o[k], tuple) else o[k]), (d["key"], k)
+    assert [l["type"] for l in w.layers("mo")] == ["iso", "slice"] and [l["type"] for l in w.layers("rho")] == ["iso"]
+    assert {"mo:+", "mo:-", "mo:slice", "rho:+", "t:surf"} <= names(w) and "cp:pts" not in names(w)
+    assert w.objs["rho"]["cb"] == "same" and {"rho:+", "t:surf", "mo:slice"} <= set(w.bars)
+    assert w.pl.actors["rho:+"].prop.opacity == 0.5 and w.pl.actors["t:surf"].mapper.scalar_range == (0.0, 1.0)
+    new = w.state()
+    assert new["version"] == 2 and new["display"] == old["display"] and new["selected"] == old["selected"] and new["theme"] == {}
+    assert np.allclose(new["camera"]["position"], old["camera"]["position"])
+    (tmp_path / "m_esp.cube").unlink()  # a colouring cube that is gone: the surface comes back in its own colour
+    assert w.restore(old) == [] and w.objs["rho"]["colour_by"] is None and "rho:+" in names(w)
+
+
+def test_layers_and_theme_are_kept_with_the_scene(w, tmp_path):
+    import json
+    v1_files(tmp_path)
+    from nosgui.structure import load_structure
+    w.set_structure(load_structure(tmp_path / "w.xyz"))
+    w.add_cube("mo", tmp_path / "r_MO_2.cube")
+    w.add_layer("mo", iso=0.01, opacity=0.3, style="mesh", colour_by=str(tmp_path / "m_esp.cube"), clim=[-0.05, 0.05])
+    w.edit("mo", 0, colours={"+": "#00ff00", "-": None}, clip=False)
+    w.add_layer("mo", "slice", axis="y", interval=0.02)
+    w.set_active("mo", 1)
+    w.add_surface("t", tmp_path / "t.obj", values=[0.5], title="ESP")
+    w.edit("t", plain=True)
+    w.set_theme(lobe_neg="#ff00ff", bar={"place": "left"})
+    st = json.loads(json.dumps(w.state()))
+    assert st["theme"] == {"lobe_neg": "#ff00ff", "bar": {**w.theme["bar"]}} and st["objects"][0]["active"] == 1
+    v = SceneView()
+    v.resize(600, 450)
+    assert v.restore(st) == [] and v.state()["objects"] == st["objects"] and v.state()["theme"] == st["theme"]
+    assert {"mo:+", "mo:-", "mo:+#1", "mo:slice", "t:surf"} <= set(v.pl.actors) and "mo:+#1" in v.bars and "t:surf" not in v.bars
+    assert v.pl.actors["mo:+"].prop.color == pv.Color("#00ff00") and v.pl.actors["mo:-"].prop.color == pv.Color("#ff00ff")
+    assert v.pl.actors["mo:+#1"].prop.opacity == 0.3 and v.pl.actors["mo:+#1"].mapper.scalar_range == (-0.05, 0.05)
+    assert v.objs["mo"]["iso"] == 0.01 and v.objs["mo"]["axis"] == "y" and v.objs["t"]["plain"] and v.c_iso_box.text() == "0.01"
+    v.close()

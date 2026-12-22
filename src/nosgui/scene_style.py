@@ -53,6 +53,27 @@ def new_layer(type="iso", **kw):
     return deepcopy(SLICE if type == "slice" else LAYER) | dict(type=type, name=NAMES[type]) | kw
 
 
+def upgrade(d):
+    """A saved scene (SceneView.state()) of an earlier version as today's; today's comes back as it is."""
+    if d.get("version", 1) >= 2:
+        return d
+    objs = []
+    for o in d.get("objects", []):
+        o = dict(o)
+        if o["kind"] == "cube":  # version 1: one surface per cube, its fields and the slice plane's on the object
+            ls = [new_layer(opacity=o.pop("opacity", None), **{k: o.pop(k) for k in ("iso", "pm", "colour_by") if k in o})]
+            sl = {k: o.pop(k) for k in ("axis", "contours", "interval", "normal", "origin") if k in o}
+            shown = o.pop("slice", False)
+            if shown or any(sl.get(k, SLICE[k]) != SLICE[k] for k in ("axis", "contours", "interval")):
+                ls.append(new_layer("slice", id=1, visible=shown, **sl))
+            o |= dict(layers=ls, active=0)
+        elif o["kind"] == "surface":
+            o |= dict(active=0, layers=[new_layer("surf", colour_by="own", opacity=o.pop("opacity", None),
+                                                  cmap=o.pop("cmap", None), clim=o.pop("clim", None))])
+        objs.append(o)
+    return {**d, "version": 2, "objects": objs, "theme": {}}
+
+
 def colormap(c, reverse=False):
     """What add_mesh takes as cmap: a matplotlib name as it is, a list of colours as a map through them."""
     if isinstance(c, str):

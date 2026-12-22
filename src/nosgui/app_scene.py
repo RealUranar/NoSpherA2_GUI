@@ -129,8 +129,11 @@ class SceneGlue:
         st = self._scenes().get(str(Path(path).resolve()))
         if not st or self.scene.keys():
             return
+        from nosgui.scene_style import upgrade  # a scene kept by an earlier version: cubes had no layers
+        st = upgrade(st)
         objs = [o for o in st["objects"] if o["kind"] == "points" and not o.get("path") or Path(o["path"]).is_file()]
-        cubes = [p for o in objs if o["kind"] == "cube" for p in (o["path"], o.get("colour_by")) if p and Path(p).is_file()]
+        cubes = [p for o in objs if o["kind"] == "cube" for p in (o["path"], *(l.get("colour_by") for l in o["layers"]))
+                 if p and Path(p).is_file()]
         for o in objs:
             if o["kind"] == "surface":
                 v, title = face_values(o["path"])

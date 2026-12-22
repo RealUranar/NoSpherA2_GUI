@@ -1098,6 +1098,22 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             o["active"] = o["layers"][0]["id"]
         self.edit(key)
 
+    def set_layers(self, key, layers, active=None):
+        """Replace the layers of `key` by saved ones (dicts; fields they lack take the defaults). A colouring cube that
+        is gone is left out; without any surface among them the object keeps the layers it has."""
+        o = self.objs[key]
+        ls = [new_layer(**l) for l in layers]
+        if all(l["type"] == "slice" for l in ls):
+            return
+        for l in ls:
+            if o["kind"] == "cube" and l.get("colour_by") and not Path(l["colour_by"]).exists():
+                l["colour_by"] = None
+            for k in ("normal", "origin"):  # lists in a saved scene
+                if l.get(k) is not None:
+                    l[k] = tuple(l[k])
+        o["layers"], o["active"] = ls, active if any(l["id"] == active for l in ls) else ls[0]["id"]
+        self.edit(key)
+
     def _maps(self, o):
         """Load the cubes this cube's layers are coloured by: o["maps"] {path: refined grid}. One on the cube's own
         frame (NoSpherA2 writes all cubes of a run on one grid) is also put on its grids, named by the path: exact
