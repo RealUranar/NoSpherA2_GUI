@@ -160,9 +160,10 @@ def test_olex2s_suggested_weights_go_into_the_next_round(tmp_path):
 
 
 @pytest.mark.parametrize("shifts, n", [
-    # sucrose, riding / distances refined / free with RIGU: the last decimal of the .ins keeps it at 0.013 to 0.015 s.u. for ever
+    # the last decimal of the .ins keeps it there for ever: sucrose riding / distances refined / free with RIGU, a Co complex
     ((10.918, 0.975, 0.125, 0.018, 0.015, 0.015, 0.015), 6), ((10.893, 1.803, 0.445, 0.056, 0.015, 0.012, 0.013, 0.013), 7),
-    ((10.621, -1.849, 0.433, 0.108, 0.027, -0.014, 0.014, 0.014), 7)])
+    ((10.621, -1.849, 0.433, 0.108, 0.027, -0.014, 0.014, 0.014), 7),
+    ((2.776, 0.314, 0.066, 0.053, 0.053, 0.053), 5)])
 def test_a_shift_that_no_longer_falls_is_rounding(tmp_path, shifts, n):
     assert play(tmp_path, [R(s) for s in shifts])[1].startswith(f"Converged after {n} cycles")
 

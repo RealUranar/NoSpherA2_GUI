@@ -17,7 +17,7 @@ FILES = {"util/pyUtil/PyToolLib/cif_refine.py": "", "util/pyUtil/PyToolLib/cif_b
 STEP, SERVE = (Path(__file__).with_name(n) for n in ("olex2_step.py", "olex2_serve.py"))
 LINE = '@py "import os; exec(compile(open(os.environ[\'NOSGUI_OLEX2_PY\'], encoding=\'utf-8\').read(), \'olex2_step\', \'exec\'))"\n'
 CONVERGED = 0.01  # largest shift over its s.u. between two tables, as in Olex2's own HAR
-FLOOR = 0.05  # below this a shift that no longer falls is the rounding of the model file (sucrose stays at 0.015)
+FLOOR = 0.2  # below this a shift that stays the same is the last decimal of the model file (sucrose 0.015, a Co atom 0.053)
 BLOWN = 0.1  # R1 risen by this much: diverged, as in Olex2's own HAR
 WEIGH = 0.15  # below this R1 the suggested weights are applied, as Olex2 does (update_weight_maxR1)
 
@@ -283,7 +283,7 @@ def har(o, olex2, folder, table):
                              (f"The model of cycle {n - 1} is kept as {stem}_har.res. " if last else "") + "Try riding hydrogen atoms.")
         for ext in ("cif", "res", "hkl"):
             shutil.copyfile(folder / f"{name}.{ext}", folder / f"{stem}_har.{ext}")
-        done = abs(r["shift"]) <= CONVERGED or last and abs(r["shift"]) < FLOOR and 0.9 < abs(r["shift"] / last["shift"]) < 1.1
+        done = abs(r["shift"]) <= CONVERGED or last and abs(r["shift"]) < FLOOR and abs(abs(r["shift"]) - abs(last["shift"])) < 0.002
         last = r
         rows.append(f"{n:5d}  {_percent(r['r1']):>8}  {_percent(r['wr2']):>8}  {r['shift']:14.3f}  {r['shift_of']}")
         (folder / f"{stem}_har.log").write_text("Cycle       R1       wR2  Largest shift  of\n" + "".join(x + "\n" for x in rows) +
