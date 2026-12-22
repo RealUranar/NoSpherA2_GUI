@@ -1114,3 +1114,33 @@ def test_an_isovalue_recontours_its_own_layer_only(w, tmp_path, monkeypatch):
     assert len(calls) == 8 and w.pl.actors["mo:+#1"] is other and "mo:slice" not in names(w) and o["widget"] is None
     w.edit("mo", 1, iso=0.02)  # the mapped layer: its bar follows the new actor
     assert w.pl.actors["mo:+#1"] is not other and w.bars["mo:+#1"].GetLookupTable() is w.pl.actors["mo:+#1"].mapper.lookup_table
+
+
+def test_two_isosurfaces_of_one_cube_are_independent(w, tmp_path):
+    import os
+    o, esp = two_layers(w, tmp_path)  # layer 0 plain with both lobes, layer 1 coloured by the ESP
+    w.edit("mo", 0, colours={"+": "#00ff00", "-": None}, opacity=0.9)
+    w.edit("mo", 1, opacity=0.2, cmap="viridis", reversed=True, smooth=True, name="Outer")
+    plain, mapped = w.pl.actors["mo:+"], w.pl.actors["mo:+#1"]
+    assert (plain.prop.color, plain.prop.opacity, mapped.prop.opacity) == (pv.Color("#00ff00"), 0.9, 0.2)
+    assert not plain.mapper.scalar_visibility and mapped.mapper.scalar_visibility and list(w.bars) == ["mo:+#1"]
+    assert [l["name"] for l in w.layers("mo")] == ["Isosurface", "Outer"] and o["iso"] == 0.01  # the new layer is the active one
+    w.edit("mo", 0, visible=False)  # one hidden, the other stays; and the other way round
+    assert not plain.GetVisibility() and not w.pl.actors["mo:-"].GetVisibility() and mapped.GetVisibility()
+    w.edit("mo", 0, visible=True)
+    w.edit("mo", 1, visible=False)
+    assert plain.GetVisibility() and not mapped.GetVisibility() and not w.bars
+    st = w.state()["objects"][0]["layers"]
+    assert [l["visible"] for l in st] == [True, False] and st[1]["colour_by"] == esp and st[1]["cmap"] == "viridis"
+    w.set_layers("mo", st, 1)  # drawn afresh, the hidden layer has no actor until it is shown
+    assert "mo:+#1" not in names(w) and "mo:+" in names(w)
+    w.edit("mo", 1, visible=True)
+    assert "mo:+#1" in names(w) and "mo:+#1" in w.bars
+    with pytest.raises(KeyError):
+        w.set_active("mo", 7)
+    # the cube a layer is coloured by is that layer's: kept while it is used, watched for changes, let go with the layer
+    assert w.cached(esp) and not w.stale("mo")
+    os.utime(esp, ns=(1, 1))
+    assert w.stale("mo")
+    w.remove_layer("mo", 1)
+    assert not w.stale("mo") and esp not in [k[0] for k in w._grids] and o["maps"] == {} and o["active"] == 0

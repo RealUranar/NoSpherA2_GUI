@@ -1107,6 +1107,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
 
     def set_active(self, key, id):
         """The layer the Display controls, and o["iso"]-style reads, stand for."""
+        if self.objs[key].layer(id) is None:
+            raise KeyError(f"{key} has no layer {id}")
         self.objs[key]["active"] = id
         self._sync()
         self.layersChanged.emit(key)
@@ -1146,6 +1148,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         if o["active"] == id:
             o["active"] = o["layers"][0]["id"]
         self.edit(key)
+        self._release()  # the cube it was coloured by
 
     def set_layers(self, key, layers, active=None):
         """Replace the layers of `key` by saved ones (dicts; fields they lack take the defaults). A colouring cube that
