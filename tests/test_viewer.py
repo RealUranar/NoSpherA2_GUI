@@ -124,7 +124,7 @@ def test_points_and_legend(w):
     assert np.allclose(size(), (130 / 600, 60 / 450))  # about 130 x 20 px a row of the view, which has no window yet
     w.resize(1200, 900)
     w.resizeEvent(QtGui.QResizeEvent(w.size(), QtCore.QSize(600, 450)))
-    assert np.allclose(size(), (130 / 1200, 60 / 900)) and np.isclose(w.pl.legend.GetPosition()[1], 1 - 60 / 900 - 0.05)
+    assert np.allclose(size(), (130 / 1200, 60 / 900)) and np.isclose(w.pl.legend.GetPosition()[1], 1 - 60 / 900 - 48 / 900)  # under the quick toggles
     w.remove("cp")
     assert not w.keys() and w.pl.legend is None and w.sel == ""
 

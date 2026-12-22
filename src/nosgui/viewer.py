@@ -876,6 +876,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                                  face="circle", size=_legend_size((self.width(), self.height()), len(kinds)), loc="upper left")
         leg.SetBackgroundOpacity(0.9)
         leg.GetEntryTextProperty().BoldOn()
+        self._fit_legend()
         if self._cp_pick and self._cp_pick[0] == key:  # redrawn (size, nuclear on/off): the picked point keeps its card
             self._draw_cp_pick(key, o)
 
@@ -885,7 +886,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         if leg is not None:
             size = _legend_size((self.width(), self.height()), leg.GetNumberOfEntries())
             x, y, size = map_loc_to_pos("upper left", size, border=0.05)  # as add_legend places it
-            leg.SetPosition(x, y)
+            leg.SetPosition(x, 1 - size[1] - 48 / max(self.height(), 1))  # 48 px down: under the quick toggles of this corner
             leg.SetPosition2(*size)
 
     def _draw_layers(self, key, o, only=None):

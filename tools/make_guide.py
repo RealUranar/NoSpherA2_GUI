@@ -32,7 +32,7 @@ The screenshots, as the guide uses them (docs/user-guide/<name>.png), in the gui
 | dusk | DUSK after a quick-look run: convergence plot, energies, orbital levels, What next? |
 | queue | Jobs tab with one job running and two queued; the toolbar counts them |
 | failure | A failed job: the red banner with Show details and What does this mean? |
-| xcw | The XCW monitor after the example's lambda scan (last: it leaves the bottom panel tall) |
+| xcw | The XCW monitor after the example's lambda scan |
 """
 import argparse, os, re, shutil, sys, tempfile, time
 from pathlib import Path
@@ -96,6 +96,7 @@ def alive(pid):
 class Guide:
     """Brings the window into the state of each screenshot (PREPARE) and takes it (shot). Jobs of the examples run
     once and are reused by later screenshots."""
+    low = 270  # the bottom panel's height in every picture that does not ask for more (else it depends on the one before)
 
     def __init__(self, app, m, out):
         self.app, self.m, self.out, self.ran, self.pids, self.taken = app, m, Path(out), {}, set(), []
@@ -206,6 +207,12 @@ class Guide:
         if (d := getattr(m.scene, "_export_dlg", None)) is not None:
             d.close()
         m.show_bottom(0)  # not the Results page of the picture before
+        self.bottom(self.low)
+
+    def bottom(self, height):
+        """The bottom panel that high (a table or the XCW monitor needs room; reset() gives the view its room back)."""
+        from PySide6 import QtCore
+        self.m.resizeDocks([self.m.bottom_dock], [height], QtCore.Qt.Vertical)
 
     # -- the picture: what draws in 3D off screen; tests replace these three
     def scene_image(self):
@@ -297,20 +304,23 @@ def _crystal(g, style="ball-stick", ellipsoids="rings"):
     s.select_all()
     s.fit_selection()  # F
     s.select_none()
+    if ellipsoids == "cut":
+        s.zoom(1.35)  # near enough to see the octants
     m.side.setCurrentIndex(1)
     g.settle(2)
 
 
 def _first_task(g):
     m = g.m
-    _view("tsc_hkl")(g)
+    _view("tsc_hkl", bottom=g.low)(g)
     m.scene.view_along("y")  # Y: the complex side by side, not end on
     return {"marks": [m.toolbar, m.project_dock, m.centre, m.task_dock, m.bottom_dock]}
 
 
-def _view(wid, segment=None, options=None, boxes=()):
+def _view(wid, segment=None, options=None, boxes=(), bottom=380):
     def prepare(g):
         g.run_example(wid, options)
+        g.bottom(bottom)  # before the view is framed: the table gets some rows
         g.structure_ready()
         g.m.show_bottom(2)
         if segment:
@@ -321,8 +331,12 @@ def _view(wid, segment=None, options=None, boxes=()):
 
 
 def _critical(g):
+    from PySide6 import QtWidgets
     _view("basins", "Critical points")(g)
     s = g.m.scene
+    for c in g.page().findChildren(QtWidgets.QComboBox) if g.page() is not None else ():
+        if c.findText("bond") >= 0:
+            c.setCurrentText("bond")  # Show: the table's rows of the kind that is clicked next
     for k, o in s.objs.items():  # a click on the first bond critical point: its card
         if "bond" in (kinds := list(dict.get(o, "kinds", ()))):
             s.pick_point(k, kinds.index("bond"))
@@ -390,7 +404,7 @@ def _export(g):
 
 def _dusk(g):
     """DUSK with the epoxide as its molecule (copied into the data folder), after a Quick look run."""
-    from PySide6 import QtWidgets
+    from PySide6 import QtCore, QtWidgets
     m = g.m
     panel = m.show_workflow("dusk")
     if panel is None:
@@ -407,7 +421,8 @@ def _dusk(g):
         g.ran["dusk"] = panel
     g.structure_ready()
     sa = panel.findChild(QtWidgets.QScrollArea)
-    sa.verticalScrollBar().setValue(sa.verticalScrollBar().maximum())  # the results at the panel's end
+    g.settle(0.3)  # the results are laid out
+    sa.verticalScrollBar().setValue(panel.plot.mapTo(sa.widget(), QtCore.QPoint()).y() - 8)  # the results, from the plot on
     m.show_bottom(0)
 
 
@@ -420,7 +435,10 @@ def _queue(g):
             p.set_option(k, v)
         p.run_btn.click()
     g.hide_results()  # the epoxide's earlier results came back with it
+    g.bottom(380)  # every job of this run in sight
     m.show_bottom(1)  # shot while the first still runs; the next reset() waits for the three
+    g.settle(0.3)
+    m.jobs.scrollToBottom()  # the running and the queued ones are the list's last
 
 
 def _failure(g):
@@ -434,9 +452,7 @@ def _failure(g):
 
 
 def _xcw(g):
-    from PySide6 import QtCore
-    _view("xcw")(g)
-    g.m.resizeDocks([g.m.bottom_dock], [560], QtCore.Qt.Vertical)  # room for the monitor
+    _view("xcw", bottom=560)(g)  # room for the monitor
     if (i := g.m.results.currentIndex()) >= 0 and hasattr(w := g.m.results.widget(i), "select"):  # not in the offscreen test
         w.select(5)  # the last step, its numbers under the plot
     g.settle(0.5)
@@ -469,7 +485,9 @@ def main(argv=None):
     if Path.home() in tmp.parents:  # the pictures ship: no user name in a file field or log
         tmp = Path(ROOT.anchor) / "Temp"
         tmp.mkdir(exist_ok=True)
-    scratch = Path(tempfile.mkdtemp(prefix="nosgui-guide-", dir=tmp))
+    scratch = tmp / "nosgui-guide"  # a plain name: file fields of the pictures show the end of this path
+    shutil.rmtree(scratch, ignore_errors=True)
+    scratch.mkdir()
     os.environ["NOSGUI_SETTINGS"] = str(scratch / "settings.ini")  # read by settings_for and the presets
     os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "0"  # screenshots at exactly SIZE pixels
     from PySide6 import QtCore, QtWidgets

@@ -7,6 +7,8 @@ New here? **Help › Tours › Your first task** runs one complete task with exa
 which task you need? [Which task do I need?](help:which-task) starts from your goal. A tour step that waits for you
 has **Skip this step**; **Esc** ends the tour.
 
+Moved or closed a panel? **View › Reset layout** puts them all back.
+
 ## How every task works
 
 1. **Inputs**: drop your files on the task or use **Browse…**. **Try with example data** fills in a small example.

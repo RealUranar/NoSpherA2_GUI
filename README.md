@@ -3,29 +3,36 @@
 A desktop window for [NoSpherA2](https://github.com/AK-Kleemiss/NoSpherA2): pick a task, give your files, press Run, and look at the result in 3D and in tables.
 
 ![The window after a task has run](docs/user-guide/first-task.png)
-A form-factor table for a refinement in two clicks; the numbers mark toolbar, project, 3D view, task and results.
+
+*A form-factor table for a refinement in two clicks.*
 
 ![Electron density](docs/user-guide/density.png)
-The electron density of a copper complex, with the controls of the surface beside it.
+
+*The electron density of a copper complex, with the controls of the surface beside it.*
 
 ![Deformation density](docs/user-guide/deformation.png)
-The deformation density: where bonding moved the electrons.
+
+*The deformation density: where bonding moved the electrons.*
 
 ![Critical points](docs/user-guide/critical-points.png)
-Critical points of the density; a click on one shows its values.
+
+*Critical points of the density; a click on one shows its values.*
 
 ![Displacement ellipsoids](docs/user-guide/ellipsoids.png)
-A crystal structure as displacement ellipsoids.
+
+*A crystal structure as displacement ellipsoids.*
 
 ![Export image](docs/user-guide/export.png)
-Figures at a journal's column width, with a preview.
+
+*Figures at a journal's column width, with a preview.*
 
 ## Run it
 
-1. Download the zip for your system from the newest run of [Actions › Zips](https://github.com/RealUranar/NoSpherA2_GUI/actions/workflows/zips.yml).
-2. Unzip it into a folder you can write to.
-3. Start `NoSpherA2-GUI.cmd` (Windows), `nosphera2-gui` (Linux) or `NoSpherA2-GUI.command` (macOS).
-4. Click **Try example** on a task, then **Run**.
+1. Sign in to GitHub and open the newest green run of [Actions › Zips](https://github.com/RealUranar/NoSpherA2_GUI/actions/workflows/zips.yml).
+2. Under **Artifacts**, download the zip for your system.
+3. Unzip it into a folder you can write to.
+4. Start `NoSpherA2-GUI.cmd` (Windows), `nosphera2-gui` (Linux) or `NoSpherA2-GUI.command` (macOS).
+5. Click **Try example** on a task, then **Run**.
 
 No Python and no install are needed. Developers: `uv run nosgui`, see "For maintainers".
 
