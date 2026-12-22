@@ -151,6 +151,9 @@ class CrystalTools:
         self.npd, self._npd_told = [], set()  # files whose non-positive-definite ADPs were mentioned this session
         self._build_id, self.threaded_builds = 0, self.pl.iren is not None
         self._built.connect(self._apply_build, QtCore.Qt.QueuedConnection)
+        self._cut_dir = None  # the direction to the viewer the cut-out octants were drawn for
+        self._cut_timer = QtCore.QTimer(self, singleShot=True, interval=200, timeout=self._recut)
+        self.pl.renderer.AddObserver("EndEvent", lambda *_: self._cut_stale() and self._cut_timer.start())
 
     # ---- what is shown ---------------------------------------------------------------------------------------
     def set_crystal_view(self, mode=None, part=..., n=None, whole=None, radius=None, wait=False):
@@ -263,15 +266,32 @@ class CrystalTools:
         r[kind == 2] *= np.sqrt(3)
         return r
 
+    def _to_viewer(self):
+        cam = self.pl.camera
+        d = np.subtract(cam.position, cam.focal_point)
+        return d / max(np.linalg.norm(d), 1e-30)
+
+    def _cut_stale(self):
+        """The cut-out octants were drawn for another direction of view than the camera has now."""
+        return (self._cut_dir is not None and self.style == "ellipsoids" and "atoms" in self.pl.actors
+                and not np.allclose(self._cut_dir, self._to_viewer(), atol=1e-3))
+
+    def _recut(self):
+        """The camera has come to rest: the cut-out octants face the viewer again."""
+        # shortcut: the whole molecule is drawn again; for a packing of thousands of atoms turn only the glyphs
+        if self._cut_stale():
+            self._draw_structure()
+            self.pl.render()
+
     def _draw_ellipsoids(self, vis, rgb, look):
         f = self._frames()
         if f is None:
             return None
         M, kind = f
         idx = np.flatnonzero(vis)
-        cam = self.pl.camera  # a cut-out octant faces the viewer as the picture is drawn
+        self._cut_dir = self._to_viewer() if self.theme["ellipsoids"] == "cut" else None
         surf, rings = ellipsoid_mesh(np.asarray(self.structure.xyz, float)[idx], M[idx], kind[idx], len(idx) < 500,
-                                     self.theme["ellipsoids"], np.subtract(cam.position, cam.focal_point))
+                                     self.theme["ellipsoids"], self._cut_dir)
         surf["atom"] = idx[surf["atom"]]
         surf["rgb"] = rgb[surf["atom"]]
         if "light" in surf.point_data:  # the faces of the cut: the atom's colour, lighter
@@ -452,13 +472,21 @@ class CrystalTools:
         self.x_whole.toggled.connect(lambda on: self.set_crystal_view(whole=on))
         self.x_radius.editingFinished.connect(lambda: self.set_crystal_view(radius=self.x_radius.value()))
         self.x_part.currentIndexChanged.connect(lambda i: self.set_crystal_view(part=self.x_part.itemData(i)))
-        self.x_prob.currentIndexChanged.connect(lambda i: self.x_prob.itemData(i) and self.set_probability(self.x_prob.itemData(i)))
+        self.x_prob.currentIndexChanged.connect(self._pick_probability)
         self.x_pc.valueChanged.connect(lambda v: self.set_probability(v / 100))
         self.x_ell.currentIndexChanged.connect(lambda i: self.set_theme(ellipsoids=self.x_ell.itemData(i)))
         self.x_h.toggled.connect(self.set_h_spheres)
         self.x_hb.toggled.connect(self.set_hbonds)
         self.x_sc.toggled.connect(self.set_contacts)
         self.x_codes.toggled.connect(self.set_symmetry_codes)
+
+    def _pick_probability(self, i):
+        p = self.x_prob.itemData(i)
+        if p:
+            self.set_probability(p)
+        else:  # "Other": the box beside the list is where the level is typed
+            self.x_pc.setFocus()
+            self.x_pc.selectAll()
 
     def _sync_crystal(self):
         c = self.crystal

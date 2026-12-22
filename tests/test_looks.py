@@ -370,3 +370,57 @@ def test_an_old_scene_with_the_depth_cue_restores(w):
     assert v.theme["material"] == THEME["material"] | {"ambient": 0.1} and v.theme["bar"]["potential"] == "au"
     assert "depth_cue" not in v.state()["display"] and v.state()["theme"]["render"]["ao"] is True
     v.close()
+
+
+def test_cut_octants_turn_to_the_viewer_when_the_camera_rests(w):
+    w.set_structure(load_structure(CIF))
+    w.set_style("ellipsoids")
+    w.set_theme(ellipsoids="rings")
+    assert w._cut_dir is None and not w._cut_stale()
+    w.set_theme(ellipsoids="cut")
+    first = ds(w, "atoms").points.copy()
+    w._recut()  # the camera has not moved: nothing is drawn again
+    assert np.array_equal(ds(w, "atoms").points, first) and not w._cut_stale()
+    w.pl.camera.azimuth = 180
+    assert w._cut_stale()
+    w._recut()
+    m = ds(w, "atoms")
+    assert not w._cut_stale() and not np.array_equal(m.points, first) and np.allclose(w._cut_dir, w._to_viewer())
+    # the cut faces look towards the camera: their middle lies on the viewer's side of the atoms
+    lit = m.points[m["light"] > 0] - np.asarray(w.structure.xyz, float)[m["atom"][m["light"] > 0]]
+    assert (lit @ w._cut_dir).mean() > 0
+    w.pl.camera.azimuth = 90
+    w.image(1)  # a picture is drawn for the camera it is taken with
+    assert not w._cut_stale()
+    w.set_theme(ellipsoids="plain")
+    w.pl.camera.azimuth = 45
+    assert not w._cut_stale()
+
+
+def test_spin_pattern_needs_more_than_the_letters_spin():
+    assert preset("spinach_rho.cube")[0] == "rho" and preset("e_s_rho.cube")[0] == "spin"
+    assert preset("e_spin_density.cube")[0] == preset("e_spindens.cube")[0] == "spin"
+
+
+def test_a_theme_edited_by_hand_no_longer_carries_the_looks_name(w):
+    w.set_structure(water())
+    w.apply_look("Glossy")
+    w.set_theme(font_scale=1.5)
+    assert w.theme["look"] == "Custom" and w.state()["theme"]["look"] == "Custom"
+    w.undo.undo()
+    assert w.theme["look"] == "Glossy"
+    w.apply_look("Default")
+    w.set_ssao(True)
+    assert w.theme["look"] == "Custom"
+    w.set_ssao(False)  # as the look has it again
+    assert w.theme["look"] == "Default" and w.theme == THEME
+    w.set_theme(ellipsoids="cut")  # not something a look says
+    assert w.theme["look"] == "Default"
+
+
+def test_other_probability_leads_to_the_box_beside_it(w, monkeypatch):
+    w.set_structure(load_structure(CIF))
+    told = []
+    monkeypatch.setattr(w.x_pc, "setFocus", lambda *a: told.append("focus"), raising=False)
+    w.x_prob.setCurrentIndex(w.x_prob.count() - 1)
+    assert told == ["focus"] and w.probability == 0.5

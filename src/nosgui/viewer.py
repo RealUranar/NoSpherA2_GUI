@@ -1064,6 +1064,8 @@ class SceneView(Tools, CrystalTools, Export, Looks, QtWidgets.QWidget):
                 for k, v in kw.items():
                     old = self.theme[k]
                     self.theme[k] = {**old, **v} if isinstance(old, dict) else v
+                if kw and "look" not in kw and self.theme != before:  # edited by hand: the saved name stays true
+                    self.theme["look"] = looks.named(self.theme)
                 self._show_theme()
             except Exception:  # an entry the scene cannot be drawn with: the theme from before, so the view still draws
                 self.theme.clear()

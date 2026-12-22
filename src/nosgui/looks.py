@@ -75,6 +75,13 @@ def resolve(look):
     return name, out
 
 
+def named(theme):
+    """The name a theme that was edited by hand goes by: the built-in look it equals in all a look says, else
+    "Custom"."""
+    return next((n for n in LOOKS if all(theme[k] == v for k, v in resolve(n)[1]["theme"].items() if k != "look")),
+                "Custom")
+
+
 def thumbnail(view, name, size=(160, 120)):
     """The view's scene as it would be in look `name`, as an (h, w, 3) uint8 picture; the view stays as it is."""
     return view.look_thumbnail(name, size)
@@ -203,7 +210,7 @@ def pinned(name, lo, hi, centre=0.0, reverse=False, n=256):
 # fields a new object of that kind starts with. The entries without a pattern say what viewer.py does for the kinds
 # it knows, for a "reset to customary" control. Isovalues in atomic units.
 DATA_PRESETS = {
-    "spin": dict(pattern=r"_s_rho|spin", iso=0.002, title="ρs (e/bohr³)", layer=dict(pm=True)),  # alpha excess blue
+    "spin": dict(pattern=r"_s_rho|spin[_-]?dens", iso=0.002, title="ρs (e/bohr³)", layer=dict(pm=True)),  # alpha excess blue
     "ked": dict(pattern=r"_ked", iso=0.1, title="G (Eh/bohr³)", layer={}),  # kinetic energy density, >= 0
     "ped": dict(pattern=r"_ped", iso=0.5, title="V (Eh/bohr³)", layer=dict(pm=True)),  # potential energy density, <= 0
     "ted": dict(pattern=r"_ted", iso=0.1, title="H (Eh/bohr³)", layer=dict(pm=True)),  # H < 0: covalent

@@ -19,6 +19,8 @@ here can be undone (Ctrl + Z) and is saved with the scene.
 
 A look is complete: choosing another one leaves nothing of the one before. It does not change what is shown
 (isovalues, colours, the molecule's style, labels).
+When you change one of its settings afterwards, the scene is saved with the look
+named “Custom”.
 
 **Ambient occlusion** can also be switched on its own under **3D view › Look**. There are no cast shadows: they
 would hide what lies inside a see-through surface.
@@ -66,7 +68,9 @@ blue above, each side stretched over its own range.
 | Total energy density H (`_ted`) | ±0.1 | both signs; negative H marks covalent bonding |
 | Localised orbital locator (`_lol`) | 0.55 | one surface; above 0.5 electrons are localised |
 
-The kind is read from the file name. These are starting points; the isovalue slider changes them.
+The kind is read from the file name. These are starting points; the isovalue slider changes them. For the energy
+densities G, V and H in particular they are only somewhere to begin: their ranges differ widely from one molecule
+to the next (in the epoxide example G reaches 260, V −309 and H −49 Eh/bohr³, all at the nuclei).
 
 ## Colour bars
 
@@ -90,5 +94,6 @@ In the **Crystal** box ([crystal tools](help:crystal)):
 
 - **Ellipsoids**: 30, 50, 70 or 90 % probability, or any level from 1 to 99 % in the box beside the list.
 - Style: **Plain**, **With principal ellipses**, or **Octant cut out, with ellipses**: one eighth of each ellipsoid
-  is cut away and the cut faces are lighter, as ORTEP draws them. The cut faces the viewer when the picture is drawn.
+  is cut away and the cut faces are lighter, as ORTEP draws them. The cut faces the viewer: it turns
+  to you when the view comes to rest after you rotate it, and a saved picture has it as the view shows it.
   Hydrogens drawn as small spheres are not cut.
