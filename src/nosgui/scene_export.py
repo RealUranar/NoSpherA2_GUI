@@ -142,6 +142,9 @@ def render(view, crop=None, **o):
     x0, y0, x1, y1 = (v / s for v, s in zip(box, probe * 2))  # as fractions of the view
     ww = max(round((W - 2 * crop) / (x1 - x0)), 16)  # the view's width in the final scale
     wh = max(round(ww * vh / vw), 16)
+    if max(ww, wh) * o.get("ss", 1) > MAX_EDGE:  # else stage() refuses a size nobody chose
+        raise ValueError(f"What is drawn fills too little of the view to crop to it at {W} px wide: zoom in first, or "
+                         "choose a smaller width or less supersampling.")
     with stage(view, **o | dict(size=(ww, wh))) as shot:
         im = shot()
     out = Image.new(im.mode, (W, round((y1 - y0) * wh) + 2 * crop), im.getpixel((0, 0)))  # the corner's colour beyond the view
@@ -205,11 +208,10 @@ def save(view, path, dpi=96, embed=False, **o):
 
 
 def next_name(path):
-    """view.png -> view-2.png -> view-3.png ...: the first that is not there yet."""
-    path = Path(path)
-    m = re.fullmatch(r"(.*?)-(\d+)", path.stem)
-    stem, n = (m[1], int(m[2])) if m else (path.stem, 1)
-    while (p := path.with_name(f"{stem}-{n + 1}{path.suffix}")).exists():
+    """view.png -> view-2.png, view-3.png ...: the first that is not there yet. The whole stem is the name (a number
+    at its end, run-2024, is not a counter), so always ask with the first file."""
+    path, n = Path(path), 2
+    while (p := path.with_name(f"{path.stem}-{n}{path.suffix}")).exists():
         n += 1
     return p
 
@@ -503,7 +505,8 @@ class ExportDialog(QtWidgets.QDialog):
 
     def showEvent(self, e):
         super().showEvent(e)
-        self._changed()  # the view may have another size and scene by now
+        # the view may have another size and scene by now; shortcut: not followed while the window stays open
+        self._preset("Screen") if self.preset.currentText() == "Screen" else self._changed()
 
     # ---- actions -----------------------------------------------------------------------------------------------
     def save(self, path=None):

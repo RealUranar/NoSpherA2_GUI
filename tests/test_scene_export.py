@@ -124,6 +124,10 @@ def test_crop_to_content_keeps_the_width_and_the_margin(w):
     assert im.width == 400
     assert np.abs(np.subtract(box, (30, 30, 370, im.height - 30))).max() <= 3, box
     assert X.render(w, size=(400, 300), crop=30).size == im.size  # on the background shown: the same frame
+    w.pl.camera.zoom(0.2)  # small in the view: the size it would take to fill the width is not asked of the graphics card
+    with pytest.raises(ValueError, match="zoom in") as e:
+        X.render(w, size=(4000, 3000), crop=0)
+    assert "8192" not in str(e.value)
     w.set_structure(None)
     with pytest.raises(ValueError, match="nothing"):
         X.render(w, size=(400, 300), crop=10)
@@ -245,7 +249,18 @@ def test_export_again_with_the_last_settings(w, tmp_path, monkeypatch):
     w.notice.connect(lambda kind, text: said.append(text))
     assert w.export_again() == tmp_path / "fig-2.png" and w.export_again() == tmp_path / "fig-3.png"
     assert Image.open(tmp_path / "fig-3.png").size == dlg.options()["size"] and "fig-3.png" in said[-1]
-    assert X.next_name(tmp_path / "fig-2.png") == tmp_path / "fig-4.png"
+    assert X.next_name(tmp_path / "fig.png") == tmp_path / "fig-4.png"
+    assert X.next_name(tmp_path / "run-2024.png") == tmp_path / "run-2024-2.png"  # a year is not a counter
+    dlg.save(str(tmp_path / "run-2024.png"))
+    assert w.export_again() == tmp_path / "run-2024-2.png" and w.export_again() == tmp_path / "run-2024-3.png"
+    dlg.hide()
+    w.resize(700, 450)  # "Screen" follows the view when the window is shown again; a width typed in stays
+    dlg.preset.setCurrentText("Screen")
+    dlg.show()
+    assert dlg.width_.value() == X.view_size(w)[0] == dlg.options()["size"][0]
+    dlg.width_.setValue(200)
+    dlg.hide(), dlg.show()
+    assert dlg.width_.value() == 200 and dlg.preset.currentText() == "Custom"
     dlg.close()
 
 

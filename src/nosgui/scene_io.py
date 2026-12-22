@@ -131,7 +131,6 @@ class Export:
             X.save(self, path, **last[1])
         except (OSError, ValueError) as e:
             return self.notice.emit("error", f"The picture was not saved: {e}")
-        self._last_export = (path, last[1])
         self.notice.emit("info", f"Saved {path.name} with the settings of the last export.")
         return path
 
