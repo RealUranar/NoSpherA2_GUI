@@ -407,8 +407,8 @@ def _validate_env(settings, m, k, task, basis, zs) -> list[str]:
     if rel not in ("none", "x2c"):
         out.append("DUSK knows relativistic = none or x2c.")
     elif rel == "x2c":
-        if task != "energy":
-            out.append("X2C has no gradient in DUSK: only a density at this geometry, no optimisation or frequencies.")
+        if freq_analytic:
+            out.append("Frequencies with X2C go by finite differences: freq_method must be fd or auto, not analytic.")
         ecp = data()["ecp"].get(basis, {})
         if heavy := [z for z in zs if ecp.get(str(z))]:
             out.append(f"X2C needs an all-electron basis, but {basis} replaces the core of {_symbols(heavy)} by an ECP; "

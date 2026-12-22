@@ -143,6 +143,7 @@ jobs:
           -DNOSPHERA2_DEPENDENCIES_ONLY=OFF
           -DCMAKE_C_COMPILER_LAUNCHER=sccache
           -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          -DBITE_ARCH=portable
           ${{ matrix.compiler-flags }}
 
       - name: Configure NoSpherA2
@@ -155,7 +156,18 @@ jobs:
           -DNOSPHERA2_DEPENDENCIES_ONLY=OFF
           -DCMAKE_C_COMPILER_LAUNCHER=sccache
           -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          -DBITE_ARCH=portable
           ${{ matrix.compiler-flags }}
+
+      # NOS_AVX=OFF covers NoSpherA2 and DUSK; BITE has its own switch (BITE_ARCH, default x86-64-v3 = AVX2).
+      - name: No AVX flag in the build
+        working-directory: .nosphera2
+        shell: bash
+        run: |
+          if grep -E -o -m 5 -e '-march=(x86-64-v[234]|native)|/arch:AVX[0-9]*|-mavx[0-9a-z]*|-mfma' build/${{ matrix.preset }}/build.ninja; then
+            echo "::error::the zips must run without AVX2, but the build uses the flags above"
+            exit 1
+          fi
 
       - name: Build NoSpherA2 (Windows)
         working-directory: .nosphera2
