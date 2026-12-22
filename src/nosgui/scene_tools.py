@@ -80,7 +80,7 @@ class Tools:
         self.meas, self.label_mode, self.colouring, self.elem_colours = [], "all", "element", {}
         self.atom_over = {}  # shown atom -> what it alone is drawn with (ATOM; set_atoms)
         self.atom_scale, self.bond_scale, self.clip, self.views, self.parallel = 1.0, 1.0, None, {}, False
-        self.spin, self.axes_on, self.scale_bar_on, self.depth_cue, self.ssao = None, False, False, False, False
+        self.spin, self.axes_on, self.scale_bar_on = None, False, False
         self._frag, self._fly, self._press, self._actions, self._clip_widget, self._phase = None, None, None, {}, None, 0.0
         self._timer = QtCore.QTimer(self, interval=30, timeout=self._tick)
         if self.pl.iren is not None:  # None when pyvista renders off screen
@@ -375,9 +375,10 @@ class Tools:
         if not len(idx):
             return
         # labels that would collide are left out by VTK's label placer; size follows the view height
+        t = self.theme["label"]
         a = self.pl.add_point_labels(np.asarray(s.xyz, float)[idx], [lab[i] for i in idx], name="labels",
-                                 font_size=self._pt(int(np.clip(self.height() / 42, 11, 20))), bold=True,
-                                 text_color=self._fg(), shape=None, show_points=False, always_visible=True,
+                                 font_size=self._pt(int(np.clip(self.height() / 42, 11, 20)) * t["size"]), bold=t["bold"],
+                                 text_color=t["colour"] or self._fg(), shape=None, show_points=False, always_visible=True,
                                  reset_camera=False, render=False, pickable=False, justification_horizontal="left",
                                  justification_vertical="center")
         a.GetMapper().SetMaximumLabelFraction(1.0)  # the default (5 % of the view) drops most labels
@@ -385,6 +386,12 @@ class Tools:
         while hier.GetInputDataObject(0, 0) is None:  # through the always-visible filter to the label points
             hier = hier.GetInputAlgorithm()
         self._labels = (pv.wrap(hier.GetInputDataObject(0, 0)), idx)
+        if t["plate"]:  # behind the text itself: the mapper's own shape sits beside a left-justified label
+            text = a.GetMapper().GetInputAlgorithm()
+            while not hasattr(text, "GetTextProperty"):
+                text = text.GetInputAlgorithm()
+            text.GetTextProperty().SetBackgroundColor(pv.Color(self._bg()[1]).float_rgb)
+            text.GetTextProperty().SetBackgroundOpacity(0.85)
         self._place_labels()
 
     def _place_labels(self):
@@ -402,7 +409,7 @@ class Tools:
             pts.Modified()
 
     def _fg(self):
-        return self.theme["background"][self.bg][2]
+        return self._bg()[2]
 
     def _draw_selection(self):
         self.pl.remove_actor("selection", reset_camera=False, render=False)
@@ -711,23 +718,6 @@ class Tools:
         text.GetTextProperty().SetColor(fg)
         text.SetPosition(0.04, 0.065)
 
-    def set_depth_cue(self, on):
-        """Depth cue as eye-dome lighting (outlines by depth); VTK's OpenGL2 back end has no fog."""
-        self.depth_cue = bool(on)
-        self.pl.enable_eye_dome_lighting() if on else self.pl.disable_eye_dome_lighting()
-        self._check_actions()
-        self.pl.render()
-
-    def set_ssao(self, on):
-        """Screen-space ambient occlusion: contact shadows between atoms, off by default (slower)."""
-        self.ssao = bool(on)
-        if on:
-            self.pl.enable_ssao(radius=0.5 * ANGSTROM, kernel_size=128)
-        else:
-            self.pl.disable_ssao()
-        self._check_actions()
-        self.pl.render()
-
     # ---- clipping --------------------------------------------------------------------------------------------
     def set_clip(self, on, normal=None, origin=None):
         """Clip plane for surfaces only (the molecule stays whole); default: through the view centre, facing the
@@ -758,6 +748,8 @@ class Tools:
                 p, i = part_of(n)
                 if p in SURFACES and n in self.pl.actors:
                     self._apply_clip(self.pl.actors[n], (o.layer(i) or {}).get("clip", True))
+                    if ":outline:" not in n:
+                        self._faces(self.pl.actors[n], o.layer(i) or {"opacity": 1.0})  # the inside of a cut lobe
         self.pl.render()
 
     def _apply_clip(self, actor, on=True):
@@ -825,8 +817,8 @@ class Tools:
             "show_all": ("Show all atoms", None, "Ctrl+Shift+H", False, lambda _: self.show_atoms()),
             "axes": ("Axes triad", None, "", True, self.set_axes),
             "scale_bar": ("Scale bar", None, "", True, self.set_scale_bar),
-            "depth_cue": ("Depth cue", None, "", True, self.set_depth_cue),
             "ssao": ("Ambient occlusion", None, "", True, self.set_ssao),
+            "save_legend": ("Save colour bar…", None, "", False, lambda _: self._ask_save_legend()),
             "clip": ("Clip surfaces", "slice", "K", True, self.set_clip),
             "save_image": ("Export image…", "save-image", "Ctrl+Shift+S", False, lambda _: self._ask_save_image()),
             "copy_image": ("Copy image", None, "Ctrl+Shift+C", False, lambda _: self.copy_image()),
@@ -892,7 +884,7 @@ class Tools:
         state = dict(parallel=self.parallel, spin=self.spin == "spin", rock=self.spin == "rock", labels=self.labels_on,
                      hydrogens=self.hydrogens, distance=self.mode == "distance", angle=self.mode == "angle",
                      dihedral=self.mode == "dihedral", probe=self.mode == "probe", axes=self.axes_on,
-                     scale_bar=self.scale_bar_on, depth_cue=self.depth_cue, ssao=self.ssao, clip=self.clip is not None,
+                     scale_bar=self.scale_bar_on, ssao=self.ssao, clip=self.clip is not None,
                      crystal_hbonds=self.hbonds_on, crystal_contacts=self.contacts_on, crystal_codes=self.sym_codes,
                      **{f"style_{s}": self.style == s for s in STYLES},
                      **{f"crystal_show_{m}": self.crystal is not None and self.show_mode == m
@@ -923,9 +915,29 @@ class Tools:
         self.m_colour = QtWidgets.QComboBox()
         self.m_colour.addItems(["Element", "Molecule"])
         self.m_h = QtWidgets.QCheckBox("Show hydrogens")
+        self.m_bond_one = QtWidgets.QCheckBox("Bonds in one colour")
+        self.m_bond_one.setToolTip("Grey bonds instead of each half in its atom's colour")
+        self.m_label_size = QtWidgets.QSpinBox(minimum=50, maximum=300, singleStep=10, suffix=" %", keyboardTracking=False,
+                                               accessibleName="Label size")
+        self.m_label_colour = QtWidgets.QComboBox(accessibleName="Label colour")
+        self.m_label_colour.addItems(["Automatic colour", "Black", "White", "Other…"])
+        self.m_label_bold, self.m_label_plate = QtWidgets.QCheckBox("Bold"), QtWidgets.QCheckBox("Backing plate")
+        self.m_label_plate.setToolTip("A plate in the background's colour behind each label: readable on a surface")
+        lab, lab2 = QtWidgets.QHBoxLayout(), QtWidgets.QHBoxLayout()
+        lab.addWidget(self.m_label_size)
+        lab.addWidget(self.m_label_colour, 1)
+        lab2.addWidget(self.m_label_bold)
+        lab2.addWidget(self.m_label_plate, 1)
         for label, w in (("Style", self.m_style), ("Atom size", self.m_atom), ("Bond size", self.m_bond),
-                         ("Labels", self.m_labels), ("Colour", self.m_colour), ("", self.m_h)):
+                         ("Labels", self.m_labels), ("Label style", lab), ("", lab2), ("Colour", self.m_colour),
+                         ("", self.m_bond_one), ("", self.m_h)):
             f.addRow(label, w)
+        self.m_bond_one.toggled.connect(lambda on: self.set_theme(bond_one=on))
+        self.m_label_size.valueChanged.connect(lambda v: self.set_theme(label={"size": v / 100}))
+        self.m_label_bold.toggled.connect(lambda on: self.set_theme(label={"bold": on}))
+        self.m_label_plate.toggled.connect(lambda on: self.set_theme(label={"plate": on}))
+        self.m_label_colour.activated.connect(self._label_colour)
+        self.themeChanged.connect(self._check_actions)  # a look, or undo: the panel and the menu follow
         self.m_style.currentIndexChanged.connect(lambda i: self.set_style(STYLES[i]))
         for s, fn in ((self.m_atom, self.set_atom_scale), (self.m_bond, self.set_bond_scale)):  # redraw on release
             s.sliderReleased.connect(lambda s=s, fn=fn: (fn(s.value() / 100), self.settle()))
@@ -965,10 +977,27 @@ class Tools:
                 self.set_label_mode(LABEL_MODES[i - 1])
             self.set_labels(i > 0)
 
+    def _label_colour(self, i):
+        """The label colour chosen from the list: automatic (the background's text colour), black, white or picked."""
+        c = (None, "#000000", "#ffffff", None)[i]
+        if i == 3:
+            q = QtWidgets.QColorDialog.getColor(QtGui.QColor(self.theme["label"]["colour"] or self._fg()), self, "Label colour")
+            if not q.isValid():
+                return self._sync_mol()
+            c = q.name()
+        self.set_theme(label={"colour": c})
+
     def _sync_mol(self):
-        ws = (self.m_style, self.m_atom, self.m_bond, self.m_labels, self.m_colour, self.m_h)
+        ws = (self.m_style, self.m_atom, self.m_bond, self.m_labels, self.m_colour, self.m_h, self.m_bond_one,
+              self.m_label_size, self.m_label_colour, self.m_label_bold, self.m_label_plate)
         for w in ws:
             w.blockSignals(True)
+        t = self.theme["label"]
+        self.m_bond_one.setChecked(self.theme["bond_one"])
+        self.m_label_size.setValue(round(t["size"] * 100))
+        self.m_label_colour.setCurrentIndex({None: 0, "#000000": 1, "#ffffff": 2}.get(t["colour"], 3))
+        self.m_label_bold.setChecked(t["bold"])
+        self.m_label_plate.setChecked(t["plate"])
         self.m_style.setCurrentIndex(STYLES.index(self.style) if self.style in STYLES else 0)
         self.m_atom.setValue(round(self.atom_scale * 100))
         self.m_bond.setValue(round(self.bond_scale * 100))

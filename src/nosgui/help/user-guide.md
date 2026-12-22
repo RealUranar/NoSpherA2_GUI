@@ -430,7 +430,7 @@ For a Hirshfeld surface, **Make asu.xyz and pack.xyz** above the task writes the
 ## 11 Making figures
 
 1. Set the style, labels (*non-hydrogen* is often clearest) and the surface under **Display**.
-2. **3D view › Look**: axes triad, scale bar, depth cue, ambient occlusion; **O** for an orthographic view.
+2. **3D view › Look**: axes triad, scale bar, ambient occlusion; **O** for an orthographic view.
 3. **Save image…** (Ctrl+Shift+S) writes a PNG at twice the size of the 3D view; **Copy image** (Ctrl+Shift+C) puts it
    on the clipboard. Make the view larger first for more pixels; switch off **View › Dark 3D background** for white.
    SVG, PDF or EPS keep the labels and legends as text; the 3D picture itself is embedded as an image.
