@@ -124,6 +124,8 @@ def test_every_definition_loads_and_is_ordered():
     (lambda d: d.update(display=[{"output": "rho", "as": "isosurface", "opacity": 3}]), "opacity is a number from 0 to 1"),
     (lambda d: d.update(display=[{"output": "rho", "as": "isosurface", "colours": {"up": "red"}}]), "a layer's colours are"),
     (lambda d: d.update(display=[{"output": "rho", "as": "isosurface", "layers": [{}, {"colour_by": "x"}]}]), "['x'] names no output key"),
+    (lambda d: d.update(display=[{"output": "rho", "as": "surface", "layers": [{"colour_by": "rho"}]}]), "colour_by is for 'as': isosurface"),
+    (lambda d: d.update(display=[{"output": "rho", "as": "isosurface", "layers": [{"iso": "x"}]}]), "a layer's iso is a number"),
     (lambda d: d.update(structure_from="xyz"), "structure_from is an input key or 'none'"),
     (lambda d: d["next"][0].update(show_if={"zz": 1}), "show_if names 'zz'"),
 ])

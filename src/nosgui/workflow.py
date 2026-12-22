@@ -379,6 +379,8 @@ def validate(d, name="workflow"):
             raise WorkflowError(f"{at}: {bad} names no output key (have {out_keys})")
         if e["as"] not in AS:
             raise WorkflowError(f"{at}: 'as' is one of {', '.join(AS)}, not '{e['as']}'")
+        if e["as"] == "surface" and any(l.get("colour_by") for l in ls):
+            raise WorkflowError(f"{at}: a layer's colour_by is for 'as': isosurface (a surface brings its own values)")
         if "values" in e and ":" not in e["values"]:
             raise WorkflowError(f"{at}: values is '<output key>:<column>'")
         if len(e.get("range", [0, 0])) != 2 or any(not isinstance(v, NUM) and not re.fullmatch(r"-?\{\w+\}", str(v)) for v in e.get("range", [])):

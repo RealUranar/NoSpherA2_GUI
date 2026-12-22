@@ -250,7 +250,8 @@ class Tools:
     def show_atoms(self, indices=None):
         self.hidden = set() if indices is None else self.hidden - set(map(int, indices))
         for i in list(self.atom_over) if indices is None else map(int, indices):  # "show" means every way of hiding
-            self.atom_over.get(i, {}).pop("hidden", None)
+            if i in self.atom_over and not (self.atom_over[i].pop("hidden", None), self.atom_over[i])[1]:
+                del self.atom_over[i]
         self._redraw_atoms()
 
     def show_only(self, indices=None):
@@ -296,7 +297,12 @@ class Tools:
             raise ValueError(f"a single atom's style is one of {', '.join(STYLES[:4])}")
         if kw.get("colour"):
             kw["colour"] = pv.Color(kw["colour"]).hex_rgb
+        f = kw.get("scale")
+        if f is not None and (isinstance(f, bool) or not isinstance(f, (int, float)) or not f > 0):
+            raise ValueError(f"a single atom's scale is a number above 0, not {f!r}")
         idx = [int(i) for i in indices]
+        if min(idx, default=0) < 0:  # -1 would be the last atom
+            raise ValueError(f"atoms are counted from 0: there is no atom {min(idx)}")
         with step(self, "atom look", lambda: self.atom_over, self._put_atoms, tag("atoms", *idx, **kw)):
             for i in idx:
                 self.atom_over[i] = {k: v for k, v in {**self.atom_over.get(i, {}), **kw}.items() if v is not None}

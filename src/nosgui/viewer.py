@@ -18,7 +18,7 @@ from nosgui.cube import ANGSTROM, Cube, read_cube
 from nosgui.scene_crystal import CrystalTools, read_cif_crystal
 from nosgui.scene_io import Export, read_obj
 from nosgui.scene_style import FONT, LAYER, MOL, SLICE, THEME, colormap, look, new_layer, partials
-from nosgui.scene_tools import SURFACES, Tools, lines_mesh, part_of, polylines, segments
+from nosgui.scene_tools import STYLES, SURFACES, Tools, lines_mesh, part_of, polylines, segments
 from nosgui.scene_undo import step, tag, undoable
 from nosgui.structure import BY_Z, UNKNOWN, Structure, bonds
 
@@ -584,8 +584,9 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                   layers=[new_layer(id=n, iso=max(min(iso, 0.5 * float(a.max())), 10.0**LO), pm=bool(v.min() < 0) and kind != "nci")
                           | {**l, "colour_by": None} for n, l in enumerate(ls)])
         for n, by in enumerate([colour_by, *(l.get("colour_by") for l in ls[1:])]):
-            if by:
-                self._apply(key, n, colour_by=str(by))  # part of adding it: not a step to undo
+            if by:  # part of adding it: not a step to undo; an isovalue asked for is not swapped for the customary one
+                own = {"iso": self.objs[key].layer(n)["iso"]} if n == 0 or "iso" in ls[n] else {}
+                self._apply(key, n, colour_by=str(by), **own)
         self._release()
 
     @staticmethod
@@ -600,13 +601,16 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
     def add_surface(self, key, obj_path, values=None, title="", mesh=None, cmap=None, clim=None, layers=None, **first):
         """An .obj mesh (`mesh`: the file already read with scene_io.read_obj, e.g. in a worker thread). Per-face values
         are coloured with `cmap` over `clim` (default: the diverging map, symmetric about 0). layers, first: as add_cube."""
+        ls = partials(layers, first)
+        if bad := [l["colour_by"] for l in ls if l.get("colour_by") not in (None, "own")]:
+            raise ValueError(f"a surface mesh is coloured by its own values, not by {bad[0]}")
         m = read_obj(obj_path) if mesh is None else mesh.copy()  # NoSpherA2 writes .obj in bohr: no scaling
         if values is not None:
             m.cell_data["values"] = np.asarray(values, float)[: m.n_cells]
         self._new(key, kind="surface", path=str(obj_path), mesh=m, title=title or _prop(obj_path),
                   has_values=values is not None, maps={}, active=0,
                   layers=[new_layer("surf", id=n, colour_by="own", cmap=cmap, clim=clim and list(clim)) | l
-                          for n, l in enumerate(partials(layers, first))])
+                          for n, l in enumerate(ls)])
 
     def add_vectors(self, key, xyz_bohr, vectors, title=""):
         """Arrows (e.g. atomic dipoles) from xyz (bohr; None: the shown structure's atoms in file order, every copy of
@@ -1037,15 +1041,30 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
     def set_theme(self, **kw):
         """Change entries of the theme (scene_style.THEME) and redraw. An entry that is a dict (cp, bar, material,
         background) takes the keys given and keeps its others."""
+        for k, v in kw.items():
+            if isinstance(old := self.theme[k], str) and old.startswith("#"):  # KeyError: not a theme entry
+                pv.Color(v)  # ValueError: not a colour
+        if kw.get("bar", {}).get("place", "right") not in ("right", "left", "bottom", "hidden"):
+            raise ValueError(f"the colour bars are placed right, left, bottom or hidden, not {kw['bar']['place']!r}")
         with step(self, "look", lambda: self.theme, self._put_theme, tag("theme", **kw)):
-            for k, v in kw.items():
-                old = self.theme[k]  # KeyError: not a theme entry
-                self.theme[k] = {**old, **v} if isinstance(old, dict) else v
+            before = deepcopy(self.theme)
+            try:
+                for k, v in kw.items():
+                    old = self.theme[k]
+                    self.theme[k] = {**old, **v} if isinstance(old, dict) else v
+                self._show_theme()
+            except Exception:  # an entry the scene cannot be drawn with: the theme from before, so the view still draws
+                self.theme.clear()
+                self.theme.update(before)
+                self._show_theme()
+                raise
+        self.themeChanged.emit()
+        self.pl.render()
+
+    def _show_theme(self):
         bottom, top, _ = self.theme["background"][self.bg]
         self.pl.set_background(bottom, top=top)
         self._redraw_all()
-        self.themeChanged.emit()
-        self.pl.render()
 
     def _put_theme(self, t):
         self.theme.clear()  # in place: the scene objects read from this dict
@@ -1056,15 +1075,21 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         """Put on a look (scene_style.look, e.g. one of load_presets): its theme entries, its molecule settings, and
         its layer part on every surface shown. One undo step."""
         d = look(d)
+        if d.get("mol", {}).get("style", self.style) not in STYLES:
+            raise ValueError(f"a molecule's style is one of {', '.join(STYLES)}, not {d['mol']['style']!r}")
         with step(self, "look", self._look_state, self._put_look):
-            if d.get("theme"):
-                self.set_theme(**d["theme"])
-            for k, v in d.get("mol", {}).items():
-                getattr(self, "set_" + k)(v)
-            for key, o in self.objs.items() if d.get("layer") else ():
-                for l in dict.get(o, "layers", ()):
-                    if l["type"] != "slice":
-                        self.edit(key, l["id"], **d["layer"])
+            before = deepcopy(self._look_state())
+            try:
+                if d.get("theme"):
+                    self.set_theme(**d["theme"])
+                self._put_mol(d.get("mol", {}))
+                for key, o in self.objs.items() if d.get("layer") else ():
+                    for l in dict.get(o, "layers", ()):
+                        if l["type"] != "slice":
+                            self.edit(key, l["id"], **d["layer"])
+            except Exception:  # half a look is none: everything as it was
+                self._put_look(before)
+                raise
 
     def _look_state(self):
         """Everything a look can change, as apply_preset's undo step keeps it."""
@@ -1072,11 +1097,21 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                     layers={k: self._layer_state(k) for k, o in self.objs.items() if "layers" in o})
 
     def _put_look(self, s):
-        self._put_theme(s["theme"])
-        for k, v in s["mol"].items():
-            getattr(self, "set_" + k)(v)
+        """Only what differs is set and drawn again: undoing a change of opacity builds no molecule."""
+        self._put_mol(s["mol"])  # first: a theme is drawn with the molecule as it is
+        if s["theme"] != self.theme:
+            self._put_theme(s["theme"])
         for k, state in s["layers"].items():
-            self._put_layers(k, state)
+            if state != self._layer_state(k):
+                self._put_layers(k, state)
+
+    def _put_mol(self, mol):
+        """Molecule settings (scene_style.MOL) set together: the structure is built once, and not at all for none new."""
+        new = {a: v for k, v in mol.items() if getattr(self, a := "labels_on" if k == "labels" else k) != v}
+        for a, v in new.items():
+            setattr(self, a, v)
+        if new:
+            self._redraw_atoms()
 
     def set_background(self, mode):
         self.bg = mode

@@ -1443,3 +1443,69 @@ def test_a_look_is_saved_read_and_put_on_as_one_undo_step(w, tmp_path):
     assert now() == on
     w.apply_preset({})  # nothing in it: no step
     assert u.count() == n + 1
+
+
+def test_a_look_that_cannot_be_put_on_leaves_the_view_as_it_was(w, tmp_path):
+    from copy import deepcopy
+    w.set_structure(water())
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * (gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0)))))
+    was, n = deepcopy(w._look_state()), w.undo.count()
+    for bad in ({"theme": {"lobe_pos": "notacolour"}}, {"mol": {"style": "blob"}}, {"theme": {"bar": {"place": "nowhere"}}},
+                {"theme": {"lobe_pos": "#00ff00"}, "layer": {"opacity": 0.4}, "mol": {"atom_scale": "big"}}):  # fails at the last part
+        with pytest.raises((ValueError, TypeError)):
+            w.apply_preset(bad)
+        assert w._look_state() == was and w.undo.count() == n
+    with pytest.raises(ValueError):
+        w.set_theme(contour="notacolour")
+    w.set_theme()  # the view still draws
+    assert w.theme == was["theme"] and w.pl.actors["mo:+"].prop.color == pv.Color("#2f6fe0")
+
+
+def test_a_look_and_its_undo_draw_again_only_what_they_change(w, tmp_path, monkeypatch):
+    w.set_structure(water())
+    c = write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * (gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0))))
+    w.add_cube("mo", c)
+    w.add_cube("mo2", c)
+    w.add_surface("s", tmp_path / "s.obj", mesh=pv.Sphere())
+    calls = []
+    for name in ("_draw_structure", "_draw"):
+        monkeypatch.setattr(w, name, lambda *a, f=getattr(w, name), name=name: (calls.append(name), f(*a))[1])
+    w.apply_preset({"layer": {"opacity": 0.4}})
+    assert w.pl.actors["s:surf"].prop.opacity == w.pl.actors["mo:+"].prop.opacity == 0.4  # a surface mesh takes the look too
+    calls.clear()
+    w.undo.undo()
+    assert calls.count("_draw_structure") == 0 and calls.count("_draw") <= 3 and w.pl.actors["s:surf"].prop.opacity == 0.75
+    w.apply_preset({"mol": {"style": "sticks", "atom_scale": 1.3, "labels": True}})
+    w.undo.undo()
+    assert calls.count("_draw_structure") == 2 and calls.count("_draw") <= 3  # the molecule once each way, no cube
+    assert (w.style, w.atom_scale, w.labels_on) == ("ball-stick", 1.0, False)
+    w.undo.redo()
+    assert (w.style, w.atom_scale, w.labels_on) == ("sticks", 1.3, True)
+
+
+def test_single_atoms_and_layers_refuse_what_cannot_be_drawn(w, tmp_path):
+    w.set_structure(water())
+    for kw, said in (({"scale": "big"}, "a number above 0"), ({"scale": -1}, "a number above 0"), ({"scale": True}, "a number above 0")):
+        with pytest.raises(ValueError, match=said):
+            w.set_atoms([1], **kw)
+    with pytest.raises(ValueError, match="no atom -1"):
+        w.set_atoms([0, -1], colour="red")
+    assert w.atom_over == {} and w.undo.count() == 0
+    w._draw_structure()
+    w.set_atoms([2], hidden=True)
+    w.show_atoms([2])
+    assert w.atom_over == {}  # no empty entry stays (and is saved)
+    st = w.state()
+    st["atoms"] = {"-1": {"colour": "#ff0000"}, "1": {"colour": "#ff0000"}}
+    assert w.restore(st) == [] and w.atom_over == {1: {"colour": "#ff0000"}}
+    c = write_grid_cube(tmp_path / "s_rho.cube", gauss())
+    w.add_cube("r", c, layers=[{}, {"iso": 0.05, "colour_by": str(c)}, {"colour_by": str(c)}])
+    assert [l["iso"] for l in w.layers("r")] == [0.05, 0.05, MAPPED_ISO]  # an isovalue asked for stays; the customary one otherwise
+    w.add_cube("r2", c, colour_by=str(c), iso=0.05)
+    assert w.layers("r2")[0]["iso"] == 0.05
+    for bad, said in (({"iso": "x"}, "iso is a number"), ({"pm": "yes"}, "pm is true or false"), ({"clim": 3}, r"clim is \[low, high\]")):
+        with pytest.raises(ValueError, match=said):
+            w.add_cube("x", c, layers=[bad])
+    with pytest.raises(ValueError, match="coloured by its own values"):
+        w.add_surface("x", tmp_path / "s.obj", mesh=pv.Sphere(), layers=[{}, {"colour_by": str(c)}])
+    assert "x" not in w.keys()

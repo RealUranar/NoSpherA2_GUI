@@ -67,6 +67,15 @@ def partial(d):
         raise ValueError(f"a layer's opacity is a number from 0 to 1, not {v!r}")
     if "colours" in d and (not isinstance(d["colours"], dict) or set(d["colours"]) - {"+", "-"}):
         raise ValueError(f"a layer's colours are {{\"+\": colour, \"-\": colour}}, not {d['colours']!r}")
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    if "iso" in d and not num(d["iso"]):
+        raise ValueError(f"a layer's iso is a number, not {d['iso']!r}")
+    v = d.get("clim")
+    if v is not None and not (isinstance(v, (list, tuple)) and len(v) == 2 and all(map(num, v))):
+        raise ValueError(f"a layer's clim is [low, high], not {v!r}")
+    for k in ("pm", "visible", "reversed", "symmetric", "clip"):
+        if not isinstance(d.get(k, True), bool):
+            raise ValueError(f"a layer's {k} is true or false, not {d[k]!r}")
     return d
 
 
