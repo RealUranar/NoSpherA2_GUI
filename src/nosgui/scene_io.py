@@ -199,6 +199,8 @@ class Export:
                           layers=[{f: list(v) if isinstance(v, tuple) else v for f, v in deepcopy(l).items()} for l in o["layers"]])
                 if o["kind"] == "surface":
                     d |= dict(title=o["title"], values=o["mesh"]["values"].tolist() if o["has_values"] else None)
+            elif o["kind"] == "framework":
+                d |= self._framework_state(o)
             else:
                 d |= dict(opacity=o["opacity"], xyz=o["mesh"].points.tolist(), kinds=o["kinds"], labels=o["labels"], nuclear=o["nuclear"],
                           path=o.get("path"), cps=o.get("cps"))
@@ -252,6 +254,8 @@ class Export:
                 elif o["kind"] == "surface":
                     self.add_surface(k, o["path"], values=o["values"], title=o["title"])
                     self.set_layers(k, o["layers"], o.get("active"))
+                elif o["kind"] == "framework":
+                    self._framework_restore(k, o)
                 else:
                     self.add_points(k, o["xyz"], o["kinds"], o["labels"], o.get("nuclear", False), o.get("path"), o.get("cps"))
             except (OSError, ValueError):

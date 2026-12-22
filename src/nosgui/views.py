@@ -16,6 +16,7 @@ from PySide6.QtSvg import QSvgGenerator
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QListWidget, QMenu, QPushButton, QSplitter, QStyledItemDelegate,
                                QTableView, QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import QDoubleSpinBox, QSlider
 
 from .crystal import read_crystal, scatterer_ids
 from .cube import ANGSTROM
@@ -24,6 +25,7 @@ from .results import (basins_for, bond_elements, classify, critical_points_for, 
                       parse_eqc, parse_ibo, parse_npa, parse_pair_energy, parse_rgbi, read_basins_json, read_bond_profile, read_face_values,
                       read_fingerprint, read_fractal, read_interaction_energies, read_log, read_nbo, read_partition_log,
                       read_polarizabilities, read_salted_distance, read_topology_json, read_xyzq, tensor, tsc_summary)
+from .results import CP_ENERGY, pair_energies_for
 
 BOHR3 = ANGSTROM ** 3  # bohr³ per Å³
 DEBYE = 2.541746473  # D per e bohr
@@ -816,7 +818,11 @@ class CriticalPointsView(QWidget):
             atoms = c.get("atoms") or ([c["near"]] if c.get("near") is not None else [])
             text = "–".join(lab(a) for a in c.get("atoms") or []) or (f"near {lab(c['near'])}" if atoms else "")
             path = c.get("bond_path")
-            rows.append({**c, "_dot": CP_COLOURS.get(c["kind"], "#888888"), "atoms_t": text, "_atoms": atoms,
+            more = c.get("more") or {}
+            energy = {k: more[k] for k in CP_ENERGY if isinstance(more.get(k), float)}
+            if "H" not in energy and "G" in energy and "V" in energy:  # a file with G and V only
+                energy["H"] = energy["G"] + energy["V"]
+            rows.append({**c, **energy, "_dot": CP_COLOURS.get(c["kind"], "#888888"), "atoms_t": text, "_atoms": atoms,
                          "kind_t": "non-nuclear (3,-3)" if c.get("non_nuclear") else _CP_NAMES.get(c["kind"], c["kind"]),
                          "d_a": c["d_near"] / ANGSTROM if c.get("d_near") is not None else None,
                          "path_a": path["length"] / ANGSTROM if path else None})
@@ -833,7 +839,20 @@ class CriticalPointsView(QWidget):
              "single or triple bond, larger for a double bond or a strained ring."),
             ("path_a", "Bond path", ".3f", "Å", "Length of the ridge of density from atom to atom; longer than the distance "
              "when the bond is bent."),
-            ("d_a", "Distance to nearest atom", ".3f", "Å")])
+            ("d_a", "Distance to nearest atom", ".3f", "Å"),
+            ("G", "Kinetic G", ".4f", "Eh/bohr³", "Kinetic energy density at the point: positive everywhere; larger "
+             "where the electron density changes quickly."),
+            ("V", "Potential V", ".4f", "Eh/bohr³", "Potential energy density: always negative; the more negative, the more "
+             "the electrons are held at this point."),
+            ("H", "Total H", ".4f", "Eh/bohr³", "H = G + V. Negative at a bond point: the potential energy wins, the bond has "
+             "covalent character. Positive: a closed-shell contact (ionic, hydrogen bond, van der Waals)."),
+            ("V_over_G", "|V|/G", ".3f", "", "Above 2: covalent (shared) bond. Between 1 and 2: in between, partly covalent. "
+             "Below 1: closed-shell contact."),
+            ("H_over_rho", "H/ρ", ".3f", "Eh/e", "Total energy density per electron (the bond degree): the more negative, the "
+             "more covalent the bond."),
+            ("E_espinosa_kJ_mol", "Bond energy estimate", ".1f", "kJ/mol", "Espinosa's estimate E = V/2 at a bond point. Meant "
+             "for hydrogen bonds and other weak contacts, where it is about the energy of the contact; for covalent "
+             "bonds it is far too large and only good for comparing like with like.")])
         self.table = DataTable(rows, cols)
         self.table.rowsSelected.connect(self._picked)
         n, b, r, c, s = poincare_hopf(cps)
@@ -1749,13 +1768,38 @@ _CRYSTAL_TERMS = [("E_elst", "Electrostatic", "Attraction and repulsion of the t
 
 
 class InteractionView(QWidget):
-    """Pair energies of a crystal (interaction_energies.txt), strongest first, and the lattice energy; selecting a pair
-    centres the view between the two molecules."""
+    """Pair energies of a crystal (interaction_energies.txt or its JSON), strongest first, and the lattice energy;
+    selecting a pair centres the view between the two molecules. "Show energy framework" asks for the pairs as
+    cylinders in 3D (frameworkRequested), the selected pair's one marked."""
     pointSelected = Signal(object)
+    # {"pairs", "component", "scale", "cutoff" (kJ/mol), "pick" (index into pairs or None)}; None takes it away
+    frameworkRequested = Signal(object)
 
     def __init__(self, d, parent=None):
         super().__init__(parent)
-        self.d = d
+        self.d, self._pick = d, None
+        self.framework = QCheckBox("Show energy framework")
+        self.framework.setToolTip("Draws a cylinder from the reference molecule's centre to each neighbour's, as thick as "
+                                  "the pair's energy is large: the strong contacts stand out at a glance.")
+        self.component = QComboBox()
+        for key, word in (("E_total", "Total (blue; repulsive pairs yellow)"), ("E_elst", "Electrostatic (red)"),
+                          ("E_disp", "Dispersion (green)")):
+            if key in d["energies"]:
+                self.component.addItem(word, key)
+        self.component.setToolTip("Which part of the energy the cylinders show.")
+        self.scale = QSlider(Qt.Horizontal, minimum=1, maximum=50, value=10)
+        self.scale.setFixedWidth(120)
+        self.scale.setToolTip("Thickness of the cylinders; the line at the bottom of the 3D view gives the radius per 10 kJ/mol.")
+        self.cutoff = QDoubleSpinBox(minimum=0.0, maximum=1000.0, singleStep=1.0, decimals=1, suffix=" kJ/mol")
+        self.cutoff.setToolTip("Pairs whose energy is smaller than this (either sign) get no cylinder.")
+        for w, name in ((self.framework, "Show energy framework"), (self.component, "Energy shown by the framework"),
+                        (self.scale, "Thickness of the framework cylinders"), (self.cutoff, "Leave out pairs weaker than")):
+            w.setAccessibleName(name)
+        self.framework.toggled.connect(self._framework)
+        self.component.currentIndexChanged.connect(self._framework)
+        self.scale.valueChanged.connect(self._framework)
+        self.cutoff.valueChanged.connect(self._framework)
+        self._framework()
         self.unit = _unit_box(["kJ/mol", "kcal/mol", "Hartree", "eV"], "kJ/mol", self._fill)
         self.lattice = QLabel(wordWrap=True)
         self.lattice.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -1767,9 +1811,25 @@ class InteractionView(QWidget):
         lay.addWidget(_note("Interaction energy of the reference molecule with each neighbour that touches it, strongest "
                             "first. Selecting a pair centres the 3D view between the two molecules."))
         lay.addLayout(_row("Unit", self.unit))
+        lay.addLayout(_row(self.framework, "Energy", self.component, "Thickness", self.scale, "Leave out pairs weaker than",
+                           self.cutoff))
         lay.addWidget(self.lattice)
         lay.addWidget(self.table, 1)
         self._fill("kJ/mol")
+
+    def _framework(self, *_):
+        on = self.framework.isChecked()
+        for w in (self.component, self.scale, self.cutoff):
+            w.setEnabled(on)
+        self.frameworkRequested.emit(dict(pairs=self.d["pairs"], component=self.component.currentData(), pick=self._pick,
+                                          scale=self.scale.value() / 10, cutoff=self.cutoff.value()) if on else None)
+
+    def _picked(self, rows):
+        if rows:
+            self._pick = rows[-1]["rank"] - 1
+            self.pointSelected.emit(rows[-1]["_mid"])
+            if self.framework.isChecked():
+                self._framework()
 
     def _fill(self, unit):
         f, fmt = HARTREE[unit] / HARTREE["kJ/mol"], ENERGY_FMT[unit]
@@ -1781,9 +1841,11 @@ class InteractionView(QWidget):
             ("symop", "Partner", "", "", "Symmetry operation that makes the neighbour from the reference molecule."),
             ("shift", "Cell shift", "", "", "Whole cells the neighbour is moved by along a, b and c."),
             ("R", "Distance", ".3f", "Å", "Distance between the centres of the two molecules."),
-            *((k, h, fmt, unit, tip) for k, h, tip in names)], sort=(3 + len(names), Qt.AscendingOrder))
+            *((k, h, fmt, unit, tip) for k, h, tip in names),
+            *_present(rows, [("weight", "Neighbours", "g", "", "How many neighbours of the reference molecule have this "
+                             "energy by symmetry; one of them is listed.")])], sort=(3 + len(names), Qt.AscendingOrder))
         t.set_bars("E_total", signed=True)
-        t.rowsSelected.connect(lambda rs: rs and self.pointSelected.emit(rs[-1]["_mid"]))
+        t.rowsSelected.connect(self._picked)
         self.table = _swap(self.table, t)
         lat = self.d["lattice"]
         if lat:
@@ -2106,7 +2168,7 @@ def view_for(output: dict) -> QWidget | None:
         w.set_data(r["iterations"], r["converged"])
         return w
     if kind == "interaction":
-        return InteractionView(read_interaction_energies(path))
+        return InteractionView(pair_energies_for(path))  # the JSON beside the table when there is one
     if kind == "polarizability":
         return PolarizabilityView(read_polarizabilities(path))
     if kind == "bond_profile":

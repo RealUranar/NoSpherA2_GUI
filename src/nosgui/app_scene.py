@@ -115,6 +115,7 @@ class SceneGlue:
         if s is None or not s.source:
             return
         st = self.scene.state()
+        st["objects"] = [o for o in st["objects"] if o["kind"] != "framework"]  # belongs to the open table that drew it
         for o in st["objects"]:
             if o["kind"] == "surface":  # per-face values come back from the .dat beside the .obj
                 o["values"] = None

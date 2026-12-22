@@ -13,6 +13,7 @@ VIEWABLE = {"salted_distance", "nbo", "fingerprint", "tsc", "table", "log", "cha
             "polarizability", "bond_profile", "fractal", "critical_points", "basins"}
 POINTS = ("log", "critical_points", "basins")  # outputs whose critical points the 3D view draws
 VECTORS = "Atomic dipole arrows"  # the scene key of the arrows a table asks for
+FRAMEWORK = "Energy framework"  # the scene key of the cylinders a pair-energy table asks for
 REMOVE = "Remove from this list"  # Project tree menu: the files stay on disk
 
 
@@ -219,6 +220,7 @@ class ResultsHost:
                            ("colourAtomsRequested", self.scene.colour_atoms),
                            ("pointSelected", self.scene.centre_on), ("pointSelected", self.scene.mark_point),
                            ("outputRequested", self.show_output),
+                           ("frameworkRequested", lambda spec, w=w: self.show_framework(spec, w)),
                            ("vectorsRequested", lambda xyz, v, t, w=w: self.show_vectors(xyz, v, t, w)),
                            ("animateRequested", lambda v, t: self.scene._ask_animation(v, t))):
             if hasattr(w, name):  # each view has the signals it needs
@@ -358,6 +360,20 @@ class ResultsHost:
                 self._vectors_of = mine = id(view)
                 view.destroyed.connect(lambda *_: self._vectors_of == mine and self.show_vectors(None, None, ""))
         self._show_scene()
+
+    def show_framework(self, spec, view=None):
+        """A pair-energy table's energy framework in the 3D view (InteractionView.frameworkRequested); None removes it.
+        Like the arrows it belongs to the structure shown and to the table that drew it."""
+        if spec is None:
+            return FRAMEWORK in self.scene.keys() and self.scene.remove(FRAMEWORK)
+        new = FRAMEWORK not in self.scene.keys()
+        self.scene.add_framework(FRAMEWORK, spec["pairs"], spec["component"], spec["scale"], spec["cutoff"])
+        self.scene.pick_pair(FRAMEWORK, spec.get("pick"))
+        self.owner[FRAMEWORK] = self.shown_structure()
+        if view is not None and new:
+            self._framework_of = mine = id(view)
+            view.destroyed.connect(lambda *_: self._framework_of == mine and self.show_framework(None))
+            self._show_scene()
 
     def _results_empty(self):
         self.results_stack.setCurrentIndex(1 if self.results.count() else 0)

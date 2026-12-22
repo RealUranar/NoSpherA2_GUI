@@ -6,6 +6,23 @@ the map's isovalue, colours and slice in the **Display** tab: for the density 0.
 values give larger surfaces. For a picture see [making figures](help:figures). Cubes open in other programs too
 (VMD, Avogadro, VESTA and others read the cube format).
 
+## Energy densities and LOL
+
+Four maps say how the electrons are held, not only where they are. They need orbitals.
+
+- **Kinetic energy density G** (`_ked`, hartree/bohr³): always positive; high in the cores and where electrons are
+  squeezed between closed shells.
+- **Potential energy density V** (`_ped`): always negative; most negative in the cores and in covalent bonds.
+- **Total energy density H** = G + V (`_ted`): negative where holding wins. A negative H at a bond
+  [critical point](term:critical-point) means covalent character, a positive one a closed-shell contact (ionic,
+  hydrogen bond, van der Waals). The surface drawn first is H = −0.1: the covalent bonding regions.
+- **LOL**, the localised orbital locator (`_lol`): between 0 and 1 like [ELF](term:elf), with sharper features.
+  Above 0.5 the electrons are localised (bonds, lone pairs, cores); 0.5 is the uniform electron gas. For an
+  open-shell wavefunction it is the closed-shell formula on the total density, not a spin-resolved LOL.
+
+The numbers at the bond critical points themselves (G, V, H, |V|/G and a bond energy estimate) are in the table of
+*Critical points and basins* ([how to read them](help:view-critical-points)).
+
 ## Common problems
 
 - **Files are large and slow**: halve the grid spacing and the file grows eight times. Use 0.2-0.5 Å to look
@@ -15,5 +32,5 @@ values give larger surfaces. For a picture see [making figures](help:figures). C
 - **The potential of a predicted density of a large molecule takes long**: set **Potential: exact only within** (16
   bohr is a good start). Atoms further from a grid point then count only as their net charge; the file names stay
   the same. Only offered for a SALTED density.
-- **ELF, orbitals or RDG are all zero**: the wavefunction is a fitted density without orbitals
+- **ELF, LOL, the energy densities, orbitals or RDG are all zero or missing**: the wavefunction is a fitted density without orbitals
   ([why](help:problems#the-density-has-no-orbitals)).
