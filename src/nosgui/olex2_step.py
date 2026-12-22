@@ -138,6 +138,9 @@ def refine(step):
   nsa2_set_param("run_refine", True)
   olex.m("spy.SetMaxCycles(%d)" % step["cycles"])
   OV.SetParam("snum.refinement.last_R1", None)
+  if step.get("weight"):  # suggested after the last round: Olex2 applies it itself only within one session
+    olx.UpdateWght(*step["weight"])
+  OV.SetParam("snum.refinement.suggested_weight", None)
   prg = RunPrg.RunRefinementPrg(update_html=False)
   failed = [str(x) for x in prg.refinement_has_failed if str(x).startswith("Error") or "failed" in str(x)]
   if prg.terminate or failed:
@@ -148,7 +151,9 @@ def refine(step):
     raise RuntimeError("Olex2 did not say how far the atoms moved")
   _save(step["name"])
   _whole_cif(step)
-  return {"shift": float(rows[-1][6]), "shift_of": rows[-1][7]}
+  weight = OV.GetParam("snum.refinement.suggested_weight")
+  weight = weight.split() if isinstance(weight, str) else [str(x) for x in weight or ()]
+  return {"shift": float(rows[-1][6]), "shift_of": rows[-1][7], "weight": weight}
 
 
 def _whole_cif(step):

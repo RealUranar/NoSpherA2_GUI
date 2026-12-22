@@ -18,6 +18,7 @@ STEP, SERVE = (Path(__file__).with_name(n) for n in ("olex2_step.py", "olex2_ser
 LINE = '@py "import os; exec(compile(open(os.environ[\'NOSGUI_OLEX2_PY\'], encoding=\'utf-8\').read(), \'olex2_step\', \'exec\'))"\n'
 CONVERGED = 0.01  # largest shift over its s.u. between two tables, as in Olex2's own HAR
 BLOWN = 0.1  # R1 risen by this much: diverged, as in Olex2's own HAR
+WEIGH = 0.15  # below this R1 the suggested weights are applied, as Olex2 does (update_weight_maxR1)
 
 
 class Olex2:
@@ -57,7 +58,7 @@ class Olex2:
 
     slow = False  # the check ran out of time: that may be the computer, so it is not remembered
 
-    def try_out(self, seconds=200):  # longer than olex2_serve waits for a console
+    def try_out(self, seconds=200):  # 3 s, a minute on a busy computer
         """Starts each console with a harmless step until one answers: some do not run scripts, some wait for ever."""
         if self._lacks():
             return self
@@ -279,7 +280,8 @@ def har(o, olex2, folder, table):
                 raise ValueError(f"DUSK finished but wrote no new {density.name}.")
         yield {"title": f"Cycle {n}: calculating the form factors…", "argv": table(density.name, f"{name}_model.cif", start["hkl_args"])}
         (folder / "experimental.tscb").replace(folder / f"{name}.tscb")
-        r = yield from ask(f"Cycle {n}: Olex2 refines…", do="refine", table=f"{name}.tscb", cycles=10)
+        r = yield from ask(f"Cycle {n}: Olex2 refines…", do="refine", table=f"{name}.tscb", cycles=10,
+                           weight=last["weight"] if last and last["r1"] < WEIGH else [])
         was = (last or start)["r1"]
         if r["r1"] is None or was is not None and r["r1"] > was + BLOWN:
             raise ValueError(f"The refinement diverged in cycle {n} (R1 went from {_percent(was)} to {_percent(r['r1'])}). " +

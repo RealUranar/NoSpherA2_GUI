@@ -6,7 +6,7 @@ refines through (PyToolLib/method_imp/client.py): it listens on 127.0.0.1 and ta
 import os, re, socket, subprocess, sys, time
 from pathlib import Path
 
-START, IDLE = 180, 60  # seconds: for the console to come up (3 s, 20 s on a busy computer); until one left alone ends
+IDLE = 3600  # seconds from its start until a console nobody talks to ends; it needs a minute to come up on a busy computer
 
 
 def tie(proc):
@@ -37,6 +37,18 @@ def _free(port):
 def main(console, script):
     out, log = Path(script).with_suffix(".json.out"), Path(script).with_suffix(".xlog")
     log.unlink(missing_ok=True)
+    for again in (True, True, False):
+        t = time.time()
+        code = _step(console, script, out, log)
+        if out.is_file() or log.is_file() or not again:
+            break
+        # seen twice on an overloaded computer, cause unknown: it said ready, then quit. Without a log it never had the step
+        print(f"Olex2's console quit after {time.time() - t:.0f} s (code {code}) before it had the step; starting it again.", flush=True)
+    sys.exit(0 if out.is_file() else "Olex2 ended the step without an answer." if log.is_file() else "Olex2's console did not take the step.")
+
+
+def _step(console, script, out, log):
+    """One console, one try. Returns its exit code, None if it had to be ended."""
     me = f"nosgui{os.getpid()}"
     # from the process number: two of these starting together never try the same one
     port = next(p for p in range(20000 + os.getpid() % 20000, 65535) if _free(p))
@@ -71,24 +83,28 @@ def main(console, script):
             sys.stdout.flush()
 
     try:
-        end = time.time() + START
-        while say(f"reserve:{me}\n") != "ready":
-            if proc.poll() is not None or time.time() > end:
-                sys.exit("Olex2's console did not start its server.")
+        while say(f"reserve:{me}\n") != "ready":  # 3 s, minutes on an overloaded computer: no limit, a job can be cancelled
+            if proc.poll() is not None:
+                return proc.returncode
             time.sleep(0.2)
-        say("\n".join([f"run:{me}", f"xlog:{log.resolve()}", *Path(script).read_text(encoding="utf-8").splitlines()]))
+        run = "\n".join([f"run:{me}", f"xlog:{log.resolve()}", *Path(script).read_text(encoding="utf-8").splitlines()])
+        say(run)
         done = None
-        while proc.poll() is None and say("status\n") != "ready":
+        while proc.poll() is None:
+            if say("status\n") == "ready":
+                if log.is_file() or out.is_file():
+                    break
+                say(run)  # it never got it
             done = done or out.is_file() and time.time()
             if done and time.time() > done + 10:  # answered, yet still busy with nothing of ours
                 break
             show()
             time.sleep(0.3)
         show()
+        return proc.poll()
     finally:
         proc.kill()
         proc.wait()
-    sys.exit(0 if out.is_file() else "Olex2 ended the step without an answer.")
 
 
 if __name__ == "__main__":

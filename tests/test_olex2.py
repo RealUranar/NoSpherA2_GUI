@@ -1,6 +1,6 @@
 """Olex2 beside the app: finding and checking installations, the chain of a refinement, and (where an Olex2 is found, or
 NOSGUI_TEST_OLEX2 names its folder) real runs through the window."""
-import json, os, shutil, time
+import json, os, shutil, subprocess, sys, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from pathlib import Path
 import pytest
@@ -144,7 +144,7 @@ def play(folder, results, **options):
 
 
 def R(shift, r1=0.03, x=0.1):
-    return {"r1": r1, "wr2": 0.08, "shift": shift, "shift_of": "C1.x", "x": x}
+    return {"r1": r1, "wr2": 0.08, "shift": shift, "shift_of": "C1.x", "x": x, "weight": ["0.02", "0.1"]}
 
 
 def test_a_refinement_repeats_until_the_atoms_stay(tmp_path):
@@ -153,6 +153,16 @@ def test_a_refinement_repeats_until_the_atoms_stay(tmp_path):
     assert commands[2] == ["table", "har_r2scan_def2-svp.owf.fchk", "har_model.cif", "['-dmin', '0.8']"]
     assert {p.name for p in tmp_path.glob("epoxide_har.*")} == {f"epoxide_har.{e}" for e in ("cif", "res", "hkl", "log", "tscb")}
     assert len((tmp_path / "epoxide_har.log").read_text().splitlines()) == 5
+
+
+def test_olex2s_suggested_weights_go_into_the_next_round(tmp_path):
+    asked = lambda: json.loads((tmp_path / "refine.json").read_text())["weight"]
+    play(tmp_path, [R(0.001)])
+    assert asked() == []  # the first round refines with the CIF's own
+    play(tmp_path, [R(5, x=0.2), R(0.001)])
+    assert asked() == ["0.02", "0.1"]
+    play(tmp_path, [R(5, r1=0.13, x=0.2), R(5, r1=0.16, x=0.3), R(0.001, r1=0.16)])
+    assert asked() == []  # the model is not good enough yet
 
 
 def test_rounding_in_the_file_is_no_movement_and_the_rounds_are_limited(tmp_path):
@@ -180,6 +190,32 @@ def test_the_methods_sentence_names_both_programs():
         "A Hirshfeld atom refinement was carried out with Olex2 (1.5-dev r8020) on form factors computed with NoSpherA2 from "
         "r²SCAN/def2-svp wavefunctions computed with DUSK, Hirshfeld partition, integration accuracy 2; hydrogen atoms were riding at "
         "neutron distances.")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="released consoles are driven on Windows only")
+@pytest.mark.parametrize("quits, says", [(1, None), (9, "did not take the step")])
+def test_a_console_that_quits_before_it_has_the_step_is_started_again(tmp_path, quits, says):
+    (tmp_path / "fake.py").write_text(f'''
+import socket, sys
+from pathlib import Path
+starts = Path("starts"); n = len(starts.read_text()) + 1 if starts.exists() else 1; starts.write_text("x" * n)
+with socket.create_server(("127.0.0.1", int(sys.argv[2]))) as s:
+    while True:
+        c, _ = s.accept()
+        with c:
+            text = c.recv(4096).decode()
+            c.sendall(b"ready")
+        if n <= {quits}:
+            break
+        if text.startswith("run:"):
+            Path("step.xlog").write_text("done\\n"); Path("step.json.out").write_text("{{}}")
+''')
+    (tmp_path / "console.cmd").write_text(f'@"{sys.executable}" fake.py %*\n')
+    (tmp_path / "step.txt").write_text("echo")
+    p = subprocess.run([sys.executable, "-m", "nosgui.olex2_serve", str(tmp_path / "console.cmd"), "step.txt"], cwd=tmp_path,
+                       env={**os.environ, "PYTHONPATH": str(Path(O.__file__).parents[1])}, capture_output=True, text=True, timeout=60)
+    assert (tmp_path / "starts").read_text() == "x" * min(quits + 1, 3)
+    assert p.returncode == bool(says) and "starting it again" in p.stdout and (says or "") in p.stderr
 
 
 # ---- the window ------------------------------------------------------------------------------------------

@@ -29,6 +29,9 @@ Riding is safe with any data. Try free positions with isotropic displacements wh
 read is the one in step 4: *Converged after 5 cycles*, with R1 before and after. `<name>_har.res` opens in Olex2 with
 its `.hkl` and form-factor table (`.tscb`) beside it, to go on from there; `<name>_har.cif` is the CIF of the result.
 
+The first round uses the weighting scheme of the CIF, every later one the scheme Olex2 suggested after the round before,
+as Olex2 does by default. So wR2 is not comparable with the CIF's number for number; R1 is.
+
 The R1 it starts from is that of the CIF's model with ordinary, spherical atoms. A HAR usually lowers it and
 flattens the residual density at the bonds.
 
