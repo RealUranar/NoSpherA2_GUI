@@ -58,17 +58,18 @@ def upgrade(d):
     if d.get("version", 1) >= 2:
         return d
     objs = []
+    op = lambda o: None if (v := o.pop("opacity", None)) == 0.75 else v  # version 1's default: the theme's from now on
     for o in d.get("objects", []):
         o = dict(o)
         if o["kind"] == "cube":  # version 1: one surface per cube, its fields and the slice plane's on the object
-            ls = [new_layer(opacity=o.pop("opacity", None), **{k: o.pop(k) for k in ("iso", "pm", "colour_by") if k in o})]
+            ls = [new_layer(opacity=op(o), **{k: o.pop(k) for k in ("iso", "pm", "colour_by") if k in o})]
             sl = {k: o.pop(k) for k in ("axis", "contours", "interval", "normal", "origin") if k in o}
             shown = o.pop("slice", False)
-            if shown or any(sl.get(k, SLICE[k]) != SLICE[k] for k in ("axis", "contours", "interval")):
+            if shown or sl:  # a hidden plane keeps where it was dragged to
                 ls.append(new_layer("slice", id=1, visible=shown, **sl))
             o |= dict(layers=ls, active=0)
         elif o["kind"] == "surface":
-            o |= dict(active=0, layers=[new_layer("surf", colour_by="own", opacity=o.pop("opacity", None),
+            o |= dict(active=0, layers=[new_layer("surf", colour_by="own", opacity=op(o),
                                                   cmap=o.pop("cmap", None), clim=o.pop("clim", None))])
         objs.append(o)
     return {**d, "version": 2, "objects": objs, "theme": {}}

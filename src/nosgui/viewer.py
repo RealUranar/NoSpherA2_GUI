@@ -1076,6 +1076,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         """Another layer of `key`: a second isosurface (starting from the first one's isovalue), or the slice. It becomes
         the active one; returns its id."""
         o = self.objs[key]
+        if type not in {"cube": ("iso", "slice"), "surface": ("surf",)}.get(o["kind"], ()):
+            raise ValueError(f"{key} cannot have a layer of type {type}")
         if type == "slice":
             l = self._slice_layer(o)
             kw = {"visible": True, **kw}
@@ -1100,14 +1102,17 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
 
     def set_layers(self, key, layers, active=None):
         """Replace the layers of `key` by saved ones (dicts; fields they lack take the defaults). A colouring cube that
-        is gone is left out; without any surface among them the object keeps the layers it has."""
+        is gone or cannot be read is left out; without any surface among them the object keeps the layers it has."""
         o = self.objs[key]
         ls = [new_layer(**l) for l in layers]
         if all(l["type"] == "slice" for l in ls):
             return
         for l in ls:
-            if o["kind"] == "cube" and l.get("colour_by") and not Path(l["colour_by"]).exists():
-                l["colour_by"] = None
+            if o["kind"] == "cube" and l.get("colour_by"):
+                try:
+                    self._load(l["colour_by"])
+                except (OSError, ValueError):
+                    l["colour_by"] = None
             for k in ("normal", "origin"):  # lists in a saved scene
                 if l.get(k) is not None:
                     l[k] = tuple(l[k])
@@ -1136,6 +1141,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         o = self.objs.get(key)
         if o is None:
             return
+        if layer is not None and o.layer(layer) is None:  # not the first layer in its place
+            raise KeyError(f"{key} has no layer {layer}")
         if kw.get("axis", "free") != "free":  # a normal given beside the axis wins
             kw = {"normal": tuple(float(kw["axis"] == a) for a in "xyz"), **kw}
         cube = o["kind"] == "cube"

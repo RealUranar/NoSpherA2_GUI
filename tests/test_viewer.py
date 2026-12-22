@@ -905,6 +905,14 @@ def v1_files(d):
     (d / "t.obj").write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
 
 
+def v1_scene(d):
+    """tests/data/scene_v1.json as a dict, its files written to `d`."""
+    import json
+    from pathlib import Path
+    v1_files(d)
+    return json.loads((Path(__file__).parent / "data/scene_v1.json").read_text().replace("@DIR@", json.dumps(str(d))[1:-1]))
+
+
 def test_the_theme_colours_what_is_drawn_and_one_view_only(w, tmp_path):
     from nosgui.scene_style import THEME
     w.set_structure(water())
@@ -973,7 +981,7 @@ def test_a_version_1_scene_restores_unchanged(w, tmp_path):
         o = w.objs[d["key"]]
         for k in set(d) - {"key", "values", "xyz"}:
             assert d[k] == (list(o[k]) if isinstance(o[k], tuple) else o[k]), (d["key"], k)
-    assert [l["type"] for l in w.layers("mo")] == ["iso", "slice"] and [l["type"] for l in w.layers("rho")] == ["iso"]
+    assert [l["type"] for l in w.layers("mo")] == ["iso", "slice"] and [l["type"] for l in w.layers("rho")] == ["iso", "slice"]
     assert {"mo:+", "mo:-", "mo:slice", "rho:+", "t:surf"} <= names(w) and "cp:pts" not in names(w)
     assert w.objs["rho"]["cb"] == "same" and {"rho:+", "t:surf", "mo:slice"} <= set(w.bars)
     assert w.pl.actors["rho:+"].prop.opacity == 0.5 and w.pl.actors["t:surf"].mapper.scalar_range == (0.0, 1.0)
@@ -1007,3 +1015,39 @@ def test_layers_and_theme_are_kept_with_the_scene(w, tmp_path):
     assert v.pl.actors["mo:+#1"].prop.opacity == 0.3 and v.pl.actors["mo:+#1"].mapper.scalar_range == (-0.05, 0.05)
     assert v.objs["mo"]["iso"] == 0.01 and v.objs["mo"]["axis"] == "y" and v.objs["t"]["plain"] and v.c_iso_box.text() == "0.01"
     v.close()
+
+
+def test_a_version_1_scene_keeps_a_hidden_plane_and_follows_the_theme(w, tmp_path):
+    old = v1_scene(tmp_path)
+    old["objects"][1]["origin"] = [0.4, 0.0, 0.0]  # rho: the plane dragged, then hidden
+    assert w.restore(old) == []
+    o = w.objs["rho"]
+    assert not o["slice"] and o["origin"] == (0.4, 0.0, 0.0) and "rho:slice" not in names(w)
+    assert w.layers("mo")[0]["opacity"] is None and w.layers("t")[0]["opacity"] is None  # 0.75 was the default, not a choice
+    assert w.layers("rho")[0]["opacity"] == 0.5
+    w.set_theme(opacity=0.4)
+    assert [w.pl.actors[n].prop.opacity for n in ("mo:+", "t:surf", "rho:+")] == [0.4, 0.4, 0.5]
+
+
+def test_a_colouring_cube_that_cannot_be_read_is_left_out(w, tmp_path):
+    old = v1_scene(tmp_path)
+    (tmp_path / "m_esp.cube").write_text("not a cube\n")
+    assert w.restore(old) == [] and w.objs["rho"]["colour_by"] is None and "rho:+" in names(w) and "rho:+" not in w.bars
+    w.edit("rho", opacity=0.3)  # and it can still be edited
+    assert w.pl.actors["rho:+"].prop.opacity == 0.3 and w.state()["objects"][1]["layers"][0]["colour_by"] is None
+
+
+def test_a_layer_that_does_not_fit_or_does_not_exist_is_refused(w, tmp_path):
+    v1_files(tmp_path)
+    w.add_cube("mo", tmp_path / "r_MO_2.cube")
+    w.add_surface("t", tmp_path / "t.obj", values=[0.5], title="ESP")
+    w.add_points("cp", [[0, 0, 1.0]], ["bond"])
+    iso = w.objs["mo"]["iso"]
+    for key, type in (("mo", "surf"), ("t", "iso"), ("t", "slice"), ("cp", "iso")):
+        with pytest.raises(ValueError):
+            w.add_layer(key, type)
+    with pytest.raises(KeyError):
+        w.edit("mo", 99, iso=iso * 2)  # not layer 0 in its place
+    assert len(w.layers("mo")) == 1 and len(w.layers("t")) == 1 and w.objs["mo"]["iso"] == iso
+    w.set_theme(opacity=0.5)  # everything can still be drawn
+    assert w.add_layer("t", "surf") == 1 and {"t:surf", "t:surf#1"} <= names(w)

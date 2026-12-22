@@ -1019,3 +1019,17 @@ def test_a_finished_job_removed_from_the_tree_leaves_view_and_job_list_but_keeps
     w._tree_remove(w.tree.jobs[j])
     assert j not in w.tree.jobs and all(x["id"] != j for x in w.queue.jobs) and not w.jobs.topLevelItemCount()
     assert "epoxide_rho.cube" not in w.scene.keys() and cube.exists()
+
+
+def test_a_scene_kept_before_cubes_had_layers_comes_back_with_its_structure(make, tmp_path):
+    from test_viewer import v1_scene
+    old = v1_scene(tmp_path)
+    w = make()
+    w.settings.setValue("scenes", json.dumps({str((tmp_path / "w.xyz").resolve()): old}))
+    w.open_path(tmp_path / "w.xyz")
+    assert wait(lambda: "rho" in w.scene.keys(), 20000)
+    sc = w.scene
+    assert sc.keys() == ["mo", "rho", "t", "cp"] and sc.objs["mo"]["iso"] == 0.03 and sc.objs["mo"]["slice"]
+    assert sc.objs["rho"]["cb"] == "same" and sc.pl.actors["rho:+"].prop.opacity == 0.5 and "t:surf" in sc.pl.actors
+    w.save_scene()
+    assert json.loads(w.settings.value("scenes"))[str((tmp_path / "w.xyz").resolve())]["version"] == 2
