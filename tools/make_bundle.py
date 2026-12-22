@@ -107,9 +107,12 @@ def out(*cmd, cwd=ROOT):
 def python_tarball(variant, version, cache):
     """URL scheme from uv's own list of python-build-standalone assets, with the target triple swapped."""
     listing = json.loads(out("uv", "python", "list", version, "--all-platforms", "--output-format", "json"))
-    url = next(d["url"] for d in listing if d["implementation"] == "cpython" and d["variant"] == "default"
-               and d["url"] and "x86_64-unknown-linux-gnu" in d["url"])
-    url = url.replace("x86_64-unknown-linux-gnu", TRIPLE[variant])
+    cands = [d["url"] for d in listing if d.get("implementation") == "cpython" and d.get("variant") == "default"
+             and d.get("url") and "install_only" in d["url"]]
+    if not cands:  # a host's uv may list fewer assets; show what it did list
+        sys.exit(f"no cpython {version} standalone asset in uv's list: " + json.dumps([(d.get("key"), d.get("url")) for d in listing])[:2000])
+    # keep the release and flavour of any listed asset, swap only the target triple
+    url = re.sub(r"(cpython-[\d.]+%2B\d+-).+?(-install_only)", lambda m: m[1] + TRIPLE[variant] + m[2], cands[0])
     dest = cache / url.rsplit("/", 1)[1].replace("%2B", "+")
     if not dest.exists():
         print("downloading", url, flush=True)
