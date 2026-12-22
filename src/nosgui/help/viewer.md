@@ -69,7 +69,7 @@ for example two isosurfaces at different values.
 
 The [isovalue](term:isovalue): the slider, or a number and Enter. Above it is a histogram of the map's values
 (how often each value occurs, negative values tinted) with one marker for every isosurface; drag a marker to set
-that surface. For densities the button beside the number switches between e/bohr³ and e/Å³. **Both signs** shows
+that surface. For densities the button beside the number switches between e/bohr³ and e/Å³, here and on the colour bars. **Both signs** shows
 the negative lobe too (orbitals, difference maps).
 
 ### Colour and colour ranges

@@ -101,10 +101,6 @@ class Looks:
         if soft and looks.needs_gpu(self.theme):
             self._tell_software()
 
-    def look(self, p, export=False):
-        """The name from before looks, for callers that still have it: the renderer state on plotter p."""
-        self._render_state(None if p is self.pl else p, export)
-
     def _tell_software(self):
         if not self._soft_told:
             self._soft_told = True

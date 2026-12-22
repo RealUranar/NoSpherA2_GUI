@@ -1,4 +1,4 @@
-import os, sys, types
+import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import numpy as np
 import pytest
@@ -8,7 +8,7 @@ from PySide6.QtTest import QTest
 from test_app import make  # noqa: F401 (the fixture)
 from test_viewer import ds, gauss, names, water, write_grid_cube
 
-from nosgui import scene_panel
+from nosgui import looks, scene_panel
 from nosgui.cube import ANGSTROM
 from nosgui.scene_panel import Inspector, LayerList, LookButton, Palette
 from nosgui.viewer import SceneView
@@ -281,11 +281,16 @@ def test_the_unit_button_shows_a_density_isovalue_in_e_per_cubic_angstrom(w, mo,
     assert insp.unit.isVisibleTo(insp) and w.c_iso_box.text() == "0.05"
     insp.unit.click()
     assert insp.unit.text() == "e/Å³" and w.c_iso_box.text() == f"{0.05 * ANGSTROM**3:.4g}"
+    assert w.theme["bar"]["density"] == "A"  # one unit for densities: the colour bars show e/Å³ too
     w.c_iso_box.setText("0.5")
     w.c_iso_box.editingFinished.emit()
     assert w.objs["rho"]["iso"] == pytest.approx(0.5 / ANGSTROM**3) and w.c_iso_box.text() == "0.5"
     w.select("mo")  # back in atomic units for what is no density
     assert w.iso_unit == 1.0 and w.c_iso_box.text() == "0.05"
+    w.select("rho")
+    assert insp.unit.text() == "e/Å³" and w.c_iso_box.text() == "0.5"
+    w.set_theme(bar={"density": "au"})  # the bars' unit set elsewhere: the box follows
+    assert insp.unit.text() == "e/bohr³" and w.iso_unit == 1.0 and float(w.c_iso_box.text()) == pytest.approx(0.5 / ANGSTROM**3, rel=1e-3)
 
 
 def test_a_cube_dropped_on_an_isosurface_row_colours_it(w, mo):
@@ -317,16 +322,11 @@ def test_a_cube_dropped_on_an_isosurface_row_colours_it(w, mo):
     assert told == ["error"] and w.layers("mo")[0]["colour_by"] == str(mo)
 
 
-def test_the_look_button_is_there_only_with_the_looks_module(w, mo, tmp_path, monkeypatch):
-    monkeypatch.setitem(sys.modules, "nosgui.looks", None)  # import fails
-    assert LookButton.make(w, tmp_path) is None
-    put = []
-    fake = types.SimpleNamespace(names=lambda: ["Default", "Soft"], CMAPS={"Mine": ["viridis"], "Named": {"NCI": ["#0000ff", "#ff0000"]}},
-                                 thumbnail=lambda view, name, size: np.zeros((size[1], size[0], 3), np.uint8))  # as looks.thumbnail: (w, h)
-    monkeypatch.setitem(sys.modules, "nosgui.looks", fake)
-    monkeypatch.setattr(w, "apply_look", put.append, raising=False)
-    assert scene_panel.cmaps() == {"Mine": [("viridis", "viridis")], "Named": [("NCI", ["#0000ff", "#ff0000"])]}
-    b = LookButton.make(w, tmp_path)
+def test_the_look_button_shows_the_scene_in_every_look_and_the_saved_ones(w, mo, tmp_path):
+    insp = Inspector(w)  # its colour scales are those of looks.py, under their headings
+    assert [c for c in insp._cmaps if c not in (None, ...)] == [c for group in looks.CMAPS.values() for c in group]
+    assert [insp.material.itemData(i) for i in range(1, insp.material.count())] == list(looks.MATERIALS)
+    b = LookButton(w, tmp_path)
     w.set_theme(lobe_pos="#00aa00")
     w.edit("mo", opacity=0.4)
     assert b.save("Mine").name == "Mine.json" and b.save("a/b") is None
@@ -334,19 +334,24 @@ def test_the_look_button_is_there_only_with_the_looks_module(w, mo, tmp_path, mo
     w.edit("mo", opacity=0.9)
     b.fill()
     grid = b.menu().actions()[0].defaultWidget()
-    looks = grid.findChildren(QtWidgets.QToolButton)
-    assert [x.text() for x in looks] == ["Default", "Soft"] and not looks[0].icon().isNull() and all(x.accessibleName() for x in looks)
-    looks[1].click()
-    assert put == ["Soft"]
+    bs = grid.findChildren(QtWidgets.QToolButton)
+    assert [x.text() for x in bs] == looks.names() and all(x.accessibleName() for x in bs)
+    assert all(x.icon().pixmap(96, 96).size() == QtCore.QSize(96, 96) for x in bs)  # looks.thumbnail took the (w, h)
+    assert bs[1].icon().pixmap(96, 96).toImage() != bs[looks.names().index("Dark presentation")].icon().pixmap(96, 96).toImage()
+    bs[looks.names().index("Publication")].click()
+    assert w.theme["look"] == "Publication" and w.theme["render"]["outline"] and "mo:outline:+" in names(w)
     assert [a.text() for a in b.menu().actions()[2:]] == ["Mine", "Save current look…"]
-    b.menu().actions()[2].trigger()  # the saved look put on again
+    b.menu().actions()[2].trigger()  # the saved look put on again: a whole look, the outlines of Publication go
     assert w.theme["lobe_pos"] == "#00aa00" and w.layers("mo")[0]["opacity"] == 0.4
+    assert w.theme["look"] == "Mine" and not w.theme["render"]["outline"] and "mo:outline:+" not in names(w)
+    w.undo.undo()
+    assert w.theme["look"] == "Publication"
 
 
 def test_outline_is_as_the_look_has_it_until_chosen_and_reset_returns_to_that(w, mo):
     ll, insp = LayerList(w), Inspector(w)
     arrow = {b.accessibleName(): b for b, _ in insp._resets}["Reset outline"]
-    insp.set(outline=None)  # as part B's layers start
+    insp.set(outline=None)  # as a layer starts
     assert insp.outline.currentText() == "As the look has it" and not arrow.isVisibleTo(insp)
     insp.outline.setCurrentIndex(2)
     assert w.layers("mo")[0]["outline"] is False and insp.outline.currentText() == "No outline" and arrow.isVisibleTo(insp)
@@ -433,7 +438,7 @@ def test_the_display_tab_has_the_list_and_inspector_and_every_control_a_name(mak
         if isinstance(c, CONTROLS) and not inner:
             name = QtGui.QAccessible.queryAccessibleInterface(c).text(QtGui.QAccessible.Name)  # what a screen reader says
             if not name.strip("…↺ "):
-                unnamed.append((type(c).__name__, c.toolTip()))
+                unnamed.append((type(c).__name__, c.toolTip(), type(c.parent()).__name__))
     assert not unnamed
     w.layer_list.item("obj", key).setCheckState(0, Qt.Unchecked)  # hidden in the list: the Project tree's tick follows
     assert not w.scene.objs[key]["visible"] and item.checkState(0) == Qt.Unchecked
@@ -442,8 +447,46 @@ def test_the_display_tab_has_the_list_and_inspector_and_every_control_a_name(mak
     w.scene.undo.clear()
     w.scene.edit(key, 0, opacity=0.3)
     assert w.a_undo.isEnabled() and w.a_undo.shortcut().toString() == "Ctrl+Z" and w.a_redo.shortcut().toString() == "Ctrl+Y"
-    assert w.a_undo in w.edit_menu.actions() and w.a_undo in w.toolbar.actions() and w.look_btn is None
+    assert w.a_undo in w.edit_menu.actions() and w.a_undo in w.toolbar.actions() and isinstance(w.look_btn, LookButton)
     w.a_undo.trigger()
     assert w.scene.layers(key)[0]["opacity"] is None and w.a_redo.isEnabled()
     w.layer_list.remove(("obj", key))
     assert key not in w.scene.keys() and item.checkState(0) == Qt.Unchecked
+
+
+def test_an_energy_framework_has_a_row_with_its_colour_and_only_opacity_to_set(w, mo, tmp_path):
+    from nosgui import scene_export as X
+    from nosgui.scene_framework import COMPONENTS
+    ll, insp = LayerList(w), Inspector(w)
+    pairs = [{"a": [0, 0, 0], "b": [3, 0, 0], "E_total": -20.0, "E_elst": -12.0, "E_disp": -9.0},
+             {"a": [0, 0, 0], "b": [0, 3, 0], "E_total": 5.0, "E_elst": 6.0, "E_disp": -2.0}]
+    w.add_framework("Energy framework", pairs)
+    it = ll.item("obj", "Energy framework")
+    assert it is not None and it.checkState(0) == Qt.Checked and it.childCount() == 0
+    px = it.icon(1).pixmap(14, 14).toImage().pixelColor(7, 7).name()
+    assert px == COMPONENTS["E_total"][1] and ll.item("obj", "mo").icon(1).isNull()
+    w.add_framework("Energy framework", pairs, component="E_disp")
+    assert ll.item("obj", "Energy framework").icon(1).pixmap(14, 14).toImage().pixelColor(7, 7).name() == COMPONENTS["E_disp"][1]
+    w.select("Energy framework")
+    insp.show()
+    assert [s.isVisibleTo(insp) for s in insp.sections] == [False, False, True, False, False]  # the look section alone
+    assert not any(insp.s_style.form.isRowVisible(r) for r in (insp.r_style, insp.r_material, insp.r_outline, insp.r_clip))
+    insp.op_box.setValue(40)
+    assert w.objs["Energy framework"]["opacity"] == 0.4
+    assert w.pl.actors["Energy framework:tubes"].prop.opacity == pytest.approx(0.4)
+    it = ll.item("obj", "Energy framework")
+    it.setCheckState(0, Qt.Unchecked)
+    assert not w.objs["Energy framework"]["visible"]
+    it.setCheckState(0, Qt.Checked)
+    m = ll.menu(("obj", "Energy framework"))
+    on = {a.text().split("\t")[0]: a.isEnabled() for a in m.actions() if a.text()}
+    assert not on["Reset to default"] and not on["Duplicate"] and on["Remove from view"] and on["Show only this"]
+    st = w.state()
+    (saved,) = [o for o in st["objects"] if o["kind"] == "framework"]
+    assert saved["component"] == "E_disp" and saved["opacity"] == 0.4 and len(saved["pairs"]) == 2
+    im = np.asarray(X.render(w, size=(200, 150), look="Publication"))  # drawn off screen, outlined like the rest
+    assert im.shape[:2] == (150, 200) and "Energy framework:tubes" in names(w)
+    w.remove("Energy framework")
+    w.restore(st)
+    o = w.objs["Energy framework"]
+    assert (o["component"], o["opacity"], len(o["pairs"])) == ("E_disp", 0.4, 2) and ll.item("obj", "Energy framework") is not None

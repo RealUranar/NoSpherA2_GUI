@@ -12,6 +12,7 @@ import vtk
 from PySide6 import QtCore, QtGui, QtWidgets
 from shiboken6 import isValid
 
+from nosgui import looks
 from nosgui.cube import ANGSTROM
 from nosgui.scene_tools import STYLES, SURFACES, part_of
 from nosgui.scene_undo import step
@@ -26,15 +27,6 @@ def ask_colour(parent, initial="#808080"):
     """A colour from the user as "#rrggbb", None when cancelled."""
     c = QtWidgets.QColorDialog.getColor(QtGui.QColor(initial), parent, "Colour")
     return c.name() if c.isValid() else None
-
-
-def look_names():
-    """The one-click looks of nosgui.looks (LOOKS), none while that module is not there."""
-    try:
-        from nosgui import looks
-    except ImportError:
-        return []
-    return list(getattr(looks, "LOOKS", ()))
 
 
 def _submenu(menu, title):
@@ -290,7 +282,7 @@ class Interact(QtCore.QObject):
         self.c_label = QtWidgets.QPushButton("Label", checkable=True, toolTip="Always label the selected atoms")
         self.c_hide = QtWidgets.QPushButton("Hide", toolTip="Hide the selected atoms")
         self.c_clear = QtWidgets.QPushButton("Clear look", toolTip="Draw the selected atoms like the others again")
-        self.c_look = QtWidgets.QPushButton(visible=False)
+        self.c_look = QtWidgets.QPushButton("Look along bond", visible=False)  # named before it is first shown
         g = QtWidgets.QGridLayout(c)
         g.addWidget(self.c_text, 0, 0, 1, 3)
         g.addWidget(self.c_select, 0, 3)
@@ -577,10 +569,9 @@ class Interact(QtCore.QObject):
                     sub.addAction(f"{pc} %", lambda pc=pc: v.edit(key, lid, opacity=pc / 100))
             m.addAction("Select in list", lambda: (v.select(key), v.set_active(key, lid)))
         else:
-            if (names := look_names()) and hasattr(v, "set_look"):
-                sub = _submenu(m, "Look")
-                for n in names:
-                    sub.addAction(str(n), lambda n=n: v.set_look(n))
+            sub = _submenu(m, "Look")
+            for n in looks.names():
+                sub.addAction(n, lambda n=n: v.apply_look(n))
             if v.structure is not None:
                 m.addMenu(self.select_menu(m))
             m.addAction(acts["reset_view"])

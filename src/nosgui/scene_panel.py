@@ -6,35 +6,18 @@ from copy import deepcopy
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from nosgui import looks
 from nosgui.cube import ANGSTROM
-from nosgui.scene_style import LOOK_LAYER, MOL, NAMES, THEME, colormap, load_presets, save_preset
+from nosgui.scene_framework import COMPONENTS
+from nosgui.scene_style import LOOK_LAYER, MOL, NAMES, colormap, load_presets, save_preset
 from nosgui.scene_tools import PALETTE
 from nosgui.scene_undo import step
-from nosgui.viewer import HI, LO, MAPPED_ISO, PRESETS
+from nosgui.viewer import HI, LO, MAPPED_ISO, start_iso
 
 Qt = QtCore.Qt
-# the colour scales offered when part B's looks module (looks.CMAPS) is not there: group -> [(label, cmap)]
-CMAPS = {"Two-sided": [(n, n) for n in ("RdBu", "bwr", "coolwarm", "PuOr", "BrBG")],
-         "One-sided": [(n, n) for n in ("viridis", "cividis", "magma", "YlGnBu", "YlOrRd")],
-         "Customary": [("NCI (blue, green, red)", THEME["cmap_nci"])]}
-MATERIALS = [("As the look has it", None), ("Matt", "matt"), ("Soft", "soft"), ("Glossy", "glossy"),
-             ("Metallic", "metallic"), ("Flat", "flat")]
-# layer fields this panel writes and part B draws, as scene_style.LAYER has them there (None: as the look has it)
-EXTRA = {"material": None, "outline": None}
+# a layer's material and outline (scene_style.LAYER); None: as the look has it
+MATERIALS = [("As the look has it", None), *((text, name) for name, text in looks.MATERIAL_NAMES.items())]
 OUTLINES = [("As the look has it", None), ("Dark outline", True), ("No outline", False)]
-
-
-def cmaps():
-    """{group: [(label, cmap)]}: looks.CMAPS when that module is there (groups of names, or of label: cmap), else CMAPS."""
-    try:
-        from nosgui import looks
-        src = looks.CMAPS
-        if not isinstance(src, dict):
-            src = {"Colour scales": src}
-        return {g: list(v.items()) if isinstance(v, dict) else [x if isinstance(x, tuple) else (x, x) for x in v]
-                for g, v in src.items()}
-    except Exception:  # not there, or of another shape: the list above
-        return CMAPS
 
 
 _strips = {}
@@ -71,13 +54,12 @@ def swatch(*colours, size=14):
 
 
 def default_iso(o, l):
-    """The customary isovalue of layer l for this cube's kind of data, as add_cube starts it (never above half the
-    largest value)."""
+    """The customary isovalue of layer l for this cube's kind of data, as add_cube starts it (viewer.start_iso)."""
     top = dict.get(o, "top")
     if top is None:
         top = o["top"] = float(np.abs(o["grid"]["values"]).max())
-    iso = MAPPED_ISO if o["preset"] == "rho" and l["colour_by"] else PRESETS.get(o["preset"], (0, 0.05))[1]
-    return max(min(iso, 0.5 * top), 10.0**LO)
+    iso, cap = start_iso(o["preset"])
+    return max(min(MAPPED_ISO if o["preset"] == "rho" and l["colour_by"] else iso, cap * top), 10.0**LO)
 
 
 def born(o, l):
@@ -93,7 +75,7 @@ def defaults(o, l):
     if l["type"] == "slice":
         return dict(cmap=None, reversed=False, slim=None)
     d = dict(opacity=None, style="solid", colours={"+": None, "-": None}, cmap=None, reversed=False, clim=None,
-             symmetric=True, clip=True) | {k: v for k, v in EXTRA.items() if k in l} | deepcopy(born(o, l))
+             symmetric=True, clip=True, material=None, outline=None) | deepcopy(born(o, l))
     return d | {"iso": default_iso(o, l)} if l["type"] == "iso" else d
 
 
@@ -307,12 +289,12 @@ class Inspector(QtWidgets.QWidget):
         self.cmap.setAccessibleName("Colour scale")
         self.cmap.setIconSize(QtCore.QSize(72, 12))
         self.cmap.addItem("Automatic")
-        for group, entries in cmaps().items():
+        for group, entries in looks.CMAPS.items():
             self.cmap.addItem(group)  # a heading, not a choice
             self.cmap.model().item(self.cmap.count() - 1).setFlags(Qt.NoItemFlags)
             self._cmaps.append(...)
-            for label, c in entries:
-                self.cmap.addItem(QtGui.QIcon(strip(c)), label)
+            for c in entries:
+                self.cmap.addItem(QtGui.QIcon(strip(c)), c)
                 self._cmaps.append(c)
         self.cmap.currentIndexChanged.connect(lambda i: self.set(cmap=self._cmaps[i]))
         self.rev = QtWidgets.QCheckBox("Reverse")
@@ -406,8 +388,6 @@ class Inspector(QtWidgets.QWidget):
         key, o, l = self.cur()
         if l is None:
             return
-        for k in kw.keys() & EXTRA.keys():
-            l.setdefault(k, EXTRA[k])  # a field of this very layer, not of the first that has one
         self.view.settle()
         self.view.edit(key, l["id"], **kw)
         self.view.settle()
@@ -418,11 +398,14 @@ class Inspector(QtWidgets.QWidget):
             self.set(**deepcopy(default(o, l) if callable(default) else default))
 
     def set_unit(self, angstrom):
-        """The isovalue box in e/Å³ (True) or e/bohr³; the scene keeps atomic units."""
+        """Densities in e/Å³ (True) or e/bohr³: the isovalue box here and the colour bars (theme["bar"]["density"])
+        alike; the scene keeps atomic units."""
+        self.view.set_theme(bar={"density": "A" if angstrom else "au"})
+
+    def _show_unit(self, unit):
         v = self.view
-        v.iso_unit = ANGSTROM**3 if angstrom else 1.0
-        v.c_iso_box.validator().setTop(10.0**HI * v.iso_unit)
-        self.unit.setText("e/Å³" if angstrom else "e/bohr³")
+        v.iso_unit = unit
+        v.c_iso_box.validator().setTop(10.0**HI * unit)
         v._sync()
 
     def pick_colour(self, sign):
@@ -472,8 +455,10 @@ class Inspector(QtWidgets.QWidget):
         t = l and l["type"]
         cube = o is not None and o["kind"] == "cube"
         dens = t == "iso" and "e/bohr³" in o["title"]
-        if not dens and self.view.iso_unit != 1.0:
-            self.set_unit(False)
+        unit = ANGSTROM**3 if dens and self.view.theme["bar"]["density"] == "A" else 1.0  # no density: atomic units
+        if self.view.iso_unit != unit:
+            self._show_unit(unit)
+        self.unit.setText("e/Å³" if unit != 1.0 else "e/bohr³")
         for s, on in zip(self.sections, (t == "iso", t is not None, o is not None and t != "slice", cube,
                                          o is not None and o["kind"] == "points")):
             s.setVisible(on)
@@ -652,7 +637,8 @@ class LayerList(QtWidgets.QWidget):
                 if l:
                     born(o, l)
                 name, on = (self.text(l), l["visible"]) if l else (d[1], o["visible"])
-                it.setIcon(1, QtGui.QIcon(self._swatch(o, l)) if l else QtGui.QIcon())
+                it.setIcon(1, QtGui.QIcon(self._swatch(o, l) if l else swatch(COMPONENTS[o["component"]][1]))
+                           if l or o["kind"] == "framework" else QtGui.QIcon())
                 it.setToolTip(2, f"{name} of {d[1]}" if l else str(o.get("path") or d[1]))
             it.setText(2, name)
             it.setCheckState(0, Qt.Checked if on else Qt.Unchecked)
@@ -835,14 +821,12 @@ class LayerList(QtWidgets.QWidget):
         """This layer's look (opacity, style, colours, colour scale, material) on every layer of the same type whose
         object holds the same kind of data. One undo step."""
         o, l = self.layer(d)
-        look = deepcopy({k: l[k] for k in (*LOOK_LAYER, *EXTRA) if k in l})
+        look = deepcopy({k: l[k] for k in LOOK_LAYER})
         with step(self.view, "look for all of this kind", self.view._look_state, self.view._put_look):
             for k, x in self.view.objs.items():
                 if x["kind"] == o["kind"] and x.get("preset") == o.get("preset"):
                     for y in x["layers"]:
                         if y is not l and y["type"] == l["type"]:
-                            for f in look.keys() & EXTRA.keys():
-                                y.setdefault(f, EXTRA[f])
                             self.view.edit(k, y["id"], **deepcopy(look))
 
     # ---- adding and colouring ------------------------------------------------------------------------------------
@@ -910,36 +894,20 @@ def current_look(view):
 
 
 def _pixmap(x):
-    """A thumbnail as looks.thumbnail may give it (pixmap, image, icon, file path or an RGB(A) array) as a pixmap."""
-    if isinstance(x, QtGui.QPixmap):
-        return x
-    if isinstance(x, QtGui.QIcon):
-        return x.pixmap(96, 96)
-    if isinstance(x, QtGui.QImage):
-        return QtGui.QPixmap.fromImage(x)
-    if isinstance(x, np.ndarray):
-        a = np.ascontiguousarray(x[..., :3], np.uint8)
-        return QtGui.QPixmap.fromImage(QtGui.QImage(a.tobytes(), a.shape[1], a.shape[0], 3 * a.shape[1], QtGui.QImage.Format_RGB888).copy())
-    return QtGui.QPixmap(str(x))
+    """A thumbnail as looks.thumbnail gives it (an (h, w, 3) uint8 array) as a pixmap."""
+    a = np.ascontiguousarray(x[..., :3], np.uint8)
+    return QtGui.QPixmap.fromImage(QtGui.QImage(a.tobytes(), a.shape[1], a.shape[0], 3 * a.shape[1], QtGui.QImage.Format_RGB888).copy())
 
 
 class LookButton(QtWidgets.QToolButton):
-    """The toolbar's Look button: a pop-up of the scene in every look of the looks module (click one to put it on),
-    the looks saved in `folder`, and "Save current look…". Use LookButton.make: None without the looks module."""
+    """The toolbar's Look button: a pop-up of the scene in every built-in look (looks.names(); click one to put it
+    on), the looks saved in `folder` (scene_style.load_presets), and "Save current look…"."""
     SIZE = 96
 
-    @classmethod
-    def make(cls, view, folder):
-        try:
-            from nosgui import looks
-        except ImportError:  # part B is not there: no button
-            return None
-        return cls(view, folder, looks)
-
-    def __init__(self, view, folder, looks):
+    def __init__(self, view, folder):
         super().__init__(text="Look", popupMode=QtWidgets.QToolButton.InstantPopup, autoRaise=True,
                          toolTip="Put a whole look on the scene, or save the current one")
-        self.view, self.folder, self.looks = view, folder, looks
+        self.view, self.folder = view, folder
         self.setAccessibleName("Look")
         self.setMenu(QtWidgets.QMenu(self))
         self.menu().aboutToShow.connect(self.fill)
@@ -950,11 +918,11 @@ class LookButton(QtWidgets.QToolButton):
         m.clear()
         grid = QtWidgets.QWidget()
         g = QtWidgets.QGridLayout(grid)
-        for i, name in enumerate(self.looks.names()):
+        for i, name in enumerate(looks.names()):
             b = QtWidgets.QToolButton(text=name, autoRaise=True, toolButtonStyle=Qt.ToolButtonTextUnderIcon)
             b.setAccessibleName(f"Look: {name}")
             try:
-                b.setIcon(QtGui.QIcon(_pixmap(self.looks.thumbnail(self.view, name, (self.SIZE, self.SIZE)))))
+                b.setIcon(QtGui.QIcon(_pixmap(looks.thumbnail(self.view, name, (self.SIZE, self.SIZE)))))
                 b.setIconSize(QtCore.QSize(self.SIZE, self.SIZE))
             except Exception:  # shortcut: a look that cannot be previewed is offered by name only
                 pass
@@ -965,7 +933,7 @@ class LookButton(QtWidgets.QToolButton):
         m.addAction(a)
         m.addSeparator()
         for name, d in load_presets(self.folder).items():
-            m.addAction(name, lambda d=d: self._try(lambda: self.view.apply_preset(d)))
+            m.addAction(name, lambda name=name, d=d: self.apply({**d, "name": name}))
         m.addAction("Save current look…", self.ask_save)
 
     def _try(self, fn):
@@ -974,8 +942,9 @@ class LookButton(QtWidgets.QToolButton):
         except Exception as e:
             self.view.notice.emit("error", f"That look could not be put on: {e}")
 
-    def apply(self, name):
-        self._try(lambda: self.view.apply_look(name))
+    def apply(self, look):
+        """A built-in look by its name, or a saved one (its dict)."""
+        self._try(lambda: self.view.apply_look(look))
 
     def ask_save(self):
         name, ok = QtWidgets.QInputDialog.getText(self.window(), "Save current look", "Name of the look:")

@@ -29,11 +29,6 @@ from nosgui.structure import BY_Z, UNKNOWN, Structure, bonds
 # Defaults per kind of data, matched on the file name (first match wins). NoSpherA2 cubes are atomic units
 # (rho e/bohr^3, ESP Eh/e, MO bohr^-3/2). kind: (name pattern, isovalue, scalar-bar title)
 PRESETS = {
-    # energy densities (Eh/bohr³) and LOL, by NoSpherA2's file-name endings; first, so "ted" in "salted" is not theirs
-    "ked": (r"_ked$", 0.1, "G (Eh/bohr³)"),  # 0.1: the cores and the polar bonds
-    "ped": (r"_ped$", 0.3, "V (Eh/bohr³)"),  # V is negative everywhere: -0.3 wraps the bonds
-    "ted": (r"_ted$", 0.1, "H (Eh/bohr³)"),  # H = -0.1: the covalent bonding regions
-    "lol": (r"_lol$", 0.55, "LOL"),  # just above 0.5, the uniform electron gas: where electrons are localised
     "nci": (r"rdg|nci", 0.5, "RDG"),  # NCIPLOT standard: s = 0.5, coloured by sign(l2)rho in +-0.05, rho > 0.05 cut away
     "eli": (r"eli", 1.5, "ELI-D"),  # 1.5 separates core, bond and lone-pair basins (Kohout)
     "elf": (r"elf", 0.8, "ELF"),  # 0.8: bond and lone-pair localisation domains (Savin/Silvi)
@@ -70,6 +65,14 @@ def preset(path):
         if re.search(pat, name):
             return kind, iso, title
     return "other", 0.05, _prop(path)
+
+
+def start_iso(kind):
+    """(customary isovalue, the largest share of the cube's largest value it may start at) of a kind of data: a
+    kind named in looks.py keeps its isovalue (LOL 0.55 of at most 1), the others start at half the maximum at most."""
+    if kind in PRESETS or kind == "other":
+        return PRESETS.get(kind, (0, 0.05))[1], 0.5
+    return looks.DATA_PRESETS[kind]["iso"], 0.9
 
 
 def _prop(path):
@@ -574,8 +577,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         if self.structure is None:
             self.set_structure(Structure(c.atoms_z, c.atoms_xyz, source=Path(path)))
         kind, iso0, title = preset(path)
-        new = kind not in PRESETS and kind != "other"  # a kind named in looks.py: it starts as that says, and its
-        custom, top = (looks.data_preset(kind), 0.9) if new else ({}, 0.5)  # isovalue is kept (LOL 0.55 of at most 1)
+        custom, top = looks.data_preset(kind) if kind not in PRESETS else {}, start_iso(kind)[1]  # a kind named in looks.py
         a = np.abs(v)
         signed = bool(v.min() < 0 < v.max())
         if signed:
@@ -593,7 +595,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         thr = 0.02 * max(abs(slim[0]), abs(slim[1])) if signed else slim[0]
         self._new(key, fit, kind="cube", path=str(path), stamp=st, natoms=len(c.atoms_z), grid=g, fine=fine, preset=kind, title=title,
                   slim0=slim, slog0=slog, signed=signed, box=self._data_box(fine, thr), maps={}, active=0,
-                  layers=[new_layer(id=n, iso=max(min(iso, (1.0 if kind == "lol" else top) * float(a.max())), 10.0**LO), pm=bool(v.min() < 0) and kind != "nci")
+                  layers=[new_layer(id=n, iso=max(min(iso, top * float(a.max())), 10.0**LO), pm=bool(v.min() < 0) and kind != "nci")
                           | custom | {**l, "colour_by": None} for n, l in enumerate(ls)])
         for n, by in enumerate([colour_by, *(l.get("colour_by") for l in ls[1:])]):
             if by:  # part of adding it: not a step to undo; an isovalue asked for is not swapped for the customary one
@@ -1453,7 +1455,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         if cube:
             self.c_iso.setValue(round((np.log10(o["iso"]) - LO) / (HI - LO) * STEPS))
             self.c_iso_box.setText(f"{o['iso'] * self.iso_unit:.4g}")
-            self.c_iso.setToolTip(f"{o['title']}: default {PRESETS.get(o['preset'], (0, 0.05))[1]:g} for this kind of data")
+            self.c_iso.setToolTip(f"{o['title']}: default {start_iso(o['preset'])[0]:g} for this kind of data")
             self.c_pm.setChecked(o["pm"])
             for k, x in self.objs.items():
                 if x["kind"] == "cube" and k != self.sel:

@@ -288,3 +288,78 @@ def test_open_session_from_image_in_the_window(tmp_path):
     assert wait(lambda: shown("water") and "rho" in m.scene.keys())
     assert same(m.scene.camera_state(), cam) and len(m.scene.structure.z) == 3
     m.close()
+
+
+def test_export_with_looks_outlines_cut_outs_bars_and_saved_views(w, tmp_path):
+    """The other parts as the export meets them: a look by its name for the picture only, outlines for the camera of
+    each frame, cut-out ellipsoids facing it, colour bars wherever they are placed, the views saved in the scene."""
+    import pyvista as pv
+    from nosgui import looks
+    from test_viewer import gauss, write_grid_cube
+    w.add_cube("rho", write_grid_cube(tmp_path / "s_rho.cube", 0.3 * gauss()))
+    w.add_cube("esp", write_grid_cube(tmp_path / "s_esp.cube", gauss(sign=-0.1, centre=(1, 0, 0)) + 0.02))
+    w.edit("rho", colour_by=str(tmp_path / "s_esp.cube"))
+    dlg = w._ask_save_image()
+    assert [dlg.look.itemText(i) for i in range(dlg.look.count())] == ["As shown", *looks.names()]
+    assert dlg.options()["look"] is None
+    dlg.look.setCurrentText("Publication")
+    assert dlg.options()["look"] == "Publication"
+    told = []
+    w.themeChanged.connect(lambda: told.append(1))
+    dlg._timer.stop()
+    dlg._preview()  # the look goes on and off for the preview: no change of the scene, so no preview after the preview
+    assert told == [] and not dlg._timer.isActive() and w.theme["look"] == "Default"
+    dlg.look.setCurrentIndex(0)
+    dlg._timer.stop()
+    dlg.close()
+    n, before = w.undo.count(), w.theme["look"]
+    plain = np.asarray(X.render(w, size=(320, 240)))
+    pub = np.asarray(X.render(w, size=(320, 240), look="Publication"))
+    assert tuple(pub[2, 2, :3]) == (255, 255, 255) and tuple(plain[2, 2, :3]) != (255, 255, 255)  # the look's white
+    assert w.theme["look"] == before and w.undo.count() == n and not w._outlines  # for the picture only
+
+    # the outlines are those of each frame's camera: a turntable's silhouettes turn with it
+    w.apply_look("Publication")
+    assert w._outlines
+    seen = []
+    with X.stage(w, size=(160, 120)) as shot:
+        for az in (0, 90):
+            w.pl.camera.Azimuth(az)
+            shot()
+            s = next(iter(w._outlines.values()))
+            seen.append(np.array(pv.wrap(s.GetOutput()).lines))
+    assert len(seen[0]) and (seen[0].shape != seen[1].shape or not np.array_equal(seen[0], seen[1]))
+    assert all(s.GetCamera() is w.pl.renderer.GetActiveCamera() for s in w._outlines.values())  # the view's again
+
+    # colour bars: left out of the picture wherever the theme places them, and back afterwards
+    for place in ("right", "bottom", "left"):
+        w.set_theme(bar={"place": place})
+        (bar,) = w.bars.values()
+        with_bar = np.asarray(X.render(w, size=(320, 240)))
+        without = np.asarray(X.render(w, size=(320, 240), bars=False))
+        assert not np.array_equal(with_bar, without) and bar.GetVisibility(), place
+    w.set_theme(bar={"place": "hidden"})
+    assert np.array_equal(np.asarray(X.render(w, size=(320, 240))), np.asarray(X.render(w, size=(320, 240), bars=False)))
+    assert not next(iter(w.bars.values())).GetVisibility()
+
+    # the saved views are the scene's (the Views button keeps them there): one picture each
+    w.interact.save_view("front")
+    w.pl.camera.Azimuth(90)
+    w.interact.save_view("side")
+    assert list(w.state()["views"]) == ["front", "side"]
+    files = X.batch(w, tmp_path / "fig.png", "views", size=(160, 120))
+    assert [f.name for f in files] == ["fig_front.png", "fig_side.png"]
+    a, b = (np.asarray(Image.open(f)) for f in files)
+    assert not np.array_equal(a, b)
+
+
+def test_cut_out_ellipsoids_face_the_camera_of_every_frame(w):
+    from test_looks import CIF
+    from nosgui.structure import load_structure
+    w.set_structure(load_structure(CIF))
+    w.set_style("ellipsoids")
+    w.set_theme(ellipsoids="cut")
+    assert w._cut_dir is not None
+    dirs = [np.array(w._cut_dir) for _ in X.frames(w, "turntable", 4, size=(120, 90))]
+    assert not np.allclose(dirs[0], dirs[1]) and not np.allclose(dirs[1], dirs[2])  # redrawn for each frame's camera
+    assert not w._cut_stale()  # and for the view's own afterwards

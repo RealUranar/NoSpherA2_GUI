@@ -5,7 +5,7 @@ import pytest
 import pyvista as pv
 from PySide6 import QtCore, QtWidgets
 
-from nosgui import scene_interact as SI
+from nosgui import looks, scene_interact as SI
 from nosgui.cube import ANGSTROM
 from nosgui.start import GALLERY, StartPage
 from nosgui.structure import Structure
@@ -166,8 +166,6 @@ def test_review_fixes_cell_toggle_select_menu_thumbnails_and_texts(w, monkeypatc
     monkeypatch.undo()
     assert not ia.thumbnail("here").isNull()  # a failure is not kept
 
-    text = files("nosgui").joinpath("help/viewer.md").read_text(encoding="utf-8") + str(tour.__dict__)
-    assert "Ctrl+Z" not in ia.c_hide.toolTip() and "Ctrl+Z" not in text and "Ctrl + Z" not in text  # not bound here
     from nosgui.start import GALLERY
     assert all("at once" in g["summary"] or "calculation" in g["summary"] or "computed" in g["summary"]
                for g in GALLERY if g["id"] in ("packing", "residual", "esp"))
@@ -193,7 +191,12 @@ def test_element_colours_list_the_elements_present_and_are_undone(w, monkeypatch
 def test_context_menu_has_the_actions_of_its_target(w, tmp_path, monkeypatch):
     w.set_structure(ethanol())
     ia = w.interact
-    assert texts(ia.menu(dict(kind="empty"))) == ["Select", "Reset view", "Export image…"]
+    m = ia.menu(dict(kind="empty"))
+    assert texts(m) == ["Look", "Select", "Reset view", "Export image…"]
+    assert texts(m.actions()[0].menu()) == looks.names()
+    next(a for a in m.actions()[0].menu().actions() if a.text() == "Publication").trigger()
+    assert w.theme["look"] == "Publication" and w.undo.undoText() == "look"
+    w.undo.undo()
     m = ia.menu(dict(kind="atom", atom=2))
     assert texts(m) == ["Select molecule", "Hide", "Style", "Colour…", "Label", "Measure from here", "Centre here"]
     act = lambda m, text: next(a for a in m.actions() if a.text() == text)

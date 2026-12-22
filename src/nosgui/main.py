@@ -240,6 +240,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         row.addStretch()
         v.addLayout(row)
         v.addStretch(3)
+        # nor, with its row of examples, how small the centre can get: the monitor's "Larger" takes all but the 3D view
+        empty.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Ignored)
         self.centre = QtWidgets.QStackedWidget(minimumWidth=320)  # the empty-state text must not set the window's width
         self.centre.addWidget(empty)
         self.placeholder = QtWidgets.QLabel("Preparing the 3D view…", alignment=QtCore.Qt.AlignCenter,
@@ -486,9 +488,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             a.setIcon(theme.icon(icon))
             tb.insertAction(self._tb_spacer, a)
             tb.widgetForAction(a).setToolButtonStyle(QtCore.Qt.ToolButtonIconOnly)
-        self.look_btn = LookButton.make(self.scene, self.data_dir / "looks")  # None without the looks module
-        if self.look_btn is not None:
-            tb.insertWidget(self._tb_spacer, self.look_btn)
+        self.look_btn = LookButton(self.scene, self.data_dir / "looks")
+        tb.insertWidget(self._tb_spacer, self.look_btn)
         for a in [self.a_labels, *[sa[k] for k in ("distance", "reset_view") if k in sa], self.a_save]:
             tb.insertAction(self._tb_spacer, a)  # icon only with a tooltip; icon + text is for the primary actions
             tb.widgetForAction(a).setToolButtonStyle(QtCore.Qt.ToolButtonIconOnly)

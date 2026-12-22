@@ -211,10 +211,11 @@ def pinned(name, lo, hi, centre=0.0, reverse=False, n=256):
 # it knows, for a "reset to customary" control. Isovalues in atomic units.
 DATA_PRESETS = {
     "spin": dict(pattern=r"_s_rho|spin[_-]?dens", iso=0.002, title="ρs (e/bohr³)", layer=dict(pm=True)),  # alpha excess blue
-    "ked": dict(pattern=r"_ked", iso=0.1, title="G (Eh/bohr³)", layer={}),  # kinetic energy density, >= 0
-    "ped": dict(pattern=r"_ped", iso=0.5, title="V (Eh/bohr³)", layer=dict(pm=True)),  # potential energy density, <= 0
-    "ted": dict(pattern=r"_ted", iso=0.1, title="H (Eh/bohr³)", layer=dict(pm=True)),  # H < 0: covalent
-    "lol": dict(pattern=r"_lol", iso=0.55, title="LOL", layer={}),  # above 0.5: localised (bonds, lone pairs)
+    # energy densities and LOL by NoSpherA2's file-name endings ("ted" in "salted" is not theirs)
+    "ked": dict(pattern=r"_ked$", iso=0.1, title="G (Eh/bohr³)", layer={}),  # >= 0; 0.1: the cores and the polar bonds
+    "ped": dict(pattern=r"_ped$", iso=0.3, title="V (Eh/bohr³)", layer=dict(pm=True)),  # <= 0; -0.3 wraps the bonds
+    "ted": dict(pattern=r"_ted$", iso=0.1, title="H (Eh/bohr³)", layer=dict(pm=True)),  # H = -0.1: the covalent regions
+    "lol": dict(pattern=r"_lol$", iso=0.55, title="LOL", layer={}),  # just above 0.5: where electrons are localised
     "rho": dict(iso=0.05, layer={}),
     "esp on rho": dict(iso=0.002, layer=dict(cmap="RdBu", symmetric=True)),
     "def": dict(iso=0.0074, layer=dict(pm=True)),

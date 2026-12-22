@@ -13,6 +13,7 @@ import numpy as np
 from PIL import Image, PngImagePlugin
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from nosgui import looks
 from nosgui.cube import ANGSTROM
 
 MAX_EDGE = 8192  # pixels drawn along the longer edge (the size times the supersampling): what graphics cards take
@@ -46,16 +47,6 @@ def view_size(view):
     return max(view.width(), 200), max(view.height(), 150)
 
 
-def looks():
-    """{name: look} of the looks module, when the program has one: what the export can put on for the picture alone."""
-    try:
-        from nosgui import looks as m
-    except ImportError:
-        return {}
-    d = getattr(m, "LOOKS", None)
-    return {str(k): v for k, v in d.items() if isinstance(v, dict)} if isinstance(d, dict) else {}
-
-
 def _hide(view, bars, scale_bar, labels):
     """Hides what the picture leaves out; returns those actors."""
     out = [] if bars else list(view.bars.values())
@@ -72,7 +63,7 @@ def stage(view, size=None, background="shown", ss=1, look=None, bars=True, scale
     """Gives shot(): the scene as it is at that moment as a PIL picture of exactly `size` = (w, h) pixels (None: the
     view's), all from one off-screen window. Fonts and line widths grow with the picture's height; ss (1-3) draws it
     that many times larger and scales it down. background: "shown", "white" (with dark text; `publication` says so on
-    its own) or "transparent". look: put on for the pictures only. The live view is not drawn meanwhile, and is as it
+    its own) or "transparent". look: a look's name (looks.names()), put on for the pictures only. The live view is not drawn meanwhile, and is as it
     was afterwards, its camera too: between shots, move the live camera (outlines are computed for it)."""
     (vw, vh), (w, h) = view_size(view), size or view_size(view)
     if max(w, h) * ss > MAX_EDGE:
@@ -82,10 +73,12 @@ def stage(view, size=None, background="shown", ss=1, look=None, bars=True, scale
     dark, cam, hidden, p = white and view.bg != "light", view.camera_state(), [], None
     before = deepcopy(view._look_state()) if look else None
     muted, view._muted = view._muted, True  # nothing here is an undo step
+    silent = view.blockSignals(True)  # nor a change of the scene: a look put on and taken off again tells nobody (the
+    # export window draws its preview anew on themeChanged, and would do so for ever)
     quiet, view.pl.suppress_rendering = view.pl.suppress_rendering, True
     try:
         if look:
-            view.apply_preset(look)
+            view.apply_look(look)
         if dark:
             view.set_background("light")
         view._px, view._frame = ss * h / vh, (w, h)
@@ -93,6 +86,8 @@ def stage(view, size=None, background="shown", ss=1, look=None, bars=True, scale
         p, shown = view._offscreen(white or clear, size=(w * ss, h * ss)), []  # a plain background: a gradient is opaque
 
         def shot():
+            if view._cut_stale():  # ellipsoids with a cut-out octant: it faces this frame's camera
+                view._draw_structure()
             props = view.pl.renderer.GetViewProps()
             now = [props.GetItemAsObject(i) for i in range(props.GetNumberOfItems())]
             if now != shown:  # the scene was drawn again (a moved atom): the window shows today's actors
@@ -120,8 +115,12 @@ def stage(view, size=None, background="shown", ss=1, look=None, bars=True, scale
         if dark:
             view.set_background("dark")
         view._redraw_all()
-        view.pl.suppress_rendering = quiet
         view.set_camera_state(cam)
+        if view._cut_stale():  # cut-out ellipsoids: drawn for the last picture's camera, now for the view's own
+            view._draw_structure()
+        view.pl.suppress_rendering = quiet
+        view.pl.render()
+        view.blockSignals(silent)
         view._muted = muted
 
 
@@ -377,7 +376,7 @@ class ExportDialog(QtWidgets.QDialog):
         self.size = QtWidgets.QLabel(objectName="hintLabel", accessibleName="Picture size")
         self.background = _combo("Background", ("As shown", "White", "Transparent"),
                                  "White: plain white with dark text. Transparent: nothing behind the scene (not for JPEG)")
-        self.look = _combo("Look", ("As shown", *looks()), "A look put on for the picture only")
+        self.look = _combo("Look", ("As shown", *looks.names()), "A look put on for the picture only")
         self.ss = _combo("Supersampling", ("1x (off)", "2x", "3x"), "Drawn 2 or 3 times larger and scaled down: smoother edges, slower")
         self.bars = QtWidgets.QCheckBox("Colour bars", checked=True)
         self.scale_bar = QtWidgets.QCheckBox("Scale bar", checked=True, toolTip="When the view shows one (3D view › Look)")
@@ -400,8 +399,6 @@ class ExportDialog(QtWidgets.QDialog):
                         ("", self.size), ("Background", self.background), ("Look", self.look), ("Supersampling", self.ss),
                         ("Include", inc), ("", self.embed), ("Save", self.what)):
             form.addRow(text, w)
-        if self.look.count() == 1:  # no looks in this program
-            form.setRowVisible(self.look, False)
         self.buttons = {}
         row = QtWidgets.QHBoxLayout()
         for text, fn in (("Save…", self.save), ("Copy", self.copy), ("Export 3D scene…", view._ask_export),
@@ -478,7 +475,7 @@ class ExportDialog(QtWidgets.QDialog):
         return dict(size=pixels(self.width_.value(), self.unit.currentText(), self._dpi(), self.aspect.currentText(),
                                 view_size(self.view)),
                     dpi=self._dpi(), background=self.background.currentText().split()[-1].lower(), ss=self.ss.currentIndex() + 1,
-                    look=looks().get(self.look.currentText()), bars=self.bars.isChecked(), scale_bar=self.scale_bar.isChecked(),
+                    look=self.look.currentText() if self.look.currentIndex() else None, bars=self.bars.isChecked(), scale_bar=self.scale_bar.isChecked(),
                     labels=self.labels.isChecked(), crop=self.margin.value() if crop else None, embed=self.embed.isChecked())
 
     def _changed(self, *_):

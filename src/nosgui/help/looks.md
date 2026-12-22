@@ -64,7 +64,7 @@ blue above, each side stretched over its own range.
 | Fukui functions | ±0.005 | both signs |
 | Spin density (`_s_rho`) | ±0.002 | both signs |
 | Kinetic energy density G (`_ked`) | 0.1 | one surface |
-| Potential energy density V (`_ped`) | −0.5 | the negative surface (V is negative everywhere) |
+| Potential energy density V (`_ped`) | −0.3 | the negative surface (V is negative everywhere) |
 | Total energy density H (`_ted`) | ±0.1 | both signs; negative H marks covalent bonding |
 | Localised orbital locator (`_lol`) | 0.55 | one surface; above 0.5 electrons are localised |
 
@@ -76,7 +76,8 @@ to the next (in the epoxide example G reaches 260, V −309 and H −49 Eh/bohr�
 
 - The numbers have as many decimals as the range needs, and the two ends show the range itself.
 - The bars can show **e/Å³** instead of e/bohr³ for densities (× 6.7483), and **kJ/mol e⁻¹** (× 2625.5) or
-  **V** (× 27.211) instead of Eh/e for potentials. Only the bar changes; isovalues stay in atomic units.
+  **V** (× 27.211) instead of Eh/e for potentials. For densities the unit button beside the isovalue (Display tab)
+  switches both, the bar and the isovalue box; what is saved stays in atomic units.
 - **3D view › Look › Save colour bar…** writes the bar alone as SVG or PDF: a true vector drawing with the numbers
   and the unit as text, to place beside a figure. See [making figures](help:figures).
 
