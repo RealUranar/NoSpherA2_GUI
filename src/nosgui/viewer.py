@@ -254,6 +254,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
     notice = QtCore.Signal(str, str)  # (kind, text) for the window's message bar: "warning", "error"
     themeChanged = QtCore.Signal()
     layersChanged = QtCore.Signal(str)  # key of the object whose layers were edited, added or removed
+    objectsChanged = QtCore.Signal()  # an object was removed, shown or hidden (the "In the view" list follows)
     _built = QtCore.Signal(int, object, object)  # a crystal build from its thread
 
     def __init__(self, parent=None):
@@ -731,6 +732,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                     self._draw(k)
         if self.sel == key:
             self.select(next((k for k, x in reversed(self.objs.items()) if x["visible"]), ""))
+        self.objectsChanged.emit()
         self.pl.render()
 
     def set_visible(self, key, on):
@@ -742,6 +744,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             self.select(next((k for k, o in reversed(self.objs.items()) if o["visible"]), ""))
         elif on:
             self.select(key)
+        self.objectsChanged.emit()
         self.pl.render()
 
     def select(self, key):
@@ -1145,6 +1148,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         iso = QtWidgets.QHBoxLayout()
         iso.addWidget(self.c_iso, 1)
         iso.addWidget(self.c_iso_box)
+        self.iso_unit = 1.0  # the isovalue box shows iso times this (scene_panel's unit button: e/Å³)
         self.c_pm = QtWidgets.QCheckBox("Show the negative lobe too")
         self.c_opacity = QtWidgets.QSlider(QtCore.Qt.Horizontal, minimum=5, maximum=100)
         self.c_cb = QtWidgets.QComboBox()
@@ -1175,7 +1179,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.c_iso.sliderPressed.connect(lambda: setattr(self, "_coarse", True))
         self.c_iso.sliderReleased.connect(self._refine)
         self.c_opacity.sliderReleased.connect(self.settle)
-        self.c_iso_box.editingFinished.connect(lambda: self._typed(iso=float(self.c_iso_box.text())))
+        self.c_iso_box.editingFinished.connect(lambda: self._typed(iso=float(self.c_iso_box.text()) / self.iso_unit))
         self.c_pm.toggled.connect(lambda on: self._edit(self.sel, pm=on))
         self.c_opacity.valueChanged.connect(lambda v: self._edit(self.sel, opacity=v / 100))
         self.c_cb.currentIndexChanged.connect(self._pick_colour)
@@ -1402,7 +1406,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         coloured = o is not None and o["kind"] == "surface" and (o["has_values"] or "rgb" in o["mesh"].point_data)
         self.c_cb.setEnabled(cube or coloured)
         points = o is not None and o["kind"] == "points"
-        self.controls.layout().setRowVisible(self.c_nuclear, points)
+        if (f := self.controls.layout()).indexOf(self.c_nuclear) >= 0:  # else scene_panel.Inspector has taken the controls
+            f.setRowVisible(self.c_nuclear, points)
         ws += (self.c_opacity, self.c_nuclear)
         for w in ws:
             w.blockSignals(True)
@@ -1417,7 +1422,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             self.c_opacity.setValue(round(o["opacity"] * 100))
         if cube:
             self.c_iso.setValue(round((np.log10(o["iso"]) - LO) / (HI - LO) * STEPS))
-            self.c_iso_box.setText(f"{o['iso']:.4g}")
+            self.c_iso_box.setText(f"{o['iso'] * self.iso_unit:.4g}")
             self.c_iso.setToolTip(f"{o['title']}: default {PRESETS.get(o['preset'], (0, 0.05))[1]:g} for this kind of data")
             self.c_pm.setChecked(o["pm"])
             for k, x in self.objs.items():

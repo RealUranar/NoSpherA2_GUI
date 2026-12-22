@@ -355,7 +355,7 @@ class CrystalTools:
         self.x_show = QtWidgets.QComboBox()
         for k, text in SHOW.items():
             self.x_show.addItem(text, k)
-        self.x_n = [QtWidgets.QSpinBox(minimum=1, maximum=6, prefix=f"{a} × ") for a in "abc"]
+        self.x_n = [QtWidgets.QSpinBox(minimum=1, maximum=6, prefix=f"{a} × ", accessibleName=f"Cells along {a}") for a in "abc"]
         self.x_whole = QtWidgets.QCheckBox("whole molecules")
         n = QtWidgets.QHBoxLayout()
         for w in self.x_n:

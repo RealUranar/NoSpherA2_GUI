@@ -285,11 +285,16 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         """The Display tab: the 3D view's controls."""
         body = QtWidgets.QWidget()
         v = QtWidgets.QVBoxLayout(body)
-        v.addWidget(QtWidgets.QLabel("Selected result", objectName="groupHeading"))  # what a user changes most: first
-        self.display_hint = QtWidgets.QLabel("Tick a result in the Project tree, then click it: its isovalue, colours "
-                                             "and slice are set here.", wordWrap=True, objectName="hintLabel")
+        from nosgui.scene_panel import Inspector, LayerList
+        self.layer_list = LayerList(self.scene)  # what a user changes most: first
+        self.layer_list.visibilityChanged.connect(self._list_shown)
+        self.tree.setDragEnabled(True)  # a cube dropped on an isosurface row of the list colours it
+        v.addWidget(self.layer_list)
+        self.display_hint = QtWidgets.QLabel("Tick a result in the Project tree: it appears in this list. Click its row "
+                                             "to set its isovalue, colours and slice here.", wordWrap=True, objectName="hintLabel")
         v.addWidget(self.display_hint)
-        v.addWidget(self.scene.controls)
+        self.inspector = Inspector(self.scene)  # takes the view's flat controls: scene.controls is the inspector now
+        v.addWidget(self.inspector)
         mol = self.scene.mol_controls  # the viewer's molecule (and crystal) panel
         v.addSpacing(10)
         self.mol_toggle = QtWidgets.QToolButton(text="Molecule and crystal", objectName="groupHeading", checkable=True,
@@ -301,6 +306,11 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         v.addWidget(mol)
         v.addStretch()
         return body
+
+    def _list_shown(self, key, on):
+        """An object shown, hidden or removed in the Display tab's list: the Project tree's tick follows."""
+        if path := next((p for p, k in self.keys.items() if k == key), None):
+            self.tree.set_checked(path.removesuffix("#cp"), on)
 
     def _expert_page(self):
         page = QtWidgets.QWidget()
@@ -449,6 +459,21 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.a_labels, self.a_save = sa["labels"], sa["save_image"]
         sa["escape"].triggered.connect(self.stop_pick)  # one Esc: the view's own also ends picking
         tb = self.toolbar
+        from nosgui.scene_panel import LookButton
+        self.a_undo, self.a_redo = self.scene.undo.createUndoAction(self, "Undo"), self.scene.undo.createRedoAction(self, "Redo")
+        self.a_undo.setShortcuts([QtGui.QKeySequence("Ctrl+Z")])
+        self.a_redo.setShortcuts([QtGui.QKeySequence("Ctrl+Y"), QtGui.QKeySequence("Ctrl+Shift+Z")])
+        m = self.edit_menu = QtWidgets.QMenu("&Edit", self)
+        self.menuBar().insertMenu(self.view_menu.menuAction(), m)
+        for a, icon in ((self.a_undo, "back"), (self.a_redo, "next")):  # of the 3D view: looks, layers, atom styles
+            m.addAction(a)
+            self.icons.append((a, icon))
+            a.setIcon(theme.icon(icon))
+            tb.insertAction(self._tb_spacer, a)
+            tb.widgetForAction(a).setToolButtonStyle(QtCore.Qt.ToolButtonIconOnly)
+        self.look_btn = LookButton.make(self.scene, self.data_dir / "looks")  # None without the looks module
+        if self.look_btn is not None:
+            tb.insertWidget(self._tb_spacer, self.look_btn)
         for a in [self.a_labels, *[sa[k] for k in ("distance", "reset_view") if k in sa], self.a_save]:
             tb.insertAction(self._tb_spacer, a)  # icon only with a tooltip; icon + text is for the primary actions
             tb.widgetForAction(a).setToolButtonStyle(QtCore.Qt.ToolButtonIconOnly)

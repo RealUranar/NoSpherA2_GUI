@@ -60,8 +60,8 @@ TOURS = {
          "text": "The density is drawn as a surface around the atoms. Everything denser than the **isovalue** lies "
                  "inside it."},
         {"anchor": "isovalue", "before": "tab:display", "wait": "iso", "title": "Change the isovalue",
-         "text": "**Display** shows the selected result on top. Drag the isovalue slider or type **0.1** and press "
-                 "Enter: the surface shrinks towards the atoms. Smaller values give larger surfaces."},
+         "text": "**Display** lists what is in the view; the controls of the row you click are below it. Drag the "
+                 "isovalue slider or type **0.1** and press Enter: the surface shrinks towards the atoms. Smaller values give larger surfaces."},
         {"anchor": "dock:project_dock", "before": "project", "title": "Your results",
          "text": "Every job gets an entry with the files it made. **Tick** a map to draw it, **click** it to adjust "
                  "it under Display, **double-click** a table to open it, **right-click** to run it again."},
@@ -264,7 +264,9 @@ def anchor(m, name):
         return m.centre
     if name == "isovalue":
         ws = [m.scene.c_iso, m.scene.c_iso_box]
-        if not ws[0].isVisible():
+        if not ws[0].isVisible():  # no map chosen: the list it is chosen in
+            ws = [m.layer_list] if getattr(m, "layer_list", None) is not None and m.layer_list.isVisible() else []
+        if not ws:
             return None
         r = QtCore.QRect()
         for w in ws:
