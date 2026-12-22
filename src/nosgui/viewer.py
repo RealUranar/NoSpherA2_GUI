@@ -223,6 +223,18 @@ def load_grids(path):
     return c, g, fine
 
 
+def thin(g, box, n=48):
+    """Grid g cut to `box` along its own axes and with at most ~n points along each: quick to slice."""
+    p, b = g.points, np.reshape(box, (3, 2))
+    inside = ((p >= b[:, 0]) & (p <= b[:, 1])).all(1).reshape(g.dimensions, order="F")
+    voi = []
+    for ax, size in enumerate(g.dimensions):
+        i = np.flatnonzero(inside.any(axis=tuple({0, 1, 2} - {ax})))
+        voi += [i[0], i[-1]] if len(i) > 1 else [0, size - 1]
+    rate = [max(1, -(-(hi - lo) // n)) for lo, hi in zip(voi[::2], voi[1::2])]
+    return g.extract_subset(voi, rate, boundary=True)
+
+
 def stamp(path):
     """(path, mtime, size): a cube read under this key is the file's current content."""
     st = Path(path).stat()
@@ -905,6 +917,9 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                     lambda n, p, key=key: self._drag(key, n, p), normal=l["normal"], origin=l["origin"],
                     bounds=o["box"], factor=1.0, assign_to_axis=None if free else l["axis"], normal_rotation=free,
                     interaction_event="always", outline_opacity=0.15, color=self.theme["plane"], test_callback=False)
+                self._light_drag(o["widget"], lambda key=key: self._draw_slice(key))
+                for p in (o["widget"].GetPlaneProperty(), o["widget"].GetSelectedPlaneProperty()):
+                    p.SetOpacity(0)  # drawn during a drag, right on top of the map
 
     def _redraw_layer(self, key, o, l):
         """Layer l alone drawn again: the object's other layers keep their actors (no second contouring)."""
@@ -1041,9 +1056,25 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             self._bar(f"{key}:+{sfx}", a, preset(by)[2])
 
     def _drag(self, key, normal, origin):
-        l = self.objs[key].layer(field="axis")
+        """The plane while its handle is dragged: a thinned-out cube is cut and handed to the actor already shown; no
+        contour lines, no new actors. _light_drag draws it in full afterwards."""
+        o = self.objs[key]
+        l = o.layer(field="axis")
         l["normal"], l["origin"] = tuple(normal), tuple(origin)
-        self._draw_slice(key)
+        a = self.pl.actors.get(f"{key}:slice")
+        if a is None:  # the plane was outside the data
+            return self._draw_slice(key)
+        if "thin" not in o:
+            o["thin"] = thin(o["fine"], o["box"])
+        s = o["thin"].slice(normal=normal, origin=origin)
+        a.SetVisibility(s.n_points > 0)
+        if s.n_points:
+            if o["slog0"] if l["slog"] is None else l["slog"]:
+                s["values"] = np.maximum(s["values"], (l["slim"] or o["slim0"])[0])
+            s.set_active_scalars("values")
+            a.mapper.dataset = s
+        if lines := self.pl.actors.get(f"{key}:lines"):
+            lines.SetVisibility(False)
 
     def _draw_slice(self, key):
         o = self.objs[key]

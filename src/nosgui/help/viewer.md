@@ -90,7 +90,13 @@ range shown now, so that two pictures can be compared colour for colour.
 ### Style and slice
 
 **Solid**, **Mesh** or **Dots**, the **Opacity**, a material and an outline, and whether the clip plane cuts this
-layer. **Slice** shows a plane through the map, along x, y, z or free, with contour lines (negative ones dashed).
+layer.
+
+**Slice** shows a plane through the map, along x, y, z or **free**: then drag the arrow to turn it and the plane to
+move it. While you drag you see a coarser map without lines, and the full one when you let go. **Contour lines**
+switches the lines on it on and off; positive ones are solid, negative ones dashed. Beside it, after **every**, you
+give the interval between two lines in the map's unit; empty means a fitting one is chosen.
+
 For critical points you choose whether nuclear points are shown.
 
 A small arrow (↺) appears beside every setting that differs from its default; click it to go back.

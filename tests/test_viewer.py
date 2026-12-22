@@ -373,6 +373,38 @@ def test_slice_contours_dashed_negative_and_interval(w, tmp_path):
     assert "mo:lines" not in names(w)
 
 
+@pytest.mark.parametrize("skew", [False, True])
+def test_a_dragged_slice_is_a_light_preview_until_it_is_dropped(w, tmp_path, monkeypatch, skew):
+    v = gauss(n=40, h=0.25, centre=(-1.5, 0, 0)) - gauss(n=40, h=0.25, centre=(1.5, 0, 0))
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * v, h=0.25))
+    o = w.objs["mo"]
+    if skew:  # a cube along the axes of a monoclinic cell
+        g = o["fine"].cast_to_structured_grid()
+        g.points = g.points + 0.2 * g.points[:, [2]] * [1, 0, 0]
+        o["fine"] = g
+    w.edit("mo", slice=True, axis="free")
+    a, bar = w.pl.actors["mo:slice"], w.bars["mo:slice"]
+    n = np.array((0.3, 0.2, 1.0)) / np.linalg.norm((0.3, 0.2, 1.0))
+    calls, events = count_contours(o, monkeypatch), {}
+    w._light_drag(type("Handle", (), {"AddObserver": lambda _, name, f: events.update({name: f})})(), lambda: w._draw_slice("mo"))
+    events["StartInteractionEvent"]()
+    w._drag("mo", n, (0, 0, 0.1))
+    s = ds(w, "mo:slice")
+    assert not calls and o["thin"].n_points < o["fine"].n_points / 4 and not w.pl.renderer.GetUseDepthPeeling()
+    assert w.pl.actors["mo:slice"] is a and w.bars["mo:slice"] is bar and not w.pl.actors["mo:lines"].GetVisibility()
+    assert s.n_points and np.allclose(s.points @ n, np.dot((0, 0, 0.1), n), atol=1e-5)
+    box = np.reshape(o["box"], (3, 2))
+    if not skew:
+        assert (s.points >= box[:, 0] - 0.3).all() and (s.points <= box[:, 1] + 0.3).all()
+    w._drag("mo", n, (0, 0, 99))  # out of the data and back
+    assert not a.GetVisibility()
+    w._drag("mo", n, (0, 0, 0.1))
+    assert a.GetVisibility()
+    events["EndInteractionEvent"]()
+    assert w.pl.renderer.GetUseDepthPeeling() and w.pl.actors["mo:lines"].GetVisibility() and ds(w, "mo:slice").n_points > s.n_points
+    assert np.allclose(ds(w, "mo:slice").points @ n, np.dot((0, 0, 0.1), n), atol=1e-5)
+
+
 def test_segments_dash_and_geometry():
     full = segments([[0, 0, 0], [4, 0, 0]])
     dash = segments([[0, 0, 0], [4, 0, 0]], 0.5)
