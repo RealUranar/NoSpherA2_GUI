@@ -10,6 +10,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from nosgui import theme
 from nosgui.cube import ANGSTROM
 from nosgui.scene_style import THEME
+from nosgui.scene_undo import step, undoable
 from nosgui.structure import BY_Z, UNKNOWN
 
 ANNOT, SELECT = THEME["annotation"], THEME["select"]  # the defaults; a view draws from its own theme
@@ -252,6 +253,7 @@ class Tools:
         self.hidden = set(range(len(self._symbols()))) - keep
         self._redraw_atoms()
 
+    @undoable("hydrogens", "hydrogens")
     def set_hydrogens(self, on):
         self.hydrogens = bool(on)
         self._redraw_atoms()
@@ -270,6 +272,7 @@ class Tools:
             cols = [self.elem_colours.get(sym, BY_Z.get(int(z), UNKNOWN)[1]) for sym, z in zip(s.symbols, s.z)]
         return np.array([pv.Color(c).int_rgb for c in cols], np.uint8).reshape(-1, 3)
 
+    @undoable("atom colouring", "colouring")
     def set_colouring(self, mode):
         """'element' or 'fragment' (one colour per molecule); per-atom values go through colour_atoms."""
         self.colouring = mode
@@ -277,20 +280,24 @@ class Tools:
 
     def set_element_colour(self, symbol, colour=None):
         """Override (or with None restore) one element's colour."""
-        if colour is None:
-            self.elem_colours.pop(symbol, None)
-        else:
-            self.elem_colours[symbol] = pv.Color(colour).hex_rgb
-        self._redraw_atoms()
+        with step(self, "element colour", lambda: self.elem_colours, lambda d: (setattr(self, "elem_colours", d), self._redraw_atoms())):
+            if colour is None:
+                self.elem_colours.pop(symbol, None)
+            else:
+                self.elem_colours[symbol] = pv.Color(colour).hex_rgb
+            self._redraw_atoms()
 
+    @undoable("atom size", "atom_scale", merge=True)
     def set_atom_scale(self, f):
         self.atom_scale = float(f)
         self._redraw_atoms()
 
+    @undoable("bond width", "bond_scale", merge=True)
     def set_bond_scale(self, f):
         self.bond_scale = float(f)
         self._redraw_atoms()
 
+    @undoable("label choice", "label_mode")
     def set_label_mode(self, mode):
         """Which atoms get labels when labels are on: 'all', 'heavy' (no H) or 'selected'."""
         self.label_mode = mode

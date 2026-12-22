@@ -1144,3 +1144,111 @@ def test_two_isosurfaces_of_one_cube_are_independent(w, tmp_path):
     assert w.stale("mo")
     w.remove_layer("mo", 1)
     assert not w.stale("mo") and esp not in [k[0] for k in w._grids] and o["maps"] == {} and o["active"] == 0
+
+
+def test_layer_edits_are_undone_and_redone(w, tmp_path):
+    from copy import deepcopy
+    w.set_structure(water())
+    o, esp = two_layers(w, tmp_path)
+    u = w.undo
+    assert u.count() == 1 and u.undoText() == "new layer"  # adding the cube itself is not a step
+    start = deepcopy(w.layers("mo"))
+    w.edit("mo", 0, iso=0.08, opacity=0.3, colours={"+": "#00ff00", "-": None})
+    w.edit("mo", 0, pm=False)
+    w.edit("mo", 0, pm=False)  # nothing changed: no step
+    w.edit("mo", slice=True, axis="x")
+    edited = deepcopy(w.layers("mo"))
+    assert u.count() == 4 and "mo:-" not in names(w) and "mo:slice" in names(w)
+    for _ in range(3):
+        u.undo()
+    assert w.layers("mo") == start and {"mo:+", "mo:-", "mo:+#1"} <= names(w) and "mo:slice" not in names(w)
+    assert w.pl.actors["mo:+"].prop.opacity == w.theme["opacity"] and w.c_iso_box.text() == "0.01" and u.count() == 4
+    u.undo()  # the second isosurface goes, with its bar and the cube it was coloured by
+    assert len(w.layers("mo")) == 1 and "mo:+#1" not in names(w) and not w.bars and o["maps"] == {} and not u.canUndo()
+    for _ in range(4):
+        u.redo()
+    assert w.layers("mo") == edited and not u.canRedo() and "mo:+#1" in w.bars and "mo:slice" in names(w)
+    assert w.pl.actors["mo:+"].prop.color == pv.Color("#00ff00") and w.pl.actors["mo:+"].prop.opacity == 0.3
+    w.remove_layer("mo", 1)
+    assert u.undoText() == "removed layer" and "mo:+#1" not in names(w)
+    u.undo()
+    assert w.layers("mo") == edited and "mo:+#1" in w.bars and o["active"] == 1
+    w.add_points("cp", [[0, 0, 1.0]], ["nuclear"])  # a field of the object itself
+    w.edit("cp", nuclear=True)
+    assert "cp:pts" in names(w)
+    u.undo()
+    assert not w.objs["cp"]["nuclear"] and "cp:pts" not in names(w)
+
+
+def test_a_drag_is_one_undo_step(w, tmp_path):
+    w.set_structure(water())
+    o, esp = two_layers(w, tmp_path)
+    w.select("mo")
+    w.set_active("mo", 0)
+    u, iso = w.undo, o["iso"]
+    n = u.count()
+    w.c_iso.sliderPressed.emit()
+    for _ in range(3):
+        w.c_iso.setValue(w.c_iso.value() - 30)
+    w.c_iso.sliderReleased.emit()
+    for v in (60, 50, 40):
+        w.c_opacity.setValue(v)
+    assert u.count() == n + 2 and o["iso"] < iso and o["opacity"] == 0.4  # one step for each slider
+    w.set_active("mo", 1)
+    w.c_opacity.setValue(20)  # the same slider on another layer: its own step
+    w.edit("mo", 1, visible=False)
+    w.edit("mo", 1, visible=True)  # a tick box set twice is two steps
+    assert u.count() == n + 5
+    for _ in range(3):
+        u.undo()
+    assert w.layers("mo")[1]["opacity"] is None and o.layer(0)["opacity"] == 0.4
+    u.undo()
+    assert o.layer(0)["opacity"] is None and o.layer(0)["iso"] < iso
+    u.undo()
+    assert o.layer(0)["iso"] == iso and u.count() == n + 5 and u.index() == n
+
+
+def test_molecule_settings_and_the_theme_are_undone_and_the_history_ends_with_its_objects(w, tmp_path):
+    from nosgui.scene_style import THEME
+    w.set_structure(water())
+    u, told = w.undo, []
+    w.themeChanged.connect(lambda: told.append(1))
+    w.set_style("sticks")
+    w.set_labels(True)
+    w.set_hydrogens(False)
+    w.set_colouring("fragment")
+    w.set_label_mode("heavy")
+    w.set_element_colour("O", "#00ff00")
+    for f in (1.2, 1.4):
+        w.set_atom_scale(f)  # a slider: one step
+    for f in (1.2, 1.6):
+        w.set_bond_scale(f)
+    assert u.count() == 8 and u.undoText() == "bond width"
+    while u.canUndo():
+        u.undo()
+    assert (w.style, w.labels_on, w.hydrogens, w.colouring, w.label_mode, w.elem_colours) == ("ball-stick", False, True, "element", "all", {})
+    assert (w.atom_scale, w.bond_scale) == (1.0, 1.0) and w.actions()["labels"].isChecked() is False
+    while u.canRedo():
+        u.redo()
+    assert (w.style, w.labels_on, w.hydrogens, w.colouring, w.label_mode) == ("sticks", True, False, "fragment", "heavy")
+    assert (w.atom_scale, w.bond_scale) == (1.4, 1.6) and w.elem_colours == {"O": "#00ff00"}
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * (gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0)))))
+    n = u.count()
+    w.set_theme(lobe_pos="#00ff00", bar={"place": "left"})
+    for v in (0.5, 0.4):
+        w.set_theme(opacity=v)
+    assert u.count() == n + 2 and w.pl.actors["mo:+"].prop.opacity == 0.4
+    u.undo()
+    u.undo()
+    assert w.theme == THEME and w.pl.actors["mo:+"].prop.color == pv.Color(THEME["lobe_pos"]) and len(told) == 5
+    u.redo()
+    assert w.theme["lobe_pos"] == "#00ff00" and w.theme["bar"]["place"] == "left" and w.theme["opacity"] == THEME["opacity"]
+    st = w.state()
+    w.edit("mo", iso=0.1)
+    w.remove("mo")  # its steps have nothing left to act on
+    assert u.count() == 0
+    w.set_style("spacefill")
+    assert u.count() == 1 and w.restore(st) == [] and u.count() == 0 and w.style == "sticks"
+    w.set_style("spacefill")
+    w.set_structure(water())
+    assert u.count() == 0

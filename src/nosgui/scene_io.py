@@ -257,6 +257,7 @@ class Export:
             self.set_camera_state(d["camera"])
         self.select(d.get("selected", ""))
         self._check_actions()
+        self.undo.clear()  # a restored scene starts without a history
         return missing
 
 

@@ -19,6 +19,7 @@ from nosgui.scene_crystal import CrystalTools, read_cif_crystal
 from nosgui.scene_io import Export, read_obj
 from nosgui.scene_style import FONT, LAYER, SLICE, THEME, colormap, new_layer
 from nosgui.scene_tools import SURFACES, Tools, lines_mesh, part_of, polylines, segments
+from nosgui.scene_undo import step, tag, undoable
 from nosgui.structure import BY_Z, UNKNOWN, Structure, bonds
 
 # Defaults per kind of data, matched on the file name (first match wins). NoSpherA2 cubes are atomic units
@@ -262,6 +263,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.pl.installEventFilter(self)  # a click or wheel in the view: the camera is the user's (Tools.eventFilter)
         self.layout().setContentsMargins(0, 0, 0, 0)
         self.setFocusPolicy(QtCore.Qt.StrongFocus)
+        self.undo, self._muted = QtGui.QUndoStack(self), False  # every step is a scene_undo.Change
         self.theme = deepcopy(THEME)
         self.look(self.pl)
         vtk.vtkMapper.SetResolveCoincidentTopologyToPolygonOffset()  # contour lines drawn on the slice stay in front
@@ -277,6 +279,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self._build_crystal_controls()
         self._build_controls()
         self.set_background("light")
+        self.undo.clear()
 
     @staticmethod
     def look(p, export=False):
@@ -294,6 +297,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.crystal = crystal if crystal is not None else read_cif_crystal(s)
         self.origin = self._U = None
         self.npd = []
+        self.undo.clear()  # the steps were this structure's
         if self.crystal is not None:
             self.show_mode, self.part = "molecules", None
             self.rebuild(wait=True)
@@ -314,12 +318,14 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             self.reset_view()
         self.pl.render()
 
+    @undoable("atom style", "style")
     def set_style(self, style):
         self.style = {"licorice": "sticks", "ball-and-stick": "ball-stick"}.get(style, style)
         self._draw_structure()
         self._check_actions()
         self.pl.render()
 
+    @undoable("labels", "labels_on")
     def set_labels(self, on):
         self.labels_on = bool(on)
         self._draw_labels()
@@ -555,7 +561,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                   slim0=slim, slog0=slog, signed=signed, box=self._data_box(fine, thr), maps={}, active=0,
                   layers=[new_layer(iso=max(min(iso, 0.5 * float(a.max())), 10.0**LO), pm=bool(v.min() < 0) and kind != "nci")])
         if colour_by:
-            self._edit(key, colour_by=str(colour_by))
+            self._apply(key, colour_by=str(colour_by))  # part of adding it: not a step to undo
         self._release()
 
     @staticmethod
@@ -683,6 +689,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         o = self.objs.pop(key, None)
         if o is None:
             return
+        self.undo.clear()  # its steps have nothing to act on
         self._clear(key, o)
         if self._cp_pick and self._cp_pick[0] == key:
             self._cp_pick = None
@@ -1005,14 +1012,20 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
     def set_theme(self, **kw):
         """Change entries of the theme (scene_style.THEME) and redraw. An entry that is a dict (cp, bar, material,
         background) takes the keys given and keeps its others."""
-        for k, v in kw.items():
-            old = self.theme[k]  # KeyError: not a theme entry
-            self.theme[k] = {**old, **v} if isinstance(old, dict) else v
+        with step(self, "look", lambda: self.theme, self._put_theme, tag("theme", **kw)):
+            for k, v in kw.items():
+                old = self.theme[k]  # KeyError: not a theme entry
+                self.theme[k] = {**old, **v} if isinstance(old, dict) else v
         bottom, top, _ = self.theme["background"][self.bg]
         self.pl.set_background(bottom, top=top)
         self._redraw_all()
         self.themeChanged.emit()
         self.pl.render()
+
+    def _put_theme(self, t):
+        self.theme.clear()  # in place: the scene objects read from this dict
+        self.theme.update(t)
+        self.set_theme()
 
     def set_background(self, mode):
         self.bg = mode
@@ -1127,15 +1140,16 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         o = self.objs[key]
         if type not in {"cube": ("iso", "slice"), "surface": ("surf",)}.get(o["kind"], ()):
             raise ValueError(f"{key} cannot have a layer of type {type}")
-        if type == "slice":
-            l = self._slice_layer(o)
-            kw = {"visible": True, **kw}
-        else:
-            src = o.layer(field="iso")
-            l = new_layer(type, id=1 + max(x["id"] for x in o["layers"]), iso=src["iso"], pm=src["pm"])
-            o["layers"].append(l)
-        o["active"] = l["id"]
-        self.edit(key, l["id"], **kw)
+        with step(self, "new layer", lambda: self._layer_state(key), lambda s: self._put_layers(key, s)):
+            if type == "slice":
+                l = self._slice_layer(o)
+                kw = {"visible": True, **kw}
+            else:
+                src = o.layer(field="iso")
+                l = new_layer(type, id=1 + max(x["id"] for x in o["layers"]), iso=src["iso"], pm=src["pm"])
+                o["layers"].append(l)
+            o["active"] = l["id"]
+            self.edit(key, l["id"], **kw)
         return l["id"]
 
     def remove_layer(self, key, id):
@@ -1144,11 +1158,12 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         l = o.layer(id)
         if l is None or l["type"] != "slice" and sum(x["type"] != "slice" for x in o["layers"]) < 2:
             return
-        o["layers"].remove(l)
-        if o["active"] == id:
-            o["active"] = o["layers"][0]["id"]
-        self.edit(key)
-        self._release()  # the cube it was coloured by
+        with step(self, "removed layer", lambda: self._layer_state(key), lambda s: self._put_layers(key, s)):
+            o["layers"].remove(l)
+            if o["active"] == id:
+                o["active"] = o["layers"][0]["id"]
+            self.edit(key)
+        self._release()  # the cube it was coloured by (read again if the layer is brought back)
 
     def set_layers(self, key, layers, active=None):
         """Replace the layers of `key` by saved ones (dicts; fields they lack take the defaults). A colouring cube that
@@ -1187,7 +1202,36 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
     def edit(self, key, layer=None, **kw):
         """Set fields of a layer of `key` (None: its active layer) and redraw. A field that layer has not goes to the
         first layer that has it, the slice plane's fields to the slice layer (made when first needed; slice=True/False
-        shows and hides it), anything else to the object itself."""
+        shows and hides it), anything else to the object itself. One step of view.undo; a drag (numbers set on the
+        same layer again and again) is one step too."""
+        i = layer if layer is not None or key not in self.objs else dict.get(self.objs[key], "active")
+        with step(self, f"change of {key}", lambda: self._layer_state(key, kw), lambda s: self._put_layers(key, s),
+                  tag(key, i, **kw)):
+            self._apply(key, layer, **kw)
+
+    _edit = edit  # the name from before layers
+
+    def _layer_state(self, key, fields=()):
+        """What an edit of `key` changes: its layers, the active one, and those of `fields` the object itself holds."""
+        o = self.objs.get(key)
+        return o and (dict.get(o, "layers"), dict.get(o, "active"), {k: o[k] for k in fields if k in o and o.layer(field=k) is None})
+
+    def _put_layers(self, key, state):
+        """Undo and redo: `key` as _layer_state() read it."""
+        o = self.objs.get(key)
+        if not o or not state:
+            return
+        layers, active, own = state
+        if layers is not None:
+            o["layers"], o["active"] = layers, active
+        o.update(own)
+        try:
+            self._apply(key)
+        except Exception as e:  # a colouring cube that is gone meanwhile
+            self.notice.emit("error", f"{key} could not be drawn: {e}")
+        self._release()
+
+    def _apply(self, key, layer=None, **kw):
         o = self.objs.get(key)
         if o is None:
             return
@@ -1238,8 +1282,6 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self._sync()
         self.layersChanged.emit(key)
         self.pl.render()
-
-    _edit = edit  # the name from before layers
 
     def _sync(self):
         o = self.objs.get(self.sel)
