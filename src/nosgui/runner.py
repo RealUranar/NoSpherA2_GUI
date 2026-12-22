@@ -270,7 +270,7 @@ class Runner(QtCore.QObject):
             return self._fail(f"An earlier form-factor table could not be set aside, so the job was not started: {e}")
         self.olex2, env = (dll, QtCore.QProcessEnvironment()) if hasattr(dll, "try_out") else (None, self.env)
         if self.olex2:  # it has no -out: what it prints is the log
-            (exe, *args), start, job = [str(dll), *argv[:2]], str(cwd), ""
+            (exe, *args), start, job = dll.command(argv), str(cwd), ""
             for k, v in dll.env(cwd, argv).items():
                 env.insert(k, v)
         else:  # started outside the job folder: the worker changes there after its imports

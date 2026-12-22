@@ -49,7 +49,11 @@ class Programs:
         self._show_olex2()
 
     def _show_olex2(self):
-        self.olex2_btn.setText("Olex2: looking…" if self.looking else f"Olex2: {self.olex2.name if self.olex2 else 'none'}")
+        x = self.olex2
+        name = x.name if x else "none"
+        if [y.name for y in self.olex2s].count(name) > 1:  # two of one version: the folder tells them apart
+            name += f" ({x.root.name})"
+        self.olex2_btn.setText("Olex2: looking…" if self.looking else f"Olex2: {name}")
         self.olex2_btn.setToolTip((f"{self.olex2.root}\n" if self.olex2 else "") + "The Olex2 that refines and solves structures here. "
                                   "Click for all installations.")
         for p in self.panels.values():
@@ -66,7 +70,7 @@ class Programs:
             return (f"This task needs Olex2, revision {O.NEEDS} or newer, on this computer. "
                     "File › “NoSpherA2 and Olex2 installations…” lists what was found and lets you add one.")
         if routine == "flint" and not self.olex2.flint:
-            return f"Olex2 {self.olex2.name} does not contain FLINT with its model (etc/geometry_aid_model.npz)."
+            return f"Olex2 {self.olex2.name} does not contain FLINT."
 
     # ---- a task's chain of jobs --------------------------------------------------------------------------
     def olex2_job(self, p, job):

@@ -40,6 +40,57 @@ def test_the_gate_takes_revision_and_functions(tmp_path):
     assert "did not run a test script" in ok.try_out(5).why and ok.console is None  # its console is no program
 
 
+def test_the_newer_of_two_version_records_counts(tmp_path):
+    # svn update leaves version.txt behind, Olex2's own updater leaves .svn behind
+    import sqlite3
+    root = installation(tmp_path / "a", 6815)
+    (root / ".svn").mkdir()
+    with sqlite3.connect(root / ".svn/wc.db") as con:
+        con.execute("create table nodes (local_relpath, op_depth, revision)")
+        con.execute("insert into nodes values ('', 0, 8020)")
+    con.close()
+    assert O.revision(root) == 8020
+    (root / "version.txt").write_text("SVN Revision No. 8031")
+    assert O.revision(root) == 8031
+
+
+@pytest.mark.skipif(os.name != "nt", reason="olex2c.dll is Windows'")
+def test_a_released_console_is_driven_through_its_server(tmp_path, monkeypatch):
+    monkeypatch.setattr(O, "python_home", lambda *a: "home")
+    root = installation(tmp_path / "a")
+    (root / "olex2c.dll").write_text("a program all the same")
+    x = O.Olex2(root, tmp_path / "data")
+    assert [c.name for c in x.consoles] == ["olex2c.exe", "olex2c.dll"]  # the script mode first: it needs no server
+    argv = O.write_step(tmp_path, "s", do="probe")
+    for x.console in x.consoles:
+        cmd, env = x.command(argv), x.env(tmp_path, argv)
+        serves = x.console.suffix == ".dll"
+        assert cmd[-2:] == ([str(x.console), "s.txt"] if serves else ["script", "s.txt"])
+        assert ("PYTHONHOME" in env) != serves  # it would break this app's Python, which runs the driver
+
+
+@pytest.mark.skipif(os.name != "nt", reason="job objects are Windows'")
+def test_cancel_ends_the_server_with_its_driver(tmp_path):
+    import subprocess, sys
+    code = ("import subprocess, sys, time; from nosgui.olex2_serve import tie; "
+            "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); j = tie(p); print(p.pid, flush=True); time.sleep(60)")
+    d = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    pid = int(d.stdout.readline())
+    alive = lambda: str(pid) in subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+    assert alive()
+    d.kill()
+    d.wait()
+    end = time.time() + 10
+    while alive() and time.time() < end:
+        time.sleep(0.1)
+    assert not alive()
+
+
+def test_one_unit_in_the_last_written_decimal_is_the_same_model():
+    assert O._same("C1 1 0.100000 11.00000 0.03142", "C1 1 0.100001 11.00000 0.03143")  # U has five decimals
+    assert not O._same("C1 1 0.100000", "C1 1 0.100003") and not O._same("C1 0.1", "C1 0.1 0.2")
+
+
 def test_added_folders_are_found_and_a_check_is_remembered(tmp_path, monkeypatch):
     monkeypatch.setattr(O, "_registered", lambda: [])
     root, known, tried = installation(tmp_path / "Mine"), {}, []
@@ -150,6 +201,8 @@ def test_tasks_wait_for_an_olex2_and_the_status_bar_names_it(window, tmp_path):
     x.why = ""
     w._olex2_found(([x], {}), None)
     assert w.olex2_btn.text() == "Olex2: 1.5-dev r7982"
+    w._olex2_found(([x, O.Olex2(installation(tmp_path / "b"), tmp_path)], {}), None)
+    assert w.olex2_btn.text() == "Olex2: 1.5-dev r7982 (a)"  # two of one version
     assert "does not contain FLINT" in w.cannot_run(DEFS["flint"])
     x.flint = True
     assert w.cannot_run(DEFS["flint"]) is None and bool(w.cannot_run(DEFS["har"])) == (w.dll is None)
@@ -209,6 +262,7 @@ def test_a_real_run_through_the_window(wid, window, real, tmp_path):
         pytest.skip("this Olex2 has no FLINT")
     w = window(scene=True)
     w._olex2_found(([real], {}), None)
+    assert not os.environ.get("NOSGUI_TEST_OLEX2") or real.root == Path(os.environ["NOSGUI_TEST_OLEX2"])  # not another one
     s, titles = run(w, wid, cif, {"acc": "1", "h_adp": "iso"} if wid == "har" else {})
     assert s["status"] == "done", s
     assert cif.read_bytes() == before

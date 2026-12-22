@@ -3,7 +3,8 @@
 A task with "olex2": "har" or "flint" in its definition is a chain of queue jobs, some NoSpherA2's, some Olex2's. The
 chain is a generator (har, flint): it yields the next step, gets the finished job sent back, and returns one sentence
 when it is done. It works in a folder of its own beside the user's file, which is only read.
-What Olex2 does in a step is olex2_step.py, run by Olex2's own console program with a settings folder of ours."""
+What Olex2 does in a step is olex2_step.py, run by Olex2's own console program with a settings folder of ours: the
+program runs it as a script file, or, where it cannot (the released olex2c.dll), olex2_serve.py has its server do it."""
 import functools, json, os, re, shutil, sqlite3, subprocess, sys, tempfile
 from pathlib import Path
 
@@ -13,7 +14,7 @@ NEEDS = 7982  # the SVN revision that finished refining from only a CIF
 FILES = {"util/pyUtil/PyToolLib/cif_refine.py": "", "util/pyUtil/PyToolLib/cif_block.py": "def refined_block",
          "util/pyUtil/PyToolLib/RunPrg.py": "def AnalyseRefinementSource",
          "util/pyUtil/NoSpherA2/utilities.py": "def nsa2_adopt_tsc_file"}  # branches share the numbers, not the changes
-STEP = Path(__file__).with_name("olex2_step.py")
+STEP, SERVE = (Path(__file__).with_name(n) for n in ("olex2_step.py", "olex2_serve.py"))
 LINE = '@py "import os; exec(compile(open(os.environ[\'NOSGUI_OLEX2_PY\'], encoding=\'utf-8\').read(), \'olex2_step\', \'exec\'))"\n'
 CONVERGED = 0.01  # largest shift over its s.u. between two tables, as in Olex2's own HAR
 BLOWN = 0.1  # R1 risen by this much: diverged, as in Olex2's own HAR
@@ -27,8 +28,9 @@ class Olex2:
         self.root, self.data = Path(root), Path(data)
         self.revision, tag = revision(self.root), _read(self.root / "olex2.tag").strip()
         self.name = f"{tag or self.root.name} r{self.revision or '?'}"
-        self.consoles = [p for p in sorted(self.root.glob("olex2c*")) if p.suffix.lower() == (".exe" if os.name == "nt" else "")
-                         and p.is_file()]
+        # shortcut: a released Olex2 on Linux or macOS has no script mode either, and is not tried through its server there
+        self.consoles = [p for p in sorted(self.root.glob("olex2c*"), key=lambda p: (p.suffix.lower() == ".dll", p.name))
+                         if p.suffix.lower() in ((".exe", ".dll") if os.name == "nt" else ("",)) and p.is_file()]
         self.console, self.flint = None, False
         self.why = self._lacks() or "not checked yet"  # why it cannot be used; "" once try_out found that it can
 
@@ -51,7 +53,7 @@ class Olex2:
 
     def stamp(self):
         """Changes when the installation does, so that a check is remembered no longer than it holds."""
-        return repr([self.revision, STEP.stat().st_mtime_ns, *((p.name, p.stat().st_mtime_ns) for p in self.consoles)])
+        return repr([self.revision, STEP.stat().st_mtime_ns, SERVE.stat().st_mtime_ns, *((p.name, p.stat().st_mtime_ns) for p in self.consoles)])
 
     def try_out(self, seconds=60):
         """Starts each console with a harmless step until one answers: some do not run scripts, some wait for ever."""
@@ -64,7 +66,7 @@ class Olex2:
                 argv = write_step(d, "probe", do="probe")
                 with open(Path(d, "probe.log"), "wb") as log:
                     try:
-                        subprocess.run([str(c), *argv[:2]], cwd=d, env=self.env(d, argv), stdin=subprocess.DEVNULL, stdout=log,
+                        subprocess.run(self.command(argv), cwd=d, env=self.env(d, argv), stdin=subprocess.DEVNULL, stdout=log,
                                        stderr=log, timeout=seconds, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                     except (OSError, subprocess.TimeoutExpired) as e:
                         said = type(e).__name__
@@ -77,6 +79,16 @@ class Olex2:
             f": {said}" * bool(said)
         return self
 
+    def _serves(self):
+        return self.console is not None and self.console.suffix.lower() == ".dll"
+
+    def command(self, argv):
+        """The command line of a step (write_step's argv), to run in its folder with env()."""
+        if not self._serves():
+            return [str(self.console), *argv[:2]]
+        from nosgui.worker import command
+        return [*command()[:-1], "nosgui.olex2_serve", str(self.console), argv[1]]
+
     def env(self, cwd, argv):
         """The environment its console needs for a step."""
         from nosgui.worker import environment
@@ -84,7 +96,8 @@ class Olex2:
              "NOSGUI_OLEX2_STEP": str(Path(cwd, argv[1]).with_suffix(".json"))}
         self.data.mkdir(parents=True, exist_ok=True)
         if home := python_home(self.root, self.console):
-            e.update(PYTHONHOME=home, PATH=home + os.pathsep + e.get("PATH", ""))
+            # olex2_serve runs in this app's Python and hands the home on
+            e.update({"NOSGUI_OLEX2_HOME" if self._serves() else "PYTHONHOME": home, "PATH": home + os.pathsep + e.get("PATH", "")})
         return e
 
 
@@ -96,18 +109,20 @@ def _read(p):
 
 
 def revision(root):
-    """The SVN revision of an installation: a working copy knows its own (its version.txt is an old one), else version.txt."""
+    """The SVN revision of an installation, the newer of two: svn update leaves version.txt behind, and Olex2's own updater
+    leaves an .svn folder behind. FILES catches one that claims too much."""
+    m = re.search(r"(\d+)", _read(root / "version.txt"))
+    found = [int(m[1])] if m else []
     if (db := root / ".svn" / "wc.db").is_file():
         try:
             con = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True)
             try:
-                return con.execute("select revision from nodes where local_relpath = '' and op_depth = 0").fetchone()[0]
+                found.append(con.execute("select revision from nodes where local_relpath = '' and op_depth = 0").fetchone()[0] or 0)
             finally:
                 con.close()
         except (sqlite3.Error, TypeError):
             pass
-    m = re.search(r"(\d+)", _read(root / "version.txt"))
-    return int(m[1]) if m else None
+    return max(found, default=None)
 
 
 @functools.cache
@@ -116,8 +131,9 @@ def python_home(root, console):
     if os.name != "nt" or not (m := re.search(rb"python(3)(\d+)\.dll", console.read_bytes(), re.I)):
         return None
     minor = m[2].decode()
-    if (own := root / f"Python3{minor}").is_dir():
-        return str(own)
+    for own in (root / f"Python3{minor}", root / "Python"):
+        if (own / "Lib").is_dir():
+            return str(own)
     try:
         r = subprocess.run(["py", f"-3.{minor}", "-c", "import sys; print(sys.base_prefix)"], capture_output=True, text=True, timeout=20,
                            creationflags=subprocess.CREATE_NO_WINDOW)
@@ -133,6 +149,10 @@ def find(added=()):
         roots += _registered()
         for base in {os.environ.get(k) for k in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA", "SystemDrive")} - {None}:
             roots += Path(base + os.sep).glob("Olex2*")
+        import ctypes
+        for drive in os.listdrives():
+            if ctypes.windll.kernel32.GetDriveTypeW(drive) == 3:  # a disk in this computer: a lost network drive takes long to answer
+                roots += [*Path(drive).glob("Olex2*"), *Path(drive).glob("devel/*")]
     else:
         for base in (Path.home(), Path("/opt"), Path("/usr/local"), Path("/Applications")):
             roots += base.glob("[Oo]lex2*")
@@ -223,8 +243,8 @@ def _percent(x):
 
 def _same(a, b):
     """Two model files hold the same numbers up to one unit in the last decimal they are written with."""
-    x, y = ([float(n) for n in re.findall(r"-?\d+\.\d+", t)] for t in (a, b))
-    return len(x) == len(y) and all(abs(i - j) < 1.5e-6 for i, j in zip(x, y))
+    x, y = (re.findall(r"-?\d+\.\d+", t) for t in (a, b))
+    return len(x) == len(y) and all(abs(float(i) - float(j)) < 1.5 * 10.0 ** -min(len(n.split(".")[1]) for n in (i, j)) for i, j in zip(x, y))
 
 
 def har(o, olex2, folder, table):
@@ -285,7 +305,9 @@ def flint(o, olex2, folder, table=None):
     for ext in ("cif", "res", "hkl"):
         shutil.copyfile(folder / f"flint.{ext}", folder / f"{stem}_flint.{ext}")
     atoms = " ".join(f"{k}{n}" for k, n in sorted(r["atoms"].items()) if k not in ("H", "D", "Q"))
-    return f"Solved in {r['space_group']}: {atoms}; R1 {_percent(r['r1'])}. Check the elements before you go on."
+    return f"Solved in {r['space_group']}: {atoms}; R1 {_percent(r['r1'])}. " + (
+        "Check the elements before you go on." if r["geometry"] else
+        "The elements come from the density alone, because this Olex2 lacks or could not use FLINT's geometry model: check each one.")
 
 
 ROUTINES = {"har": har, "flint": flint}

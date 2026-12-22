@@ -5,7 +5,8 @@ solution, names the elements and tidies up. Small structures take well under a m
 
 ## What it needs
 
-- **Olex2 on this computer**, revision 7982 or newer, with FLINT and its model (`etc/geometry_aid_model.npz`). The
+- **Olex2 on this computer**, revision 7982 or newer, with FLINT in it. Without FLINT's geometry model
+  (`etc/geometry_aid_model.npz`) the elements come from the density alone, and the result says so. The
   line at the bottom right names the Olex2 in use; click it for the others.
 - An `.ins` with cell, space group and composition (`SFAC`, `UNIT`) and the `.hkl` beside it, or a CIF with the
   reflections inside. Of a CIF, the atoms are not used, so it is also a check of a finished structure.

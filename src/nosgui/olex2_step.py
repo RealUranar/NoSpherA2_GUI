@@ -1,6 +1,6 @@
 """Runs inside Olex2's console program, not in this app: one step of a refinement or a structure solution.
 
-The app (nosgui.olex2) starts `olex2c script <file>` with one line that executes this file; the step is described by the
+The app (nosgui.olex2) hands Olex2's console one line that executes this file; the step is described by the
 JSON file named in NOSGUI_OLEX2_STEP and answers with <that file>.out: {"ok": true, ...} or {"ok": false, "error"}.
 Everything happens on copies in the step's own folder. Written for the Python of any Olex2 (3.8+)."""
 import json, os, re, sys, traceback
@@ -12,6 +12,8 @@ def _model():
   from olexFunctions import OV
   n = {}
   for i in range(int(olx.xf.au.GetAtomCount())):
+    if str(olx.xf.au.IsAtomDeleted(i)).lower() == "true":  # a released Olex2 still counts them
+      continue
     t = str(olx.xf.au.GetAtomType(i))
     n[t] = n.get(t, 0) + 1
   num = lambda k: _float(OV.GetParam("snum.refinement." + k))
@@ -43,23 +45,21 @@ def _load(path):
 
 
 def _from_cif(step):
-  """Model and reflections out of the CIF: <name>.ins and <name>.hkl beside it. An .ins brings its own .hkl."""
-  import olx
-  import RunPrg
-  if step["cif"].lower().endswith(".ins"):  # copied here as <name>.ins, with its .hkl
+  """Model and reflections out of the CIF: <name>.ins and <name>.hkl beside it. An .ins brings its own .hkl.
+  As RunPrg.AnalyseRefinementSource does it, but with @export: `export` is in macro.xld, which a released console
+  does not load."""
+  import olx, olex
+  ins, hkl, res = (os.path.abspath(step["name"] + e) for e in (".ins", ".hkl", ".res"))
+  if not step["cif"].lower().endswith(".ins"):  # else copied here as <name>.ins, with its .hkl
     _load(step["cif"])
-    olx.HKLSrc(os.path.abspath(step["name"] + ".hkl"))
-    return
-  _load(step["cif"])
-  if not RunPrg.AnalyseRefinementSource():
-    raise RuntimeError("the CIF holds no reflections Olex2 can refine against")
-  hkl, want = str(olx.HKLSrc()), os.path.abspath(step["name"] + ".hkl")
-  olx.File(step["name"] + ".ins")
-  if os.path.abspath(hkl) != want:
-    import shutil
-    shutil.copyfile(hkl, want)
-  _load(os.path.abspath(step["name"] + ".ins"))
-  olx.HKLSrc(want)
+    olex.m("@export '%s'" % hkl)
+    if not os.path.isfile(hkl):
+      raise RuntimeError("the CIF holds no reflections Olex2 can refine against")
+    if os.path.isfile(res):  # the instructions in the CIF
+      _load(res)
+    olx.File(ins)
+  _load(ins)
+  olx.HKLSrc(hkl)
 
 
 def prepare(step):
@@ -69,7 +69,8 @@ def prepare(step):
   with open(step["name"] + ".ins") as f:
     refuse(f.read())
   # riding H first go to neutron distances whatever follows, as in Olex2's own HAR
-  olex.m("NeutronHDist")
+  # (NeutronHDist, spelled out: a released console does not load the macro file it is in)
+  olex.m("UpdateAfix '%s/etc/neutron.dist' '%s/etc/neutron.dist'" % (olx.BaseDir().rstrip("/\\"), olx.app.SharedDir().rstrip("/\\")))
   if step["h_pos"] == "distance":
     olex.m("RefineHDist")
   elif step["h_pos"] == "free":
@@ -195,7 +196,7 @@ def solve(step):
   cc = re.search(r"Best of \d+ trial\(s\): correlation ([0-9.]+)", log)
   OV.File(step["name"] + ".res")
   olx.File(step["name"] + ".cif")
-  return {"cc": cc and float(cc.group(1))}
+  return {"cc": cc and float(cc.group(1)), "geometry": not re.search(r"using (the )?density (call )?only", log)}
 
 
 def probe(step):
@@ -207,8 +208,7 @@ def probe(step):
     raise RuntimeError("it cannot refine a structure given only as a CIF")
   try:
     import smtbx.ab_initio.multi_trial  # noqa: F401
-    from olexFunctions import OV
-    flint = os.path.isfile(os.path.join(OV.BaseDir(), "etc", "geometry_aid_model.npz"))
+    flint = True
   except ImportError:
     flint = False
   return {"flint": flint}
