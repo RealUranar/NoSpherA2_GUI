@@ -6,26 +6,6 @@ A desktop window for [NoSpherA2](https://github.com/AK-Kleemiss/NoSpherA2): pick
 
 *A form-factor table for a refinement in two clicks.*
 
-![Electron density](docs/user-guide/density.png)
-
-*The electron density of a copper complex, with the controls of the surface beside it.*
-
-![Deformation density](docs/user-guide/deformation.png)
-
-*The deformation density: where bonding moved the electrons.*
-
-![Critical points](docs/user-guide/critical-points.png)
-
-*Critical points of the density; a click on one shows its values.*
-
-![Displacement ellipsoids](docs/user-guide/ellipsoids.png)
-
-*A crystal structure as displacement ellipsoids.*
-
-![Export image](docs/user-guide/export.png)
-
-*Figures at a journal's column width, with a preview.*
-
 ## Run it
 
 1. Sign in to GitHub and open the newest green run of [Actions › Zips](https://github.com/RealUranar/NoSpherA2_GUI/actions/workflows/zips.yml).
@@ -50,7 +30,7 @@ No Python and no install are needed. Developers: `uv run nosgui`, see "For maint
 - Help on F1, five tours, a glossary and an explanation for every failure message.
 - Every NoSpherA2 flag under **All options**, for experts.
 
-How to use it: the [user guide](docs/user-guide.md), also inside the program (**Help › User guide**).
+More: [all tasks and features, with pictures](docs/features.md) and the [user guide](docs/user-guide.md), which is also inside the program (**Help › User guide**).
 
 ## For maintainers
 
