@@ -817,6 +817,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                 o["widget"].Off()
                 self.pl.widgets.plane_widgets.remove(o["widget"])
                 o["widget"] = None
+            self.pl.renderer.SetUseDepthPeeling(True)  # taken away while held: see _light_drag
         if parts is None and o.get("kind") == "points":
             self.pl.remove_legend(render=False)
 

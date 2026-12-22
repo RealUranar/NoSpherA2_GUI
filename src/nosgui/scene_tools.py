@@ -747,6 +747,7 @@ class Tools:
             self._clip_widget.Off()
             self.pl.widgets.plane_widgets.remove(self._clip_widget)
             self._clip_widget = None
+            self.pl.renderer.SetUseDepthPeeling(True)  # taken away while held: see _light_drag
         if on and self.pl.iren is not None:
             self._clip_widget = self.pl.add_plane_widget(
                 lambda n, p: self.set_clip_plane(n, p), normal=self.clip["normal"], origin=self.clip["origin"],

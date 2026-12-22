@@ -403,6 +403,11 @@ def test_a_dragged_slice_is_a_light_preview_until_it_is_dropped(w, tmp_path, mon
     events["EndInteractionEvent"]()
     assert w.pl.renderer.GetUseDepthPeeling() and w.pl.actors["mo:lines"].GetVisibility() and ds(w, "mo:slice").n_points > s.n_points
     assert np.allclose(ds(w, "mo:slice").points @ n, np.dot((0, 0, 0.1), n), atol=1e-5)
+    events["StartInteractionEvent"]()  # and the handle is taken away while it is held
+    o["widget"] = type("Handle", (), {"Off": lambda _: None})()
+    w.pl.widgets.plane_widgets.append(o["widget"])
+    w._clear("mo", o, ["widget"])
+    assert w.pl.renderer.GetUseDepthPeeling()
 
 
 def test_segments_dash_and_geometry():
