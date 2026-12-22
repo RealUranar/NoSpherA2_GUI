@@ -13,6 +13,15 @@ from nosgui.scene_style import THEME
 from nosgui.structure import BY_Z, UNKNOWN
 
 ANNOT, SELECT = THEME["annotation"], THEME["select"]  # the defaults; a view draws from its own theme
+SURFACES = ("+", "-", "surf")  # the actors the clip plane cuts and the camera frames
+
+
+def part_of(name):
+    """("+", 2) for the actor "key:+#2": what it shows, and of which layer (0 when no number follows)."""
+    p, _, i = name.rsplit(":", 1)[-1].partition("#")
+    return p, int(i or 0)
+
+
 PALETTE = ["#4e79a7", "#f28e2b", "#59a14f", "#e15759", "#76b7b2", "#edc948", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac"]
 MODES = {"select": 0, "distance": 2, "angle": 3, "dihedral": 4, "probe": 0}  # atoms one measurement consumes
 STYLES = ("ball-stick", "sticks", "spacefill", "wireframe", "ellipsoids")
@@ -440,7 +449,7 @@ class Tools:
         for o in self.objs.values():
             for n in o["actors"] if o["visible"] else ():
                 a = self.pl.actors.get(n)
-                if a is not None and n.split(":")[-1] in ("+", "-", "surf", "pts"):
+                if a is not None and part_of(n)[0] in (*SURFACES, "pts"):
                     a.mapper.Update()  # pyvista feeds mappers through a pipeline that is only current after a render
                     p = a.mapper.dataset.points
                     pts.append(p[:: max(1, len(p) // 5000)].reshape(-1, 3))
@@ -685,13 +694,15 @@ class Tools:
     def _reclip(self):
         for o in self.objs.values():
             for n in o["actors"]:
-                if n.split(":")[-1] in ("+", "-", "surf") and n in self.pl.actors:
-                    self._apply_clip(self.pl.actors[n])
+                p, i = part_of(n)
+                if p in SURFACES and n in self.pl.actors:
+                    self._apply_clip(self.pl.actors[n], (o.layer(i) or {}).get("clip", True))
         self.pl.render()
 
-    def _apply_clip(self, actor):
+    def _apply_clip(self, actor, on=True):
+        """The clip plane on a surface's actor; on False: a layer that is left whole."""
         actor.mapper.RemoveAllClippingPlanes()
-        if self.clip:
+        if self.clip and on:
             p = vtk.vtkPlane()
             p.SetNormal(*self.clip["normal"])
             p.SetOrigin(*self.clip["origin"])
@@ -708,10 +719,8 @@ class Tools:
             s = pt.sample(o["fine"])
             if s["vtkValidPointMask"][0]:
                 values[k] = float(s["values"][0])
-                if "mapped" in s.point_data:
-                    mapped[k] = float(s["mapped"][0])
-            if o["cb"] is not None and o["cb"] != "same":
-                t = pt.sample(o["cb"])
+            if (g := o["maps"].get(o["colour_by"])) is not None:
+                t = pt.sample(g)
                 if t["vtkValidPointMask"][0]:
                     mapped[k] = float(t["values"][0])
         d = dict(xyz=[float(x) for x in np.ravel(xyz)], xyz_angstrom=[float(x) / ANGSTROM for x in np.ravel(xyz)],

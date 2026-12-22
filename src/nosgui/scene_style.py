@@ -1,5 +1,6 @@
 """How the 3D scene looks: every colour, font, bar placement and material in one JSON-ready dict. A SceneView holds a
 copy (view.theme) that view.set_theme() changes; a saved scene keeps what differs from THEME."""
+from copy import deepcopy
 from pathlib import Path
 
 from matplotlib.colors import LinearSegmentedColormap
@@ -34,6 +35,26 @@ THEME = dict(
 )
 
 
-def colormap(c):
+# A layer: one way an object's data is drawn (an isosurface, the slice plane, a surface mesh); an object has a list of
+# them. None stands for "as the theme has it" (opacity, colours, cmap) or "automatic" (clim, smooth, origin, slim, slog).
+_BASE = dict(id=0, type="iso", name="", visible=True, cmap=None, reversed=False)
+LAYER = _BASE | dict(opacity=None, style="solid",  # style: solid, mesh, dots
+                     iso=0.05, pm=False, colours={"+": None, "-": None},  # pm: the negative lobe too
+                     colour_by=None,  # a cube file for an isosurface; "own" for a mesh that brings values or colours
+                     clim=None, symmetric=True,  # automatic range: symmetric about 0, or the values' own ends
+                     smooth=None, clip=True)  # clip: the view's clip plane cuts this layer
+SLICE = _BASE | dict(type="slice", axis="z", normal=(0.0, 0.0, 1.0), origin=None, contours=True, interval=None,
+                     slim=None, slog=None)  # colour range and log scale
+NAMES = {"iso": "Isosurface", "slice": "Slice", "surf": "Surface"}
+
+
+def new_layer(type="iso", **kw):
+    """A layer of `type` with the defaults, then `kw`."""
+    return deepcopy(SLICE if type == "slice" else LAYER) | dict(type=type, name=NAMES[type]) | kw
+
+
+def colormap(c, reverse=False):
     """What add_mesh takes as cmap: a matplotlib name as it is, a list of colours as a map through them."""
-    return c if isinstance(c, str) else LinearSegmentedColormap.from_list("theme", list(c))
+    if isinstance(c, str):
+        return (c[:-2] if c.endswith("_r") else c + "_r") if reverse else c
+    return LinearSegmentedColormap.from_list("theme", list(c)[::-1] if reverse else list(c))

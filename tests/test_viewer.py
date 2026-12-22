@@ -923,3 +923,38 @@ def test_the_theme_colours_what_is_drawn_and_one_view_only(w, tmp_path):
     assert not w.bars["atoms"].GetVisibility()
     with pytest.raises(KeyError):
         w.set_theme(no_such_entry=1)
+
+
+def test_a_cube_draws_every_layer_and_old_reads_reach_the_active_one(w, tmp_path):
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * (gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0)))))
+    esp = write_grid_cube(tmp_path / "s_esp.cube", gauss(sign=-0.1, centre=(1, 0, 0)) + 0.02)
+    o, told = w.objs["mo"], []
+    w.layersChanged.connect(told.append)
+    assert [l["type"] for l in w.layers("mo")] == ["iso"] and o["slice"] is False and o["axis"] == "z"  # no slice layer yet
+    i = w.add_layer("mo", iso=0.01, pm=False, opacity=0.2, style="mesh", colours={"+": "#00ff00", "-": None})
+    assert i == 1 and {"mo:+", "mo:-", "mo:+#1"} <= names(w) and "mo:-#1" not in names(w) and told == ["mo"]
+    a = w.pl.actors["mo:+#1"]
+    assert a.prop.color == pv.Color("#00ff00") and a.prop.opacity == 0.2 and a.prop.style == "Wireframe"
+    assert ds(w, "mo:+#1").n_points > ds(w, "mo:+").n_points  # the lower isovalue lies further out
+    assert o["iso"] == 0.01 and w.c_iso_box.text() == "0.01"  # the new layer is the active one
+    w.set_active("mo", 0)
+    assert o["iso"] == 0.05 and o["opacity"] == w.theme["opacity"] and w.c_iso_box.text() == "0.05"
+    w.c_opacity.setValue(40)  # the controls edit the active layer only
+    assert w.pl.actors["mo:+"].prop.opacity == 0.4 and w.pl.actors["mo:+#1"].prop.opacity == 0.2
+    w.edit("mo", 1, colour_by=str(esp), cmap="viridis", reversed=True, symmetric=False)
+    assert "mo:+#1" in w.bars and "mo:+" not in w.bars and o["colour_by"] is None and list(o["maps"]) == [str(esp)]
+    m = ds(w, "mo:+#1")
+    assert w.pl.actors["mo:+#1"].mapper.scalar_range == pytest.approx((m["mapped"].min(), m["mapped"].max()))
+    s = w.add_layer("mo", "slice")
+    assert s == 2 and w.add_layer("mo", "slice") == 2 and o["slice"] and "mo:slice" in names(w)  # one slice at most
+    assert o["iso"] == 0.05  # the slice has no isovalue: the first layer that has one answers
+    w.set_clip(True, normal=(0, 0, 1), origin=(0, 0, 0))
+    w.edit("mo", 1, clip=False)  # this layer stays whole
+    planes = lambda n: w.pl.actors[n].mapper.GetClippingPlanes()
+    assert planes("mo:+").GetNumberOfItems() == 1 and not (planes("mo:+#1") and planes("mo:+#1").GetNumberOfItems())
+    w.remove_layer("mo", 1)
+    assert "mo:+#1" not in names(w) and "mo:+#1" not in w.bars and o["maps"] == {} and "mo:+" in names(w)
+    w.remove_layer("mo", 0)  # the last surface stays
+    assert [l["id"] for l in w.layers("mo")] == [0, 2]
+    w.edit("mo", slice=False)
+    assert not o["slice"] and "mo:slice" not in names(w) and w.layers("mo")[1]["visible"] is False
