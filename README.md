@@ -34,7 +34,7 @@ More: [all tasks and features, with pictures](docs/features.md) and the [user gu
 
 ## Let an AI assistant run jobs
 
-Claude, or any other assistant that speaks [MCP](https://modelcontextprotocol.io), can run the tasks in your open window: you see each job in the queue and its results in 3D, as if you had pressed Run. It is off until you tick **View → Let an AI assistant run jobs**; only programs running under your own user name can then use it. A task the assistant runs replaces what you had set in that task's panel.
+Claude, or any other assistant that speaks [MCP](https://modelcontextprotocol.io), can run the tasks in your open window: you see each job in the queue and its results in 3D, as if you had pressed Run. It is off until you click **MCP: off** at the bottom right of the window, which then reads **MCP: on**; only programs running under your own user name can then use it. A task the assistant runs replaces what you had set in that task's panel.
 
 Give the assistant this command (Claude Code: `claude mcp add nosphera2 -- <command>`):
 

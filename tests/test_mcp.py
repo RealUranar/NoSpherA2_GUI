@@ -99,7 +99,7 @@ def test_protocol_without_a_window(tmp_path):
     assert all(t["inputSchema"]["type"] == "object" for t in tools["result"]["tools"])
     assert ping == {"jsonrpc": "2.0", "id": "x", "result": {}}
     assert none["error"]["code"] == -32601 and bad["error"]["code"] == -32600
-    assert off["result"]["isError"] and "View" in off["result"]["content"][0]["text"]
+    assert off["result"]["isError"] and "bottom right" in off["result"]["content"][0]["text"]
 
 
 @needs_dll
@@ -107,15 +107,15 @@ def test_an_assistant_runs_a_task_in_the_open_window(make, tmp_path, epoxide):
     w, ini = make(), tmp_path / "s.ini"
     run = tool(1, "run_task", task="maps", inputs={"wfn": str(epoxide)}, options={"res": 0.5})
     assert talk(ini, run)[0]["result"]["isError"] and not w.queue.jobs  # off until the user allows it
-    w.a_mcp.trigger()
-    assert w.a_mcp.isChecked() and w.mcp.isListening()
+    w.mcp_btn.click()
+    assert w.mcp_btn.text() == "MCP: on" and w.mcp.isListening()
     second = make()
-    second.a_mcp.trigger()
-    assert not second.a_mcp.isChecked() and "Another" in second.banner.text.text()
+    second.mcp_btn.click()
+    assert second.mcp_btn.text() == "MCP: off" and not second.mcp_btn.isChecked() and "Another" in second.banner.text.text()
     started, ended = talk(ini, run, tool(2, "job_status", job=1, wait=50))
     assert not started["result"]["isError"], started
     s = json.loads(ended["result"]["content"][0]["text"])
     assert s["status"] == "done" and any(o["path"].endswith("epoxide_rho.cube") for o in s["outputs"]) and s["log_end"]
     assert finished(w) and w.queue.jobs[0]["task"]["options"]["res"] == 0.5  # the window's own job, recorded as one
-    w.a_mcp.trigger()
+    w.mcp_btn.click()
     assert talk(ini, tool(1, "list_tasks"))[0]["result"]["isError"]

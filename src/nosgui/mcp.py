@@ -3,7 +3,7 @@
 The assistant starts `python -m nosgui --mcp` (serve): JSON-RPC, one message a line, on stdin and stdout. It only passes
 tool calls on to the window's Listener, over a local socket of this user. The jobs are the window's own: set in the
 task's panel, checked by it, in its queue, their results in the Project tree and the 3D view.
-Off until View > "Let an AI assistant run jobs": whoever reaches the socket can start jobs as the user."""
+Off until the user clicks "MCP: off" at the bottom right: whoever reaches the socket can start jobs as the user."""
 import functools, hashlib, json, sys, time
 from pathlib import Path
 from PySide6 import QtNetwork
@@ -13,7 +13,7 @@ from nosgui.project import settings_for
 from nosgui.workflow import BUSY
 
 VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]  # of the protocol; what is used here is the same in all
-OFF = ("NoSpherA2's window does not answer. Ask the user to open it and to tick View > “Let an AI assistant run jobs”.")
+OFF = ("NoSpherA2's window does not answer. Ask the user to open it and to switch on “MCP” at its bottom right.")
 ABOUT = ("Runs NoSpherA2 tasks (form-factor tables, density maps, charges, bonding analysis ...) in the user's open window. "
          "list_tasks, then describe_task for a task's inputs and options, then run_task, then job_status until it ended. "
          "Paths are absolute. A task run here replaces what the user had set in that task's panel.")
