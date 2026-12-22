@@ -182,6 +182,7 @@ class Export:
         return dict(
             version=2, structure=str(s.source) if s is not None and s.source else None, objects=objs, selected=self.sel,
             theme={k: deepcopy(v) for k, v in self.theme.items() if v != THEME[k]},  # what differs from the defaults
+            atoms={str(i): dict(a) for i, a in sorted(self.atom_over.items())},  # single atoms' own look (set_atoms)
             display=dict(style=self.style, labels=self.labels_on, label_mode=self.label_mode, background=self.bg,
                          atom_scale=self.atom_scale, bond_scale=self.bond_scale, colouring=self.colouring,
                          element_colours=dict(self.elem_colours), hydrogens=self.hydrogens, hidden=sorted(self.hidden),
@@ -239,6 +240,7 @@ class Export:
         self.elem_colours, self.hydrogens = dict(v.get("element_colours", {})), v.get("hydrogens", True)
         n = len(self.structure.z) if self.structure is not None else 0
         self.hidden = {i for i in v.get("hidden", []) if i < n}
+        self.atom_over = {int(i): dict(a) for i, a in d.get("atoms", {}).items() if int(i) < n}
         self.meas = []
         self.set_background(v.get("background", self.bg))  # redraws the structure with all of the above
         for atoms in v.get("measurements", []):

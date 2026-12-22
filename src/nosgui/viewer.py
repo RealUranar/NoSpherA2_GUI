@@ -378,11 +378,22 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         if self.style == "ellipsoids" and (r := self._adp_radii()) is not None:
             return r
         rc = np.array([BY_Z.get(int(z), UNKNOWN)[2] for z in s.z]) * ANGSTROM
-        ball = self.style in ("ball-stick", "ellipsoids")  # ellipsoids without ADPs (not a crystal): ball and stick
-        r = 0.15 * ANGSTROM + 0.35 * rc if ball else {
-            "sticks": np.full(len(rc), 0.2 * ANGSTROM), "spacefill": rc + 0.8 * ANGSTROM,  # rcov + 0.8 A ~ vdW radius
-            "wireframe": np.full(len(rc), 0.1 * ANGSTROM)}[self.style]
-        return r * (self.atom_scale if ball else 1.0)
+        st = self._atom_styles()
+        ball = np.isin(st, ("ball-stick", "ellipsoids"))  # ellipsoids without ADPs (not a crystal): ball and stick
+        r = np.select([ball, st == "sticks", st == "spacefill"],  # rcov + 0.8 A ~ vdW radius; else wireframe
+                      [(0.15 * ANGSTROM + 0.35 * rc) * self.atom_scale, 0.2 * ANGSTROM, rc + 0.8 * ANGSTROM], 0.1 * ANGSTROM)
+        if self.style != "ellipsoids":
+            for i, f in self._over("scale").items():
+                r[i] *= f
+        return r
+
+    def _atom_styles(self):
+        """The style each atom is drawn in: the view's, or its own (set_atoms; not among ellipsoids)."""
+        st = np.full(len(self.structure.z), self.style, dtype=object)
+        if self.style != "ellipsoids":
+            for i, v in self._over("style").items():
+                st[i] = v
+        return st
 
     def _draw_structure(self):
         try:
@@ -395,7 +406,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             self._build_structure()
 
     def _build_structure(self):
-        for n in ("atoms", "rings", "bonds", "halo", "cell", "cellaxes", *(f"cellaxis-{a}-labels" for a in "abc")):
+        for n in ("atoms", "rings", "bonds", "bondlines", "halo", "cell", "cellaxes", *(f"cellaxis-{a}-labels" for a in "abc")):
             self.pl.remove_actor(n, reset_camera=False, render=False)
         self._bar("atoms", None)
         s = self.structure
@@ -431,23 +442,30 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                                                     clim=(0.0, _top(self.atom_values)) if self.atom_seq else _symmetric(self.atom_values),
                                                     nan_color=self.theme["nan"], show_scalar_bar=False, name="atoms", **atom_look)
             self._bar("atoms", a, self.atom_title or "value")
-        b = self._bonds if self.style != "spacefill" or thin else np.zeros((0, 2), int)
+        b = self._bonds
+        if len(b) and not thin:  # nothing to see between two space-filling atoms
+            st = self._atom_styles()
+            b = b[(st[b[:, 0]] != "spacefill") | (st[b[:, 1]] != "spacefill")]
         b = b[vis[b[:, 0]] & vis[b[:, 1]]] if len(b) else b
         if len(b):
-            i, j = b.T
-            m, k = len(i), np.arange(len(i))
-            mid = (s.xyz[i] + s.xyz[j]) / 2
-            seg = pv.PolyData(np.concatenate([s.xyz[i], mid, s.xyz[j], mid]),
-                              lines=np.column_stack([np.full(2 * m, 2), np.r_[k, 2 * m + k], np.r_[m + k, 3 * m + k]]).ravel())
-            seg["rgb"] = (np.tile(np.array(pv.Color(self.theme["bond"]).int_rgb, np.uint8), (4 * m, 1)) if self.atom_values is not None
-                          else np.concatenate([rgb[i], rgb[i], rgb[j], rgb[j]]))
-            if self.style == "wireframe" and not thin:
-                self.pl.add_mesh(seg, scalars="rgb", rgb=True, line_width=3 * self._px, name="bonds", pickable=False, lighting=False,
-                                 reset_camera=False, render=False)
-            else:
-                br = CP_THIN * self.bond_scale if thin else                     {"sticks": 0.2, "ellipsoids": 0.07}.get(self.style, 0.12) * ANGSTROM * self.bond_scale
-                self.pl.add_mesh(seg.tube(radius=br, n_sides=20 if fine else 8, capping=False), scalars="rgb", rgb=True,
-                                 name="bonds", pickable=False, **look)
+            # each half of a bond is its atom's: the colour, and the width its style has (0: a line)
+            bw = self.bond_scale * (np.full(len(s.z), CP_THIN) if thin else ANGSTROM * np.array(
+                [{"sticks": 0.2, "ellipsoids": 0.07, "wireframe": 0.0}.get(x, 0.12) for x in st]))
+            col = np.tile(np.array(pv.Color(self.theme["bond"]).int_rgb, np.uint8), (len(s.z), 1)) if self.atom_values is not None else rgb
+            h, mid = b.T.ravel(), (s.xyz[b[:, 0]] + s.xyz[b[:, 1]]) / 2
+            ends, line = np.r_[mid, mid], bw[h] == 0
+            for sel in (~line, line):
+                if not (m := int(sel.sum())):
+                    continue
+                k = np.arange(m)
+                seg = pv.PolyData(np.concatenate([s.xyz[h[sel]], ends[sel]]), lines=np.column_stack([np.full(m, 2), k, m + k]).ravel())
+                seg["rgb"], seg["r"] = np.tile(col[h[sel]], (2, 1)), np.tile(bw[h[sel]], 2)
+                if sel is line:  # "bonds" when every bond is a line: the one bond actor, as before single-atom styles
+                    self.pl.add_mesh(seg, scalars="rgb", rgb=True, line_width=3 * self._px, name="bondlines" if (~line).any() else "bonds",
+                                     pickable=False, lighting=False, reset_camera=False, render=False)
+                else:  # a tube whose two halves may differ in width: then capped, the wider half would stand open
+                    self.pl.add_mesh(seg.tube(scalars="r", absolute=True, n_sides=20 if fine else 8, capping=bool(np.ptp(seg["r"]))),
+                                     scalars="rgb", rgb=True, name="bonds", pickable=False, **look)
         if self.halo:
             h = pv.PolyData(np.asarray(s.xyz, float)[self.halo])
             h["r"] = r[self.halo] * 1.5 + 0.35

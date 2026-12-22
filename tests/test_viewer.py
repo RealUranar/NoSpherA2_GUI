@@ -1329,3 +1329,59 @@ def test_molecule_settings_and_the_theme_are_undone_and_the_history_ends_with_it
     w.set_style("spacefill")
     w.set_structure(water())
     assert u.count() == 0
+
+
+def test_single_atoms_take_their_own_look_and_a_click_still_picks_them(w):
+    import json
+    s = water()
+    w.set_structure(s)
+    w.pl.render_window.SetSize(600, 450)  # off screen it has no size, and a click no place
+    u, r0 = w.undo, w.atom_r.copy()
+    for f in (2.0, 3.0):
+        w.set_atoms([1], scale=f)  # a slider: one step
+    w.set_atoms([1], colour="lime", style="sticks")
+    assert np.isclose(w.atom_r[1], 3 * 0.2 * ANGSTROM) and np.allclose(w.atom_r[[0, 2]], r0[[0, 2]]) and u.count() == 2
+    assert tuple(w.atom_rgb()[1]) == (0, 255, 0) and tuple(ds(w, "bonds")["rgb"][0]) != (0, 255, 0)
+    assert len(set(np.round(ds(w, "bonds")["r"], 6))) == 2  # the stick's half of its bond is wider than the ball's
+
+    def click(p):  # the atom a click on world point p reaches, through the picker as the mouse does
+        w.pl.render()
+        ren = w.pl.renderer
+        ren.SetWorldPoint(*p, 1.0)
+        ren.WorldToDisplay()
+        hit = w._pick(*map(int, ren.GetDisplayPoint()[:2]), atoms=True)
+        return -1 if hit is None else w._atom_at(hit)
+    cam = w.pl.camera
+    right = np.cross(np.subtract(cam.focal_point, cam.position), cam.up)
+    edge = s.xyz[1] + 0.9 * w.atom_r[1] * right / np.linalg.norm(right)
+    assert 0.9 * w.atom_r[1] > 1.2 * r0[1] + 0.1  # outside the sphere it had
+    assert click(s.xyz[1]) == 1 and click(edge) == 1 and click(s.xyz[2]) == 2
+    w.set_atoms([2], style="wireframe")
+    assert ds(w, "bondlines").n_cells == 1 and not w.pl.actors["bondlines"].GetPickable() and "bonds" in names(w)
+    w.set_atoms([2], hidden=True)
+    w.set_atoms([0], label="O1w")
+    assert not w.visible_mask()[2] and click(s.xyz[2]) == -1 and "bondlines" not in names(w)
+    assert not w.labels_on and "labels-labels" in names(w)  # its label is shown though labels are off
+    with pytest.raises(ValueError, match="an atom has no size"):
+        w.set_atoms([0], size=2)
+    with pytest.raises(ValueError, match="style is one of"):
+        w.set_atoms([0], style="ellipsoids")
+    over = {1: {"scale": 3.0, "colour": "#00ff00", "style": "sticks"}, 2: {"style": "wireframe", "hidden": True}, 0: {"label": "O1w"}}
+    assert w.atom_over == over and u.count() == 5
+    st = json.loads(json.dumps(w.state()))
+    w.clear_atoms()
+    assert w.atom_over == {} and np.allclose(w.atom_r, r0) and "labels-labels" not in names(w)
+    u.undo()
+    assert w.atom_over == over
+    while u.canUndo():
+        u.undo()
+    assert w.atom_over == {} and w.visible_mask().all()
+    assert w.restore(st) == [] and w.atom_over == over and np.isclose(w.atom_r[1], 3 * 0.2 * ANGSTROM)
+    w.set_style("ellipsoids")  # no ADPs: balls; the atoms keep their colour, hiding and label, not their style or size
+    assert np.isclose(w.atom_r[1], r0[1]) and tuple(w.atom_rgb()[1]) == (0, 255, 0) and not w.visible_mask()[2]
+    w.set_style("ball-stick")
+    w.set_atoms([1], scale=None, colour=None, style=None)
+    w.show_atoms()  # "show all" reaches an atom hidden this way too
+    assert w.atom_over == {2: {"style": "wireframe"}, 0: {"label": "O1w"}} and w.visible_mask().all()
+    w.set_structure(water())
+    assert w.atom_over == {}

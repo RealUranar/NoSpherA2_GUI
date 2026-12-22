@@ -45,6 +45,7 @@ LAYER = _BASE | dict(opacity=None, style="solid",  # style: solid, mesh, dots
                      smooth=None, clip=True)  # clip: the view's clip plane cuts this layer
 SLICE = _BASE | dict(type="slice", axis="z", normal=(0.0, 0.0, 1.0), origin=None, contours=True, interval=None,
                      slim=None, slog=None)  # colour range and log scale
+ATOM = ("style", "colour", "scale", "hidden", "label")  # what single atoms can be given (SceneView.set_atoms)
 NAMES = {"iso": "Isosurface", "slice": "Slice", "surf": "Surface"}
 
 

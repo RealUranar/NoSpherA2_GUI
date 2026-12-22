@@ -9,8 +9,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui import theme
 from nosgui.cube import ANGSTROM
-from nosgui.scene_style import THEME
-from nosgui.scene_undo import step, undoable
+from nosgui.scene_style import ATOM, THEME
+from nosgui.scene_undo import step, tag, undoable
 from nosgui.structure import BY_Z, UNKNOWN
 
 ANNOT, SELECT = THEME["annotation"], THEME["select"]  # the defaults; a view draws from its own theme
@@ -78,6 +78,7 @@ class Tools:
     def _init_tools(self):
         self.mode, self.pending, self.selected, self.hidden, self.hydrogens = "select", [], [], set(), True
         self.meas, self.label_mode, self.colouring, self.elem_colours = [], "all", "element", {}
+        self.atom_over = {}  # shown atom -> what it alone is drawn with (ATOM; set_atoms)
         self.atom_scale, self.bond_scale, self.clip, self.views, self.parallel = 1.0, 1.0, None, {}, False
         self.spin, self.axes_on, self.scale_bar_on, self.depth_cue, self.ssao = None, False, False, False, False
         self._frag, self._fly, self._press, self._actions, self._clip_widget, self._phase = None, None, None, {}, None, 0.0
@@ -92,6 +93,7 @@ class Tools:
 
     def _reset_atoms_state(self):
         self.selected, self.hidden, self.pending, self.meas, self._frag = [], set(), [], [], None
+        self.atom_over = {}
 
     # ---- mouse -----------------------------------------------------------------------------------------------
     def _on_press(self, *_):
@@ -236,6 +238,7 @@ class Tools:
         n = len(self._symbols())
         m = np.ones(n, bool)
         m[list(self.hidden)] = False
+        m[[i for i, v in self._over("hidden").items() if v]] = False
         if not self.hydrogens and n:
             m &= np.asarray(self.structure.z) != 1
         return m
@@ -246,6 +249,8 @@ class Tools:
 
     def show_atoms(self, indices=None):
         self.hidden = set() if indices is None else self.hidden - set(map(int, indices))
+        for i in list(self.atom_over) if indices is None else map(int, indices):  # "show" means every way of hiding
+            self.atom_over.get(i, {}).pop("hidden", None)
         self._redraw_atoms()
 
     def show_only(self, indices=None):
@@ -270,7 +275,45 @@ class Tools:
             cols = [PALETTE[f % len(PALETTE)] for f in self.fragments()]
         else:
             cols = [self.elem_colours.get(sym, BY_Z.get(int(z), UNKNOWN)[1]) for sym, z in zip(s.symbols, s.z)]
-        return np.array([pv.Color(c).int_rgb for c in cols], np.uint8).reshape(-1, 3)
+        rgb = np.array([pv.Color(c).int_rgb for c in cols], np.uint8).reshape(-1, 3)
+        for i, c in self._over("colour").items():
+            rgb[i] = pv.Color(c).int_rgb
+        return rgb
+
+    # ---- single atoms ----------------------------------------------------------------------------------------
+    def _over(self, field):
+        """{atom: value} of one thing set for single atoms, for the atoms there are."""
+        n = len(self._symbols())
+        return {i: d[field] for i, d in self.atom_over.items() if i < n and field in d}
+
+    def set_atoms(self, indices, **kw):
+        """Draw the shown atoms `indices` their own way: style (ball-stick, sticks, spacefill, wireframe), colour,
+        scale (times the radius), hidden, label (True: always, False: never, a text: that text). None takes one of
+        these back. Among ellipsoids only colour, hidden and label count. One undo step."""
+        if bad := sorted(set(kw) - set(ATOM)):
+            raise ValueError(f"an atom has no {', '.join(bad)} (it has {', '.join(ATOM)})")
+        if kw.get("style") not in (None, *STYLES[:4]):
+            raise ValueError(f"a single atom's style is one of {', '.join(STYLES[:4])}")
+        if kw.get("colour"):
+            kw["colour"] = pv.Color(kw["colour"]).hex_rgb
+        idx = [int(i) for i in indices]
+        with step(self, "atom look", lambda: self.atom_over, self._put_atoms, tag("atoms", *idx, **kw)):
+            for i in idx:
+                self.atom_over[i] = {k: v for k, v in {**self.atom_over.get(i, {}), **kw}.items() if v is not None}
+                if not self.atom_over[i]:
+                    del self.atom_over[i]
+            self._redraw_atoms()
+
+    def clear_atoms(self, indices=None):
+        """The atoms `indices` (None: all) drawn like the others again."""
+        with step(self, "atom look", lambda: self.atom_over, self._put_atoms):
+            for i in list(self.atom_over) if indices is None else map(int, indices):
+                self.atom_over.pop(i, None)
+            self._redraw_atoms()
+
+    def _put_atoms(self, d):
+        self.atom_over = d
+        self._redraw_atoms()
 
     @undoable("atom colouring", "colouring")
     def set_colouring(self, mode):
@@ -309,17 +352,22 @@ class Tools:
         self.pl.remove_actor("labels-labels", reset_camera=False, render=False)
         self._labels = None
         s = self.structure
-        if not self.labels_on or s is None or not len(s.z):
+        if s is None or not len(s.z):
             return
-        m = self.visible_mask()
+        vis = self.visible_mask()
+        m = vis.copy() if self.labels_on else np.zeros(len(vis), bool)
         if self.label_mode == "heavy":
             m &= np.asarray(s.z) != 1
         elif self.label_mode == "selected":
             m &= np.isin(np.arange(len(m)), self.selected)
+        lab = list(self.atom_labels())
+        for i, v in self._over("label").items():  # an atom's own: shown or not whatever the choice above, or its text
+            m[i] = vis[i] and bool(v)
+            if isinstance(v, str):
+                lab[i] = v
         idx = np.flatnonzero(m)
         if not len(idx):
             return
-        lab = self.atom_labels()
         # labels that would collide are left out by VTK's label placer; size follows the view height
         a = self.pl.add_point_labels(np.asarray(s.xyz, float)[idx], [lab[i] for i in idx], name="labels",
                                  font_size=self._pt(int(np.clip(self.height() / 42, 11, 20))), bold=True,
