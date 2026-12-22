@@ -75,6 +75,8 @@ def geometry(x):
 
 
 class Tools:
+    cell_on = True  # the unit cell's box and axes are drawn (set_cell)
+
     def _init_tools(self):
         self.mode, self.pending, self.selected, self.hidden, self.hydrogens = "select", [], [], set(), True
         self.meas, self.label_mode, self.colouring, self.elem_colours = [], "all", "element", {}
@@ -262,6 +264,12 @@ class Tools:
     @undoable("hydrogens", "hydrogens")
     def set_hydrogens(self, on):
         self.hydrogens = bool(on)
+        self._redraw_atoms()
+
+    @undoable("unit cell", "cell_on")
+    def set_cell(self, on):
+        """The unit cell's box and axes, for a structure that has a cell."""
+        self.cell_on = bool(on)
         self._redraw_atoms()
 
     def _redraw_atoms(self):
@@ -503,7 +511,7 @@ class Tools:
             m = self.visible_mask()
             x, r = np.asarray(self.structure.xyz, float)[m], self.atom_r[m][:, None]
             pts += [x + r * e for e in np.vstack([np.eye(3), -np.eye(3)])]
-            if self.structure.cell is not None:  # the cell box and its a, b, c labels (6 % beyond the axis ends)
+            if self.structure.cell is not None and self.cell_on:  # the cell box and its a, b, c labels (6 % beyond the axis ends)
                 cell = np.asarray(self.structure.cell, float)
                 pts += [np.array([i * cell[0] + j * cell[1] + k * cell[2] for i in (0, 1) for j in (0, 1) for k in (0, 1)]),
                         cell * 1.06]
@@ -547,7 +555,10 @@ class Tools:
         self.pl.render()
 
     def axis_vector(self, axis):
-        """Unit vector of 'x' 'y' 'z', cell axes 'a' 'b' 'c' or reciprocal 'a*' 'b*' 'c*' (a leading '-' flips it)."""
+        """Unit vector of 'x' 'y' 'z', cell axes 'a' 'b' 'c' or reciprocal 'a*' 'b*' 'c*' (a leading '-' flips it);
+        a direction given as three numbers is that direction."""
+        if not isinstance(axis, str):
+            return np.asarray(axis, float) / np.linalg.norm(axis)
         sign, name = (-1, axis[1:]) if axis.startswith("-") else (1, axis)
         if name in AXES:
             v = np.array(AXES[name], float)
@@ -660,10 +671,15 @@ class Tools:
 
     # ---- extras ----------------------------------------------------------------------------------------------
     def set_axes(self, on):
-        """Orientation triad in the corner (needs the on-screen interactor)."""
+        """Orientation gizmo in the corner, clickable: a click on an axis end looks along it (needs the on-screen
+        interactor). Where this OpenGL cannot make it, the plain triad."""
         self.axes_on = bool(on)
         if self.pl.iren is not None:
-            self.pl.show_axes() if on else self.pl.hide_axes()
+            if not on:
+                self.interact.gizmo(False)
+                self.pl.hide_axes()
+            elif not self.interact.gizmo(True):
+                self.pl.show_axes()
         self._check_actions()
         self.pl.render()
 
@@ -820,6 +836,9 @@ class Tools:
             "select_all": ("Select all atoms", None, "Ctrl+A", False, lambda _: self.select_all()),
             "select_none": ("Select none", None, "Ctrl+Shift+A", False, lambda _: self.select_none()),
             "invert_selection": ("Invert selection", None, "Ctrl+I", False, lambda _: self.invert_selection()),
+            "select_grow": ("Grow selection by one bond", None, "Ctrl+G", False, lambda _: self.interact.grow()),
+            "view_save": ("Save this view", None, "Ctrl+B", False, lambda _: self.interact.save_view()),
+            "crystal_cell": ("Unit cell", None, "", True, self.set_cell),
             "hide_selection": ("Hide selected atoms", None, "Ctrl+H", False, lambda _: self.hide_atoms()),
             "show_only_selection": ("Show only selected atoms", None, "Shift+H", False, lambda _: self.show_only()),
             "show_all": ("Show all atoms", None, "Ctrl+Shift+H", False, lambda _: self.show_atoms()),
@@ -894,6 +913,7 @@ class Tools:
                      dihedral=self.mode == "dihedral", probe=self.mode == "probe", axes=self.axes_on,
                      scale_bar=self.scale_bar_on, depth_cue=self.depth_cue, ssao=self.ssao, clip=self.clip is not None,
                      crystal_hbonds=self.hbonds_on, crystal_contacts=self.contacts_on, crystal_codes=self.sym_codes,
+                     crystal_cell=self.cell_on,
                      **{f"style_{s}": self.style == s for s in STYLES},
                      **{f"crystal_show_{m}": self.crystal is not None and self.show_mode == m
                         for m in ("asu", "molecules", "cell", "packing", "cluster")})

@@ -90,6 +90,18 @@ TOURS = {
          "text": "Under **Display**, below the selected result, **Molecule and crystal**: ball and stick, sticks, "
                  "space filling, wireframe or displacement ellipsoids (keys **1** to **5**), sizes, labels, colours "
                  "and your measurements."},
+        {"anchor": "selectionChip", "before": "tab:display", "title": "The selected atoms",
+         "text": "While atoms are selected, this box gives them a look of their own: **Style**, size, **Colour…**, "
+                 "**Label**, **Hide**; **Clear** takes it back. **Select** widens the selection: by element, the whole "
+                 "molecule, one bond further (**Ctrl+G**), within 4 Å. Ctrl+Z undoes each step."},
+        {"anchor": "scene", "title": "Right-click, hover, double-click",
+         "text": "**Right-click** an atom, a surface or the empty view for what can be done there. Rest the mouse on "
+                 "an atom or a surface to read its name or the value under the cursor. **Double-click** centres "
+                 "the view there; on a colour bar it sets the range of the colour scale."},
+        {"anchor": "quickStrip", "title": "Quick toggles and views",
+         "text": "Hydrogens, labels, the unit cell, the orientation axes (click an axis end to look along it) and "
+                 "the orthographic projection. **Views** keeps camera positions with a small picture each: "
+                 "**Ctrl+B** saves the one you see. They are kept with the scene."},
         {"anchor": "crystal", "before": "tab:display", "title": "Crystal packing",
          "text": "For a CIF: the asymmetric unit, whole molecules, the unit cell, a packing of cells or a cluster, "
                  "with hydrogen bonds and short contacts. The **3D view** menu has the same under Crystal."},

@@ -18,7 +18,7 @@ from nosgui.project import (REPO, STRUCTURE_EXT, ProjectTree, duration, example_
                             job_env, settings_for)
 from nosgui.results import classify
 from nosgui.runner import JobQueue
-from nosgui.start import StartPage
+from nosgui.start import GALLERY, StartPage
 from nosgui.views import view_for
 from nosgui.workflow import WorkflowPanel, command_line, declared, input_problem, load_workflows
 
@@ -223,6 +223,19 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         for w in (self.empty_icon, title, hint):
             v.addWidget(w)
         v.addSpacing(8)
+        v.addLayout(row)
+        v.addSpacing(8)
+        v.addWidget(QtWidgets.QLabel("Drop a file here, or open an example:", alignment=QtCore.Qt.AlignCenter,
+                                     objectName="hintLabel"))
+        row = QtWidgets.QHBoxLayout()
+        row.addStretch()
+        self.empty_examples = []
+        for g in (g for i in ("packing", "residual", "esp") for g in GALLERY if g["id"] == i):
+            b = QtWidgets.QPushButton(g["title"], toolTip=g["summary"], accessibleName=f"Example: {g['title']}")
+            b.clicked.connect(lambda _=False, i=g["id"]: self.open_gallery(i))
+            row.addWidget(b)
+            self.empty_examples.append(b)
+        row.addStretch()
         v.addLayout(row)
         v.addStretch(3)
         self.centre = QtWidgets.QStackedWidget(minimumWidth=320)  # the empty-state text must not set the window's width
@@ -481,6 +494,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         s = self.start
         s.workflowChosen.connect(self.show_workflow)
         s.exampleChosen.connect(lambda wid: self.show_workflow(wid, example=True))
+        s.galleryChosen.connect(self.open_gallery)
+        self.structureLoaded.connect(self._gallery_loaded)
         s.fileOpened.connect(self.open_path)
         s.recentChosen.connect(self._recent_chosen)
         s.expertRequested.connect(self.show_expert)
@@ -779,6 +794,35 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             p.load_example(example_root(p.example()["folder"], self.data_dir))
         except OSError as e:
             self.banner.say(f"Could not copy the example: {e}", "error")
+
+    @needs_scene
+    def open_gallery(self, gid):
+        """An example of the start page's gallery (start.GALLERY): a task's bundled example run here, whose display
+        plan draws the result, or a bundled file opened as its picture."""
+        g = next(g for g in GALLERY if g["id"] == gid)
+        if "task" in g:
+            self.show_workflow(g["task"], example=True)
+            return self.run_current()
+        try:
+            path = example_root(g["folder"], self.data_dir) / g["folder"] / g["file"]
+        except OSError as e:
+            return self.banner.say(f"Could not copy the example: {e}", "error")
+        show = g.get("show")
+        if show and self.shown_structure() == str(path.resolve()) and self.scene.crystal is not None:
+            return self.scene.set_crystal_view(show)
+        if show:  # the scene kept for this file would come back over the example's
+            scenes = self._scenes()
+            scenes.pop(str(path.resolve()), None)
+            self.settings.setValue("scenes", json.dumps(scenes))
+        self._gallery_show = (path, show)
+        self.open_path(path, remember=False)
+
+    def _gallery_loaded(self, path):
+        """A gallery example's structure has arrived: the crystal view the example asks for."""
+        p, show = getattr(self, "_gallery_show", (None, None))
+        self._gallery_show = (None, None)
+        if show and Path(path) == p and self.scene.crystal is not None:
+            self.scene.set_crystal_view(show)
 
     def _show_inputs(self, p):
         """The Project tree's inputs: the files the task will use (a refused one stays only in its slot)."""

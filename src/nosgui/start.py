@@ -10,6 +10,26 @@ from nosgui.workflow import source_slot
 GROUPS = ["Refinement", "Maps and surfaces", "Analysis", "Tools"]
 CARD_MIN = 300   # px per card column
 SIDE = 280       # px of the drop/recent column when it sits beside the cards
+# The examples gallery: one picture per kind of data. "task": that task's bundled example is run here and its
+# display plan draws the result; "folder" + "file": a bundled file opened as it is ("show": the crystal view).
+GALLERY = [
+    {"id": "density", "title": "Electron density", "task": "maps", "icon": "isosurface",
+     "summary": "The density of an epoxide as an isosurface, computed here in seconds."},
+    {"id": "esp", "title": "ESP on the density", "task": "esp_surface", "icon": "surface",
+     "summary": "The electrostatic potential painted on the molecular surface."},
+    {"id": "nci", "title": "Non-covalent interactions", "task": "nci", "icon": "isosurface",
+     "summary": "The NCI surfaces between a molecule and its neighbours."},
+    {"id": "hirshfeld", "title": "Hirshfeld surface", "task": "hirshfeld_surface", "icon": "surface",
+     "summary": "The surface of a molecule in its crystal, with the fingerprint plot."},
+    {"id": "critical", "title": "Critical points", "task": "basins", "icon": "analysis",
+     "summary": "Bond, ring and cage critical points of the density (QTAIM)."},
+    {"id": "packing", "title": "Crystal packing", "folder": "epoxide", "file": "epoxide.cif", "show": "packing",
+     "icon": "molecule",
+     "summary": "A CIF as packed unit cells. Opens at once: nothing is computed."},
+    {"id": "residual", "title": "Residual density map", "folder": "sucrose_residual", "file": "sucrose_diff.cube",
+     "icon": "maps",
+     "summary": "A difference map of sucrose from its cube file. Opens at once."},
+]
 
 
 def _icon(name):
@@ -159,6 +179,7 @@ class DropZone(QLabel):
 class StartPage(QWidget):
     workflowChosen = Signal(str)
     exampleChosen = Signal(str)
+    galleryChosen = Signal(str)  # id of a GALLERY entry
     fileOpened = Signal(str)
     recentChosen = Signal(dict)
     expertRequested = Signal()
@@ -208,6 +229,16 @@ class StartPage(QWidget):
             cards_col.addLayout(grid)
             self.sections.append((h, grid, cards))
             self.cards += cards
+        self.gallery = [Card({**g, "inputs": []}) for g in GALLERY]  # not tasks: not among self.cards
+        for c, g in zip(self.gallery, GALLERY):
+            c.setAccessibleName(f"Example: {g['title']}")
+            c.activated.connect(lambda i=g["id"]: self.galleryChosen.emit(i))
+        self.gallery_heading, grid = heading("Examples to look at"), QGridLayout()
+        grid.setSpacing(10)
+        cards_col.addSpacing(6)
+        cards_col.addWidget(self.gallery_heading)
+        cards_col.addLayout(grid)
+        self.gallery_section = (self.gallery_heading, grid, self.gallery)  # placed like a group; not searched
         cards_col.addStretch(1)
 
         side = QVBoxLayout()
@@ -289,7 +320,7 @@ class StartPage(QWidget):
         self._place()
 
     def _place(self):
-        for _, grid, cards in self.sections:
+        for _, grid, cards in (*self.sections, self.gallery_section):
             for c in cards:
                 grid.removeWidget(c)
             shown = [c for c in cards if c.shown]
@@ -303,6 +334,9 @@ class StartPage(QWidget):
     def _filter(self, q):
         for c in self.cards:
             c.shown = c.matches(q)
+        for c in self.gallery:  # a search is for a task: the examples step aside
+            c.shown = not q.strip()
+        self.gallery_heading.setHidden(bool(q.strip()))
         for h, _, cards in self.sections:
             h.setHidden(not any(c.shown for c in cards))
         self.nomatch.setVisible(not any(c.shown for c in self.cards))
