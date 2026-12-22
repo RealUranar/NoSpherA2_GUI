@@ -34,7 +34,7 @@
        {"value": "pair", "label": "Two molecules", "flags": {"-interaction_energy": "{a} [{coef_a}] {b} [{coef_b}]"},
         "help": "Give the first and the second molecule above. The energy terms go into the run log, in kcal/mol, with a breakdown by atom pair."},
        {"value": "crystal", "label": "Every pair in a crystal", "flags": {"-interaction_energies": "{job}"},
-        "help": "Give the job file above. Writes a table of all contacting pairs with their symmetry operation, distance and energy terms in kJ/mol, and the lattice energy if the job file asks for it."},
+        "help": "Give the job file above. Writes a table of all contacting pairs with their symmetry operation, distance and energy terms in kJ/mol, and the lattice energy if the job file asks for it. The result table can draw them as an energy framework: cylinders between the molecules, as thick as the pair is strong."},
        {"value": "salted", "label": "Two molecules, densities predicted by a SALTED model",
         "flags": {"-SALTED": "{salted_model}", "-interaction_energy": "{a} [{charge_a}] {b} [{charge_b}]"},
         "show_if": {"a": {"ext": [".xyz"]}, "b": {"ext": [".xyz"]}},
@@ -91,10 +91,12 @@
   ],
   "outputs": [
     {"key": "pair", "pattern": "NoSpherA2.log", "kind": "log", "label": "Energy terms and the breakdown by atom pair, in the run log", "show_if": {"mode": ["pair", "salted"]}},
-    {"key": "crystal", "pattern": "interaction_energies.txt", "kind": "table", "label": "Energy terms of every contacting pair in kJ/mol, plus the lattice energy if asked", "show_if": {"mode": "crystal"}}
+    {"key": "crystal", "pattern": "interaction_energies.txt", "kind": "table", "label": "Energy terms of every contacting pair in kJ/mol, plus the lattice energy if asked", "show_if": {"mode": "crystal"}},
+    {"key": "pairs", "pattern": "interaction_energies.json", "kind": "table", "label": "The same pairs at full precision with the centres of both molecules (JSON), for the energy framework", "show_if": {"mode": "crystal"}}
   ],
   "display": [
     {"output": "crystal", "as": "table", "view": "pair_energies"},
+    {"output": "pairs", "as": "none"},
     {"output": "pair", "as": "table", "view": "interaction_energy"}
   ],
   "structure_from": "job",

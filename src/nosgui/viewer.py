@@ -16,6 +16,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui.cube import ANGSTROM, Cube, read_cube
 from nosgui.scene_crystal import CrystalTools, read_cif_crystal
+from nosgui.scene_framework import Framework
 from nosgui.scene_io import Export, read_obj
 from nosgui.scene_style import FONT, LAYER, MOL, SLICE, THEME, colormap, look, new_layer, partials
 from nosgui.scene_tools import STYLES, SURFACES, Tools, lines_mesh, part_of, polylines, segments
@@ -25,7 +26,12 @@ from nosgui.structure import BY_Z, UNKNOWN, Structure, bonds
 # Defaults per kind of data, matched on the file name (first match wins). NoSpherA2 cubes are atomic units
 # (rho e/bohr^3, ESP Eh/e, MO bohr^-3/2). kind: (name pattern, isovalue, scalar-bar title)
 PRESETS = {
-    "nci": (r"rdg|nci", 0.5, "RDG"),  # NCIPLOT standard: s = 0.5, coloured by sign(l2)rho in +-0.05, rho > 0.05 cut away
+    # energy densities (Eh/bohr³) and LOL, by NoSpherA2's file-name endings; first, so "ted" in "salted" is not theirs
+    "ked": (r"_ked$", 0.1, "G (Eh/bohr³)"),  # 0.1: the cores and the polar bonds
+    "ped": (r"_ped$", 0.3, "V (Eh/bohr³)"),  # V is negative everywhere: -0.3 wraps the bonds
+    "ted": (r"_ted$", 0.1, "H (Eh/bohr³)"),  # H = -0.1: the covalent bonding regions
+    "lol": (r"_lol$", 0.55, "LOL"),  # just above 0.5, the uniform electron gas: where electrons are localised
+    "nci":(r"rdg|nci", 0.5, "RDG"),  # NCIPLOT standard: s = 0.5, coloured by sign(l2)rho in +-0.05, rho > 0.05 cut away
     "eli": (r"eli", 1.5, "ELI-D"),  # 1.5 separates core, bond and lone-pair basins (Kohout)
     "elf": (r"elf", 0.8, "ELF"),  # 0.8: bond and lone-pair localisation domains (Savin/Silvi)
     "fukui": (r"fukui|dual", 0.005, "f (e/bohr³)"),  # frontier-orbital densities: ~10x smaller than orbital amplitudes
@@ -75,7 +81,7 @@ def _legend_size(window, rows):
 
 
 CP_CARD_NAMES = {"G": "G kinetic energy density", "V": "V potential energy density", "K": "K energy density (−H)",
-                 "L": "L = −¼∇²ρ", "gradient_norm": "Gradient norm"}
+                 "L": "L = −¼∇²ρ", "gradient_norm": "Gradient norm", "V_over_G": "|V|/G", "H_over_rho": "H/ρ"}
 
 
 def cp_card(c, label=lambda i: f"#{i + 1}"):
@@ -109,9 +115,14 @@ def cp_card(c, label=lambda i: f"#{i + 1}"):
     if isinstance(more.get("G"), float) and isinstance(more.get("V"), float):
         g, v = more.pop("G"), more.pop("V")
         more.pop("K", None)  # K = −H: shown as H
-        more = {"G": g, "V": v, "H = G + V": g + v, **more}
-    for k, v in sorted(more.items(), key=lambda kv: not isinstance(kv[1], float)):  # numbers first, then words
-        unit = " hartree/bohr³" if k in ("G", "V", "K", "H = G + V") else ""
+        more.pop("H", None)
+        first = {"G": g, "V": v, "H = G + V": g + v, **{k: more.pop(k) for k in ("V_over_G", "H_over_rho") if k in more}}
+        eh, kj = more.pop("E_espinosa_hartree", None), more.pop("E_espinosa_kJ_mol", None)
+        if isinstance(eh, float):  # bond points: Espinosa's estimate from the potential energy density
+            first["Bond energy estimate E = V/2"] = f"{eh:.5g} hartree" + (f" ({kj:.1f} kJ/mol)" if isinstance(kj, float) else "")
+        more = {**first, **more}
+    for k, v in sorted(more.items(), key=lambda kv: not (isinstance(kv[1], float) or kv[0].startswith("Bond energy"))):  # numbers first, then words
+        unit = " hartree/bohr³" if k in ("G", "V", "K", "H = G + V") else " hartree per electron" if k == "H_over_rho" else ""
         lines.append(f"{CP_CARD_NAMES.get(k, k.replace('_', ' '))} " + (f"{v:.5g}{unit}" if isinstance(v, float) else str(v)))
     return "\n".join(lines)
 
@@ -240,7 +251,7 @@ class Obj(dict):
             return default
 
 
-class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
+class SceneView(Tools, CrystalTools, Export, Framework, QtWidgets.QWidget):
     atomPicked = QtCore.Signal(int)  # every click on an atom, whatever the mode; asymmetric-unit index for a crystal
     atomClicked = QtCore.Signal(dict)  # the same click described: atom_info() (label, parent atom, symmetry code)
     selectionChanged = QtCore.Signal(str)  # key of the scene object whose controls are shown
@@ -788,6 +799,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             self._draw_layers(key, o)
         elif o["kind"] == "vectors":
             self._draw_vectors(key, o)
+        elif o["kind"] == "framework":
+            self._draw_framework(key, o)
         else:
             self._draw_points(key, o)
         if o["kind"] == "points":
@@ -1119,7 +1132,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.pl.set_background(bottom, top=top)
         self._draw_structure()
         for k, o in self.objs.items():
-            if o["kind"] in ("points", "vectors"):  # their labels take the background's text colour
+            if o["kind"] in ("points", "vectors", "framework"):  # their labels take the background's text colour
                 self._draw(k)
         self._style_bars()
         self.pl.render()

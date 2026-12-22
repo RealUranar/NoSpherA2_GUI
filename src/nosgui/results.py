@@ -128,6 +128,8 @@ def error_summary(log: str) -> str | None:
 
 
 _KINDS = {"attractor": "nuclear", "bond": "bond", "ring": "ring", "cage": "cage"}
+# energy densities at a critical point, as the results JSON names them (hartree/bohr^3; E = V/2 at bond points, Espinosa)
+CP_ENERGY = ("G", "V", "H", "V_over_G", "H_over_rho", "E_espinosa_hartree", "E_espinosa_kJ_mol")
 
 
 def parse_critical_points(log: str) -> list[dict]:
@@ -137,10 +139,18 @@ def parse_critical_points(log: str) -> list[dict]:
     cps = []
     # topology::report_topology: "#  (3,-1) bond  seed  x y z  rho  lap(rho)  |grad|  it  near  d(near)"
     row = re.compile(r"^\s*\d+\s+\(3,[+-][13]\)\s+(\w+)\s+\w+" + r"\s+(\S+)" * 9 + r"\s*$")
+    # its second table: "#  (3,-1) bond  G  V  H  |V|/G  H/rho  [E / Eh  E / kJ/mol]", the last two at bond points only
+    energy, numbered = re.compile(r"^\s*(\d+)\s+\(3,[+-][13]\)\s+\w+((?:\s+[-+.\deE]+){5,7})\s*$"), {}
     for line in log.splitlines():
         m = "(3," in line and row.match(line)
         if not m:
+            if "(3," in line and (e := energy.match(line)) and int(e.group(1)) in numbered:
+                try:
+                    numbered[int(e.group(1))]["more"] = dict(zip(CP_ENERGY, map(float, e.group(2).split())))
+                except ValueError:  # a number cut short
+                    pass
             continue
+        numbered[int(line.split()[0])] = None  # filled below when the row reads
         try:
             x, y, z, rho, lap, d = map(float, m.group(2, 3, 4, 5, 6, 10))
             near = None if m.group(9) == "-" else int(re.sub(r"\D", "", m.group(9))) - 1  # labelled from 1 here
@@ -148,6 +158,7 @@ def parse_critical_points(log: str) -> list[dict]:
             continue
         cps.append({"kind": _KINDS[m.group(1)], "xyz": [x, y, z], "rho": rho, "laplacian": lap,
                         "atoms": [near] if m.group(1) == "attractor" and d < 0.5 else [], "near": near, "d_near": d})
+        numbered[int(line.split()[0])] = cps[-1]
     if cps:
         return cps
     # eli_analysis: "  CP   8  [bond        ]  converged   H5-C4 bond" then Position / Rho / DelSqRho lines
@@ -184,6 +195,7 @@ def _read_json(path, formats) -> dict:
         d = json.loads(read_text(path))
     except ValueError:
         raise ValueError(f"{name} is not a JSON file (it may have been cut short).") from None
+    d = _plain_topology(d)
     if not isinstance(d, dict) or d.get("format") not in formats:
         raise ValueError(f"{name} is not a NoSpherA2 {' or '.join(f.split('.')[1] for f in formats)} result.")
     major = str(d.get("version", "")).split(".")[0]
@@ -193,6 +205,31 @@ def _read_json(path, formats) -> dict:
         raise ValueError(f"{name} was written by a newer NoSpherA2 (format version {d['version']}); this program reads "
                          f"version {FORMATS[d['format']]}. Update the program, or use the log.")
     return d
+
+
+def _plain_topology(d):
+    """The <stem>.topology.json of a NoSpherA2 that writes no format line (type, position, atoms by label, with the
+    energy densities G, V, H) in the names of format version 1; anything else comes back as it is."""
+    if not isinstance(d, dict) or "format" in d or not isinstance(d.get("critical_points"), list):
+        return d
+    try:
+        labels = [a["label"] for a in d.get("atoms") or []]
+        index = {l: i for i, l in enumerate(labels)}
+        atoms = [{"index": i, "element": re.sub(r"\d+$", "", a["label"]), "label": a["label"], "xyz": a["position"]}
+                 for i, a in enumerate(d.get("atoms") or [])]
+        cps = []
+        for c in d["critical_points"]:
+            if c.get("type") == "degenerate":  # no kind the views know: left out; the count above the table shows the gap
+                continue
+            c = dict(c)
+            c.update(kind=c.pop("type"), xyz=c.pop("position"), hessian_eigenvalues=c.pop("eigenvalues", []),
+                     nearest_atom=index.get(c.get("nearest_atom")), non_nuclear=bool(c.pop("nna", False)))
+            if "atoms" in c:  # a bond point's two nearest nuclei, by label
+                c["nearest_atoms"] = [index[a] for a in c.pop("atoms")]
+            cps.append(c)
+    except (KeyError, TypeError, AttributeError):
+        return d
+    return {**d, "format": "nosphera2.topology", "version": 1, "atoms": atoms, "critical_points": cps}
 
 
 def _cp_row(c, topology):
@@ -300,7 +337,7 @@ def _json_for(outputs, kind, since):
     for o in outputs:
         p = Path(o["path"])
         if o["kind"] == "log" and p.is_file():
-            found += [p.parent / m for m in re.findall(r"^wrote (\S+\.json)\s*$", read_log(p), re.M)]
+            found += [p.parent / m for m in re.findall(r"^[Ww]rote (\S+\.json)\s*$", read_log(p), re.M)]
         if o["kind"] in ("log", "wavefunction"):
             found += [p.with_name(p.stem + s) for s in suffix]
     if since is None:  # no start time: a JSON clearly older than the job's log is from an earlier run
@@ -661,6 +698,51 @@ def read_interaction_energies(path) -> dict:
     return {"pairs": pairs, "energies": [c for c in cols if c.startswith("E_")], "lattice": lattice}
 
 
+_PAIR_NAMES = {"E_ele": "E_elst", "E_tot": "E_total", "E_tot_dipole_corrected": "E_total+dE_dip", "radius": "R"}
+
+
+def read_pair_energies(path) -> dict:
+    """The pair JSON of -interaction_energies (<output stem>.json; kJ/mol and Å) as read_interaction_energies gives the
+    table, in full precision, plus per pair "weight" (neighbours with this energy) and, besides, "model" (repulsion, D4
+    functional, "scale": the factor of each term in the total)."""
+    name = Path(path).name
+    try:
+        d = json.loads(read_text(path))
+    except ValueError:
+        raise ValueError(f"{name} is not a JSON file (it may have been cut short).") from None
+    if not isinstance(d, dict) or not isinstance(d.get("pairs"), list) or not d["pairs"]:
+        raise ValueError(f"{name} has no pair energies (a 'pairs' list with one entry per pair).")
+    try:
+        pairs = [{"A": int(r["A"]), "B": int(r["B"]), "symop": str(r["symop"]), "n": [int(v) for v in r["n"]],
+                  "R": float(r["distance"]), "a": [float(v) for v in r["centroid_A"]], "b": [float(v) for v in r["centroid_B"]],
+                  "weight": float(r.get("weight", 1)),
+                  **{_PAIR_NAMES.get(k, k): float(v) for k, v in r.items() if k.startswith("E_")}} for r in d["pairs"]]
+        if "E_total" not in pairs[0] or any(len(r["a"]) != 3 or len(r["b"]) != 3 for r in pairs):
+            raise KeyError("E_tot")
+        lat = d.get("lattice")
+        lattice = lat and {_PAIR_NAMES.get(k, k): int(v) if k == "pairs" else float(v) for k, v in lat.items()}
+    except (KeyError, TypeError, ValueError):
+        raise ValueError(f"{name} has a pair without centroids, distance or energies.") from None
+    return {"pairs": pairs, "energies": [k for k in pairs[0] if k.startswith("E_")], "lattice": lattice or None,
+            "model": d.get("model") or {}}
+
+
+def pair_energies_for(path) -> dict:
+    """The pair energies of an -interaction_energies table or of its JSON: from the JSON written beside the table
+    (<stem>.json, or <stem>.pairs.json when the table itself is called .json) when it is there and readable, else from
+    the table."""
+    p = Path(path)
+    if p.name.endswith(".pairs.json"):
+        return read_pair_energies(p)
+    for j in (p.with_suffix(".json"), p.with_name(p.stem + ".pairs.json")):
+        if j != p and j.is_file() and j.stat().st_mtime >= p.stat().st_mtime - JSON_SLACK:
+            try:
+                return read_pair_energies(j)
+            except ValueError:  # cut short, or another program's: the table has the same numbers, rounded
+                break
+    return read_pair_energies(p) if p.suffix.lower() == ".json" else read_interaction_energies(p)
+
+
 def parse_pair_energy(log: str) -> dict:
     """-interaction_energy A B: {"terms": [(name, Eh)], "atom_pairs": {"a": [...], "b": [...], "values": [[kcal/mol]]}}
     or {} when the log has none. Only in the log: keyed on the "<name>  <x> Eh  <y> kcal/mol" lines after
@@ -770,7 +852,8 @@ def read_fractal(path) -> dict:
 _CUBES = [  # stem suffix -> label, most specific first
     (r"_rho_diff_RI", "Density difference (RI fit)"), (r"_(?:rho_RI|RI_rho)", "Electron density (RI fit)"),
     (r"_signed_rho", "sign(λ2)ρ"), (r"_s_rho", "Spin density"), (r"_rho(?:_WFN)?", "Electron density"),
-    (r"_lap", "Laplacian"), (r"_elf", "ELF"), (r"_eli_aa", "ELI-D (alpha-alpha)"), (r"_eli_bb", "ELI-D (beta-beta)"),
+    (r"_lap", "Laplacian"), (r"_ked", "Kinetic energy density G"), (r"_ped", "Potential energy density V"),
+    (r"_ted", "Total energy density H"), (r"_lol", "LOL (localised orbital locator)"), (r"_elf", "ELF"), (r"_eli_aa", "ELI-D (alpha-alpha)"), (r"_eli_bb", "ELI-D (beta-beta)"),
     (r"_eli_triplet", "ELI-D (triplet)"), (r"_eli_in_.+", "ELI-D in basins"), (r"_eli", "ELI-D"), (r"_esp", "ESP"),
     (r"_def", "Deformation density"), (r"_hirsh", "Hirshfeld atom density"), (r"_rdg", "Reduced density gradient"),
     (r"_diff", "Density difference"), (r"_spher", "Spherical atom density"), (r"_fukui_plus", "Fukui f+"),
@@ -796,6 +879,7 @@ _NAMED = {  # extension or whole name -> (kind, label)
     ".rgbi_log": ("bond_indices", "Bond indices (Roby-Gould)"), ".eqc_log": ("eqc", "Bond energy split (EQC)"),
     ".cube_fractal_plot": ("fractal", "Fractal dimension plot"),
     "interaction_energies.txt": ("interaction", "Interaction energies of the crystal's pairs"),
+    "interaction_energies.json": ("interaction", "Interaction energies of the crystal's pairs, with the molecules' centres"),
     "polarizabilities.dat": ("polarizability", "Atomic polarisabilities"),
 }
 _REPORTS = {".eli_log": "ELI-D report", ".qtaim_log": "QTAIM report", ".nbo_log": "NBO report"}
@@ -845,6 +929,8 @@ def _classify(p: Path) -> tuple[str, str]:
         return "critical_points", "Critical points"
     if name.endswith(".basins.json"):
         return "basins", "Atomic and ELI-D basins"
+    if name.endswith(".pairs.json"):  # the pair JSON of a table that is itself called .json
+        return _NAMED["interaction_energies.json"]
     if name.endswith("_salted_distance.json"):
         return "salted_distance", "How far each atom lies outside the SALTED model"
     if name == "Hirshfeld_surface.dat":

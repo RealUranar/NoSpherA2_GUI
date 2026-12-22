@@ -22,7 +22,7 @@
        {"value": "qtaim", "label": "QTAIM basins only", "flags": {"-qtaim": "{wfn} [{res} {radius}]"},
         "help": "Atomic charges, volumes and delocalisation indices, without the ELI-D part."},
        {"value": "topology", "needs": "orbitals", "label": "Critical points only", "flags": {"-topology": "{wfn}"},
-        "help": "Every nuclear, bond, ring and cage critical point with its density and Laplacian, and a check that none is missing."}
+        "help": "Every nuclear, bond, ring and cage critical point with its density, Laplacian and energy densities (G, V, H, and a bond energy estimate at bond points), and a check that none is missing."}
      ]},
     {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2", "show_if": {"analysis": ["basins", "qtaim"]},
      "help": "How fine the integration grid is. Use Very high for numbers you publish; Normal is fine for a first look.",
