@@ -1048,3 +1048,20 @@ def test_a_scene_kept_before_cubes_had_layers_comes_back_with_its_structure(make
     assert sc.objs["rho"]["cb"] == "same" and sc.pl.actors["rho:+"].prop.opacity == 0.5 and "t:surf" in sc.pl.actors
     w.save_scene()
     assert json.loads(w.settings.value("scenes"))[str((tmp_path / "w.xyz").resolve())]["version"] == 2
+
+
+def test_no_shortcut_is_bound_twice(make):
+    """Menus, toolbar, the 3D view's actions (scene_tools._action_table) and the window's own shortcuts together; the
+    keys of one widget (the layer list's F2, Ctrl+D, Del) count too: with the focus there both would answer."""
+    w = make()
+    w.show()
+    assert wait(lambda: w.scene is not None, 30000)
+    keys = {}
+    for a in [*w.findChildren(QtGui.QAction), *w.findChildren(QtGui.QShortcut)]:
+        for k in a.shortcuts() if isinstance(a, QtGui.QAction) else [a.key()]:
+            if not k.isEmpty():
+                keys.setdefault(k.toString(), []).append(a.text() if isinstance(a, QtGui.QAction) else "shortcut")
+    assert {k: v for k, v in keys.items() if len(v) > 1} == {}
+    table = w.scene._action_table()
+    assert {"Ctrl+Z", "Ctrl+Y", "Ctrl+B", "Ctrl+G", "Ctrl+Alt+S", "Ctrl+Shift+S"} <= set(keys)
+    assert all(keys[t[2]] == [t[0]] for t in table.values() if t[2] and len(t[2]) > 1 and t[2] in keys)
