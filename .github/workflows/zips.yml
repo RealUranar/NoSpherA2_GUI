@@ -52,7 +52,6 @@ jobs:
             lib: NoSpherA2.dll
             compiler-flags: -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
             # configure and build in pwsh, as NoSpherA2's CI: in Git Bash /usr/bin/link can shadow MSVC's link.exe
-            build-shell: pwsh
           # the bootstrap's clang links against a glibc 2.28 sysroot, so the library runs on RHEL 8+
           - variant: linux-x86_64
             os: ubuntu-24.04
@@ -134,9 +133,10 @@ jobs:
             zips-sccache-v1/${{ matrix.variant }}/${{ steps.fp.outputs.deps }}/
             zips-sccache-v1/${{ matrix.variant }}/
 
-      - name: Configure NoSpherA2
+      - name: Configure NoSpherA2 (Windows)
         working-directory: .nosphera2
-        shell: ${{ matrix.build-shell || 'bash' }}
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: >-
           cmake --preset ${{ matrix.preset }}
           -DNOSPHERA2_BUILD_TESTS=OFF
@@ -145,9 +145,28 @@ jobs:
           -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           ${{ matrix.compiler-flags }}
 
+      - name: Configure NoSpherA2
+        working-directory: .nosphera2
+        if: runner.os != 'Windows'
+        shell: bash
+        run: >-
+          cmake --preset ${{ matrix.preset }}
+          -DNOSPHERA2_BUILD_TESTS=OFF
+          -DNOSPHERA2_DEPENDENCIES_ONLY=OFF
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          ${{ matrix.compiler-flags }}
+
+      - name: Build NoSpherA2 (Windows)
+        working-directory: .nosphera2
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: cmake --build --preset ${{ matrix.preset }} --parallel 4
+
       - name: Build NoSpherA2
         working-directory: .nosphera2
-        shell: ${{ matrix.build-shell || 'bash' }}
+        if: runner.os != 'Windows'
+        shell: bash
         run: cmake --build --preset ${{ matrix.preset }} --parallel 4
 
       - name: Stop sccache
