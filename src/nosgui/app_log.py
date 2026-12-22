@@ -122,7 +122,8 @@ class LogPane:
         for j in self.queue.jobs:
             self.tree.update_job(j)
             started = time.strftime("%H:%M:%S", time.localtime(j["started"])) if j.get("started") else ""
-            it = QtWidgets.QTreeWidgetItem(self.jobs, [j["title"], j["status"], started, ""])
+            word = "Stopped early" if j["status"] == "stopped" else j["status"].capitalize()
+            it = QtWidgets.QTreeWidgetItem(self.jobs, [j["title"], word, started, ""])
             it.setData(0, QtCore.Qt.UserRole, j)
             it.setIcon(1, theme.icon(STATUS_ICON.get(j["status"], "queue")))
             if sel and j["id"] == sel["id"]:

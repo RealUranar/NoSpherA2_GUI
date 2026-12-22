@@ -106,6 +106,7 @@ def test_every_sample_error_log_is_explained():
     ("remove: The process cannot access the file because it is being used by another process", "a-file-is-in-use"),
     ("-occ: DUSK has no file for basis def2-svp, so the ECP of its atoms beyond Kr is not known", "dusk-has-no-ecp-for-a-heavy-atom"),
     ("18 electrons cannot have multiplicity 2: an even count needs an odd multiplicity", "dusk-refuses-the-input"),
+    ("-occ: charge and multiplicity do not fit the number of electrons", "dusk-refuses-the-input"),
     ("-occ: key 'scf.xdm' of w.toml is not read by the DUSK driver", "dusk-refuses-the-input"),
     ('-occ: method = "df-ccsd" needs density-fitted correlation in DUSK, not available yet', "dusk-refuses-the-input"),
     ("-occ: the DUSK SCF of w.toml did not converge in 100 iterations", "the-calculation-did-not-converge"),

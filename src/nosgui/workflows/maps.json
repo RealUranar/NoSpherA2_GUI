@@ -88,7 +88,7 @@
     {"output": "esp", "as": "isosurface", "both_signs": true},
     {"output": "s_rho", "as": "isosurface", "both_signs": true, "iso": 0.004},
     {"output": "eli_spin", "as": "isosurface"},
-    {"output": "rdg", "as": "isosurface", "iso": 0.5, "colour_by": "signed_rho", "range": [-0.05, 0.05], "cmap": "jet"},
+    {"output": "rdg", "as": "isosurface", "iso": 0.5, "colour_by": "signed_rho"},
     {"output": "mo", "as": "isosurface", "both_signs": true}
   ],
   "next": [

@@ -118,8 +118,9 @@ def error_summary(log: str) -> str | None:
     # err_checkf writes "Error in <function>", "\t\tat: <file> line: <n>", then the message on the following lines
     lines = log.splitlines()
     starts = [i for i, l in enumerate(lines) if l.startswith("Error in ")]
-    if not starts:
-        return None
+    if not starts:  # "ERROR: <sentence>" and its continuation lines end the output
+        last = max((i for i, l in enumerate(lines) if l.startswith("ERROR:")), default=None)
+        return None if last is None else " ".join(l.strip() for l in lines[last:] if l.strip()).removeprefix("ERROR:").strip()
     i = starts[-1]
     if " at: " in lines[i]:  # the one-line console form
         return re.sub(r".* line: \d+ ", "", lines[i], count=1).strip()

@@ -1065,3 +1065,104 @@ def test_no_shortcut_is_bound_twice(make):
     table = w.scene._action_table()
     assert {"Ctrl+Z", "Ctrl+Y", "Ctrl+B", "Ctrl+G", "Ctrl+Alt+S", "Ctrl+Shift+S"} <= set(keys)
     assert all(keys[t[2]] == [t[0]] for t in table.values() if t[2] and len(t[2]) > 1 and t[2] in keys)
+
+
+def _water(folder):
+    xyz = folder / "water.xyz"
+    xyz.write_text("3\nwater\nO 0 0 0.12\nH 0 1.05 -0.47\nH 0 -1.05 -0.47\n")
+    return xyz
+
+
+@needs_dll
+def test_dusk_follow_ups_belong_to_the_optimised_geometry_and_keep_each_others_picture(make, tmp_path, monkeypatch):
+    """Optimise first, then maps and bonding analysis: the view goes to <stem>.opt.xyz, the maps are that geometry's
+    (no "made for water.xyz" banner), and the bonding analysis is no rerun of the maps (their cube stays drawn)."""
+    from test_runner import FakeRunner
+    from test_viewer import gauss, write_grid_cube
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    w = make()
+    xyz, opt, wfn = _water(tmp_path), tmp_path / "water.opt.xyz", tmp_path / "water.owf.fchk"
+    w.open_path(xyz)
+    assert wait(lambda: w.shown_structure() == str(xyz.resolve()), 10000)
+    w._run_dusk([{"title": "DUSK", "cwd": tmp_path, "argv": ["-occ", "water.toml", "-out", "d.log"]},
+                 {"title": "Maps", "cwd": tmp_path, "needs": wfn, "argv": ["-wfn", wfn.name, "-rho", "-out", "m.log"]},
+                 {"title": "Bonding", "cwd": tmp_path, "needs": wfn, "argv": ["-eli_analysis", wfn.name, "-out", "b.log"]}])
+    q = w.queue
+    opt.write_text("3\nopt\nO 0 0 0.1\nH 0 0.758 -0.47\nH 0 -0.758 -0.47\n")
+    wfn.write_text("fchk")
+    q.runner.job["outputs"] = [{"kind": "structure", "path": opt, "label": "Optimised geometry"}]
+    q.runner.end(0)
+    assert wait(lambda: w.shown_structure() == str(opt.resolve()) and q.current is not None and q.current["title"] == "Maps", 10000)
+    assert [w.meta[j["id"]]["structure"] for j in q.jobs] == [str(opt.resolve())] * 3
+    cube = write_grid_cube(tmp_path / "water.owf_rho.cube", 0.3 * gauss(n=16, h=0.6))
+    q.runner.job["outputs"] = [{"kind": "cube", "path": cube, "label": "Electron density"}]
+    q.runner.end(0)
+    assert wait(lambda: w.keys.get(str(cube)) in w.scene.keys() and q.current is not None and q.current["title"] == "Bonding", 10000)
+    assert w.owner[w.keys[str(cube)]] == str(opt.resolve()) and "made for" not in w.banner.text.text()
+    q.runner.end(0)
+    assert wait(lambda: q.jobs[2]["status"] == "done", 10000)
+    assert w.keys[str(cube)] in w.scene.keys()  # the bonding analysis did not take the maps' cube out
+
+
+@needs_dll
+def test_a_page_opened_while_a_job_runs_offers_start_now_and_dusks_run_is_its_cancel(make, tmp_path, monkeypatch):
+    from test_runner import FakeRunner
+    from nosgui.main import SHORTCUTS
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    w = make()
+    w.show_workflow("maps", example=True).run_btn.click()
+    assert w.queue.current is not None and w.jobs.topLevelItem(0).text(1) == "Running"
+    assert not w.show_workflow("basins").now.isHidden()  # first opened now: no queue change has told it yet
+    d = w.show_workflow("dusk")
+    assert not d.now.isHidden()
+    d.set_xyz(_water(tmp_path))
+    d.run_btn.click()
+    assert len(w.queue.jobs) == 2 and d.run_btn.text() == "&Cancel" and d.run_btn.isEnabled()
+    w.run_current()  # Ctrl+Enter never cancels, and queues no second copy
+    assert len(w.queue.jobs) == 2
+    d.run_btn.click()  # Cancel: the waiting job leaves the queue
+    assert len(w.queue.jobs) == 1 and d.run_btn.text() == "&Run"
+    assert w.expert_run.text() == "&Run" and ("Alt+R / Alt+C", "Run / cancel (in the panel)") in SHORTCUTS
+
+
+@needs_dll
+def test_rdg_with_the_deformation_density_runs_apart_and_its_files_are_the_tasks(make, monkeypatch):
+    """NoSpherA2 writes a signed density into _rho.cube when -rdg and -def share a call: two calls, one result."""
+    from test_runner import FakeRunner
+    from test_viewer import gauss, write_grid_cube
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    w = make()
+    p = w.show_workflow("maps", example=True)
+    p.set_option("maps", ["rho", "def", "rdg"])
+    folder = Path(p.files["wfn"]).parent
+    p.run_btn.click()
+    q = w.queue
+    first = q.current
+    assert "-rdg" in first["argv"] and not {"-def", "-rho"} & set(first["argv"])
+    made = {n: write_grid_cube(folder / f"epoxide_{n}.cube", 0.3 * gauss(n=16, h=0.6)) for n in ("rdg", "signed_rho", "rho", "def")}
+    q.runner.job["outputs"] = [{"kind": "cube", "path": made[n], "label": n} for n in ("rdg", "signed_rho", "rho")]
+    q.runner.end(0)
+    assert wait(lambda: q.current is not None and q.current is not first, 10000)
+    assert {"-def", "-rho"} <= set(q.current["argv"]) and "-rdg" not in q.current["argv"]
+    q.runner.job["outputs"] = [{"kind": "cube", "path": made[n], "label": n} for n in ("rho", "def")]
+    q.runner.end(0)
+    assert wait(lambda: p.job == "done", 10000)
+    assert sorted(Path(o["path"]).name for o in p.outputs) == sorted(f"epoxide_{n}.cube" for n in made)
+    assert p.result_box.findChild(QtWidgets.QLabel, "missingOutputs") is None
+
+
+@needs_dll
+def test_a_task_whose_molecule_run_writes_from_the_cif_shows_it(make, tmp_path, monkeypatch):
+    from test_runner import FakeRunner
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    ex = Path(__file__).parents[1] / "src/nosgui/examples/epoxide_xyz"
+    for f in ("epoxide.cif", "epoxide.hkl"):
+        shutil.copy(ex / f, tmp_path)
+    w = make()
+    p = w.show_workflow("tsc_hkl")
+    p.set_option("source", "dusk")
+    p.set_input("cif", tmp_path / "epoxide.cif")
+    p.set_input("hkl", tmp_path / "epoxide.hkl")
+    assert p.cif_mode() and not p.problems() and w.scene.structure is None
+    p.run_btn.click()
+    assert wait(lambda: w.shown_structure() == str((tmp_path / "epoxide_from_cif.xyz").resolve()), 10000)

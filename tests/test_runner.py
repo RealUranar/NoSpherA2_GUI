@@ -413,3 +413,18 @@ def test_the_methods_sentence_says_only_what_the_record_holds():
     scf = {"title": "DUSK", "argv": ["-occ", "m.toml"], "dusk_toml": '[scf]\nmethod = "pbe0"\nbasis = "def2-svp"\n'}
     assert methods_sentence(scf) == "The wavefunction was computed at the PBE0/def2-svp level with DUSK in NoSpherA2."
 
+
+def test_a_run_that_ends_well_without_writing_its_log_has_failed(tmp_path, monkeypatch):
+    """The library returns 0 from a folder it may not write to: no log, no files. That is not "Finished"."""
+    import nosgui.worker
+    monkeypatch.setattr(nosgui.worker, "command", lambda: [sys.executable, "-c", "import sys; sys.stdin.read()"])
+    q = JobQueue()
+    fin = []
+    q.jobFinished.connect(fin.append)
+    q.add(DLL, tmp_path, ["-wfn", "epoxide.gbw", "-rho"], "nothing written")
+    assert wait(lambda: fin, 30000)
+    assert fin[0]["status"] == "failed" and fin[0]["outputs"] == []
+    assert fin[0]["error"].startswith("NoSpherA2 ended without writing its log (NoSpherA2.log)") and str(tmp_path) in fin[0]["error"]
+    (tmp_path / "NoSpherA2.log").write_text("an earlier run's")  # left untouched: the same
+    q.add(DLL, tmp_path, ["-wfn", "epoxide.gbw", "-rho"], "again")
+    assert wait(lambda: len(fin) == 2, 30000) and fin[1]["status"] == "failed"

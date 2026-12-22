@@ -118,6 +118,15 @@ def test_parse_progress():
     assert parse_progress(text("topology.log")) is None
 
 
+def test_error_summary_of_an_error_line_is_the_sentence_not_the_banner():
+    out = ("  _   _       ____\n NoSpherA2 banner\nThis Executable was built on: Dec 22 2026\n"
+           "ERROR: -cif/-hkl (scattering factor table) was asked for, but no wavefunction was given.\n"
+           "       Name one with -wfn <file.gbw|.wfx|.fchk|.molden|.wfn> or with -occ;\n")
+    assert error_summary(out) == ("-cif/-hkl (scattering factor table) was asked for, but no wavefunction was given. "
+                                  "Name one with -wfn <file.gbw|.wfx|.fchk|.molden|.wfn> or with -occ;")
+    assert error_summary("banner only\n") is None
+
+
 def test_error_summary():
     assert error_summary(text("error_missing_wfn.log")) == "-wfn: wavefunction does not exist: missing.gbw"
     assert error_summary(text("error_needs_values.log")) == "Option -resolution needs more values than were given after it"

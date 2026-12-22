@@ -60,7 +60,7 @@
   ],
   "display": [
     {"output": "surface", "as": "surface", "values": "surface_values:signed_rho", "range": ["-{colour_max}", "{colour_max}"], "cmap": "jet", "primary": true},
-    {"output": "rdg", "as": "isosurface", "iso": 0.5, "colour_by": "signed_rho", "range": [-0.05, 0.05], "cmap": "jet"},
+    {"output": "rdg", "as": "isosurface", "iso": 0.5, "colour_by": "signed_rho"},
     {"output": "scatter", "as": "table", "view": "nci_scatter"}
   ],
   "next": [

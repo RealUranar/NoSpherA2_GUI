@@ -379,6 +379,8 @@ def validate(d, name="workflow"):
             raise WorkflowError(f"{at}: {bad} names no output key (have {out_keys})")
         if e["as"] not in AS:
             raise WorkflowError(f"{at}: 'as' is one of {', '.join(AS)}, not '{e['as']}'")
+        if e["as"] == "isosurface" and (bad := sorted({"range", "cmap"} & set(e))):
+            raise WorkflowError(f"{at}: {bad} is for 'as': surface (an isosurface of a cube has the viewer's colour scale)")
         if e["as"] == "surface" and any(l.get("colour_by") for l in ls):
             raise WorkflowError(f"{at}: a layer's colour_by is for 'as': isosurface (a surface brings its own values)")
         if "values" in e and ":" not in e["values"]:
@@ -1770,9 +1772,29 @@ class WorkflowPanel(QtWidgets.QWidget):
         elif not out and (stage := self.dusk_stage()) and SRC.foreign_toml(stage):
             out.append(f"{stage['path'].name} in the working folder is not one this app wrote, and DUSK's input would replace "
                        "it. Move it, or choose another working folder under Advanced settings.")
+        if not out and (msg := self._spin_problem()):
+            out.append(msg)
         if self.blocked_reason:
             out.append(self.blocked_reason)
         return out
+
+    def _spin_problem(self):
+        """With DUSK as the source: the molecule's electrons against charge and multiplicity, which DUSK would refuse
+        only after Run ("-occ: charge and multiplicity do not fit the number of electrons"). The sentence or ""."""
+        st = self.state()
+        if st.get("source") != "dusk" or not visible(self.wf, self.opts["source"], st):
+            return ""
+        from types import SimpleNamespace
+        from nosgui.dusk import spin_problem
+        from nosgui.structure import _z
+        try:  # the .xyz as it is now (small); the CIF's molecule is written only on Run
+            text = self._cifmol[1][0] if self.cif_mode() else Path(st["xyz"]).read_text(encoding="utf-8", errors="replace")
+            rows = text.splitlines()
+            z = [int(r[0]) if r[0].isdigit() else _z(r[0]) for r in (l.split() for l in rows[2:2 + int(rows[0])])]
+            msg = spin_problem(SimpleNamespace(z=z), st["dusk_charge"], st["dusk_mult"], st["dusk_basis"])
+        except (OSError, ValueError, IndexError, KeyError, TypeError):  # no molecule yet: its slot says so
+            return ""
+        return msg and f"{msg} Set Charge or Multiplicity."
 
     def set_blocked(self, reason=None):
         """Refuse to run for a reason of the host's ("The NoSpherA2 library was not found"); None allows it again."""
@@ -2194,7 +2216,7 @@ class WorkflowPanel(QtWidgets.QWidget):
             r.addWidget(log)
             r.addWidget(QtWidgets.QLabel("Fix what it says and press Run again.", wordWrap=True), 1)
             v.addLayout(r)
-        if st.get("source") == "dusk" and (ok or outputs):
+        if st.get("source") == "dusk" and (ok or Path(st[source_slot(self.wf)["key"]]).is_file()):  # a failed SCF wrote none
             v.addLayout(self._output_row(self._scf_output(st), None))
         made = {Path(o["path"]).name for o in outputs}
         missing = [f"{o['label']} ({output_name(o, self.wf, st).replace('*', '<n>')})" for o in expected_outputs(self.wf, st)
@@ -2404,6 +2426,17 @@ class WorkflowPanel(QtWidgets.QWidget):
             shutil.copytree(EXAMPLES / folder, self._tmp_examples / folder)
         self.load_example(self._tmp_examples)
 
+    def _rdg_apart(self):
+        """NoSpherA2 (library of Dec 2026) writes sign(lambda2)*rho into <stem>_rho.cube when -rdg and -def run in one
+        call; every other file is right. The RDG then runs as a step of its own before the rest (its files are the
+        task's: "keep"). (the RDG's command, the rest's command), or None when the two are not ticked together."""
+        st = self.state()
+        maps = st.get("maps") if self.wf["id"] == "maps" else None
+        if not maps or not {"rdg", "def"} <= set(maps):
+            return None
+        argv = lambda **over: build_argv(chosen_for(self.wf, {**st, **over}, self.cwd()))
+        return argv(maps=["rdg"], mo=default(self.opts["mo"])), argv(maps=[m for m in maps if m != "rdg"])
+
     def _emit_run(self):
         if self.job in BUSY:
             return self.cancelRequested.emit()
@@ -2422,6 +2455,9 @@ class WorkflowPanel(QtWidgets.QWidget):
                     except OSError as e:
                         return self.show_results([], False, f"Could not write DUSK's input {stage['path']}: {e.strerror or e}.")
                     job["before"] =[{"argv": stage["argv"], "title": "Calculating the wavefunction (DUSK)…", "makes": str(stage["wfn"])}]
+            if split := self._rdg_apart():
+                rdg, job["argv"] = split
+                job["before"].append({"argv": rdg, "title": "Calculating the reduced density gradient…", "keep": True})
             self.run_state, self.finished = dict(self.state()), None
             self.set_job_state("queued")
             self.now.setChecked(False)  # once: a later run waits in the queue unless ticked again

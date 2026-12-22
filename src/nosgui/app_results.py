@@ -126,7 +126,8 @@ class ResultsHost:
         rewrote are redrawn."""
         meta, new = self.meta.get(j["id"], {}), {str(o["path"]) for o in outs}
         for e in self.queue.jobs:
-            if e is j or e["cwd"] != j["cwd"] or self.meta.get(e["id"], {}).get("workflow") != meta.get("workflow"):
+            em = self.meta.get(e["id"], {})
+            if e is j or e["cwd"] != j["cwd"] or (em.get("workflow"), em.get("part")) != (meta.get("workflow"), meta.get("part")):
                 continue
             for o in e.get("outputs", []):
                 key = self.keys.get(str(o["path"]) + ("#cp" if o["kind"] in POINTS else ""))

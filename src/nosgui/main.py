@@ -28,7 +28,7 @@ DUSK_CARD = {"id": "dusk", "title": "Run a quantum-chemical calculation (DUSK)",
             "summary": "Compute a wavefunction for a molecule with DUSK, NoSpherA2's own quantum chemistry; the other tasks "
                        "take it from there."}
 SHORTCUTS = [("Ctrl+O", "Open a file"), ("Alt+Home", "Back to all tasks"), ("Ctrl+E", "All options (expert page)"),
-             ("Ctrl+Enter", "Run the task shown"), ("Alt+R", "Run or cancel (in the panel)"),
+             ("Ctrl+Enter", "Run the task shown"), ("Alt+R / Alt+C", "Run / cancel (in the panel)"),
              ("Ctrl+1 / Ctrl+2 / Ctrl+3", "Task, Display, Help"), ("Esc", "Stop picking atoms; end a tour"),
              ("Ctrl+Alt+S", "Export an image of the 3D view"),
              ("Ctrl+Shift+S", "Export again with the last settings (the first time: the export window)"),
@@ -127,6 +127,7 @@ def needs_scene(f):
 
 
 class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
+    dusk_job = None  # the DUSK page's own job (its Run is Cancel while that waits or runs)
     structureLoaded = QtCore.Signal(str)
 
     def __init__(self, settings=None, data_dir=None, library="", defer_scene=False):
@@ -338,7 +339,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.preview = QtWidgets.QPlainTextEdit(readOnly=True, objectName="commandPreview")
         self.preview.setFixedHeight(self.preview.fontMetrics().lineSpacing() * 3 + 14)
         self.expert_note = QtWidgets.QLabel(objectName="problemLabel", wordWrap=True)
-        self.expert_run = QtWidgets.QPushButton("Run", objectName="runButton")
+        self.expert_run = QtWidgets.QPushButton("&Run", objectName="runButton")
         self.expert_run.setProperty("primary", True)
         intro = QtWidgets.QLabel("Every NoSpherA2 option. Tick a flag and give its values; the command below is what runs.",
                                  wordWrap=True, objectName="hintLabel")
@@ -817,6 +818,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         p.showRequested.connect(self.show_output)
         p.adjustRequested.connect(self.adjust_look)
         p.viewMoleculeRequested.connect(lambda: self.molecule_to_panel(p))
+        p.set_queue_busy(self.queue.current is not None)  # opened while a job runs: "Start now" is offered at once
         p._changed()
         return p
 
@@ -912,7 +914,9 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self.dusk.runRequested.connect(self._run_dusk)
             self.dusk.showRequested.connect(self.show_output)
             self.dusk.nextRequested.connect(lambda wid, inputs: self.show_workflow(wid, carry={"inputs": inputs, "options": {}}))
+            self.dusk.cancelRequested.connect(self._cancel_dusk)
             self._dusk_wire(self.dusk)
+            self.dusk.set_queue_busy(self.queue.current is not None)
         if self.scene.structure is not None and self.dusk.xyz is None:
             self._dusk_use_view()  # the molecule on screen is the one to compute
         self._dusk_offer()
@@ -926,6 +930,12 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         first, *then = jobs
         if id := self._queue(first["cwd"], first["argv"], first.get("title") or "DUSK", now=first.get("now", False)):
             self.meta[id].update({"dusk": True, "workflow": "dusk", "inputs": {}, "then": then})
+            self.dusk_job = id
+            self._sync_panels()
+
+    def _cancel_dusk(self):
+        if j := next((j for j in self.queue.jobs if j["id"] == self.dusk_job and j["status"] in ("queued", "running")), None):
+            self.queue.cancel(j["id"])
 
     def _follow_up(self, j, then):
         if j["status"] != "done":
@@ -936,16 +946,19 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         if old:
             return self.banner.say(f"{j['title']} finished but did not write a new {old[0].name}, so the jobs on it were "
                                    "not started (they would have used an earlier run's file).", "warning", tag="job")
+        structure = self.meta[j["id"]].get("structure")  # the geometry the wavefunction is for (an optimised one)
         if j.get("beside"):  # beside the queue too, but one after another: the first, then the rest from its end
-            return self._then_beside(then)
+            return self._then_beside(then, structure)
         for x in reversed(then):  # each ahead of what waits, so they run next and in their order
             if id := self._queue(x["cwd"], x["argv"], x["title"], first=True):
-                self.meta[id].update({"dusk": True, "workflow": "dusk", "inputs": {}})
+                self.meta[id].update({"dusk": True, "workflow": "dusk", "part": x["title"], "inputs": {}, "structure": structure})
 
-    def _then_beside(self, then):
+    def _then_beside(self, then, structure):
+        """part: maps and bonding analysis are different jobs to replace_earlier, not reruns of one another."""
         x, *rest = then
         if id := self._queue(x["cwd"], x["argv"], x["title"], first=True, now=True):
-            self.meta[id].update({"dusk": True, "workflow": "dusk", "inputs": {}, "then_beside": rest})
+            self.meta[id].update({"dusk": True, "workflow": "dusk", "part": x["title"], "inputs": {}, "structure": structure,
+                                  "then_beside": rest})
 
     def _poll_dusk(self):
         if self.dusk is not None and any(j["argv"][:1] == ["-occ"] for j in self.queue.running_jobs()):
@@ -984,14 +997,18 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         if not id:
             return p.set_job_state("idle")  # not queued (no library, a bad folder): the banner says why
         self.panel_jobs[p.wf["id"]] = id
+        if self.scene.structure is None and not self.reading:  # the CIF's molecule exists only from this Run on
+            self._panel_structure(p, p.structure())
         self.meta[id].update({"panel": p, "workflow": p.wf["id"], **snap})
         if not first:  # the run record names the task; DUSK's SCF before it is described by its own .toml
             next(j for j in self.queue.jobs if j["id"] == id)["task"] = {
                 "id": p.wf["id"], "title": p.wf["title"], "inputs": snap["inputs"], "options": snap["values"],
                 **({"dusk_toml": job["dusk_toml"]} if job.get("dusk_toml") else {})}
         if first:
-            self.meta[id].update({"step": first["title"], "makes": first.get("makes"),
+            self.meta[id].update({"step": first["title"], "makes": first.get("makes"), "keep": first.get("keep"),
                                   "then_task": {**job, "before": later, "snap": snap}})
+        else:
+            self.meta[id]["carried"] = job.get("carried", [])  # files of a step before it that are the task's own
         self._sync_panels()
 
     def _cancel_panel(self, p):
@@ -1008,6 +1025,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         busy = [j["id"] for j in self.queue.jobs if j["status"] in ("queued", "running")]
         for p in [*self.panels.values(), *([self.dusk] if self.dusk is not None else [])]:
             p.set_queue_busy(self.queue.current is not None)
+        if self.dusk is not None:
+            self.dusk.set_busy(self.dusk_job in busy)
         for wid, id in self.panel_jobs.items():
             p, j = self.panels[wid], live.get(id)
             if j is None:
@@ -1079,6 +1098,13 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         made = task and meta.get("makes") and Path(meta["makes"])
         if ok and made and not (made.is_file() and made.stat().st_mtime >= j["started"] - 1):  # 1 s: coarse clocks
             ok, j["error"] = False, f"DUSK finished but wrote no new {made.name}, so the task did not run."
+        if not task and meta.get("carried"):
+            outs[:0] = [o for o in meta["carried"] if all(str(o["path"]) != str(x["path"]) for x in outs)]
+        if ok and meta.get("dusk") and (opt := next((o for o in outs if o["kind"] == "structure"), None)):
+            # an optimisation: its files and the jobs on its wavefunction are for <stem>.opt.xyz, not for the input shown
+            was, meta["structure"] = meta.get("structure"), str(Path(opt["path"]).resolve())
+            if self.shown_structure() == was:  # the view still shows what Run started from (an earlier .opt.xyz: rewritten)
+                self.load_structure(opt["path"])
         cif =next((v for v in meta.get("inputs", {}).values() if v and str(v).lower().endswith(".cif")), None)
         for o in outs:
             o["structure"], o["since"] = meta.get("structure"), j["started"]
@@ -1113,20 +1139,22 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self.dusk.show_results(j)  # not a run the panel has since been started again over
         if p is not None and not (task and ok):
             p.record = j.get("record")
-            p.show_results(outs, ok, msg if not task or msg == "Cancelled." else f"Calculating the wavefunction (DUSK) failed: {msg}")
+            p.show_results(outs, ok, msg if not task or msg == "Cancelled." else f"{meta['step'].rstrip('…')} failed: {msg}")
         if ok:
             self.replace_earlier(j, outs)
             if not task:
                 self.show_plan(p.display_plan(outs)) if p is not None else self.auto_show(outs)
         if task and ok and p is not None:
+            if meta.get("keep"):
+                task = {**task, "carried": [*task.get("carried", []), *outs]}
             self._run_panel(p, task)
             if (nxt := self.panel_jobs.get(p.wf["id"])) in self.meta:
-                self.meta[nxt]["since"] = j["started"]  # one run to the user: its time counts from the SCF
+                self.meta[nxt]["since"] = meta.get("since") or j["started"]  # one run to the user: its time counts from the first step
         if meta.get("then"):
             self._follow_up(j, meta["then"])
         if meta.get("then_beside"):
             if j["status"] == "done":
-                self._then_beside(meta["then_beside"])
+                self._then_beside(meta["then_beside"], meta.get("structure"))
             else:
                 self.statusBar().showMessage(f"{j['title']} did not finish: the jobs after it were not started.", 15000)
         if meta.get("workflow") and not task:

@@ -125,6 +125,7 @@ def test_every_definition_loads_and_is_ordered():
     (lambda d: d.update(display=[{"output": "rho", "as": "isosurface", "colours": {"up": "red"}}]), "a layer's colours are"),
     (lambda d: d.update(display=[{"output": "rho", "as": "isosurface", "layers": [{}, {"colour_by": "x"}]}]), "['x'] names no output key"),
     (lambda d: d.update(display=[{"output": "rho", "as": "surface", "layers": [{"colour_by": "rho"}]}]), "colour_by is for 'as': isosurface"),
+    (lambda d: d.update(display=[{"output": "rho", "as": "isosurface", "cmap": "jet", "range": [0, 1]}]), "['cmap', 'range'] is for 'as': surface"),
     (lambda d: d.update(display=[{"output": "rho", "as": "isosurface", "layers": [{"iso": "x"}]}]), "a layer's iso is a number"),
     (lambda d: d.update(structure_from="xyz"), "structure_from is an input key or 'none'"),
     (lambda d: d["next"][0].update(show_if={"zz": 1}), "show_if names 'zz'"),
@@ -781,7 +782,7 @@ def test_display_plan_resolves_against_the_files_made(tmp_path):
     assert [(Path(e["path"]).name, e["as"], e["primary"]) for e in plan] == [
         ("e_rho.cube", "isosurface", True), ("e_esp.cube", "isosurface", False), ("e_rdg.cube", "isosurface", False)]
     assert Path(plan[0]["colour_by"]).name == "e_esp.cube" and Path(plan[2]["colour_by"]).name == "e_signed_rho.cube"
-    assert plan[2]["iso"] == 0.5 and plan[2]["range"] == [-0.05, 0.05]
+    assert plan[2]["iso"] == 0.5 and "range" not in plan[2]  # a cube's colour scale is the viewer's
     # without the ESP the density is drawn on its own; an output the run did not make is left out
     assert "colour_by" not in W.display_plan_for(d, {**st, "maps": ["rho"]}, outs[2:3])[0]
     assert W.display_plan_for(d, st, []) == []

@@ -392,6 +392,10 @@ class Runner(QtCore.QObject):
         outputs += [{"kind": "tsc", "path": k, "label": f"Earlier table, kept as {k.name}"} for k in kept]
         outputs += [{"kind": "wavefunction", "path": k, "label": f"Earlier wavefunction, kept as {k.name}"}
                     for k in getattr(self, "kept_starts", [])]
+        if not failed and not self.job["stopped"] and (self.old is not None or self._stamp() is None):
+            # the library opens its log first: none (or the earlier run's, untouched) means it could not write here
+            self.job["error"] = (f"NoSpherA2 ended without writing its log ({self.log.name}), so nothing was computed. "
+                                 f"Check that files can be written in {self.job['cwd']}.")
         if failed:
             try:
                 log = read_log(self.log) if self.old is None else ""

@@ -270,6 +270,17 @@ def electrons(structure, charge=0, basis=None) -> int:
     return int(np.sum(structure.z)) - int(charge) - sum(ecp.get(str(int(z)), 0) for z in structure.z)
 
 
+def spin_problem(structure, charge, mult, basis=None) -> str:
+    """The sentence when the molecule's electrons cannot have this charge and multiplicity (DUSK refuses it), else ""."""
+    n = electrons(structure, charge, basis)
+    if n <= 0:
+        return f"A charge of {charge} leaves {n} electrons."
+    if mult < 1 or (n + mult - 1) % 2 or mult - 1 > n:
+        return (f"{n} electrons cannot have multiplicity {mult}: an {'even' if n % 2 == 0 else 'odd'} count needs an "
+                f"{'odd' if n % 2 == 0 else 'even'} multiplicity ({'1, 3, 5' if n % 2 == 0 else '2, 4, 6'} …).")
+    return ""
+
+
 def spin_text(n, mult) -> str:
     names = {1: "closed shell", 2: "one unpaired electron (doublet)", 3: "two unpaired electrons (triplet)"}
     return f"{n} electrons, {names.get(mult, f'{mult - 1} unpaired electrons')}"
@@ -313,13 +324,8 @@ def validate(settings: dict, structure) -> list[str]:
     if df_cc and (settings.get("ccsd_local") or str(settings.get("ccsd_density", "")).lower() == "relaxed"):
         out.append("DF-CCSD gives the unrelaxed canonical density only: not with local CCSD or a relaxed density.")
     mult, charge = int(settings.get("multiplicity", 1)), int(settings.get("charge", 0))
-    if structure is not None:
-        n = electrons(structure, charge, basis)
-        if n <= 0:
-            out.append(f"A charge of {charge} leaves {n} electrons.")
-        elif mult < 1 or (n + mult - 1) % 2 or mult - 1 > n:
-            out.append(f"{n} electrons cannot have multiplicity {mult}: an {'even' if n % 2 == 0 else 'odd'} count needs an "
-                       f"{'odd' if n % 2 == 0 else 'even'} multiplicity ({'1, 3, 5' if n % 2 == 0 else '2, 4, 6'} …).")
+    if structure is not None and (msg := spin_problem(structure, charge, mult, basis)):
+        out.append(msg)
     if k == "ci" and mult != 1:
         out.append(f"{m.upper()} here needs a closed shell: multiplicity 1.")
     if k == "td" and mult != 1 and settings.get("td_triplet"):
@@ -903,6 +909,8 @@ class LevelDiagram(QtWidgets.QWidget):
 class DuskPanel(QtWidgets.QWidget):
     """Guided DUSK calculation: 1 Molecule, 2 Method, 3 Run, 4 Results. jobs() feeds the app's JobQueue."""
     runRequested = QtCore.Signal(list)
+    cancelRequested = QtCore.Signal()  # Run pressed while the page's job waits or runs (set_busy)
+    busy = False
     showRequested = QtCore.Signal(dict)
     nextRequested = QtCore.Signal(str, dict)
     structureChanged = QtCore.Signal(object)  # the molecule (Structure or None) after an .xyz was picked or set
@@ -961,7 +969,7 @@ class DuskPanel(QtWidgets.QWidget):
         h = QtWidgets.QHBoxLayout(self.slot)
         h.setContentsMargins(0, 0, 0, 0)
         self.slot_label = _label("No molecule yet: choose an .xyz file, or open any structure in the 3D view.", "slotLabel")
-        browse = QtWidgets.QPushButton("&Choose .xyz…", objectName="browseButton")
+        browse = QtWidgets.QPushButton("Choose .&xyz…", objectName="browseButton")
         browse.clicked.connect(self._browse_xyz)
         h.addWidget(self.slot_label, 1)
         h.addWidget(browse, 0, QtCore.Qt.AlignTop)
@@ -1198,14 +1206,14 @@ class DuskPanel(QtWidgets.QWidget):
         self.res.setToolTip("Grid spacing of the cubes; 0.1 Å is fine for pictures, 0.05 Å for numbers.")
         self.radius = QtWidgets.QDoubleSpinBox(decimals=1, minimum=1.0, maximum=20.0, value=3.0, singleStep=0.5, suffix=" Å", objectName="mapsRadius")
         self.radius.setToolTip("How far the grid reaches beyond the atoms.")
-        self.maps_box = self._follow_box([("Spacing", self.res), ("Margin", self.radius)])
+        self.maps_box = self._follow_box([("Grid spacing", self.res), ("Margin around the molecule", self.radius)])
         self.do_ff = QtWidgets.QCheckBox("Then compute &form factors for refinement", objectName="followFormFactors")
         self.cif = QtWidgets.QLineEdit(objectName="ffCif", placeholderText="crystal structure .cif")
         self.hkl = QtWidgets.QLineEdit(objectName="ffHkl", placeholderText="reflections .hkl, or use d_min")
         self.dmin = QtWidgets.QDoubleSpinBox(decimals=2, minimum=0.3, maximum=5.0, value=0.8, suffix=" Å", objectName="ffDmin")
         self.dmin.setToolTip("Without an .hkl file: all reflections down to this resolution.")
         self.ff_box = self._follow_box([("CIF", self._with_browse(self.cif, "CIF (*.cif)")),
-                                        ("HKL", self._with_browse(self.hkl, "Reflections (*.hkl)")), ("d_min", self.dmin)])
+                                        ("HKL", self._with_browse(self.hkl, "Reflections (*.hkl)")), ("Resolution limit (d_min)", self.dmin)])
         self.do_basins = QtWidgets.QCheckBox("Then run &bonding analysis (QTAIM, ELI-D)", objectName="followBasins")
         for cb, box, tip in ((self.do_maps, self.maps_box, "A second command on the written wavefunction: electron density and electrostatic potential cubes."),
                              (self.do_ff, self.ff_box, "Chained in the same command: a .tscb table for Olex2 from this wavefunction."),
@@ -1703,6 +1711,13 @@ class DuskPanel(QtWidgets.QWidget):
         """Another job runs: offer to start this one beside it."""
         self.now.setHidden(not busy)
 
+    def set_busy(self, busy):
+        """The page's job waits or runs: Run is Cancel until it has ended, as in the task panels."""
+        self.busy = busy
+        self.run_btn.setText("&Cancel" if busy else "&Run")
+        self.run_btn.setToolTip("Stop this run" if busy else "")
+        self.run_btn.setEnabled(busy or not self.problems())
+
     def _browse_xyz(self):
         p, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Choose a molecule", "", "XYZ geometry (*.xyz)")
         if p:
@@ -1738,6 +1753,8 @@ class DuskPanel(QtWidgets.QWidget):
         self._changed()
 
     def _emit_run(self):
+        if self.busy:
+            return self.cancelRequested.emit()
         if self.problems():
             return
         jobs = self.jobs()
@@ -1809,7 +1826,7 @@ class DuskPanel(QtWidgets.QWidget):
         self.method_problem.setText("\n".join(p for p in problems if p not in mol and "Form factors" not in p and "CIF" not in p
                                               and "reflection file" not in p))
         self.problem.setText("\n".join(problems))
-        self.run_btn.setEnabled(not problems)
+        self.run_btn.setEnabled(self.busy or not problems)
         _set_prop(self.slot, "state", "empty" if self.xyz is None else "problem" if self.mol is None or mol else "ok")
         wfn = self.wavefunction()
         if self.xyz is not None:

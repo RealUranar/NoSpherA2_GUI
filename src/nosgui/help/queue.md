@@ -9,7 +9,7 @@ overwrite each other.
 - **Step 3 of the task** says *Queued: 1 job ahead*, then *Running: <step> · 0:12* with a progress bar. While the
   job waits or runs, **Run** turns into **Cancel**.
 - **The toolbar** (top right) shows *1 running, 2 queued*; click it for the Jobs tab.
-- **Jobs** (bottom panel): every job of this session with its status (queued, running, done, failed, cancelled),
+- **Jobs** (bottom panel): every job of this session with its status (Queued, Running, Done, Failed, Cancelled; Stopped early: an XCW fit ended at its target),
   start time and duration.
 - **Log**: the output of the running job, its progress bar, the elapsed time and **Cancel**.
 

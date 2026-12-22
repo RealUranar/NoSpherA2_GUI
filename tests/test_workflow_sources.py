@@ -190,8 +190,11 @@ def test_dusk_writes_its_input_and_says_when_it_reuses_the_wavefunction(tmp_path
     p.show_results([], True, "Took 1 s.")
     assert p.findChildren(QtWidgets.QLabel, "outputLabel")[0].text().startswith("Using the wavefunction calculated before.")
     p.set_option("dusk_charge", 1)
+    assert p.problems() == ["47 electrons cannot have multiplicity 1: an odd count needs an even multiplicity (2, 4, 6 …). "
+                            "Set Charge or Multiplicity."] and not p.run_btn.isEnabled()  # DUSK would refuse it after Run
+    p.set_option("dusk_mult", 2)
     p.run_btn.click()
-    assert jobs[2]["before"] and "charge = 1" in (tmp_path / "alanine_r2scan_def2-svp_q1.toml").read_text()
+    assert jobs[2]["before"] and "charge = 1" in (tmp_path / "alanine_r2scan_def2-svp_q1_m2.toml").read_text()
 
 
 def test_a_users_own_toml_blocks_the_run(tmp_path):
@@ -557,11 +560,17 @@ def test_two_dusk_runs_on_one_molecule_each_use_their_own_wavefunction(make, tmp
 def test_window_shows_a_failed_scf_as_the_tasks_failure(make):
     w = make()
     p = dusk_panel(w, dusk_charge=1)  # alanine with one electron less is no singlet
+    assert p.problems() == ["47 electrons cannot have multiplicity 1: an odd count needs an even multiplicity (2, 4, 6 …). "
+                            "Set Charge or Multiplicity."] and not p.run_btn.isEnabled()
+    p._spin_problem = lambda: ""  # past the panel's own check: DUSK refuses it too
+    p._changed()
     p.run_btn.click()
     assert finished(w) and wait(lambda: p.job == "failed", 30000)
     assert len(w.queue.jobs) == 1 and w.queue.jobs[0]["status"] == "failed"
     status = p.result_box.findChild(QtWidgets.QLabel, "resultStatus").text()
     assert "Calculating the wavefunction (DUSK) failed:" in status and "charge and multiplicity" in status
+    # no row for a wavefunction that was never written
+    assert not any("Wavefunction calculated" in l.text() for l in p.result_box.findChildren(QtWidgets.QLabel, "outputLabel"))
     assert p.result_box.findChild(QtWidgets.QPushButton, "logButton") is not None
 
 

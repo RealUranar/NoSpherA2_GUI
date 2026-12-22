@@ -123,7 +123,7 @@ the toolbar shows *1 running, 2 queued*.
 
 ![Three jobs: one running, two queued](user-guide/queue.png)
 
-The **Jobs** tab lists every job of the session with its status (queued, running, done, failed, cancelled), start and
+The **Jobs** tab lists every job of the session with its status (Queued, Running, Done, Failed, Cancelled; Stopped early: an XCW fit ended at its target), start and
 duration: **Cancel**, **Remove**, **Run again…**, **Clear finished**. A cancelled job keeps the previous results in its
 task, marked *From the previous run*; a failed or cancelled job does not stop the queue. Closing the window while a
 job runs or waits asks first, then cancels it.
