@@ -106,7 +106,7 @@ TOURS = {
          "text": "For a CIF: the asymmetric unit, whole molecules, the unit cell, a packing of cells or a cluster, "
                  "with hydrogen bonds and short contacts. The **3D view** menu has the same under Crystal."},
         {"anchor": "tool:save_image", "title": "Save a picture",
-         "text": "**Ctrl+Shift+S** saves the view as a PNG at twice its size; Ctrl+Shift+C copies it. "
+         "text": "This button (Ctrl+Alt+S) opens **Export image**: size, DPI, background, a preview. Ctrl+Shift+C copies the view. "
                  "3D view › Export 3D scene writes glTF, OBJ, VRML or POV-Ray."},
     ]},
     "crystal": {"title": "Looking at a crystal", "steps": [
@@ -130,7 +130,7 @@ TOURS = {
          "text": "Press **M** (or this button) and click two atoms, also symmetry copies. The distance appears in "
                  "the view and in Display's list of measurements; **Esc** ends the tool."},
         {"anchor": "tool:save_image", "title": "Save an image",
-         "text": "**Ctrl+Shift+S** saves the view as a PNG at twice its size. **3D view › Look** adds axes and a "
+         "text": "This button (Ctrl+Alt+S) opens **Export image**: size, DPI, background. **3D view › Look** adds axes and a "
                  "scale bar. F1 › *Making figures* has more."},
     ]},
     "results": {"title": "Reading results", "steps": [

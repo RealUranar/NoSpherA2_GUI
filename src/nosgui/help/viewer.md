@@ -118,7 +118,8 @@ the view, so you see inside a density; the molecule stays whole. Drag the plane'
 
 ## Pictures and scenes
 
-**Save image** (Ctrl + Shift + S) and **Copy image** (Ctrl + Shift + C); see [making figures](help:figures).
+**Export image…** (Ctrl + Alt + S: size, DPI, background, animations), **Export image again** (Ctrl + Shift + S) and
+**Copy image** (Ctrl + Shift + C); see [making figures](help:figures).
 
 ## All keys
 

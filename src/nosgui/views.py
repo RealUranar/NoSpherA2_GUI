@@ -2031,10 +2031,14 @@ def log_labels(log, basins=None):
 class FrequenciesView(QWidget):
     """Harmonic modes of a <stem>.freq.molden: a table; the selected mode's displacements as arrows in the 3D view."""
     vectorsRequested = Signal(object, object, str)  # (None, None, "") removes the arrows
+    animateRequested = Signal(object, str)  # the selected mode's displacement vectors and its title: the 3D view moves the atoms
 
     def __init__(self, d, parent=None):
         super().__init__(parent)
         self.d = d
+        self.animate = QPushButton("Animate…", accessibleName="Animate the selected mode", enabled=False, toolTip=(
+            "The atoms of the 3D view moving along the selected mode, to watch and to save as an animation"))
+        self.animate.clicked.connect(self._animate)
         rows = [{"mode": k + 1, "freq": f, "kind": "imaginary" if f < 0 else ""} for k, f in enumerate(d["freq"])]
         self.table = DataTable(rows, [("mode", "Mode", "d", "", "Numbered from the lowest frequency."),
                                       ("freq", "Frequency", ".1f", "cm⁻¹", "Harmonic wavenumber. A negative number is an "
@@ -2050,8 +2054,15 @@ class FrequenciesView(QWidget):
         lay.setContentsMargins(6, 6, 6, 6)
         lay.addWidget(_note(note))
         lay.addWidget(self.table, 1)
+        lay.addWidget(self.animate, 0, Qt.AlignLeft)
+
+    def _animate(self):
+        if rows := self.table.selected():
+            k = rows[0]["mode"] - 1
+            self.animateRequested.emit(self.d["modes"][k], f"Mode {k + 1}: {self.d['freq'][k]:.1f} cm⁻¹")
 
     def _mode(self, rows):
+        self.animate.setEnabled(bool(rows))
         if not rows:
             return self.vectorsRequested.emit(None, None, "")
         k = rows[0]["mode"] - 1

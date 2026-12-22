@@ -30,7 +30,9 @@ DUSK_CARD = {"id": "dusk", "title": "Run a quantum-chemical calculation (DUSK)",
 SHORTCUTS = [("Ctrl+O", "Open a file"), ("Alt+Home", "Back to all tasks"), ("Ctrl+E", "All options (expert page)"),
              ("Ctrl+Enter", "Run the task shown"), ("Alt+R", "Run or cancel (in the panel)"),
              ("Ctrl+1 / Ctrl+2 / Ctrl+3", "Task, Display, Help"), ("Esc", "Stop picking atoms; end a tour"),
-             ("Ctrl+Shift+S", "Export an image of the 3D view"), ("Ctrl+L", "Show the log"), ("F1", "Help for what you are doing")]
+             ("Ctrl+Alt+S", "Export an image of the 3D view"),
+             ("Ctrl+Shift+S", "Export again with the last settings (the first time: the export window)"),
+             ("Ctrl+L", "Show the log"), ("F1", "Help for what you are doing")]
 
 
 def first_geometry(avail):
@@ -491,6 +493,9 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             tb.insertAction(self._tb_spacer, a)  # icon only with a tooltip; icon + text is for the primary actions
             tb.widgetForAction(a).setToolButtonStyle(QtCore.Qt.ToolButtonIconOnly)
         self.file_menu.insertAction(self.a_lib, self.a_save)
+        self.a_session = QtGui.QAction("Open session from image…", self, triggered=lambda: self.open_session_image())
+        self.a_session.setToolTip("The 3D scene kept in a PNG or TIFF picture that was exported with Embed session")
+        self.file_menu.insertAction(self.a_lib, self.a_session)
         self.view_menu.insertAction(self.a_bg, self.a_labels)
         m = QtWidgets.QMenu("&3D view", self)
         self.menuBar().insertMenu(self.help_menu.menuAction(), m)
@@ -511,7 +516,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             if title == "Crystal":
                 self.a_contacts = sub.addAction("Table of contacts", self.contacts_table)
         m.addSeparator()
-        for k in ("save_image", "copy_image", "export_scene"):
+        for k in ("save_image", "export_again", "copy_image", "export_scene"):
             if k in sa:
                 m.addAction(sa[k])
 

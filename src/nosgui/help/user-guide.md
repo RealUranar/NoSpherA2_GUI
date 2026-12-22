@@ -381,7 +381,8 @@ All keys and mouse actions:
 | Shift+H | Show only selected atoms |
 | Ctrl+Shift+H | Show all atoms |
 | K | Clip surfaces |
-| Ctrl+Shift+S | Export image… |
+| Ctrl+Alt+S | Export image… |
+| Ctrl+Shift+S | Export image again |
 | Ctrl+Shift+C | Copy image |
 | 1 | Ball and stick |
 | 2 | Sticks |
@@ -431,13 +432,14 @@ For a Hirshfeld surface, **Make asu.xyz and pack.xyz** above the task writes the
 
 1. Set the style, labels (*non-hydrogen* is often clearest) and the surface under **Display**.
 2. **3D view › Look**: axes triad, scale bar, ambient occlusion; **O** for an orthographic view.
-3. **Save image…** (Ctrl+Shift+S) writes a PNG at twice the size of the 3D view; **Copy image** (Ctrl+Shift+C) puts it
-   on the clipboard. Make the view larger first for more pixels; switch off **View › Dark 3D background** for white.
-   SVG, PDF or EPS keep the labels and legends as text; the 3D picture itself is embedded as an image.
+3. **Export image…** (Ctrl+Alt+S) opens a window with a preview: a journal's column width or any size in pixels, cm
+   or inches at a DPI, a white or transparent background, PNG, TIFF, JPEG, WebP or PDF. **Ctrl+Shift+S** then saves
+   the next picture with the same settings; **Copy image** (Ctrl+Shift+C) puts the view on the clipboard. The same
+   window makes turntable and vibration animations; see F1 › *Making figures*.
 4. Plots save as PNG, SVG or PDF: **Save image…** under them or right-click › **Save image…**; the file type you pick
    in the dialog is the format. SVG and PDF stay sharp at any size and open in Inkscape or Illustrator.
 
-**3D view › Export 3D scene…** writes glTF, OBJ, VRML or POV-Ray for Blender and other programs. Plots have **Save
+**3D view › Export 3D scene…** writes glTF, OBJ, VRML, X3D or POV-Ray for Blender and other programs. Plots have **Save
 image…** under them; tables **Export CSV…** in their right-click menu.
 
 ## 12 Computing a wavefunction with DUSK

@@ -818,30 +818,6 @@ def test_the_crystal_frame_holds_the_cell_and_its_axis_labels_after_a_resize(w, 
     assert w.camera_state() == cam
 
 
-def test_export_image_dialog_saves_and_copies_at_the_chosen_size(w, tmp_path):
-    w.set_structure(water())
-    w.resize(320, 240)
-    dlg = w._ask_save_image()
-    dlg.scale.setCurrentIndex(0)
-    q = dlg.copy()
-    assert (q.width(), q.height()) == (max(w.width(), 200), max(w.height(), 150))
-    dlg.scale.setCurrentIndex(2)
-    dlg.transparent.setChecked(True)
-    dlg.publication.setChecked(True)
-    dlg.save(str(tmp_path / "v.png"))
-    from PySide6 import QtGui
-    img = QtGui.QImage(str(tmp_path / "v.png"))
-    assert img.width() == 3 * max(w.width(), 200) and img.hasAlphaChannel() and "v.png" in dlg.note.text()
-    w.set_labels(True)
-    dlg.scale.setCurrentIndex(0)
-    for kind, head in (("svg", b"<svg"), ("pdf", b"%PDF"), ("eps", b"%!PS")):
-        dlg.save(str(tmp_path / f"v.{kind}"))
-        assert head in (tmp_path / f"v.{kind}").read_bytes()[:400], kind
-    assert "<text" in (tmp_path / "v.svg").read_text(encoding="utf-8")  # the atom labels stay text
-    assert w._px == 1
-    dlg.close()
-
-
 def test_a_surface_with_colours_can_be_shown_bare(w, tmp_path):
     obj = tmp_path / "t.obj"
     obj.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")

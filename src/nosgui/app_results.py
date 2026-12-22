@@ -219,7 +219,8 @@ class ResultsHost:
                            ("colourAtomsRequested", self.scene.colour_atoms),
                            ("pointSelected", self.scene.centre_on), ("pointSelected", self.scene.mark_point),
                            ("outputRequested", self.show_output),
-                           ("vectorsRequested", lambda xyz, v, t, w=w: self.show_vectors(xyz, v, t, w))):
+                           ("vectorsRequested", lambda xyz, v, t, w=w: self.show_vectors(xyz, v, t, w)),
+                           ("animateRequested", lambda v, t: self.scene._ask_animation(v, t))):
             if hasattr(w, name):  # each view has the signals it needs
                 getattr(w, name).connect(slot)
         if hasattr(w, "stepRequested"):  # the XCW monitor
