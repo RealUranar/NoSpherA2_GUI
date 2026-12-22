@@ -23,7 +23,7 @@ points are missing (use a finer grid) or the structure is a crystal, where the s
 
 A run of **Critical points only** on a wavefunction with orbitals adds, for every point (hartree/bohr³):
 
-- **Kinetic G**: always positive; large where electrons are squeezed, as in closed-shell contacts.
+- **Kinetic G**: positive everywhere; larger where the electron density changes quickly.
 - **Potential V**: always negative; the more negative, the more the electrons are held at the point.
 - **Total H** = G + V: negative at a bond point means covalent character; positive means a closed-shell contact
   (ionic, hydrogen bond, van der Waals).

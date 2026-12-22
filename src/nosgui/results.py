@@ -144,13 +144,12 @@ def parse_critical_points(log: str) -> list[dict]:
     for line in log.splitlines():
         m = "(3," in line and row.match(line)
         if not m:
-            if "(3," in line and (e := energy.match(line)) and int(e.group(1)) in numbered:
+            if "(3," in line and (e := energy.match(line)) and numbered.get(int(e.group(1))):
                 try:
                     numbered[int(e.group(1))]["more"] = dict(zip(CP_ENERGY, map(float, e.group(2).split())))
                 except ValueError:  # a number cut short
                     pass
             continue
-        numbered[int(line.split()[0])] = None  # filled below when the row reads
         try:
             x, y, z, rho, lap, d = map(float, m.group(2, 3, 4, 5, 6, 10))
             near = None if m.group(9) == "-" else int(re.sub(r"\D", "", m.group(9))) - 1  # labelled from 1 here

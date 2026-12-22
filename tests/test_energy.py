@@ -341,6 +341,25 @@ def test_table_and_3d_framework_follow_each_other(make, tmp_path):
     assert FRAMEWORK not in w.scene.keys()
 
 
+def test_review_fixes(scene, tmp_path):
+    # a first-table row whose last number is cut short, then its line in the second table: skipped, not a TypeError
+    lines = (E / "topology.log").read_text().splitlines()
+    i = next(n for n, l in enumerate(lines) if l.split()[:1] == ["8"] and "(3," in l and len(l.split()) > 10)
+    lines[i] = lines[i].rsplit(None, 1)[0] + " 1e-"
+    cut = R.parse_critical_points(chr(10).join(lines))
+    assert len(cut) == 14 and all("more" in c for c in cut)
+    # LOL is bounded by 1: its 0.55 is drawn as asked, not capped at half the cube's maximum like a density
+    from test_viewer import write_cube
+    v = np.linspace(0.0, 0.9, 216).reshape(6, 6, 6)
+    scene.add_cube("lol", write_cube(tmp_path / "x_lol.cube", v))
+    scene.add_cube("rho", write_cube(tmp_path / "x_rho.cube", v), iso=0.55)
+    assert scene.objs["lol"].layer(0)["iso"] == 0.55 and scene.objs["rho"].layer(0)["iso"] == pytest.approx(0.45)
+    src = Path(views.__file__).read_text(encoding="utf-8")
+    assert "squeezed, as in a closed-shell" not in src and "electron density changes quickly" in src
+    help_ = (Path(views.__file__).parent / "help/views/interaction.md").read_text(encoding="utf-8")
+    assert "not between the neighbours" in help_ and "drawn once" in help_
+
+
 def test_help_pages_say_what_the_new_things_mean():
     root = Path(views.__file__).parent / "help"
     maps, cp = (root / "tasks/maps.md").read_text(encoding="utf-8"), (root / "views/critical-points.md").read_text(encoding="utf-8")

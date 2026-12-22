@@ -31,7 +31,7 @@ PRESETS = {
     "ped": (r"_ped$", 0.3, "V (Eh/bohr³)"),  # V is negative everywhere: -0.3 wraps the bonds
     "ted": (r"_ted$", 0.1, "H (Eh/bohr³)"),  # H = -0.1: the covalent bonding regions
     "lol": (r"_lol$", 0.55, "LOL"),  # just above 0.5, the uniform electron gas: where electrons are localised
-    "nci":(r"rdg|nci", 0.5, "RDG"),  # NCIPLOT standard: s = 0.5, coloured by sign(l2)rho in +-0.05, rho > 0.05 cut away
+    "nci": (r"rdg|nci", 0.5, "RDG"),  # NCIPLOT standard: s = 0.5, coloured by sign(l2)rho in +-0.05, rho > 0.05 cut away
     "eli": (r"eli", 1.5, "ELI-D"),  # 1.5 separates core, bond and lone-pair basins (Kohout)
     "elf": (r"elf", 0.8, "ELF"),  # 0.8: bond and lone-pair localisation domains (Savin/Silvi)
     "fukui": (r"fukui|dual", 0.005, "f (e/bohr³)"),  # frontier-orbital densities: ~10x smaller than orbital amplitudes
@@ -592,7 +592,7 @@ class SceneView(Tools, CrystalTools, Export, Framework, QtWidgets.QWidget):
         thr = 0.02 * max(abs(slim[0]), abs(slim[1])) if signed else slim[0]
         self._new(key, fit, kind="cube", path=str(path), stamp=st, natoms=len(c.atoms_z), grid=g, fine=fine, preset=kind, title=title,
                   slim0=slim, slog0=slog, signed=signed, box=self._data_box(fine, thr), maps={}, active=0,
-                  layers=[new_layer(id=n, iso=max(min(iso, 0.5 * float(a.max())), 10.0**LO), pm=bool(v.min() < 0) and kind != "nci")
+                  layers=[new_layer(id=n, iso=max(min(iso, (1.0 if kind == "lol" else 0.5) * float(a.max())), 10.0**LO), pm=bool(v.min() < 0) and kind != "nci")
                           | {**l, "colour_by": None} for n, l in enumerate(ls)])
         for n, by in enumerate([colour_by, *(l.get("colour_by") for l in ls[1:])]):
             if by:  # part of adding it: not a step to undo; an isovalue asked for is not swapped for the customary one

@@ -31,7 +31,8 @@ which the crystal is held, stand out at a glance.
 - **Leave out pairs weaker than**: a cut-off in kJ/mol (either sign), to clear away the weak contacts.
 
 Selecting a row marks its cylinder with a shell in the selection colour. The cylinders start at the reference
-molecule only; to see them among the neighbours, show a cluster or packed cells in the [crystal tools](help:crystal).
+molecule only, not between the neighbours as in a full energy framework, and a pair that stands for two neighbours
+(**Neighbours** 2) is drawn once, for the one in the table. To see them among the neighbours, show a cluster or packed cells in the [crystal tools](help:crystal).
 The framework is gone when the table is closed and is not kept with the scene.
 
 ## Two molecules

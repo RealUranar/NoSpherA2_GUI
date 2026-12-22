@@ -840,8 +840,8 @@ class CriticalPointsView(QWidget):
             ("path_a", "Bond path", ".3f", "Å", "Length of the ridge of density from atom to atom; longer than the distance "
              "when the bond is bent."),
             ("d_a", "Distance to nearest atom", ".3f", "Å"),
-            ("G", "Kinetic G", ".4f", "Eh/bohr³", "Kinetic energy density at the point: always positive; large where "
-             "electrons are squeezed, as in a closed-shell (ionic or hydrogen-bond) contact."),
+            ("G", "Kinetic G", ".4f", "Eh/bohr³", "Kinetic energy density at the point: positive everywhere; larger "
+             "where the electron density changes quickly."),
             ("V", "Potential V", ".4f", "Eh/bohr³", "Potential energy density: always negative; the more negative, the more "
              "the electrons are held at this point."),
             ("H", "Total H", ".4f", "Eh/bohr³", "H = G + V. Negative at a bond point: the potential energy wins, the bond has "
