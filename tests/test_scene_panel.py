@@ -322,7 +322,7 @@ def test_the_look_button_is_there_only_with_the_looks_module(w, mo, tmp_path, mo
     assert LookButton.make(w, tmp_path) is None
     put = []
     fake = types.SimpleNamespace(names=lambda: ["Default", "Soft"], CMAPS={"Mine": ["viridis"], "Named": {"NCI": ["#0000ff", "#ff0000"]}},
-                                 thumbnail=lambda view, name, size: np.zeros((size, size, 3), np.uint8))
+                                 thumbnail=lambda view, name, size: np.zeros((size[1], size[0], 3), np.uint8))  # as looks.thumbnail: (w, h)
     monkeypatch.setitem(sys.modules, "nosgui.looks", fake)
     monkeypatch.setattr(w, "apply_look", put.append, raising=False)
     assert scene_panel.cmaps() == {"Mine": [("viridis", "viridis")], "Named": [("NCI", ["#0000ff", "#ff0000"])]}
@@ -341,6 +341,72 @@ def test_the_look_button_is_there_only_with_the_looks_module(w, mo, tmp_path, mo
     assert [a.text() for a in b.menu().actions()[2:]] == ["Mine", "Save current look…"]
     b.menu().actions()[2].trigger()  # the saved look put on again
     assert w.theme["lobe_pos"] == "#00aa00" and w.layers("mo")[0]["opacity"] == 0.4
+
+
+def test_outline_is_as_the_look_has_it_until_chosen_and_reset_returns_to_that(w, mo):
+    ll, insp = LayerList(w), Inspector(w)
+    arrow = {b.accessibleName(): b for b, _ in insp._resets}["Reset outline"]
+    insp.set(outline=None)  # as part B's layers start
+    assert insp.outline.currentText() == "As the look has it" and not arrow.isVisibleTo(insp)
+    insp.outline.setCurrentIndex(2)
+    assert w.layers("mo")[0]["outline"] is False and insp.outline.currentText() == "No outline" and arrow.isVisibleTo(insp)
+    ll.reset(("layer", "mo", 0))
+    assert w.layers("mo")[0]["outline"] is None and insp.outline.currentIndex() == 0 and not arrow.isVisibleTo(insp)
+    insp.outline.setCurrentIndex(1)
+    assert w.layers("mo")[0]["outline"] is True and insp.outline.currentText() == "Dark outline"
+
+
+def test_reset_gives_a_surface_the_colour_scale_it_came_with_and_add_offers_a_surface(w):
+    ll = LayerList(w)
+    m = pv.Sphere().triangulate()
+    w.add_surface("hs", "hs.obj", values=np.linspace(-1, 2, m.n_cells), mesh=m, cmap="viridis", clim=(-1, 2))
+    w.edit("hs", 0, cmap="magma", clim=[0, 1])  # before any reset was asked for
+    ll.reset(("layer", "hs", 0))
+    l = w.layers("hs")[0]
+    assert (l["cmap"], list(l["clim"])) == ("viridis", [-1, 2])
+    ll.fill_add()
+    assert [a.text() for a in ll.add.menu().actions()] == ["Surface"]
+    ll.add.menu().actions()[0].trigger()
+    assert [x["type"] for x in w.layers("hs")] == ["surf", "surf"]
+
+
+def test_ticks_show_only_and_show_all_are_one_undo_step_each(w, mo):
+    ll = LayerList(w)
+    w.add_cube("esp", mo)
+    w.set_structure(water())
+    i = w.add_layer("mo", iso=0.01)
+    seen = []
+    ll.visibilityChanged.connect(lambda k, on: seen.append((k, on)))
+    w.undo.clear()
+    ll.show_only(("layer", "mo", i))
+    assert w.undo.count() == 1 and w.undo.undoText().startswith("show only Isosurface")
+    w.undo.undo()
+    assert w.objs["esp"]["visible"] and all(l["visible"] for l in w.layers("mo")) and seen[-1] == ("esp", True)
+    ll.item("obj", "esp").setCheckState(0, Qt.Unchecked)
+    assert not w.objs["esp"]["visible"] and w.undo.undoText() == "hiding esp"
+    w.undo.undo()
+    assert w.objs["esp"]["visible"] and ll.item("obj", "esp").checkState(0) == Qt.Checked
+    ll.item("mol").setCheckState(0, Qt.Unchecked)
+    assert not w.visible_mask().any() and w.undo.undoText() == "hiding the molecule"
+    w.undo.undo()
+    assert w.visible_mask().all() and ll.item("mol").checkState(0) == Qt.Checked
+    w.undo.redo()
+    assert not w.visible_mask().any() and ll.item("mol").checkState(0) == Qt.Unchecked
+    n = w.undo.index()
+    ll.show_all()
+    assert w.visible_mask().all() and w.undo.index() == n + 1
+    w.undo.undo()
+    assert not w.visible_mask().any()
+
+
+def test_a_click_on_the_right_half_of_a_swatch_sets_the_negative_lobe(w, mo):
+    ll = LayerList(w)
+    ll.show()
+    r = ll.tree.visualRect(ll.tree.indexFromItem(ll.item("layer", "mo", 0), 1))
+    QTest.mouseClick(ll.tree.viewport(), Qt.LeftButton, pos=r.center() + QtCore.QPoint(3, 0))
+    (p,) = ll.findChildren(Palette)
+    p.findChildren(QtWidgets.QToolButton)[0].click()
+    assert w.layers("mo")[0]["colours"] == {"+": None, "-": scene_panel.PALETTE[0]}
 
 
 CONTROLS = (QtWidgets.QAbstractButton, QtWidgets.QComboBox, QtWidgets.QLineEdit, QtWidgets.QAbstractSlider,

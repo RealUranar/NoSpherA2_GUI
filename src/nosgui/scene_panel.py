@@ -19,7 +19,9 @@ CMAPS = {"Two-sided": [(n, n) for n in ("RdBu", "bwr", "coolwarm", "PuOr", "BrBG
          "Customary": [("NCI (blue, green, red)", THEME["cmap_nci"])]}
 MATERIALS = [("As the look has it", None), ("Matt", "matt"), ("Soft", "soft"), ("Glossy", "glossy"),
              ("Metallic", "metallic"), ("Flat", "flat")]
-EXTRA = {"material": None, "outline": False}  # layer fields this panel writes and part B draws
+# layer fields this panel writes and part B draws, as scene_style.LAYER has them there (None: as the look has it)
+EXTRA = {"material": None, "outline": None}
+OUTLINES = [("As the look has it", None), ("Dark outline", True), ("No outline", False)]
 
 
 def cmaps():
@@ -78,15 +80,20 @@ def default_iso(o, l):
     return max(min(iso, 0.5 * top), 10.0**LO)
 
 
+def born(o, l):
+    """The colour scale and range a surface mesh came with (the task's choice): noted the first time the layer is
+    seen (LayerList.refresh), so a later change of them can be reset."""
+    return dict.setdefault(o, "born", {}).setdefault(l["id"], {k: deepcopy(l[k]) for k in ("cmap", "clim")}
+                                                     if l["type"] == "surf" else {})
+
+
 def defaults(o, l):
     """What "Reset to default" gives layer l: the look fields as a new layer has them, the customary isovalue; a
     surface mesh keeps the colour scale and range it came with (the task's choice)."""
     if l["type"] == "slice":
         return dict(cmap=None, reversed=False, slim=None)
-    born = dict.setdefault(o, "born", {}).setdefault(l["id"], {k: deepcopy(l[k]) for k in ("cmap", "clim")}
-                                                     if l["type"] == "surf" else {})
     d = dict(opacity=None, style="solid", colours={"+": None, "-": None}, cmap=None, reversed=False, clim=None,
-             symmetric=True, clip=True) | {k: v for k, v in EXTRA.items() if k in l} | deepcopy(born)
+             symmetric=True, clip=True) | {k: v for k, v in EXTRA.items() if k in l} | deepcopy(born(o, l))
     return d | {"iso": default_iso(o, l)} if l["type"] == "iso" else d
 
 
@@ -342,14 +349,14 @@ class Inspector(QtWidgets.QWidget):
         self.material, self.outline = QtWidgets.QComboBox(), QtWidgets.QComboBox()
         for text, data in MATERIALS:
             self.material.addItem(text, data)
-        for text, data in (("None", False), ("Dark outline", True)):
+        for text, data in OUTLINES:
             self.outline.addItem(text, data)
         self.material.setAccessibleName("Material")
         self.outline.setAccessibleName("Outline")
         self.material.currentIndexChanged.connect(lambda i: self.set(material=self.material.itemData(i)))
         self.outline.currentIndexChanged.connect(lambda i: self.set(outline=self.outline.itemData(i)))
         self.r_material = self.row(s, "Material", self.material, {"material": None})
-        self.r_outline = self.row(s, "Outline", self.outline, {"outline": False})
+        self.r_outline = self.row(s, "Outline", self.outline, {"outline": None})
         self.clip = QtWidgets.QCheckBox("Cut by the clip plane", toolTip="Off: this layer stays whole while Clip surfaces is on")
         self.clip.toggled.connect(lambda on: self.set(clip=on))
         self.r_clip = self.row(s, None, self.clip, {"clip": True}, "clipping")
@@ -507,7 +514,7 @@ class Inspector(QtWidgets.QWidget):
                 row.setEnabled(scale)
             self.style.setCurrentIndex(max(self.style.findData(l.get("style")), 0))
             self.material.setCurrentIndex(max(self.material.findData(l.get("material")), 0))
-            self.outline.setCurrentIndex(int(bool(l.get("outline"))))
+            self.outline.setCurrentIndex([None, True, False].index(l.get("outline")))
             self.clip.setChecked(l.get("clip", True))
         for b, default in self._resets:
             d = (default(o, l) if callable(default) else default) if l is not None else {}
@@ -642,6 +649,8 @@ class LayerList(QtWidgets.QWidget):
                 name, on = "Molecule", v.structure is not None and bool(v.visible_mask().any())
             else:
                 o, l = self.layer(d)
+                if l:
+                    born(o, l)
                 name, on = (self.text(l), l["visible"]) if l else (d[1], o["visible"])
                 it.setIcon(1, QtGui.QIcon(self._swatch(o, l)) if l else QtGui.QIcon())
                 it.setToolTip(2, f"{name} of {d[1]}" if l else str(o.get("path") or d[1]))
@@ -672,12 +681,35 @@ class LayerList(QtWidgets.QWidget):
         on = it.checkState(0) == Qt.Checked
         if d[0] == "mol":
             n = len(self.view.structure.z) if self.view.structure is not None else 0
-            self.view.show_atoms() if on else self.view.hide_atoms(range(n))
+            with self._step("showing the molecule" if on else "hiding the molecule"):
+                self.view.show_atoms() if on else self.view.hide_atoms(range(n))
             self.view.pl.render()
         elif d[0] == "obj":
-            self.set_shown(d[1], on)
+            with self._step(f"{'showing' if on else 'hiding'} {d[1]}"):
+                self.set_shown(d[1], on)
         else:
             self.view.edit(d[1], d[2], visible=on)
+
+    def _shown(self):
+        """What the ticks, Show only and Show all change, as their undo step keeps it."""
+        v = self.view
+        return dict(look=v._look_state(), objs={k: o["visible"] for k, o in v.objs.items()}, hidden=sorted(v.hidden),
+                    atoms=v.atom_over)
+
+    def _put_shown(self, s):
+        v = self.view
+        for k, on in s["objs"].items():
+            if k in v.objs:
+                self.set_shown(k, on)  # the Project tree's tick follows
+        if (set(s["hidden"]), s["atoms"]) != (v.hidden, v.atom_over):
+            v.hidden = set(s["hidden"])
+            v._put_atoms(s["atoms"])
+        v._put_look(s["look"])
+        self.refresh()
+
+    def _step(self, text):
+        """One undo step for what is shown: objects, layers and the molecule's atoms."""
+        return step(self.view, text, self._shown, self._put_shown)
 
     def set_shown(self, key, on):
         if self.view.objs[key]["visible"] != on:
@@ -773,21 +805,23 @@ class LayerList(QtWidgets.QWidget):
             self.visibilityChanged.emit(d[1], False)
 
     def show_only(self, d):
-        for k in list(self.view.objs):
-            self.set_shown(k, d[0] != "mol" and k == d[1])
-        if d[0] == "layer":
-            for l in list(self.view.layers(d[1])):
-                if l["visible"] != (l["id"] == d[2]):
-                    self.view.edit(d[1], l["id"], visible=l["id"] == d[2])
+        with self._step(f"show only {self.item(*d).text(2)}"):
+            for k in list(self.view.objs):
+                self.set_shown(k, d[0] != "mol" and k == d[1])
+            if d[0] == "layer":
+                for l in list(self.view.layers(d[1])):
+                    if l["visible"] != (l["id"] == d[2]):
+                        self.view.edit(d[1], l["id"], visible=l["id"] == d[2])
 
     def show_all(self):
         """Everything shown again; a slice plane that is off stays off."""
-        for k, o in list(self.view.objs.items()):
-            self.set_shown(k, True)
-            for l in dict.get(o, "layers", ()):
-                if l["type"] != "slice" and not l["visible"]:
-                    self.view.edit(k, l["id"], visible=True)
-        self.view.show_atoms()
+        with self._step("show all"):
+            for k, o in list(self.view.objs.items()):
+                self.set_shown(k, True)
+                for l in dict.get(o, "layers", ()):
+                    if l["type"] != "slice" and not l["visible"]:
+                        self.view.edit(k, l["id"], visible=True)
+            self.view.show_atoms()
         self.view.pl.render()
         self.refresh()
 
@@ -920,7 +954,7 @@ class LookButton(QtWidgets.QToolButton):
             b = QtWidgets.QToolButton(text=name, autoRaise=True, toolButtonStyle=Qt.ToolButtonTextUnderIcon)
             b.setAccessibleName(f"Look: {name}")
             try:
-                b.setIcon(QtGui.QIcon(_pixmap(self.looks.thumbnail(self.view, name, self.SIZE))))
+                b.setIcon(QtGui.QIcon(_pixmap(self.looks.thumbnail(self.view, name, (self.SIZE, self.SIZE)))))
                 b.setIconSize(QtCore.QSize(self.SIZE, self.SIZE))
             except Exception:  # shortcut: a look that cannot be previewed is offered by name only
                 pass

@@ -465,7 +465,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self.a_redo.setShortcuts([QtGui.QKeySequence("Ctrl+Y"), QtGui.QKeySequence("Ctrl+Shift+Z")])
         m = self.edit_menu = QtWidgets.QMenu("&Edit", self)
         self.menuBar().insertMenu(self.view_menu.menuAction(), m)
-        for a, icon in ((self.a_undo, "back"), (self.a_redo, "next")):  # of the 3D view: looks, layers, atom styles
+        for a, icon in ((self.a_undo, "undo"), (self.a_redo, "redo")):  # of the 3D view: looks, layers, atom styles
             m.addAction(a)
             self.icons.append((a, icon))
             a.setIcon(theme.icon(icon))
