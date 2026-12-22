@@ -15,7 +15,8 @@ Host API (what the main window calls and connects; everything else is the panel'
                               what to draw and open for a finished job, in order, from the definition's "display":
                               {"key", "path", "as": isosurface|surface|points|table|none, "label", "primary", "output",
                               optional "colour_by" (path), "values" ({"path", "column"}), "iso", "range" ([lo, hi]),
-                              "cmap", "centre", "both_signs", "view"}. Draw the one entry with primary=True and select it in
+                              "cmap", "centre", "both_signs", "view", "opacity", "style", "colours", "layers" (partial layers of
+                              scene_style.LAYER, colour_by a path)}. Draw the one entry with primary=True and select it in
                               Display; open every "table" entry (by its output, its view from the file or "view"); list the rest.
   structureRequested(path|None)
                               the structure that belongs to the task changed (a structure input, the input named by
@@ -41,6 +42,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui.forms import build_argv
 from nosgui.runner import copy_methods
+from nosgui.scene_style import partials
 from nosgui import presets as P
 from nosgui import source as SRC
 
@@ -65,13 +67,15 @@ SPEC = {
     "next": ({"text", "workflow"}, {"carry", "options", "show_if", "needs"}),
     "example": ({"folder", "inputs"}, {"options", "test", "differs", "verified"}),
     "requires": ({"any", "message"}, set()),
-    "display": ({"output", "as"}, {"colour_by", "iso", "values", "primary", "pick", "range", "cmap", "centre", "both_signs", "view"}),
+    "display": ({"output", "as"}, {"colour_by", "iso", "values", "primary", "pick", "range", "cmap", "centre", "both_signs", "view",
+                                    "opacity", "style", "colours", "layers"}),
 }
 FIELD = {"order": NUM, "min": NUM, "max": NUM, "step": NUM, "decimals": int, "base": int,
          "required": (bool, dict), "structure": bool, "advanced": bool, "emit_default": bool, "ranges": bool,
          "inputs": list, "options": list, "outputs": list, "next": list, "requires": list, "ext": list,
          "choices": list, "items": list, "columns": list, "any": list, "display": list, "range": list,
          "iso": NUM, "centre": NUM, "primary": bool, "both_signs": bool, "sources": list,
+         "opacity": NUM, "colours": dict, "layers": list,
          "flags": dict, "fixed": dict, "show_if": dict, "carry": dict, "example": dict, "differs": dict,
          "source_examples": dict}
 # where the density comes from (an input with "sources"): the slot's file, or made from a molecule by DUSK or SALTED
@@ -365,7 +369,12 @@ def validate(d, name="workflow"):
     for n, e in enumerate(d.get("display", [])):
         at = f"{w}: display[{n}]"
         _fields(e, "display", at)
-        named = [e["output"], *([e["colour_by"]] if "colour_by" in e else []), *([e["values"].split(":")[0]] if "values" in e else [])]
+        try:  # how it is drawn: fields of the first layer on the entry itself, every layer in "layers"
+            ls = partials(e.get("layers"), {k: e[k] for k in ("opacity", "style", "colours") if k in e})
+        except ValueError as x:
+            raise WorkflowError(f"{at}: {x}")
+        named = [e["output"], *([e["colour_by"]] if "colour_by" in e else []), *([e["values"].split(":")[0]] if "values" in e else []),
+                 *(l["colour_by"] for l in ls if l.get("colour_by"))]
         if bad := [k for k in named if k not in out_keys]:
             raise WorkflowError(f"{at}: {bad} names no output key (have {out_keys})")
         if e["as"] not in AS:
@@ -859,7 +868,10 @@ def display_plan_for(d, state, outputs):
             seen.add((str(f["path"]), e["as"]))
             item = {"key": e["output"], "path": str(f["path"]), "as": e["as"], "label": outs[e["output"]]["label"],
                     "primary": bool(e.get("primary")), "output": f}
-            item.update({k: e[k] for k in ("iso", "cmap", "centre", "both_signs", "view") if k in e})
+            item.update({k: e[k] for k in ("iso", "cmap", "centre", "both_signs", "view", "opacity", "style", "colours") if k in e})
+            if "layers" in e:  # a layer coloured by another output: by its file, or plain when the run made none
+                item["layers"] = [{k: v for k, v in l.items() if k != "colour_by"}
+                                  | ({"colour_by": str(c[0]["path"])} if (c := files(l.get("colour_by"))) else {}) for l in e["layers"]]
             if "range" in e:
                 item["range"] = [number(v) for v in e["range"]]
             if "colour_by" in e and (c := files(e["colour_by"])):

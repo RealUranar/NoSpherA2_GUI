@@ -69,6 +69,9 @@ class ResultsHost:
             self.scene.remove(key)
             self.statusBar().showMessage(f"{path.name} was rewritten by the last run: the 3D view shows the new one.", 15000)
         look = o.get("look", {})  # how the task's definition wants it drawn (WorkflowPanel.display_plan)
+        how = {k: look[k] for k in ("layers", "opacity", "style", "colours") if k in look}
+        if "both_signs" in look:
+            how["pm"] = look["both_signs"]
         if key in self.scene.keys():
             self.scene.set_visible(key, on)
         elif on:
@@ -77,12 +80,12 @@ class ResultsHost:
                 if o["kind"] in ("cube", "surface") and mesh is None and self._big(o):
                     self._load_async(o)  # shows it when read; the tick follows now
                 elif o["kind"] == "cube":
-                    self.scene.add_cube(key, path, colour_by=o.get("colour_by") or look.get("colour_by"), iso=look.get("iso"))
+                    self.scene.add_cube(key, path, colour_by=o.get("colour_by") or look.get("colour_by"), iso=look.get("iso"), **how)
                 elif o["kind"] == "surface":
                     m, values, title = mesh or (None, *surface_values(o))
                     try:
                         self.scene.add_surface(key, path, values, title, mesh=m, cmap=look.get("cmap"),
-                                               clim=values is not None and colour_range(values, look) or None)
+                                               clim=values is not None and colour_range(values, look) or None, **how)
                     except (ValueError, IndexError):  # values that do not fit the mesh: draw it plain
                         self.scene.add_surface(key, path, mesh=m)
                 elif o["kind"] in POINTS:
@@ -150,7 +153,8 @@ class ResultsHost:
         """A finished task as its definition says (WorkflowPanel.display_plan): the primary entry drawn with its look
         and selected in Display, every "table" entry opened in Results (the first one in front); the rest stays listed."""
         for e in plan:  # "Show" on any of them later draws it the same way
-            e["output"]["look"] = {k: e[k] for k in ("colour_by", "values", "iso", "range", "cmap", "centre") if k in e}
+            e["output"]["look"] = {k: e[k] for k in ("colour_by", "values", "iso", "range", "cmap", "centre", "both_signs", "opacity", "style", "colours",
+                                                        "layers") if k in e}
         if p := next((e for e in plan if e["primary"]), None):
             self.display(p["output"])
         first, seen = None, set()

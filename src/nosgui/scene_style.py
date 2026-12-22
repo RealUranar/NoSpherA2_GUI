@@ -3,8 +3,6 @@ copy (view.theme) that view.set_theme() changes; a saved scene keeps what differ
 from copy import deepcopy
 from pathlib import Path
 
-from matplotlib.colors import LinearSegmentedColormap
-
 # VTK's own font has no Greek letters for the scalar-bar titles; a system font has
 FONT = next((str(p) for p in map(Path, ("C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
                                          "/System/Library/Fonts/Supplemental/Arial.ttf")) if p.exists()), None)
@@ -54,6 +52,30 @@ def new_layer(type="iso", **kw):
     return deepcopy(SLICE if type == "slice" else LAYER) | dict(type=type, name=NAMES[type]) | kw
 
 
+def partial(d):
+    """d checked as part of a surface layer, as a task's display plan, a saved look or add_cube gives it: ValueError
+    says what does not fit. Returns d."""
+    if not isinstance(d, dict):
+        raise ValueError(f"a layer is an object {{...}}, not {d!r}")
+    if bad := sorted(set(d) - set(LAYER) | set(d) & {"id", "type"}):
+        raise ValueError(f"a layer has no {', '.join(bad)} (it has {', '.join(sorted(set(LAYER) - {'id', 'type'}))})")
+    if d.get("style", "solid") not in ("solid", "mesh", "dots"):
+        raise ValueError(f"a layer's style is solid, mesh or dots, not {d['style']!r}")
+    v = d.get("opacity")
+    if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 1):
+        raise ValueError(f"a layer's opacity is a number from 0 to 1, not {v!r}")
+    if "colours" in d and (not isinstance(d["colours"], dict) or set(d["colours"]) - {"+", "-"}):
+        raise ValueError(f"a layer's colours are {{\"+\": colour, \"-\": colour}}, not {d['colours']!r}")
+    return d
+
+
+def partials(layers, first):
+    """The layers a caller asks for as checked partial layers: `first` (fields given on their own) counts for the
+    first one, under what that one says itself."""
+    ls = [dict(partial(l)) for l in layers or [{}]]
+    return [partial(first) | ls[0], *ls[1:]]
+
+
 def upgrade(d):
     """A saved scene (SceneView.state()) of an earlier version as today's; today's comes back as it is."""
     if d.get("version", 1) >= 2:
@@ -80,4 +102,5 @@ def colormap(c, reverse=False):
     """What add_mesh takes as cmap: a matplotlib name as it is, a list of colours as a map through them."""
     if isinstance(c, str):
         return (c[:-2] if c.endswith("_r") else c + "_r") if reverse else c
+    from matplotlib.colors import LinearSegmentedColormap  # here: the task definitions check their layers without it
     return LinearSegmentedColormap.from_list("theme", list(c)[::-1] if reverse else list(c))

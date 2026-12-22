@@ -117,6 +117,13 @@ def test_every_definition_loads_and_is_ordered():
     (lambda d: d.update(display=[{"output": "rho", "as": "isosurface", "primary": True}] * 2), "only one display entry"),
     (lambda d: d.update(display=[{"output": "rho", "as": "surface", "range": ["{nope}", 1]}]), "['nope'] names no input"),
     (lambda d: d.update(display=[{"output": "rho", "as": "surface", "pick": "middle"}]), "pick is first, last, all"),
+    (lambda d: d.update(display=[{"output": "rho", "as": "isosurface", "layers": [{"isovalue": 1}]}]), "display[0]: a layer has no isovalue"),
+    (lambda d: d.update(display=[{"output": "rho", "as": "isosurface", "layers": [1]}]), "a layer is an object"),
+    (lambda d: d.update(display=[{"output": "rho", "as": "isosurface", "layers": {}}]), "'layers' must be a list"),
+    (lambda d: d.update(display=[{"output": "rho", "as": "isosurface", "style": "wire"}]), "style is solid, mesh or dots"),
+    (lambda d: d.update(display=[{"output": "rho", "as": "isosurface", "opacity": 3}]), "opacity is a number from 0 to 1"),
+    (lambda d: d.update(display=[{"output": "rho", "as": "isosurface", "colours": {"up": "red"}}]), "a layer's colours are"),
+    (lambda d: d.update(display=[{"output": "rho", "as": "isosurface", "layers": [{}, {"colour_by": "x"}]}]), "['x'] names no output key"),
     (lambda d: d.update(structure_from="xyz"), "structure_from is an input key or 'none'"),
     (lambda d: d["next"][0].update(show_if={"zz": 1}), "show_if names 'zz'"),
 ])
@@ -776,6 +783,13 @@ def test_display_plan_resolves_against_the_files_made(tmp_path):
     # without the ESP the density is drawn on its own; an output the run did not make is left out
     assert "colour_by" not in W.display_plan_for(d, {**st, "maps": ["rho"]}, outs[2:3])[0]
     assert W.display_plan_for(d, st, []) == []
+    # how it is drawn: passed on, a layer's colouring output as its file (left out when the run made none)
+    two = copy.deepcopy(d)
+    two["display"][0] |= {"opacity": 0.4, "style": "mesh", "colours": {"+": "#00ff00"}, "both_signs": False,
+                          "layers": [{}, {"iso": 0.01, "colour_by": "esp"}, {"colour_by": "eli"}]}
+    first = W.display_plan_for(W.validate(two), st, outs)[0]
+    assert (first["opacity"], first["style"], first["colours"], first["both_signs"]) == (0.4, "mesh", {"+": "#00ff00"}, False)
+    assert first["layers"] == [{}, {"iso": 0.01, "colour_by": str(tmp_path / "e_esp.cube")}, {}]
     # a range taken from an option, a per-face column
     n = DEFS["nci"]
     st = {"unit": "u.xyz", "surround": "s.xyz", "method": "promol", "colour_max": 0.02}

@@ -17,7 +17,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from nosgui.cube import ANGSTROM, Cube, read_cube
 from nosgui.scene_crystal import CrystalTools, read_cif_crystal
 from nosgui.scene_io import Export, read_obj
-from nosgui.scene_style import FONT, LAYER, SLICE, THEME, colormap, new_layer
+from nosgui.scene_style import FONT, LAYER, SLICE, THEME, colormap, new_layer, partials
 from nosgui.scene_tools import SURFACES, Tools, lines_mesh, part_of, polylines, segments
 from nosgui.scene_undo import step, tag, undoable
 from nosgui.structure import BY_Z, UNKNOWN, Structure, bonds
@@ -549,8 +549,11 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         for k in [k for k in self._grids if k[0] not in used]:
             del self._grids[k]
 
-    def add_cube(self, key, path, colour_by=None, iso=None):
-        """Isosurfaces of a cube: a file path, or an already-read Cube (then `key` stands for the file name)."""
+    def add_cube(self, key, path, colour_by=None, iso=None, layers=None, **first):
+        """Isosurfaces of a cube: a file path, or an already-read Cube (then `key` stands for the file name). layers:
+        partial layers (scene_style.LAYER), one surface each, where one would do; `first`: fields of the first one."""
+        ls = partials(layers, first)
+        colour_by, iso = colour_by or ls[0].get("colour_by"), ls[0].pop("iso", iso)
         if isinstance(path, Cube):
             c, g, fine = load_grids(path)
             path, st = key, None
@@ -578,9 +581,11 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         thr = 0.02 * max(abs(slim[0]), abs(slim[1])) if signed else slim[0]
         self._new(key, fit, kind="cube", path=str(path), stamp=st, natoms=len(c.atoms_z), grid=g, fine=fine, preset=kind, title=title,
                   slim0=slim, slog0=slog, signed=signed, box=self._data_box(fine, thr), maps={}, active=0,
-                  layers=[new_layer(iso=max(min(iso, 0.5 * float(a.max())), 10.0**LO), pm=bool(v.min() < 0) and kind != "nci")])
-        if colour_by:
-            self._apply(key, colour_by=str(colour_by))  # part of adding it: not a step to undo
+                  layers=[new_layer(id=n, iso=max(min(iso, 0.5 * float(a.max())), 10.0**LO), pm=bool(v.min() < 0) and kind != "nci")
+                          | {**l, "colour_by": None} for n, l in enumerate(ls)])
+        for n, by in enumerate([colour_by, *(l.get("colour_by") for l in ls[1:])]):
+            if by:
+                self._apply(key, n, colour_by=str(by))  # part of adding it: not a step to undo
         self._release()
 
     @staticmethod
@@ -592,15 +597,16 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         lo, hi = p.min(0) - 0.5, p.max(0) + 0.5
         return tuple(np.ravel([lo, hi], order="F"))
 
-    def add_surface(self, key, obj_path, values=None, title="", mesh=None, cmap=None, clim=None):
+    def add_surface(self, key, obj_path, values=None, title="", mesh=None, cmap=None, clim=None, layers=None, **first):
         """An .obj mesh (`mesh`: the file already read with scene_io.read_obj, e.g. in a worker thread). Per-face values
-        are coloured with `cmap` over `clim` (default: the diverging map, symmetric about 0)."""
+        are coloured with `cmap` over `clim` (default: the diverging map, symmetric about 0). layers, first: as add_cube."""
         m = read_obj(obj_path) if mesh is None else mesh.copy()  # NoSpherA2 writes .obj in bohr: no scaling
         if values is not None:
             m.cell_data["values"] = np.asarray(values, float)[: m.n_cells]
         self._new(key, kind="surface", path=str(obj_path), mesh=m, title=title or _prop(obj_path),
                   has_values=values is not None, maps={}, active=0,
-                  layers=[new_layer("surf", colour_by="own", cmap=cmap, clim=clim and list(clim))])
+                  layers=[new_layer("surf", id=n, colour_by="own", cmap=cmap, clim=clim and list(clim)) | l
+                          for n, l in enumerate(partials(layers, first))])
 
     def add_vectors(self, key, xyz_bohr, vectors, title=""):
         """Arrows (e.g. atomic dipoles) from xyz (bohr; None: the shown structure's atoms in file order, every copy of

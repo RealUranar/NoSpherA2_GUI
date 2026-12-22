@@ -1385,3 +1385,22 @@ def test_single_atoms_take_their_own_look_and_a_click_still_picks_them(w):
     assert w.atom_over == {2: {"style": "wireframe"}, 0: {"label": "O1w"}} and w.visible_mask().all()
     w.set_structure(water())
     assert w.atom_over == {}
+
+
+def test_a_cube_and_a_surface_are_added_with_the_layers_asked_for(w, tmp_path):
+    c = write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * (gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0))))
+    w.add_cube("mo", c, layers=[{"iso": 0.05}, {"iso": 0.02, "style": "mesh", "opacity": 0.3}], opacity=0.5, pm=False,
+               colours={"+": "#00ff00", "-": None})
+    assert {"mo:+", "mo:+#1", "mo:-#1"} <= names(w) and "mo:-" not in names(w) and w.undo.count() == 0
+    assert [(l["id"], l["iso"], l["opacity"], l["style"], l["pm"]) for l in w.layers("mo")] == [
+        (0, 0.05, 0.5, "solid", False), (1, 0.02, 0.3, "mesh", True)]  # what stands on its own is the first layer's
+    assert w.pl.actors["mo:+"].prop.color == pv.Color("#00ff00") and w.pl.actors["mo:+#1"].prop.style == "Wireframe"
+    w.add_cube("by", c, layers=[{}, {"colour_by": str(c)}])  # a later layer coloured by a cube
+    assert w.layers("by")[1]["colour_by"] == str(c) and w.layers("by")[0]["colour_by"] is None and "by:+#1" in w.bars
+    w.add_surface("s", tmp_path / "s.obj", mesh=pv.Sphere(), layers=[{}, {"style": "dots"}], opacity=0.4)
+    assert {"s:surf", "s:surf#1"} <= names(w) and w.pl.actors["s:surf"].prop.opacity == 0.4
+    for bad, said in (({"isovalue": 1}, "a layer has no isovalue"), ({"id": 3}, "a layer has no id"), ({"style": "wire"}, "solid, mesh or dots"),
+                      ({"opacity": 2}, "from 0 to 1"), ({"colours": {"x": "red"}}, "a layer's colours are")):
+        with pytest.raises(ValueError, match=said):
+            w.add_cube("x", c, layers=[bad])
+    assert "x" not in w.keys()

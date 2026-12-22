@@ -934,6 +934,21 @@ def test_a_planned_table_that_cannot_be_read_says_so(make, tmp_path):
     assert "x.nbo.json" in w.banner.text.text()
 
 
+def test_a_plan_with_two_layers_draws_two_surfaces(make, tmp_path):
+    from test_viewer import gauss, write_grid_cube
+    w = make(library=None)
+    c = write_grid_cube(tmp_path / "d_diff.cube", 0.2 * (gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0))))
+    out = {"kind": "cube", "path": c, "label": "Difference"}
+    w.show_plan([{"key": "diff", "path": str(c), "as": "isosurface", "label": "Difference", "primary": True, "both_signs": False,
+                  "opacity": 0.5, "layers": [{}, {"iso": 0.02, "style": "mesh", "pm": True}], "output": out}])
+    key, s = w.key(out), w.scene
+    assert {f"{key}:+", f"{key}:+#1", f"{key}:-#1"} <= set(s.pl.actors) and f"{key}:-" not in s.pl.actors  # both_signs: false
+    assert [(l["opacity"], l["style"]) for l in s.layers(key)] == [(0.5, "solid"), (None, "mesh")]
+    s.remove(key)
+    w.display(out)  # shown again later: drawn the same way
+    assert len(s.layers(key)) == 2
+
+
 @needs_dll
 def test_ctrl_enter_runs_the_task_shown_and_never_cancels_it(make):
     w = make()
