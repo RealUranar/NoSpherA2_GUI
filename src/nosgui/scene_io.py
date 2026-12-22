@@ -184,7 +184,7 @@ class Export:
                          element_colours=dict(self.elem_colours), hydrogens=self.hydrogens, hidden=sorted(self.hidden),
                          selection=list(self.selected), measurements=[m["atoms"] for m in self.meas], clip=self.clip,
                          axes=self.axes_on, scale_bar=self.scale_bar_on,
-                         hbonds=self.hbonds_on, contacts=self.contacts_on),
+                         hbonds=self.hbonds_on, contacts=self.contacts_on, **({} if self.cell_on else {"cell": False})),  # the cell: only when hidden
             crystal=None if self.crystal is None else dict(
                 mode=self.show_mode, part=self.part, n=list(self.pack_n), whole=self.whole, radius=self.cluster_radius,
                 probability=self.probability, h_spheres=self.h_spheres, codes=self.sym_codes),
@@ -234,6 +234,7 @@ class Export:
         self.label_mode, self.colouring = v.get("label_mode", "all"), v.get("colouring", "element")
         self.atom_scale, self.bond_scale = v.get("atom_scale", 1.0), v.get("bond_scale", 1.0)
         self.elem_colours, self.hydrogens = dict(v.get("element_colours", {})), v.get("hydrogens", True)
+        self.cell_on = v.get("cell", True)
         n = len(self.structure.z) if self.structure is not None else 0
         self.hidden = {i for i in v.get("hidden", []) if i < n}
         self.atom_over = {int(i): dict(a) for i, a in d.get("atoms", {}).items() if 0 <= int(i) < n}

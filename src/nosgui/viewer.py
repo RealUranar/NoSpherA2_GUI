@@ -17,6 +17,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from nosgui import looks
 from nosgui.cube import ANGSTROM, Cube, read_cube
 from nosgui.scene_crystal import CrystalTools, read_cif_crystal
+from nosgui.scene_interact import Interact
 from nosgui.scene_io import Export, read_obj
 from nosgui.scene_looks import Looks
 from nosgui.scene_style import FONT, LAYER, MOL, SLICE, THEME, colormap, look, new_layer, partials
@@ -283,6 +284,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, QtWidgets.QWidget):
         self._build_crystal_controls()
         self._build_controls()
         self.set_background("light")
+        self.interact = Interact(self)  # selection chip, menus, tooltips, views (scene_interact.py)
         self.undo.clear()
 
     # ---- structure -------------------------------------------------------------------------------------------
@@ -468,7 +470,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, QtWidgets.QWidget):
             h["r"] = r[self.halo] * 1.5 + 0.35
             self.pl.add_mesh(h.glyph(scale="r", orient=False, geom=pv.Sphere(radius=1)), color=self.theme["halo"], opacity=0.35,
                              name="halo", pickable=False, **look)
-        if s.cell is not None:
+        if s.cell is not None and self.cell_on:
             cell = np.asarray(s.cell, float)
             self.pl.add_mesh(_cell_box(cell), color=fg, opacity=0.5, line_width=1.5 * self._px, name="cell", pickable=False,
                              reset_camera=False, render=False)
