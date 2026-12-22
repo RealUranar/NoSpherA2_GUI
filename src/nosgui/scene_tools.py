@@ -689,7 +689,7 @@ class Tools:
 
     def scale_bar_length(self):
         """(length in Å, fraction of the view width) of the scale bar for the current camera."""
-        c, (w, h) = self.pl.camera, (max(self.width(), 1), max(self.height(), 1))
+        c, (w, h) = self.pl.camera, getattr(self, "_frame", None) or (max(self.width(), 1), max(self.height(), 1))  # _frame: a picture's size
         view_h = 2 * c.GetParallelScale() if c.GetParallelProjection() else \
             2 * c.GetDistance() * np.tan(np.radians(c.GetViewAngle() / 2))
         width_a = view_h * w / h / ANGSTROM  # Å across the view at the focal plane
@@ -828,7 +828,8 @@ class Tools:
             "depth_cue": ("Depth cue", None, "", True, self.set_depth_cue),
             "ssao": ("Ambient occlusion", None, "", True, self.set_ssao),
             "clip": ("Clip surfaces", "slice", "K", True, self.set_clip),
-            "save_image": ("Export image…", "save-image", "Ctrl+Shift+S", False, lambda _: self._ask_save_image()),
+            "save_image": ("Export image…", "save-image", "Ctrl+Alt+S", False, lambda _: self._ask_save_image()),
+            "export_again": ("Export image again", None, "Ctrl+Shift+S", False, lambda _: self.export_again()),
             "copy_image": ("Copy image", None, "Ctrl+Shift+C", False, lambda _: self.copy_image()),
             "export_scene": ("Export 3D scene…", None, "", False, lambda _: self._ask_export()),
             "crystal_hbonds": ("Hydrogen bonds", None, "", True, self.set_hbonds),

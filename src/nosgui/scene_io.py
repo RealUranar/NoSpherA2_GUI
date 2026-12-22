@@ -11,7 +11,8 @@ from PySide6 import QtGui, QtWidgets
 from nosgui.cube import ANGSTROM
 from nosgui.scene_style import THEME, upgrade
 
-SCENE_FORMATS = {".gltf": "glTF", ".glb": "glTF", ".obj": "Wavefront OBJ", ".wrl": "VRML", ".vrml": "VRML", ".pov": "POV-Ray"}
+SCENE_FORMATS = {".gltf": "glTF", ".glb": "glTF", ".obj": "Wavefront OBJ", ".wrl": "VRML", ".vrml": "VRML", ".pov": "POV-Ray",
+                 ".x3d": "X3D"}
 
 
 def _check_obj(path):
@@ -63,10 +64,11 @@ def read_obj(path):
 
 class Export:
     # ---- pictures --------------------------------------------------------------------------------------------
-    def _offscreen(self, publication=False, scale=1, _warm=True):
+    def _offscreen(self, publication=False, scale=1, _warm=True, size=None):
         """An off-screen plotter showing the same props and camera: exports never disturb the live view, and work
-        before the widget has ever been painted (and under Qt's offscreen platform, which has no OpenGL)."""
-        p = pv.Plotter(off_screen=True, window_size=(max(self.width(), 200) * scale, max(self.height(), 150) * scale))
+        before the widget has ever been painted (and under Qt's offscreen platform, which has no OpenGL). `size`:
+        its (width, height) in pixels, whatever the view's own."""
+        p = pv.Plotter(off_screen=True, window_size=size or (max(self.width(), 200) * scale, max(self.height(), 150) * scale))
         if publication:
             p.set_background("white")
         else:
@@ -89,26 +91,16 @@ class Export:
             w.close()
         return p
 
-    def image(self, scale=2, transparent=False, publication=False, path=None):
-        """The view as an (h, w, 3|4) uint8 array (also written to `path`); `publication`: white background, dark text."""
-        dark = publication and self.bg != "light"
-        if dark:
-            self.set_background("light")
-        self._px = int(scale)  # rendered at full size: fonts and lines grow with it instead of staying thin
-        self._redraw_all()
-        try:
-            p = self._offscreen(publication, self._px)
-            vector = path is not None and Path(path).suffix.lower() in (".svg", ".pdf", ".eps")
-            img = p.screenshot(str(path) if path and not vector else None, transparent_background=transparent, return_img=True)
-            if vector:  # VTK (GL2PS) embeds the 3D part as a picture; labels, legends and the scale bar stay text
-                p.save_graphic(str(path), title=Path(path).stem)
-            p.close()
-        finally:
-            self._px = 1
-            self._redraw_all()
-            if dark:
-                self.set_background("dark")
-        return img
+    def image(self, scale=2, transparent=False, publication=False, path=None, **kw):
+        """The view as an (h, w, 3|4) uint8 array (also written to `path`, in the format of its suffix); `publication`:
+        white background, dark text. `kw`: what scene_export.render takes (size=(w, h) in pixels, ss, crop, ...)."""
+        from nosgui import scene_export as X  # here: Pillow is loaded when a picture is made
+        o = dict(size=(round(max(self.width(), 200) * scale), round(max(self.height(), 150) * scale)), publication=publication,
+                 background="transparent" if transparent else "white" if publication else "shown") | kw
+        im = X.render(self, **o)
+        if path is not None:
+            X.write(im, path, o.get("dpi", 96))
+        return np.asarray(im)
 
     def _redraw_all(self):
         self._draw_structure()
@@ -117,42 +109,80 @@ class Export:
         self._style_bars()
         self._update_scale_bar()
 
-    def save_image(self, path, scale=2, transparent=False, publication=False):
-        """PNG (or any format pyvista writes; .svg, .pdf, .eps with text kept as text) at `scale` times the view size (1-4)."""
-        self.image(scale, transparent, publication, path)
+    def save_image(self, path, scale=2, transparent=False, publication=False, **kw):
+        """A picture file (PNG, TIFF, JPEG, WebP or PDF by the suffix) at `scale` times the view size, or at kw's size."""
+        self.image(scale, transparent, publication, path, **kw)
 
-    def copy_image(self, scale=2, publication=False):
-        img = np.ascontiguousarray(self.image(scale, False, publication))
-        h, w, c = img.shape
-        q = QtGui.QImage(img.data, w, h, c * w, QtGui.QImage.Format_RGB888 if c == 3 else QtGui.QImage.Format_RGBA8888).copy()
-        QtWidgets.QApplication.clipboard().setImage(q)
-        return q
+    def copy_image(self, scale=2, publication=False, **kw):
+        from nosgui import scene_export as X
+        o = dict(size=(round(max(self.width(), 200) * scale), round(max(self.height(), 150) * scale)), publication=publication,
+                 background="white" if publication else "shown") | kw
+        return X.copy(self, **o)
+
+    def export_again(self):
+        """Ctrl+Shift+S: the last picture saved from the export dialog once more, with the same settings, under the
+        next numbered name; the dialog when none was saved yet."""
+        from nosgui import scene_export as X
+        last = getattr(self, "_last_export", None)
+        if last is None:
+            return self._ask_save_image()
+        path = X.next_name(last[0])
+        try:
+            X.save(self, path, **last[1])
+        except (OSError, ValueError) as e:
+            return self.notice.emit("error", f"The picture was not saved: {e}")
+        self._last_export = (path, last[1])
+        self.notice.emit("info", f"Saved {path.name} with the settings of the last export.")
+        return path
 
     def export_scene(self, path):
-        """The 3D scene as glTF (.gltf/.glb), OBJ (.obj + .mtl), VRML (.wrl) or POV-Ray (.pov)."""
+        """The 3D scene as glTF (.gltf/.glb), OBJ (.obj + .mtl), VRML (.wrl), X3D (.x3d) or POV-Ray (.pov), in ångström
+        (the view itself is in bohr). Labels, legends and the scale bar are 2D: they are not part of the file."""
         path = Path(path)
         ext = path.suffix.lower()
         if ext not in SCENE_FORMATS:
             raise ValueError(f"{path.name}: scenes are exported as {', '.join(SCENE_FORMATS)}")
         p = self._offscreen()
-        p.render()
-        if ext in (".gltf", ".glb"):
-            p.export_gltf(str(path))
-        elif ext == ".obj":
-            p.export_obj(str(path))
-        elif ext in (".wrl", ".vrml"):
-            p.export_vrml(str(path))
-        else:
-            e = vtk.vtkPOVExporter()
-            e.SetRenderWindow(p.ren_win)
-            e.SetFileName(str(path))
-            e.Write()
-        p.close()
+        c = p.renderer.GetActors()  # shared with the live view: scaled for the writer, then put back
+        actors = [c.GetItemAsObject(i) for i in range(c.GetNumberOfItems())]
+        was = [(a.GetScale(), a.GetPosition()) for a in actors]
+        try:
+            for a, (sc, pos) in zip(actors, was):
+                a.SetScale(*(x / ANGSTROM for x in sc))
+                a.SetPosition(*(x / ANGSTROM for x in pos))
+            p.reset_camera()
+            p.render()
+            if ext in (".gltf", ".glb"):
+                p.export_gltf(str(path))
+            elif ext == ".obj":
+                p.export_obj(str(path))
+            elif ext in (".wrl", ".vrml"):
+                p.export_vrml(str(path))
+            else:
+                e = vtk.vtkX3DExporter() if ext == ".x3d" else vtk.vtkPOVExporter()
+                e.SetRenderWindow(p.ren_win)
+                e.SetFileName(str(path))
+                e.Write()
+        finally:
+            for a, (sc, pos) in zip(actors, was):
+                a.SetScale(*sc)
+                a.SetPosition(*pos)
+            p.close()
 
     def _ask_save_image(self):
-        """The "Export image…" dialog (toolbar and 3D view menu): size, transparent, publication, clipboard, 3D scene."""
-        dlg = ExportDialog(self)
-        dlg.open()
+        """The "Export image" window (toolbar, File and 3D view menu, Ctrl+Alt+S): one per view, not modal."""
+        from nosgui.scene_export import ExportDialog
+        if getattr(self, "_export_dlg", None) is None:
+            self._export_dlg = ExportDialog(self)
+        self._export_dlg.show()
+        self._export_dlg.raise_()
+        return self._export_dlg
+
+    def _ask_animation(self, mode=None, title=""):
+        """The "Animation" window: turntable, rock, or (mode: one displacement vector per atom) a vibration."""
+        from nosgui.scene_export import AnimationDialog
+        dlg = AnimationDialog(self, mode, title)
+        dlg.show()
         return dlg
 
     def _ask_export(self):
@@ -261,51 +291,3 @@ class Export:
         self._check_actions()
         self.undo.clear()  # a restored scene starts without a history
         return missing
-
-
-
-IMAGE_FILES_3D = ("PNG image (*.png);;SVG drawing, 3D part as a picture (*.svg);;PDF document, 3D part as a picture (*.pdf);;"
-                  "EPS, 3D part as a picture (*.eps)")
-
-
-class ExportDialog(QtWidgets.QDialog):
-    """Picture of the 3D view at 1-4 times its size, on a transparent or a plain white (publication) background, as
-    a PNG (or SVG / PDF / EPS) file or on the clipboard; or the 3D scene itself for other programs (glTF, OBJ, ...)."""
-    def __init__(self, view):
-        super().__init__(view, windowTitle="Export image")
-        self.view = view
-        self.scale = QtWidgets.QComboBox(accessibleName="Image size")
-        for n in range(1, 5):
-            self.scale.addItem(f"{n}x  ({view.width() * n} x {view.height() * n} px)", n)
-        self.scale.setCurrentIndex(1)
-        self.transparent = QtWidgets.QCheckBox("Transparent background (PNG file only)")
-        self.publication = QtWidgets.QCheckBox("Publication: plain white background, dark text")
-        form = QtWidgets.QFormLayout(self)
-        form.addRow("Size", self.scale)
-        form.addRow("", self.transparent)
-        form.addRow("", self.publication)
-        row = QtWidgets.QHBoxLayout()
-        for text, fn in (("Save image…", self.save), ("Copy to clipboard", self.copy), ("Export 3D scene…", view._ask_export)):
-            b = QtWidgets.QPushButton(text)
-            b.clicked.connect(fn)
-            row.addWidget(b)
-        form.addRow(row)
-        self.note = QtWidgets.QLabel(objectName="hintLabel", wordWrap=True)
-        form.addRow(self.note)
-        close = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Close, rejected=self.reject)
-        form.addRow(close)
-
-    def save(self, path=None):
-        if not path:
-            path, kind = QtWidgets.QFileDialog.getSaveFileName(self, "Save image", "view", IMAGE_FILES_3D)
-            if path and not Path(path).suffix:
-                path += m[1] if (m := re.search(r"\*(\.\w+)", kind)) else ".png"
-        if path:
-            self.view.save_image(path, self.scale.currentData(), self.transparent.isChecked(), self.publication.isChecked())
-            self.note.setText(f"Saved {Path(path).name}.")
-        return path
-
-    def copy(self):
-        q = self.view.copy_image(self.scale.currentData(), self.publication.isChecked())
-        self.note.setText(f"Copied a {q.width()} x {q.height()} px picture.")
-        return q

@@ -9,6 +9,8 @@ Opened by **Show** on `<name>.freq.molden`, which DUSK writes when you ask for f
   panel's table of vibrations.
 - Select a line to draw that mode as arrows on the atoms in the 3D view. The arrows show the direction of the
   motion of each atom.
+- **Animate…** under the table moves the atoms of the 3D view along the selected mode: **Play** to watch it,
+  **Save…** for a GIF, animated PNG or WebP ([making figures](help:figures)). The structure itself is not changed.
 
 ## Imaginary frequencies
 

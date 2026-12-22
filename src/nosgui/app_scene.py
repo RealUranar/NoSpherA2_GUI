@@ -156,6 +156,48 @@ class SceneGlue:
                     self.tree.add_opened(out, True)
                 self.tree.set_checked(o["path"], o["visible"])
 
+    def open_session_image(self, path=None):
+        """File › Open session from image…: the scene kept in a PNG or TIFF picture exported with "Embed session".
+        Its structure is read as any other (so a CIF brings its crystal), then objects, display and camera follow."""
+        if not path:
+            path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Open session from image", "",
+                                                            "Pictures with a session (*.png *.tif *.tiff)")
+        if not path:
+            return
+        from nosgui.scene_export import read_session
+        try:
+            st = read_session(path)
+        except (OSError, ValueError) as e:
+            return self.banner.say(str(e), "error")
+        src = st.get("structure")
+        if src and not Path(src).is_file():  # the picture holds file paths, not the data
+            return self.banner.say(f"The structure of this session, {src}, is not there any more.", "error")
+
+        def show():
+            for k in list(self.scene.keys()):
+                self.scene.remove(k)
+            for p in self.keys:
+                self.tree.set_checked(p.removesuffix("#cp"), False)
+            if src:
+                self._restored(Path(src), st)
+            else:
+                self.scene.restore(st)
+            self._show_scene()
+            self.statusBar().showMessage(f"Opened the session of {Path(path).name}.", 15000)
+
+        if not src or self.shown_structure() == str(Path(src).resolve()):
+            return show()
+        scenes = self._scenes()  # the scene remembered for this structure would come back first: the session replaces it
+        if scenes.pop(str(Path(src).resolve()), None):
+            self.settings.setValue("scenes", json.dumps(scenes))
+
+        def once(p):
+            self.structureLoaded.disconnect(once)
+            if Path(p) == Path(src):
+                show()
+        self.structureLoaded.connect(once)
+        self.load_structure(src)
+
     # ---- cubes and surfaces off the GUI thread ---------------------------------------------------------------
     def _big(self, o):
         paths = [o["path"]] + ([o["colour_by"]] if o.get("colour_by") else [])
