@@ -92,8 +92,8 @@ TOURS = {
                  "and your measurements."},
         {"anchor": "selectionChip", "before": "tab:display", "title": "The selected atoms",
          "text": "While atoms are selected, this box gives them a look of their own: **Style**, size, **Colour…**, "
-                 "**Label**, **Hide**; **Clear** takes it back. **Select** widens the selection: by element, the whole "
-                 "molecule, one bond further (**Ctrl+G**), within 4 Å. Ctrl+Z undoes each step."},
+                 "**Label**, **Hide**; **Clear look** takes it back. **Select** widens the selection: by element, the whole "
+                 "molecule, one bond further (**Ctrl+G**), within 4 Å."},
         {"anchor": "scene", "title": "Right-click, hover, double-click",
          "text": "**Right-click** an atom, a surface or the empty view for what can be done there. Rest the mouse on "
                  "an atom or a surface to read its name or the value under the cursor. **Double-click** centres "

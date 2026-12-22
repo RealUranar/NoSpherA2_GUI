@@ -255,10 +255,12 @@ class Interact(QtCore.QObject):
     def select_menu(self, parent):
         """The "Select" menu: by element, whole molecule, grow, invert, hydrogens, near the selection."""
         v, m = self.v, QtWidgets.QMenu("Select", parent)
+        sub = QtWidgets.QMenu("Element", m)  # one for the menu's life: clear() would not delete a new one each time
 
         def fill():  # when it opens: the elements and the selection of that moment
             m.clear()
-            sub = _submenu(m, "Element")
+            sub.clear()
+            m.addMenu(sub)
             for sym in self.elements():
                 sub.addAction(sym, lambda sym=sym: v.select_element(sym))
             m.addAction("Whole molecule", self.select_molecules).setEnabled(bool(v.selected))
@@ -286,9 +288,8 @@ class Interact(QtCore.QObject):
                                                toolTip="Size of the selected atoms, times their usual radius")
         self.c_colour = QtWidgets.QPushButton("Colour…", toolTip="A colour for the selected atoms")
         self.c_label = QtWidgets.QPushButton("Label", checkable=True, toolTip="Always label the selected atoms")
-        self.c_hide = QtWidgets.QPushButton("Hide", toolTip="Hide the selected atoms (Ctrl+Z brings them back)")
-        self.c_clear = QtWidgets.QPushButton("Clear", toolTip="Draw the selected atoms like the others again",
-                                             accessibleName="Clear the selected atoms' own look")
+        self.c_hide = QtWidgets.QPushButton("Hide", toolTip="Hide the selected atoms")
+        self.c_clear = QtWidgets.QPushButton("Clear look", toolTip="Draw the selected atoms like the others again")
         self.c_look = QtWidgets.QPushButton(visible=False)
         g = QtWidgets.QGridLayout(c)
         g.addWidget(self.c_text, 0, 0, 1, 3)
@@ -305,7 +306,7 @@ class Interact(QtCore.QObject):
         self.c_size.editingFinished.connect(v.settle)
         self.c_colour.clicked.connect(lambda: self.colour_atoms(sel()))
         self.c_label.clicked.connect(lambda on: v.set_atoms(sel(), label=True if on else None))
-        self.c_hide.clicked.connect(lambda: v.set_atoms(sel(), hidden=True))
+        self.c_hide.clicked.connect(lambda: self.hide_atoms(sel()))
         self.c_clear.clicked.connect(lambda: v.clear_atoms(sel()))
         self.c_look.clicked.connect(self.look_along)
         self.b_elements = QtWidgets.QPushButton("Element colours…", toolTip="A colour of your own for each element")
@@ -349,6 +350,11 @@ class Interact(QtCore.QObject):
         if indices and (colour := colour or ask_colour(self.v, self.v.atom_over.get(indices[0], {}).get("colour", "#808080"))):
             self.v.set_atoms(indices, colour=colour)
 
+    def hide_atoms(self, indices):
+        """These atoms hidden, and no longer selected: nothing unseen stays selected."""
+        self.v.set_atoms(indices, hidden=True)
+        self.v.select_atoms([i for i in self.v.selected if i not in set(indices)])
+
     def element_colours(self):
         """The element-colour window (made on first use), shown."""
         if self._elements is None:
@@ -378,7 +384,7 @@ class Interact(QtCore.QObject):
     def thumbnail(self, name):
         """A small picture of the scene from saved view `name` (made off screen, the live camera stays)."""
         v, d = self.v, self.v.views[name]
-        key = json.dumps(d, sort_keys=True)
+        key = json.dumps([d, v.undo.index()], sort_keys=True)  # the camera and the scene's last step: an edit makes it anew
         if self._thumbs.get(name, (None,))[0] != key:
             pix = QtGui.QPixmap()
             try:
@@ -399,7 +405,7 @@ class Interact(QtCore.QObject):
                 pix = QtGui.QPixmap.fromImage(QtGui.QImage(img.data, w, h, 3 * w, QtGui.QImage.Format_RGB888).scaled(
                     *THUMB, QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation))
             except Exception:  # shortcut: no off-screen OpenGL here; the view is listed by its name alone
-                pass
+                return pix  # not kept: the next time may work
             self._thumbs[name] = (key, pix)
         return self._thumbs[name][1]
 
@@ -547,7 +553,7 @@ class Interact(QtCore.QObject):
             i = t["atom"]
             idx = list(v.selected) if i in v.selected else [i]  # a selected atom stands for the selection
             m.addAction("Select molecule", lambda: v.select_atoms(v.fragment_of(i)))
-            m.addAction("Hide", lambda: v.set_atoms(idx, hidden=True))
+            m.addAction("Hide", lambda: self.hide_atoms(idx))
             sub = _submenu(m, "Style")
             for st, text in zip((None, *STYLES[:4]), ("As the molecule", *STYLE_NAMES)):
                 sub.addAction(text, lambda st=st: v.set_atoms(idx, style=st))

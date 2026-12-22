@@ -16,7 +16,7 @@ GALLERY = [
     {"id": "density", "title": "Electron density", "task": "maps", "icon": "isosurface",
      "summary": "The density of an epoxide as an isosurface, computed here in seconds."},
     {"id": "esp", "title": "ESP on the density", "task": "esp_surface", "icon": "surface",
-     "summary": "The electrostatic potential painted on the molecular surface."},
+     "summary": "The electrostatic potential painted on the molecular surface. Runs a short calculation."},
     {"id": "nci", "title": "Non-covalent interactions", "task": "nci", "icon": "isosurface",
      "summary": "The NCI surfaces between a molecule and its neighbours."},
     {"id": "hirshfeld", "title": "Hirshfeld surface", "task": "hirshfeld_surface", "icon": "surface",

@@ -926,6 +926,8 @@ class Tools:
         for k, a in self._actions.items():
             if k.startswith(("crystal_show_", "crystal_codes")):
                 a.setEnabled(self.crystal is not None)
+        if "crystal_cell" in self._actions:  # nothing to show or hide without a cell
+            self._actions["crystal_cell"].setEnabled(self.structure is not None and self.structure.cell is not None)
         if hasattr(self, "m_style"):
             self._sync_mol()
 

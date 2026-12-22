@@ -49,9 +49,9 @@ line through them; with three, **Look at plane** looks straight at their plane.
    for the usual one.
 
 While atoms are selected, a box on top of this part says how many ("7 atoms selected (C, N)") and gives them a
-look of their own: **Style**, size, **Colour…**, **Label**, **Hide**; **Clear** draws them like the others again.
+look of their own: **Style**, size, **Colour…**, **Label**, **Hide**; **Clear look** draws them like the others again.
 **Select** changes the selection: by element, the whole molecule, one bond further (Ctrl + G), inverted, the
-hydrogens, or everything within 4 Å of it. Every step is undone with Ctrl + Z.
+hydrogens, or everything within 4 Å of it.
 
 The styles are ball and stick, sticks, space filling, wireframe and displacement ellipsoids (keys 1 to 5, also on the
 toolbar). While critical points are shown, the molecule turns into thin sticks with see-through atoms and surfaces

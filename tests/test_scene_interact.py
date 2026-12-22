@@ -83,6 +83,9 @@ def test_chip_appears_with_the_selection_and_gives_the_atoms_their_own_look(w, m
     assert ia.c_label.isChecked()
     ia.c_hide.click()
     assert not w.visible_mask()[:3].any() and w.visible_mask()[3:].all()
+    assert w.selected == [] and ia.chip.isHidden()  # nothing unseen stays selected
+    w.select_atoms([0, 1, 2])
+    assert ia.c_clear.text() == "Clear look" and ia.c_clear.accessibleName() in ("", "Clear look")
     ia.c_clear.click()
     assert not w.atom_over and w.visible_mask().all() and ia.c_style.currentIndex() == 0 and ia.c_size.value() == 1.0
     w.undo.undo()
@@ -126,6 +129,48 @@ def test_select_by_element_grow_invert_hydrogens_and_within(w):
     w.select_atoms([0])
     ia.grow()
     assert sorted(w.selected) == [0, 1]  # a hidden atom is not selected
+
+
+def test_review_fixes_cell_toggle_select_menu_thumbnails_and_texts(w, monkeypatch):
+    from nosgui import tour
+    from importlib.resources import files
+    ia = w.interact
+    cell = w.actions()["crystal_cell"]
+    assert not cell.isEnabled()  # no structure
+    w.set_structure(ethanol())
+    assert not cell.isEnabled() and not ia.toggles["crystal_cell"].isEnabled()  # no cell: nothing to toggle
+    s = ethanol()
+    s.cell = np.eye(3) * 12.0
+    w.set_structure(s)
+    assert cell.isEnabled() and ia.toggles["crystal_cell"].isEnabled()
+
+    m = ia.select_menu(w)  # opened again and again: one Element submenu, not one more each time
+    for _ in range(3):
+        m.aboutToShow.emit()
+    app.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+    assert len(m.findChildren(QtWidgets.QMenu)) == 1 and texts(m)[0] == "Element"
+    assert texts(m.findChildren(QtWidgets.QMenu)[0]) == ["H", "C", "O"]
+
+    w.select_atoms([3])
+    ia.menu(dict(kind="atom", atom=3)).actions()[1].trigger()  # Hide, from the right-click menu
+    assert not w.visible_mask()[3] and w.selected == []
+
+    ia.save_view("here")
+    pix = ia.thumbnail("here")
+    assert ia.thumbnail("here") is pix
+    w.set_atoms([0, 1, 2], colour="#ff00ff", scale=2.0)  # the scene changed, the camera did not
+    assert ia.thumbnail("here") is not pix and ia.thumbnail("here").toImage() != pix.toImage()
+    monkeypatch.setattr(w, "_offscreen", lambda *a, **k: 1 / 0)
+    w.set_atoms([0], colour="#00ffff")
+    assert ia.thumbnail("here").isNull() and ia._thumbs["here"][1] is not None and not ia._thumbs["here"][1].isNull()
+    monkeypatch.undo()
+    assert not ia.thumbnail("here").isNull()  # a failure is not kept
+
+    text = files("nosgui").joinpath("help/viewer.md").read_text(encoding="utf-8") + str(tour.__dict__)
+    assert "Ctrl+Z" not in ia.c_hide.toolTip() and "Ctrl+Z" not in text and "Ctrl + Z" not in text  # not bound here
+    from nosgui.start import GALLERY
+    assert all("at once" in g["summary"] or "calculation" in g["summary"] or "computed" in g["summary"]
+               for g in GALLERY if g["id"] in ("packing", "residual", "esp"))
 
 
 def test_element_colours_list_the_elements_present_and_are_undone(w, monkeypatch):
