@@ -95,7 +95,9 @@ layer.
 **Slice** shows a plane through the map, along x, y, z or **free**: then drag the arrow to turn it and the plane to
 move it. While you drag you see a coarser map without lines, and the full one when you let go. **Contour lines**
 switches the lines on it on and off; positive ones are solid, negative ones dashed. Beside it, after **every**, you
-give the interval between two lines in the map's unit; empty means a fitting one is chosen.
+give the interval between two lines in the map's unit; empty means a fitting one is chosen. **logarithmic** draws the
+lines at 1, 2, 4, 10, 20, 40, … times the lowest one, up to the highest value on the plane: the usual choice for a
+Laplacian. The number, now after **from**, is that lowest line: 0.002 gives ±0.002, 0.004, 0.008, 0.02 and so on.
 
 For critical points you choose whether nuclear points are shown.
 

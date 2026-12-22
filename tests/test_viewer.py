@@ -373,6 +373,28 @@ def test_slice_contours_dashed_negative_and_interval(w, tmp_path):
     assert "mo:lines" not in names(w)
 
 
+def test_logarithmic_contours(w, tmp_path, monkeypatch):
+    drawn, real = [], pv.DataSetFilters.contour
+    monkeypatch.setattr(pv.DataSetFilters, "contour", lambda self, iso, *a, **k: drawn.append(iso) or real(self, iso, *a, **k))
+    v = gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0))
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * v))
+    w._edit("mo", slice=True, interval=0.002)
+    assert not w.c_log.isChecked() and w.c_every.text() == "every"
+    w.c_log.setChecked(True)
+    up = [x for x in drawn[-1] if x > 0]
+    assert np.allclose(up[:5], [0.002, 0.004, 0.008, 0.02, 0.04]) and np.allclose(drawn[-1], sorted([-x for x in up] + up))
+    assert w.c_every.text() == "from" and ds(w, "mo:lines").n_cells
+    w._edit("mo", interval=None)  # the lowest line is found from the map's range
+    assert drawn[-1] and max(drawn[-1]) <= abs(ds(w, "mo:slice")["values"]).max() * (1 + 1e-6)
+    w._edit("mo", interval=5.0)  # above every value: no lines, no error
+    assert "mo:lines" not in names(w) and "mo:slice" in names(w)
+    w.add_cube("rho", write_grid_cube(tmp_path / "s_rho.cube", gauss()))  # coloured on a log scale: so are its lines
+    w._edit("rho", slice=True)
+    assert w.c_log.isChecked() and min(drawn[-1]) > w.objs["rho"]["slim0"][0]
+    w.c_log.setChecked(False)
+    assert np.allclose(np.diff(drawn[-1]), drawn[-1][0])
+
+
 @pytest.mark.parametrize("skew", [False, True])
 def test_a_dragged_slice_is_a_light_preview_until_it_is_dropped(w, tmp_path, monkeypatch, skew):
     v = gauss(n=40, h=0.25, centre=(-1.5, 0, 0)) - gauss(n=40, h=0.25, centre=(1.5, 0, 0))

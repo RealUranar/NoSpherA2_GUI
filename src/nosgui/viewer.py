@@ -167,6 +167,17 @@ def nice(x):
     return max(m * e for m in (1, 2, 5) if m * e <= x * (1 + 1e-9))
 
 
+def log_levels(first, top):
+    """first times 1, 2, 4, 10, 20, 40, ... up to top: the 2, 4, 8 x 10^n lines of Laplacian maps."""
+    v = first * np.outer(10.0 ** np.arange(30), (1, 2, 4)).ravel()
+    return v[v <= top * (1 + 1e-9)]
+
+
+def clog(o, l):
+    """Whether slice layer l of object o has logarithmic contour lines."""
+    return (o["slog0"] if l["slog"] is None else l["slog"]) and not l["interval"] if l["clog"] is None else l["clog"]
+
+
 def _cell_box(cell):
     corners = np.array([i * cell[0] + j * cell[1] + k * cell[2] for i in (0, 1) for j in (0, 1) for k in (0, 1)])
     edges = [(p, p | b) for p in range(8) for b in (1, 2, 4) if not p & b]
@@ -1099,15 +1110,15 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                        opacity=alpha.tolist())
         self._bar(f"{key}:slice", a, o["title"])
         if l["contours"]:
-            d = l["interval"]
-            if slog:
-                levels = np.geomspace(lo, hi, 9) if not d else np.arange(d, hi, d)
+            d, low = l["interval"], lo if slog else 0.0  # a log-coloured map is cut off at lo
+            if clog(o, l):  # up to the map's own highest value: a Laplacian rises far above the colour range at a nucleus
+                pos = log_levels(d or 2 * 10.0 ** np.floor(np.log10(low or hi / 1000)), np.nanmax(np.abs(s["values"])))
             else:
                 d = d or nice(hi / 7)
                 pos = np.arange(d, hi + 1e-12, d)
-                levels = np.r_[-pos[::-1], pos]
-            c = s.contour(list(levels[:200]), scalars="values")
-            if c.n_lines:  # crystallographic convention: positive solid, negative dashed
+            pos = pos[pos > low * (1 + 1e-6)][:100]
+            c = s.contour(list(pos if slog else np.r_[-pos[::-1], pos]), scalars="values") if len(pos) else None
+            if c is not None and c.n_lines:  # crystallographic convention: positive solid, negative dashed
                 s = c.strip(join=True)
                 seg = [segments(s.points[ids], 0.15 * ANGSTROM if s["values"][ids[0]] < 0 else None)
                        for ids in polylines(s)]
@@ -1287,14 +1298,19 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.c_contours = QtWidgets.QCheckBox("Contour lines")
         self.c_interval = QtWidgets.QLineEdit(maximumWidth=70, placeholderText="auto")
         self.c_interval.setValidator(v)
-        self.c_interval.setToolTip("Fixed contour interval; empty: automatic. Negative contours are dashed.")
+        self.c_interval.setToolTip("Interval between two contour lines; empty: automatic. Negative contours are dashed.\n"
+                                   "Logarithmic: the lowest line, 0.002 gives ±0.002, 0.004, 0.008, 0.02, …")
+        self.c_every = QtWidgets.QLabel("every")
+        self.c_log = QtWidgets.QCheckBox("logarithmic")
+        self.c_log.setToolTip("Lines at 1, 2, 4, 10, 20, 40, … times the lowest one instead of equal steps:\n"
+                              "for maps that span orders of magnitude, such as a Laplacian")
         # the form's labels are not buddies (the rows are layouts): screen readers get these names instead
         for w, name in ((self.c_iso, "Isovalue"), (self.c_iso_box, "Isovalue"), (self.c_opacity, "Opacity"),
                         (self.c_cb, "Colour by"), (self.c_slice, "Show the slice plane"), (self.c_axis, "Slice axis"),
-                        (self.c_interval, "Contour interval")):
+                        (self.c_interval, "Contour interval"), (self.c_log, "Logarithmic contour lines")):
             w.setAccessibleName(name)
         sl = QtWidgets.QHBoxLayout()
-        for w in (self.c_slice, self.c_axis, self.c_contours, self.c_interval):
+        for w in (self.c_slice, self.c_axis, self.c_contours, self.c_every, self.c_interval, self.c_log):
             sl.addWidget(w)
         f.addRow(self.c_title)
         for label, w in (("Isovalue", iso), ("±", self.c_pm), ("Opacity", self.c_opacity), ("Colour by", self.c_cb),
@@ -1311,6 +1327,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.c_slice.toggled.connect(lambda on: self._edit(self.sel, slice=on))
         self.c_axis.currentTextChanged.connect(lambda a: self._edit(self.sel, axis=a))
         self.c_contours.toggled.connect(lambda on: self._edit(self.sel, contours=on))
+        self.c_log.toggled.connect(lambda on: self._edit(self.sel, clog=on))
         self.c_nuclear.toggled.connect(lambda on: self._edit(self.sel, nuclear=on))
         self.c_interval.editingFinished.connect(
             lambda: self._typed(interval=float(self.c_interval.text()) if self.c_interval.text() else None))
@@ -1516,7 +1533,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                 self._draw(key)
             for i, fields in () if whole else hit.items():
                 l = o.layer(i)
-                if l["type"] == "slice" and fields <= {"contours", "interval"}:
+                if l["type"] == "slice" and fields <= {"contours", "interval", "clog"}:
                     if l["visible"] and o["visible"]:
                         self._draw_slice(key)
                 elif l["type"] == "slice" or not (fields <= RESTYLE and self._restyle(key, o, l, fields)):
@@ -1531,7 +1548,8 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         o = self.objs.get(self.sel)
         self.controls.setEnabled(o is not None)
         cube = o is not None and o["kind"] == "cube"
-        ws = (self.c_iso, self.c_iso_box, self.c_pm, self.c_cb, self.c_slice, self.c_axis, self.c_contours, self.c_interval)
+        ws = (self.c_iso, self.c_iso_box, self.c_pm, self.c_cb, self.c_slice, self.c_axis, self.c_contours, self.c_interval,
+              self.c_log)
         for w in ws:
             w.setEnabled(cube)
         coloured = o is not None and o["kind"] == "surface" and (o["has_values"] or "rgb" in o["mesh"].point_data)
@@ -1566,6 +1584,9 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             self.c_axis.setCurrentText(o["axis"])
             self.c_contours.setChecked(o["contours"])
             self.c_interval.setText(f"{o['interval']:g}" if o["interval"] else "")
+            log = clog(o, l) if (l := o.layer(field="axis")) else False
+            self.c_log.setChecked(log)
+            self.c_every.setText("from" if log else "every")
         for w in ws:
             w.blockSignals(False)
 
