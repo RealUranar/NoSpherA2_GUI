@@ -406,6 +406,9 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                           tip="A system notification when a job ends or an XCW scan reaches its target while the "
                               "window is in the background")
         self.a_notify.setChecked(self.settings.value("notify", True, bool))
+        self.a_mcp = A("Let an AI assistant run jobs", self.set_mcp, checkable=True,
+                       tip="Programs of yours that speak MCP (Claude, for example) may run tasks in this window")
+        self.mcp = None
         self._tray = None
         for key, fn in (("Ctrl+Return", self.run_current), ("Ctrl+Enter", self.run_current),
                         ("Ctrl+1", lambda: self._side(0)), ("Ctrl+2", lambda: self._side(1)),
@@ -464,6 +467,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         m.addSeparator()
         m.addAction(self.a_restore)
         m.addAction(self.a_notify)
+        m.addAction(self.a_mcp)
         m = self.help_menu = self.menuBar().addMenu("&Help")
         for a in (self.a_help, self.a_guide, self.a_keys, self.a_about):
             m.addAction(a)
@@ -696,6 +700,18 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         mode = "dark" if on else "light"
         self.settings.setValue("theme", mode)
         theme.apply(QtWidgets.QApplication.instance(), mode)
+
+    def set_mcp(self, on, quiet=False):
+        """Takes an assistant's jobs (nosgui.mcp), or stops to; remembered. quiet: no message when another window has them."""
+        from nosgui.mcp import Listener
+        self.settings.setValue("mcp", on)
+        if self.mcp is not None:
+            self.mcp.close()
+        self.mcp = self.mcp or Listener(self)
+        why = on and self.mcp.start()
+        self.a_mcp.setChecked(on and not why)
+        if why and not quiet:
+            self.banner.say(why, "warning")
 
     # ---- library -----------------------------------------------------------------------------------------
     def set_library(self, path):
@@ -1316,6 +1332,8 @@ def run():
     theme.apply(app, settings.value("theme", "auto"))
     w = Main(settings, data_dir, defer_scene=True)
     w.show()
+    if settings.value("mcp", False, bool):
+        w.set_mcp(True, quiet=True)
     for a in sys.argv[1:]:
         w.open_path(a)  # waits for the 3D view
     timing = os.environ.get("NOSGUI_STARTUP_TIMING")  # measurement only: print first paint and scene ready, then quit
