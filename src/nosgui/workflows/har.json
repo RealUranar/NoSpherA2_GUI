@@ -1,0 +1,72 @@
+{
+  "id": "har",
+  "title": "Refine with aspherical form factors (HAR)",
+  "summary": "Hirshfeld atom refinement from nothing but a CIF: NoSpherA2 makes the form factors, Olex2 refines, until the atoms stay.",
+  "when": "Use this when you have the CIF of a refined structure with its reflections inside (SHELXL and Olex2 write such CIFs) and want the refinement with non-spherical atoms. The molecule's density is calculated, turned into form factors, and Olex2 refines the structure against them; this repeats until nothing moves any more. Needs Olex2 on this computer.",
+  "group": "Refinement",
+  "order": 5,
+  "icon": "molecule",
+  "olex2": "har",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk", "salted"], "made": true, "flag": "-wfn", "ext": [".fchk"]},
+    {"key": "cif", "label": "Structure (CIF)", "flag": "-cif", "required": true, "structure": true,
+     "ext": [".cif"],
+     "missing": "Choose the CIF of your structure.",
+     "needs": "A CIF with the .res and the .hkl inside, as SHELXL and Olex2 write it. X-ray data, no disorder, no twin.",
+     "help": "Everything comes from this file: the model, the reflections and the molecule. The file itself is not changed."}
+  ],
+  "options": [
+    {"key": "h_pos", "label": "Hydrogen positions", "type": "choice", "default": "riding",
+     "help": "How the hydrogen atoms are placed. Riding ones are first moved to the distances neutron diffraction finds.",
+     "choices": [
+       {"value": "riding", "label": "Riding, at neutron distances", "help": "They follow the atom they are bonded to. The most stable choice; the X-H distances are standard values, not results."},
+       {"value": "distance", "label": "Riding, distances refined", "help": "The direction of each bond stays idealised, its length is refined, one for each group."},
+       {"value": "free", "label": "Free", "help": "Positions refined like any other atom's. Needs good data."}
+     ]},
+    {"key": "h_adp", "label": "Hydrogen displacements", "type": "choice", "default": "riding",
+     "help": "How far the hydrogen atoms move about their positions.",
+     "choices": [
+       {"value": "riding", "label": "Riding (as in the CIF)", "help": "A fixed multiple of the parent atom's displacement, where the CIF's model says so."},
+       {"value": "iso", "label": "Isotropic", "help": "One refined number for each hydrogen atom."},
+       {"value": "aniso", "label": "Anisotropic", "help": "Six refined numbers for each hydrogen atom. Only for very good data."},
+       {"value": "rigu", "label": "Anisotropic, with RIGU for each group", "help": "Six numbers for each hydrogen atom, held together by one rigid-bond restraint for every parent atom and its hydrogen atoms (a CH3 group: the C and its three H)."}
+     ]},
+    {"key": "partition", "label": "Partitioning", "type": "choice", "default": "hirshfeld", "advanced": true,
+     "help": "How the molecule's density is shared out among the atoms. Hirshfeld is what HAR is named after; change it only to compare schemes.",
+     "choices": [
+       {"value": "hirshfeld", "label": "Hirshfeld (standard)"},
+       {"value": "becke", "label": "Becke", "flags": {"-becke": ""}},
+       {"value": "tfvc", "label": "TFVC (smooth QTAIM-like cells)", "flags": {"-tfvc": ""}},
+       {"value": "mbis", "label": "MBIS (atoms adapt to the molecule)", "flags": {"-mbis": ""}},
+       {"value": "embis", "label": "EMBIS (MBIS with more shells)", "flags": {"-embis": ""}}
+     ]},
+    {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2",
+     "help": "How fine the integration grid is. Normal is right for refinements; Low is for a quick test that everything runs.",
+     "choices": [
+       {"value": "1", "label": "Low (quick test)", "flags": {"-acc": "1"}},
+       {"value": "2", "label": "Normal", "flags": {"-acc": "2"}},
+       {"value": "3", "label": "High", "flags": {"-acc": "3"}}
+     ]},
+    {"key": "cycles", "label": "Largest number of rounds", "type": "int", "default": 10, "min": 1, "max": 50, "advanced": true,
+     "help": "A round is density, form factors and refinement. It ends before this when the atoms stay where they are, usually after 4 to 8."},
+    {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+     "min_text": "All",
+     "help": "How many cores the form factors may use."},
+    {"key": "mem", "label": "Memory", "type": "int", "flag": "-mem", "default": 1000, "min": 100, "max": 1000000, "step": 500, "unit": "MB", "advanced": true,
+     "help": "How much memory the form factors may hold at once; it does not make the result different."}
+  ],
+  "outputs": [
+    {"key": "log", "pattern": "{cif.stem}_har.log", "kind": "log", "label": "R factors and largest shift of every round"},
+    {"key": "cif", "pattern": "{cif.stem}_har.cif", "kind": "structure", "label": "Refined structure (CIF)"},
+    {"key": "res", "pattern": "{cif.stem}_har.res", "kind": "other", "label": "Refined model (.res), to go on in Olex2"},
+    {"key": "hkl", "pattern": "{cif.stem}_har.hkl", "kind": "other", "label": "Its reflections"},
+    {"key": "tsc", "pattern": "{cif.stem}_har.tscb", "kind": "tsc", "label": "Its form-factor table"}
+  ],
+  "display": [
+    {"output": "log", "as": "table"}
+  ],
+  "example": {"folder": "epoxide_cif", "inputs": {"cif": "epoxide.cif"}, "options": {"acc": "1", "h_adp": "iso"}, "verified": "Run through the window with Olex2 r8020; tests/test_olex2.py repeats it where an Olex2 is found."},
+  "source_examples": {
+    "dusk": {"folder": "epoxide_cif", "inputs": {"cif": "epoxide.cif"}, "options": {"acc": "1", "h_adp": "iso"}, "verified": "Run through the window with Olex2 r8020; tests/test_olex2.py repeats it where an Olex2 is found."}
+  }
+}

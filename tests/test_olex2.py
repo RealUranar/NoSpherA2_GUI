@@ -1,0 +1,225 @@
+"""Olex2 beside the app: finding and checking installations, the chain of a refinement, and (where an Olex2 is found, or
+NOSGUI_TEST_OLEX2 names its folder) real runs through the window."""
+import json, os, shutil, time
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from pathlib import Path
+import pytest
+from PySide6 import QtCore, QtWidgets
+from test_worker import DLL
+from nosgui import olex2 as O
+from nosgui import workflow as W
+from nosgui.runner import methods_sentence
+
+DEFS = {d["id"]: d for d in W.load_workflows()}
+CIF = W.EXAMPLES / "epoxide_cif/epoxide.cif"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def app():
+    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+def installation(root, revision=O.NEEDS, lacks=()):
+    for f, text in O.FILES.items():
+        if f not in lacks:
+            (root / f).parent.mkdir(parents=True, exist_ok=True)
+            (root / f).write_text(text)
+    (root / "version.txt").write_text(f"SVN Revision No. {revision}")
+    (root / "olex2.tag").write_text("1.5-dev\n")
+    (root / ("olex2c.exe" if os.name == "nt" else "olex2c")).write_text("not a program")
+    return root
+
+
+def test_the_gate_takes_revision_and_functions(tmp_path):
+    ok = O.Olex2(installation(tmp_path / "a"), tmp_path)
+    assert ok.name == f"1.5-dev r{O.NEEDS}" and ok.why == "not checked yet"
+    assert "7982 or newer" in O.Olex2(installation(tmp_path / "b", 7903), tmp_path).why
+    # the branches of Olex2 share the numbers: a newer one can lack the functions
+    branch = O.Olex2(installation(tmp_path / "c", 9000, lacks=["util/pyUtil/PyToolLib/cif_block.py"]), tmp_path)
+    assert "a branch without" in branch.why and "cif_block.py" in branch.why
+    assert "did not run a test script" in ok.try_out(5).why and ok.console is None  # its console is no program
+
+
+def test_added_folders_are_found_and_a_check_is_remembered(tmp_path, monkeypatch):
+    monkeypatch.setattr(O, "_registered", lambda: [])
+    root, known, tried = installation(tmp_path / "Mine"), {}, []
+    monkeypatch.setattr(O.Olex2, "try_out", lambda self: tried.append(self.root) or setattr(self, "why", "") or self)
+    mine = lambda: next(x for x in O.survey([str(root), str(root)], known, tmp_path) if x.root == root)
+    assert mine().why == "" and mine().why == "" and tried.count(root) == 1
+    os.utime(next(root.glob("olex2c*")), (1, 1))  # another console: checked again
+    assert mine().why == "" and tried.count(root) == 2
+
+
+def test_what_a_file_lacks_is_said_before_the_run(tmp_path):
+    assert O.cif_problem(CIF, "har") == O.cif_problem(CIF, "flint") == ""
+    text = CIF.read_text()
+    (p := tmp_path / "x.cif").write_text(text.replace("_shelx_res_file", "_other_res").replace("_iucr_refine_instructions_details", "_other_ins"))
+    assert "no refinement instructions" in O.cif_problem(p, "har") and O.cif_problem(p, "flint") == ""
+    assert "no reflections" in O.cif_problem(W.EXAMPLES / "epoxide_xyz/epoxide.cif", "har")
+    p.write_text("_diffrn_radiation_probe  'electron'\n" + text)
+    assert "electron diffraction" in O.cif_problem(p, "har")
+    (p := tmp_path / "x.ins").write_text("TITL")
+    assert "x.hkl is not beside" in O.cif_problem(p, "flint")
+
+
+def play(folder, results, **options):
+    """har() with every job played: results are Olex2's answers to the refinements. Returns (titles, note, commands)."""
+    o = {**{x["key"]: W.default(x) for x in DEFS["har"]["options"]}, "cif": str(CIF), **options}
+    g = O.har(o, "olex2", folder, lambda *a: ["table", *map(str, a)])
+    titles, commands, step, results = [], [], next(g), iter(results)
+    try:
+        while True:
+            titles.append(step["title"])
+            commands.append(step["argv"])
+            job = {"cwd": folder, "argv": step["argv"], "started": time.time()}
+            if "program" in step:
+                ask = json.loads((folder / step["argv"][1]).with_suffix(".json").read_text())
+                out = {"r1": 0.04, "wr2": 0.1, "hkl_args": ["-dmin", "0.8"]} if ask["do"] == "prepare" else next(results)
+                shutil.copy(W.EXAMPLES / "epoxide_xyz/epoxide.cif", folder / "har_model.cif")
+                (folder / "har.ins").write_text(f"C1 1 {out.get('x', 0.1):.6f}")
+                for e in ("cif", "res", "hkl"):
+                    (folder / f"har.{e}").write_text(str(out["r1"]))
+                (folder / step["argv"][1]).with_suffix(".json.out").write_text(json.dumps({"ok": True, **out}))
+            elif step["argv"][0] == "-occ":
+                (folder / step["argv"][1].replace(".toml", ".owf.fchk")).write_text("x")
+            else:
+                (folder / "experimental.tscb").write_text("x")
+            step = g.send(job)
+    except StopIteration as e:
+        return titles, e.value, commands
+
+
+def R(shift, r1=0.03, x=0.1):
+    return {"r1": r1, "wr2": 0.08, "shift": shift, "shift_of": "C1.x", "x": x}
+
+
+def test_a_refinement_repeats_until_the_atoms_stay(tmp_path):
+    titles, note, commands = play(tmp_path, [R(5, x=0.2), R(0.3, x=0.3), R(-0.004, x=0.31)])
+    assert len(titles) == 1 + 3 * 3 and note.startswith("Converged after 3 cycles: R1 4.00 % → 3.00 %")
+    assert commands[2] == ["table", "har_r2scan_def2-svp.owf.fchk", "har_model.cif", "['-dmin', '0.8']"]
+    assert {p.name for p in tmp_path.glob("epoxide_har.*")} == {f"epoxide_har.{e}" for e in ("cif", "res", "hkl", "log", "tscb")}
+    assert len((tmp_path / "epoxide_har.log").read_text().splitlines()) == 5
+
+
+def test_rounding_in_the_file_is_no_movement_and_the_rounds_are_limited(tmp_path):
+    (a := tmp_path / "a").mkdir(), (b := tmp_path / "b").mkdir()
+    # sucrose stays at 0.0145 s.u. for ever: the last decimal of its .ins
+    assert play(a, [R(1, x=0.2), R(0.0145, x=0.200001)])[1].startswith("Converged after 2 cycles")
+    assert play(b, [R(1, x=0.2), R(1, x=0.3)], cycles=2)[1].startswith("NOT converged after 2 cycles")
+
+
+def test_a_diverging_refinement_keeps_the_last_sound_model(tmp_path):
+    with pytest.raises(ValueError, match="diverged in cycle 2 .* cycle 1 is kept"):
+        play(tmp_path, [R(5, x=0.2), R(50, r1=0.2, x=0.9)])
+    assert (tmp_path / "epoxide_har.res").read_text() == "0.03"
+
+
+def test_a_salted_density_needs_no_scf(tmp_path):
+    titles, _, commands = play(tmp_path, [R(0.001)], source="salted")
+    assert len(titles) == 3 and commands[1][1] == "har.xyz"
+
+
+def test_the_methods_sentence_names_both_programs():
+    rec = {"argv": ["script"], "title": "", "olex2": "1.5-dev r8020", "task": {"id": "har", "options": {
+        "source": "dusk", "dusk_method": "r2scan", "dusk_basis": "def2-svp", "partition": "hirshfeld", "acc": "2", "h_pos": "riding"}}}
+    assert methods_sentence(rec) == (
+        "A Hirshfeld atom refinement was carried out with Olex2 (1.5-dev r8020) on form factors computed with NoSpherA2 from "
+        "r²SCAN/def2-svp wavefunctions computed with DUSK, Hirshfeld partition, integration accuracy 2; hydrogen atoms were riding at "
+        "neutron distances.")
+
+
+# ---- the window ------------------------------------------------------------------------------------------
+@pytest.fixture
+def window(tmp_path):
+    from nosgui.main import Main
+    made = []
+
+    def make(scene=False):
+        made.append(w := Main(QtCore.QSettings(str(tmp_path / "s.ini"), QtCore.QSettings.IniFormat), tmp_path / "data",
+                              str(DLL) if DLL.exists() else None, defer_scene=not scene))
+        return w
+    yield make
+    for w in made:
+        w.close()
+
+
+def test_tasks_wait_for_an_olex2_and_the_status_bar_names_it(window, tmp_path):
+    w = window()
+    assert w.olex2_btn.text() == "Olex2: none" and "revision 7982" in w.cannot_run(DEFS["har"])
+    x = O.Olex2(installation(tmp_path / "a"), tmp_path)
+    x.why = ""
+    w._olex2_found(([x], {}), None)
+    assert w.olex2_btn.text() == "Olex2: 1.5-dev r7982"
+    assert "does not contain FLINT" in w.cannot_run(DEFS["flint"])
+    x.flint = True
+    assert w.cannot_run(DEFS["flint"]) is None and bool(w.cannot_run(DEFS["har"])) == (w.dll is None)
+
+
+def test_installations_are_added_chosen_and_removed(window, tmp_path, monkeypatch):
+    w = window()
+    monkeypatch.setattr(w, "find_olex2", lambda again=False: None)
+    a, b = (O.Olex2(installation(tmp_path / n), tmp_path) for n in "ab")
+    a.why = b.why = ""
+    w._olex2_found(([a, b], {}), None)
+    w.show_programs()
+    d = w._programs
+    d.lists["olex2"].setCurrentItem(d.lists["olex2"].topLevelItem(1))
+    d.use("olex2")
+    assert w.olex2 is b and w.settings.value("olex2") == str(b.root)
+    assert "not an Olex2 folder" in d.add_path("olex2", str(tmp_path / "data")) and d.add_path("olex2", str(a.root)) == ""
+    assert w._saved("olex2_added", []) == [str(a.root)]
+    d.lists["olex2"].setCurrentItem(d.lists["olex2"].topLevelItem(0))
+    d.remove("olex2")
+    assert w._saved("olex2_added", []) == [] and a.root.is_dir()
+    (tmp_path / "x.dll").write_bytes(b"MZ something else")
+    assert "is not a NoSpherA2" in d.add_path("dll", str(tmp_path / "x.dll"))
+    (tmp_path / "NoSpherA2_old.exe").write_bytes(b"MZ NoSpherA2")
+    assert d.add_path("dll", str(tmp_path / "NoSpherA2_old.exe")) == ""
+    assert "NoSpherA2_old.exe" in [d.lists["dll"].topLevelItem(i).text(0) for i in range(d.lists["dll"].topLevelItemCount())]
+
+
+def _real(tmp_path_factory):
+    data = tmp_path_factory.mktemp("olex2")
+    return next((x for x in O.survey([os.environ.get("NOSGUI_TEST_OLEX2", "")], {}, data) if not x.why), None)
+
+
+@pytest.fixture(scope="module")
+def real(tmp_path_factory):
+    return _real(tmp_path_factory) or pytest.skip("no Olex2 that can refine from a CIF (NOSGUI_TEST_OLEX2)")
+
+
+def run(w, wid, cif, options, seconds=280):
+    from nosgui import mcp
+    out = mcp.run_task(w, wid, {"cif": str(cif)}, options)
+    end, titles = time.time() + seconds, set()
+    while (s := mcp.job_status(w, out["job"]))["status"] in ("queued", "running") and time.time() < end:
+        titles.add(s["title"])
+        QtWidgets.QApplication.processEvents()
+        time.sleep(0.02)
+    return s, titles
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+@pytest.mark.parametrize("wid", ["har", "flint"])
+def test_a_real_run_through_the_window(wid, window, real, tmp_path):
+    (tmp_path / "my data").mkdir()
+    shutil.copy(CIF, cif := tmp_path / "my data" / "épo xide.cif")
+    before = cif.read_bytes()
+    if wid == "flint" and not real.flint:
+        pytest.skip("this Olex2 has no FLINT")
+    w = window(scene=True)
+    w._olex2_found(([real], {}), None)
+    s, titles = run(w, wid, cif, {"acc": "1", "h_adp": "iso"} if wid == "har" else {})
+    assert s["status"] == "done", s
+    assert cif.read_bytes() == before
+    names = {Path(o["path"]).suffix for o in s["outputs"]}
+    assert names >= {".cif", ".res", ".hkl"} and len({t for t in titles if "Olex2" in t}) >= (2 if wid == "har" else 1)
+    if wid == "har":
+        assert s["note"].startswith("Converged after"), s["note"]
+        log = next(Path(o["path"]) for o in s["outputs"] if o["path"].suffix == ".log").read_text().splitlines()
+        first, last = float(log[1].split()[1]), float(log[-2].split()[1])
+        assert last < 3.2 and last <= first + 0.2  # spherical atoms: 3.55 %
+        cif_out = next(o["path"] for o in s["outputs"] if o["path"].suffix == ".cif").read_text(errors="replace")
+        assert "_shelx_res_file" in cif_out or "_iucr_refine_instructions_details" in cif_out
+    else:
+        assert "C2 O1" in s["note"], s["note"]

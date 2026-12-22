@@ -43,6 +43,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from nosgui.forms import build_argv
 from nosgui.runner import copy_methods
 from nosgui.scene_style import partials
+from nosgui import olex2 as OL
 from nosgui import presets as P
 from nosgui import source as SRC
 
@@ -55,9 +56,9 @@ NUM = (int, float)
 # kind -> (required fields, optional fields); a field not listed is a typo and refused
 SPEC = {
     "workflow": ({"id", "title", "summary", "when", "group", "order", "inputs", "outputs"},
-                 {"icon", "options", "fixed", "requires", "next", "example", "display", "structure_from", "source_examples"}),
+                 {"icon", "options", "fixed", "requires", "next", "example", "display", "structure_from", "source_examples", "olex2"}),
     "input": ({"key", "label"}, {"ext", "kind", "required", "help", "structure", "needs", "flag", "missing", "show_if", "editor",
-                                 "sources", "stage"}),
+                                 "sources", "made", "stage"}),
     "option": ({"key", "label", "type"}, {"help", "default", "advanced", "flag", "flags", "emit_default", "show_if", "check",
                                           "min", "max", "step", "unit", "decimals", "choices", "items", "base", "sep",
                                           "columns", "ext", "required", "placeholder", "match", "min_text", "ranges", "needs"}),
@@ -74,7 +75,7 @@ FIELD = {"order": NUM, "min": NUM, "max": NUM, "step": NUM, "decimals": int, "ba
          "required": (bool, dict), "structure": bool, "advanced": bool, "emit_default": bool, "ranges": bool,
          "inputs": list, "options": list, "outputs": list, "next": list, "requires": list, "ext": list,
          "choices": list, "items": list, "columns": list, "any": list, "display": list, "range": list,
-         "iso": NUM, "centre": NUM, "primary": bool, "both_signs": bool, "sources": list,
+         "iso": NUM, "centre": NUM, "primary": bool, "both_signs": bool, "sources": list, "made": bool,
          "opacity": NUM, "colours": dict, "layers": list,
          "flags": dict, "fixed": dict, "show_if": dict, "carry": dict, "example": dict, "differs": dict,
          "source_examples": dict}
@@ -171,13 +172,13 @@ def _expand(d, name):
             "show_if": {"source": "salted"}, "missing": "Choose the SALTED model: a folder of models or one .salted file.",
             "needs": "A folder of SALTED models or one .salted file; it must know every element of the molecule.",
             "help": "The trained model that predicts the density."}] if "salted" in srcs else [])]
-    choices = [{"value": s, "label": SOURCES[s], "help": SOURCE_HELP[s]} for s in ["file", *srcs]]
+    choices = [{"value": s, "label": SOURCES[s], "help": SOURCE_HELP[s]} for s in ([] if slot.get("made") else ["file"]) + srcs]
     for c in choices:
         if c["value"] == "salted":
             c["flags"] = {"-SALTED": "{salted_model}"}
     dusk = {"show_if": {"source": "dusk"}}
     d["options"] = [
-        {"key": "source", "label": "Density from", "type": "choice", "default": "file", "choices": choices,
+        {"key": "source", "label": "Density from", "type": "choice", "default": choices[0]["value"], "choices": choices,
          "help": "Where the electron density for this task comes from.", **({"show_if": cond} if cond else {})},
         *([{"key": "dusk_method", "label": "Method", "type": "choice", "default": "r2scan", **dusk,
             "choices": [{"value": v, "label": t} for t, v in SRC.DUSK_METHODS],
@@ -242,6 +243,8 @@ def validate(d, name="workflow"):
     w = f"{name} ({d['id']})"
     if d["group"] not in GROUPS:
         raise WorkflowError(f"{w}: group '{d['group']}' is not one of {', '.join(GROUPS)}")
+    if "olex2" in d and d["olex2"] not in OL.ROUTINES:
+        raise WorkflowError(f"{w}: olex2 is one of {', '.join(OL.ROUTINES)}, not '{d['olex2']}'")
     keys, inputs = {}, set()
     for n, i in enumerate(d["inputs"]):
         _fields(i, "input", f"{w}: inputs[{n}]")
@@ -340,7 +343,7 @@ def validate(d, name="workflow"):
     slot = source_slot(d)
     for o in d.get("options", []):
         if o["type"] in ("int", "float", "text", "file", "atoms") and "flag" not in o and o["key"] not in used \
-                and not (slot and o["key"] in SOURCE_KEYS):  # DUSK's settings go into its input file
+                and "olex2" not in d and not (slot and o["key"] in SOURCE_KEYS):  # Olex2's and DUSK's go into their input files
             raise WorkflowError(f"{w}: option '{o['key']}' has no flag and no template uses it, so it would do nothing")
     marked = [(f"'{o['key']}'", o) for o in d.get("options", [])] + \
         [(f"'{o['key']}': {c['value']}", c) for o in d.get("options", []) for c in o.get("choices", []) + o.get("items", [])] + \
@@ -890,6 +893,11 @@ def display_plan_for(d, state, outputs):
     return plan
 
 
+@functools.lru_cache(4)
+def _cif_problem(path, routine, stamp):
+    return OL.cif_problem(path, routine)
+
+
 def job_cif(path):
     """The CIF a crystal .job file names ("cif <file>", relative to the job), or None."""
     try:
@@ -906,9 +914,12 @@ def structure_for(d, state):
     extension) is none: the slot says what is wrong, the view does not try to read it."""
     shown = [i for i in d["inputs"] if state.get(i["key"]) and visible(d, i, state) and not sourced(i, state)
              and (i.get("kind") == "folder" or ext_ok(i["ext"], state[i["key"]]))]
-    p = next((state[i["key"]] for i in shown if i.get("structure")), None)
+    p = next((state[i["key"]] for i in shown if i.get("structure")
+              and not ("olex2" in d and i["key"] == "xyz")), None)  # there every round writes its own molecule
     if p is None and d.get("structure_from", "none") != "none":
         p = next((state[i["key"]] for i in shown if i["key"] == d["structure_from"]), None)
+    if p and str(p).lower().endswith(".ins"):  # a structure still to be solved
+        return None
     return job_cif(p) if p and str(p).lower().endswith(".job") else p and str(p)
 
 
@@ -1681,7 +1692,7 @@ class WorkflowPanel(QtWidgets.QWidget):
     def cif_mode(self):
         """The molecule is taken from the CIF: the default while the density is calculated or predicted, until the user
         gives a molecule file of their own (Browse, a drop, From 3D view, an example) or unticks the box."""
-        return self._cif_task() and not self.mol_own and self.source() != "file"
+        return self._cif_task() and ("olex2" in self.wf or not self.mol_own) and self.source() != "file"
 
     def cif_molecule(self):
         """(path, line, problem) of the molecule taken from the CIF: <CIF stem>_from_cif.xyz in the working folder (else
@@ -1701,7 +1712,7 @@ class WorkflowPanel(QtWidgets.QWidget):
                 self._cifmol = key, str(e)
         got = self._cifmol[1]
         if isinstance(got, str):
-            return None, f"Molecule: not from the CIF. {got}", f"{got} Or untick “Take the molecule from the CIF” and give a molecule file."
+            return None, f"Molecule: not from the CIF. {got}", got + " Or untick “Take the molecule from the CIF” and give a molecule file." * ("olex2" not in self.wf)
         _, note, warn = got
         # the working folder: the one given, else the CIF's (the CIF is the first input cwd() looks at)
         path = (Path(self.folder.text().strip()) if self.folder.text().strip() else cif.parent) / f"{cif.stem}_from_cif.xyz"
@@ -1769,6 +1780,9 @@ class WorkflowPanel(QtWidgets.QWidget):
             out.append("The working folder under Advanced settings does not exist.")
         elif not out and self.cwd() is None:
             out.append("Choose a working folder under Advanced settings: no input file says where to run.")
+        elif not out and "olex2" in self.wf:  # works in a new folder of its own
+            st = Path(self.files["cif"]).stat()
+            out += filter(None, [_cif_problem(self.files["cif"], self.wf["olex2"], (st.st_mtime_ns, st.st_size))])
         elif not out and (stage := self.dusk_stage()) and SRC.foreign_toml(stage):
             out.append(f"{stage['path'].name} in the working folder is not one this app wrote, and DUSK's input would replace "
                        "it. Move it, or choose another working folder under Advanced settings.")
@@ -2441,11 +2455,11 @@ class WorkflowPanel(QtWidgets.QWidget):
         if self.job in BUSY:
             return self.cancelRequested.emit()
         if not self.problems():
-            if self.cif_mode() and (err := self._write_cif_molecule()):  # before the stage's hash and the command
+            if self.cif_mode() and "olex2" not in self.wf and (err := self._write_cif_molecule()):  # before the stage's hash and the command
                 return self.show_results([], False, err)
             job = {"workflow": self.wf["id"], "argv": self.argv(), "cwd": self.cwd(), "title": self.wf["title"], "before": [],
                    "now": not self.now.isHidden() and self.now.isChecked(), "stage": stage_files(self.wf, self.state(), self.cwd())}
-            stage, self.reused = self.dusk_stage(), False
+            stage, self.reused = None if "olex2" in self.wf else self.dusk_stage(), False  # there every cycle has its own SCF
             if stage:  # the SCF first, as one job to the user (the host chains them); skipped when its result is there
                 self.reused = SRC.reusable(stage, self._files()["xyz"])
                 job["dusk_toml"] = stage["toml"]  # into the task's run record: what made its wavefunction
@@ -2484,7 +2498,7 @@ class WorkflowPanel(QtWidgets.QWidget):
             line = " ".join(filter(None, [self.cif_molecule()[1] if from_cif else "", self._stale_table() if on else ""]))
             with QtCore.QSignalBlocker(self.mol_cif):
                 self.mol_cif.setChecked(not self.mol_own)
-            self.mol_cif.setVisible(on)
+            self.mol_cif.setVisible(on and "olex2" not in self.wf)
             self.mol_line.setText(line)
             self.mol_line.setVisible(on and bool(line))
         for i in self.wf["inputs"]:

@@ -115,6 +115,8 @@ def run_record(j):
            "error": j.get("error"), "stopped": j.get("stopped"), "started": when(j.get("started")),
            "ended": when(j.get("ended")), "gui_version": gui_version(), "library": str(j["dll"]),
            "library_sha256": library_sha256(j["dll"]), "library_build": build and build.group(1)}
+    if hasattr(j["dll"], "try_out"):  # a step Olex2 did
+        rec["olex2"] = j["dll"].name
     if j.get("task"):
         rec["task"] = j["task"]
     for key, flag in (("xcw_settings", "-XCW_settings"), ("dusk_toml", "-occ")):
@@ -143,6 +145,15 @@ def methods_sentence(rec):
     lib = [x for x in (rec.get("library_build"), rec.get("library_sha256") and f"library SHA-256 {rec['library_sha256'][:16]}") if x]
     nos = f"NoSpherA2 ({', '.join(lib)})" if lib else "NoSpherA2"
     from nosgui.dusk import method_name
+    if rec.get("olex2"):
+        if task.get("id") == "flint":
+            return f"The structure was solved with FLINT in Olex2 ({rec['olex2']})."
+        density = f"{method_name(opts['dusk_method'])}/{opts['dusk_basis']} wavefunctions computed with DUSK" \
+            if opts.get("source") == "dusk" else "densities predicted by a SALTED model"
+        h = {"riding": "riding at neutron distances", "distance": "riding with refined distances", "free": "refined freely"}
+        return (f"A Hirshfeld atom refinement was carried out with Olex2 ({rec['olex2']}) on form factors computed with NoSpherA2 from "
+                f"{density}, {opts.get('partition', '').capitalize() if opts.get('partition') in ('hirshfeld', 'becke') else opts.get('partition', '').upper()} "
+                f"partition, integration accuracy {opts.get('acc')}; hydrogen atoms were {h.get(opts.get('h_pos'))}.")
     if (toml := rec.get("dusk_toml")) is not None:
         m = dict(re.findall(r'^\s*(method|basis)\s*=\s*"([^"]*)"', toml, re.M))
         level = f" at the {method_name(m['method'])}/{m['basis']} level" if len(m) == 2 else ""
@@ -208,18 +219,19 @@ class Runner(QtCore.QObject):
         e = QtCore.QProcessEnvironment()
         for k, v in {**environment(), **(env or {})}.items():
             e.insert(k, str(v))
+        self.env = e
         self.proc.setProcessEnvironment(e)
 
     def running(self):
         return self.proc.state() != QtCore.QProcess.NotRunning
 
     def start(self, dll, cwd, argv, title="", stage=()):
-        """Raises ValueError for an -out without a file name, before anything starts. A missing folder or a worker
+        """dll: the NoSpherA2 library or program, or the Olex2 (olex2.Olex2) that does this step. Raises ValueError for an -out without a file name, before anything starts. A missing folder or a worker
         that cannot start ends the job as failed (`finished` comes from the event loop, never from inside start).
         stage: [(source, target)] files copied into place first (XCW's start wavefunction); target is a path or a
         function giving it now (from the settings as they are when the job starts). A file already there, the source
         itself included, is kept as earlier_<name>; it goes back if the job fails before rewriting the copy."""
-        from nosgui.worker import START_DIR, command
+        from nosgui.worker import launch
         self.log = log_path(cwd, argv)
         if self.log is None:
             self.log = Path(cwd, "NoSpherA2.log")
@@ -256,11 +268,19 @@ class Runner(QtCore.QObject):
             self.job["set_aside"] = {**self.kept, **self.stage_kept}  # {original: kept}; the queue repoints earlier jobs' outputs
         except OSError as e:
             return self._fail(f"An earlier form-factor table could not be set aside, so the job was not started: {e}")
-        self.proc.setWorkingDirectory(START_DIR)  # not the job folder: the worker changes there after its imports
-        exe, *args = command()
+        self.olex2, env = (dll, QtCore.QProcessEnvironment()) if hasattr(dll, "try_out") else (None, self.env)
+        if self.olex2:  # it has no -out: what it prints is the log
+            (exe, *args), start, job = [str(dll), *argv[:2]], str(cwd), ""
+            for k, v in dll.env(cwd, argv).items():
+                env.insert(k, v)
+        else:  # started outside the job folder: the worker changes there after its imports
+            (exe, *args), start, job = launch(dll, cwd, argv)
+        self.proc.setProcessEnvironment(env)
+        self.proc.setStandardOutputFile(str(self.log) if self.olex2 else "")
+        self.proc.setWorkingDirectory(start)
         self.proc.start(exe, args)
         if self.proc.state() != QtCore.QProcess.NotRunning:
-            self.proc.write(json.dumps({"dll": str(dll), "cwd": str(cwd), "argv": argv}).encode())
+            self.proc.write(job.encode())
             self.proc.closeWriteChannel()
         self.timer.start()
 
@@ -352,7 +372,7 @@ class Runner(QtCore.QObject):
             return
         end = start + (len(data) if final else data.rfind(b"\n") + 1)
         if end > self.pos:
-            self.output.emit(data[self.pos - start:end - start].decode(errors="replace"))
+            self.output.emit(data[self.pos - start:end - start].decode(errors="replace").replace("\0", ""))
             self.pos = end
         if not final and (bar := parse_progress(data[-2048:].decode(errors="replace"))) and bar != self.bar:
             self.bar = bar
@@ -379,6 +399,14 @@ class Runner(QtCore.QObject):
         """The job's outputs; sets job["error"] for a failed job. May raise (a locked or vanished file)."""
         from nosgui.results import classify_outputs, error_summary, read_log
         failed = bool(code or crashed)
+        if self.olex2:
+            from nosgui.olex2 import answer
+            self._poll(final=True)
+            if self.log.is_file():  # Olex2 prints partly in UTF-16
+                self.log.write_bytes(self.log.read_bytes().replace(b"\0", b""))
+            a = answer(self.job["cwd"], self.job["argv"]) or {"ok": False, "error": "it ended without an answer; its log may say why"}
+            self.job["error"] = None if a["ok"] else f"Olex2 did not finish this step: {a['error']}."
+            return []
         try:
             self._poll(final=True)
             j, argv = self.job, self.job["argv"]
@@ -411,7 +439,7 @@ class JobQueue(QtCore.QObject):
     with now=True while another runs starts at once in a Runner of its own (side; its record has "beside")."""
     changed = QtCore.Signal()
     jobStarted = QtCore.Signal(dict)
-    jobFinished = QtCore.Signal(dict)
+    jobFinished = QtCore.Signal(object)  # not dict: that hands each slot a copy, and what the window adds would be lost
     output = QtCore.Signal(str)
     progress = QtCore.Signal(str, float)  # the queue's job (the Log tab's bar)
     jobProgress = QtCore.Signal(int, str, float)  # any running job, by id (its task panel)
@@ -454,7 +482,7 @@ class JobQueue(QtCore.QObject):
 
     def _beside(self, j):
         r = self.side[j["id"]] = Runner(self)
-        r.proc.setProcessEnvironment(self.runner.proc.processEnvironment())
+        r.env = self.runner.env
         r.finished.connect(lambda record, j=j: self._finished(record, j))  # its log is its -out file, not the Log tab's
         r.progress.connect(lambda t, f, id=j["id"]: self.jobProgress.emit(id, t, f))
         r.start(j["dll"], j["cwd"], j["argv"], j["title"], j["stage"])

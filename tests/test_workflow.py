@@ -698,7 +698,7 @@ def test_failed_run_marks_run_failed_and_offers_the_log(toy):
 # ---- end to end through the library ----------------------------------------------------------
 
 @pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
-@pytest.mark.parametrize("wid", sorted(DEFS))
+@pytest.mark.parametrize("wid", sorted(w for w, d in DEFS.items() if "olex2" not in d))  # those: test_olex2.py
 def test_example_runs_and_makes_the_declared_outputs(wid, tmp_path):
     from nosgui.results import classify_outputs
     d = DEFS[wid]
@@ -745,7 +745,9 @@ SHOWN = {
     "esp_surface": ("epoxide_rho_esp.obj", []),
     "fba": ("NoSpherA2.log", ["epoxide.qtaim_log", "epoxide.eli_log", "epoxide.native.nbo.json", "epoxide.rgbi_log",
                                "epoxide.partition_log", "epoxide.gbw_bondwise_laplacian_0_1.dat"]),
+    "flint": (None, []),
     "fukui": ("epoxide_fukui_plus.cube", ["epoxide_fukui.dat"]),
+    "har": (None, ["epoxide_har.log"]),
     "hirshfeld_surface": ("Hirshfeld_surface_norm.obj", ["Hirshfeld_surface.dat"]),
     "ibo": ("epoxide_IBO_10.cube", ["NoSpherA2_cube.log"]),
     "interaction_energy": (None, ["interaction_energies.txt"]),
