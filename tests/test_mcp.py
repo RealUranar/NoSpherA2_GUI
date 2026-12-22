@@ -67,6 +67,11 @@ def test_a_run_of_two_jobs_is_one_job_to_the_assistant(make, tmp_path, monkeypat
     assert wait(lambda: mcp.call(w, "job_status", {"job": job})["status"] == "running")
     assert mcp.call(w, "cancel_job", {"job": job})["status"] == "cancelled"
     assert w.queue.jobs[-1]["status"] == "cancelled"
+    Path(w.meta[job]["makes"]).unlink()
+    job = mcp.call(w, "run_task", args)["job"]
+    w.queue.runner.end(0)  # DUSK ends well but wrote no file: failed, and the assistant is told so
+    s = mcp.call(w, "job_status", {"job": job})
+    assert s["status"] == "failed" and "wrote no new" in s["error"]
 
 
 def talk(ini, *messages):

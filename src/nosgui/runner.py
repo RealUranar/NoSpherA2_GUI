@@ -411,7 +411,7 @@ class JobQueue(QtCore.QObject):
     with now=True while another runs starts at once in a Runner of its own (side; its record has "beside")."""
     changed = QtCore.Signal()
     jobStarted = QtCore.Signal(dict)
-    jobFinished = QtCore.Signal(dict)
+    jobFinished = QtCore.Signal(object)  # not dict: that hands each slot a copy, and what the window adds would be lost
     output = QtCore.Signal(str)
     progress = QtCore.Signal(str, float)  # the queue's job (the Log tab's bar)
     jobProgress = QtCore.Signal(int, str, float)  # any running job, by id (its task panel)
