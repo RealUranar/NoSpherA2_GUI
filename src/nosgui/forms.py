@@ -115,6 +115,7 @@ class FlagForm(QtWidgets.QWidget):
             line = QtWidgets.QHBoxLayout()
             edit = QtWidgets.QLineEdit(placeholderText=f["syntax"] or "values (see tooltip)")
             edit.setToolTip(tip + "\nSeparate repetitions of the flag with ';'.")
+            edit.setAccessibleName(f"Value of {f['flag']}")
             edit.textEdited.connect(lambda t, b=box: b.setChecked(bool(t.strip())) or self.changed.emit())
             line.addWidget(edit, 1)
             if FILE_ARG.search(f["syntax"]):

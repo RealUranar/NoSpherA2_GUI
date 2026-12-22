@@ -64,6 +64,31 @@ def test_a_tour_started_before_the_scene_waits_for_it(deferred):
     w.tours.tour.close(False)
 
 
+def test_a_damaged_settings_file_starts_like_a_first_start_with_one_decimal_point_and_named_fields(tmp_path):
+    from nosgui.main import Main
+    from nosgui.dusk import DuskPanel
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    QtCore.QLocale.setDefault(QtCore.QLocale("de_DE"))
+    s = QtCore.QSettings(str(tmp_path / "s.ini"), QtCore.QSettings.IniFormat)
+    s.setValue("geometry", "@ByteArray(\\x1\\xd9")  # cut off mid-write: comes back as a str, "state" as None
+    w = Main(s, tmp_path / "data", None, defer_scene=True)
+    try:
+        assert not w.bottom_dock.isVisibleTo(w) and not w.project_dock.isVisibleTo(w)
+        s.setValue("geometry", w.saveGeometry())  # a good geometry beside a lost state must start too
+        s.remove("state")
+        Main(s, tmp_path / "data2", None, defer_scene=True).close()
+        d = DuskPanel()
+        assert (d.res.text(), d.temp.text(), d.eps.text()) == ("0.10 Å", "298.15 K", "78.355")
+        assert QtWidgets.QDoubleSpinBox(value=0.5).text() == "0.50"  # dialogs are windows: they take the default locale
+        unnamed = [f for f, (b, e) in w.form.rows.items() if e is not None and f not in e.accessibleName()]
+        assert not unnamed, unnamed[:5]
+        from nosgui import tour
+        names = {s["title"] for t in tour.TOURS.values() for s in (t["steps"] if isinstance(t, dict) else t) if s.get("before") == "bottom"}
+        assert names == {w.bottom_dock.windowTitle()} == {"Log, jobs and results"}, names
+    finally:
+        w.close()
+
+
 def test_direct_construction_has_the_scene(tmp_path):
     from nosgui.main import Main
     QtWidgets.QApplication.instance() or QtWidgets.QApplication([])

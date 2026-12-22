@@ -134,6 +134,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         """library: path, None for none, "" to look it up (NOSGUI_LIB > saved > development build).
         defer_scene: the 3D view (pyvista/VTK, ~2.7 s to import) is left out; the caller installs it later with
         install_scene(); until then a placeholder shows and when_scene() queues what needs it."""
+        QtCore.QLocale.setDefault(QtCore.QLocale.c())  # one decimal point in every number box, as in tables and commands
         super().__init__()
         self.setWindowTitle("NoSpherA2")
         self.setAcceptDrops(True)
@@ -157,9 +158,11 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         self._wire()
         self._init_glue()
         self.default_state = self.saveState(1)
-        if self.settings.value("geometry"):
-            self.restoreGeometry(self.settings.value("geometry"))
-            self.restoreState(self.settings.value("state"), 1)
+        geometry, state = self.settings.value("geometry"), self.settings.value("state")
+        if geometry and isinstance(geometry, QtCore.QByteArray):  # a damaged settings file gives a str or None
+            self.restoreGeometry(geometry)
+            if isinstance(state, QtCore.QByteArray):
+                self.restoreState(state, 1)
         else:
             self.setGeometry(first_geometry(self.screen().availableGeometry()))
             self.project_dock.hide()  # first start: only what a new user needs; both appear once there is something in them

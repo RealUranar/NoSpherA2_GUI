@@ -65,7 +65,7 @@ TOURS = {
         {"anchor": "dock:project_dock", "before": "project", "title": "Your results",
          "text": "Every job gets an entry with the files it made. **Tick** a map to draw it, **click** it to adjust "
                  "it under Display, **double-click** a table to open it, **right-click** to run it again."},
-        {"anchor": "dock:bottom_dock", "before": "bottom", "title": "Log, jobs and tables",
+        {"anchor": "dock:bottom_dock", "before": "bottom", "title": "Log, jobs and results",
          "text": "**Log**: what NoSpherA2 writes. **Jobs**: every run, to cancel or run again. **Results**: one list "
                  "of tables and plots such as charges or fingerprint plots."},
         {"anchor": "panel:resultBox", "before": "tab:task", "title": "What next?",

@@ -63,7 +63,7 @@ class LogPane:
         self.bottom.addTab(log, "Log")
         self.bottom.addTab(jobs, "Jobs")
         self.bottom.addTab(self.results_stack, "Results")
-        self.bottom_dock = self._dock("Output", "bottomDock", self.bottom, QtCore.Qt.BottomDockWidgetArea)
+        self.bottom_dock = self._dock("Log, jobs and results", "bottomDock", self.bottom, QtCore.Qt.BottomDockWidgetArea)
         self.bottom_dock.setTitleBarWidget(QtWidgets.QWidget())
         self.setCorner(QtCore.Qt.BottomRightCorner, QtCore.Qt.RightDockWidgetArea)
         self.setCorner(QtCore.Qt.BottomLeftCorner, QtCore.Qt.LeftDockWidgetArea)
