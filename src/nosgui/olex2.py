@@ -283,7 +283,7 @@ def har(o, olex2, folder, table):
                              (f"The model of cycle {n - 1} is kept as {stem}_har.res. " if last else "") + "Try riding hydrogen atoms.")
         for ext in ("cif", "res", "hkl"):
             shutil.copyfile(folder / f"{name}.{ext}", folder / f"{stem}_har.{ext}")
-        done = abs(r["shift"]) <= CONVERGED or last and 0.9 * abs(last["shift"]) < abs(r["shift"]) < FLOOR
+        done = abs(r["shift"]) <= CONVERGED or last and abs(r["shift"]) < FLOOR and 0.9 < abs(r["shift"] / last["shift"]) < 1.1
         last = r
         rows.append(f"{n:5d}  {_percent(r['r1']):>8}  {_percent(r['wr2']):>8}  {r['shift']:14.3f}  {r['shift_of']}")
         (folder / f"{stem}_har.log").write_text("Cycle       R1       wR2  Largest shift  of\n" + "".join(x + "\n" for x in rows) +

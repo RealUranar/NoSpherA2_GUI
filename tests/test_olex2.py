@@ -168,6 +168,7 @@ def test_a_shift_that_no_longer_falls_is_rounding(tmp_path, shifts, n):
 
 
 def test_the_rounds_are_limited(tmp_path):
+    assert play(tmp_path, [R(0.012), R(0.045)], cycles=2)[1].startswith("NOT converged")  # small, but rising
     assert play(tmp_path, [R(1), R(1)], cycles=2)[1].startswith("NOT converged after 2 cycles")
 
 
