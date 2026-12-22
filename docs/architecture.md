@@ -16,6 +16,7 @@ All under `src/nosgui/`. "Pure" means no Qt.
 | `app_programs.py` | `Programs`: which NoSpherA2 (library or program) and which Olex2 is used, the window that lists them, and the chain of jobs of a task Olex2 does steps of. |
 | `olex2.py` | Finding and checking Olex2 installations (`survey`; revision `NEEDS` and the functions in `FILES`), and the chains `har` and `flint`: generators that yield the next job and get the finished one back. Pure, no Qt. |
 | `olex2_step.py` | Runs inside Olex2's own Python: does the one step a JSON file names and writes the answer beside it. |
+| `olex2_serve.py` | Drives a released Olex2, whose console runs no script file: its server (127.0.0.1) does the step. Ends with its job. |
 | `project.py` | Library lookup (`find_library`), `settings_for`, `job_env`, writable example copies, `Call` (function off the GUI thread), `ProjectTree`. |
 | `start.py` | Start page: one card per task, grouped. |
 | `workflow.py` | Task definitions (`workflows/*.json`) loaded and validated; `WorkflowPanel`, the four-step panel. Pure functions (`validate`, `chosen_for`, `problems_for`, `display_plan_for`) do the work; the panel keeps state. |

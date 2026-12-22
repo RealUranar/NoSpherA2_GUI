@@ -99,6 +99,9 @@ def test_added_folders_are_found_and_a_check_is_remembered(tmp_path, monkeypatch
     assert mine().why == "" and mine().why == "" and tried.count(root) == 1
     os.utime(next(root.glob("olex2c*")), (1, 1))  # another console: checked again
     assert mine().why == "" and tried.count(root) == 2
+    known.clear()
+    monkeypatch.setattr(O.Olex2, "try_out", lambda self: tried.append(self.root) or setattr(self, "slow", True) or self)
+    assert mine().why and mine().why and tried.count(root) == 4 and str(root) not in known  # out of time: tried again
 
 
 def test_what_a_file_lacks_is_said_before_the_run(tmp_path):

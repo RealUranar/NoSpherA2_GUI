@@ -23,6 +23,7 @@ No Python and no install are needed. Developers: `uv run nosgui`, see "For maint
 - Hirshfeld surfaces with fingerprint plots.
 - Bonding in numbers: critical points, QTAIM and ELI-D basins, NBO, charges, bond indices, interaction energies.
 - No wavefunction yet: DUSK calculates one from an `.xyz` file, or a SALTED model predicts the density.
+- With Olex2 on the computer: a Hirshfeld atom refinement, or a structure solution with FLINT, from nothing but a CIF.
 - X-ray constrained wavefunction fitting with a live monitor.
 - A 3D view for molecules and crystals: surfaces, slices, ellipsoids, packing, contacts, measuring.
 - Figures: looks, journal column widths, transparent background, animations, 3D scene files.
@@ -31,6 +32,12 @@ No Python and no install are needed. Developers: `uv run nosgui`, see "For maint
 - Every NoSpherA2 flag under **All options**, for experts.
 
 More: [all tasks and features, with pictures](docs/features.md) and the [user guide](docs/user-guide.md), which is also inside the program (**Help › User guide**).
+
+## Refine and solve with Olex2
+
+Two tasks use an [Olex2](https://www.olexsys.org) that is already on the computer: **Refine with aspherical form factors (HAR)** (NoSpherA2 makes the form factors, Olex2 refines, repeated until the model stands still) and **Solve a crystal structure (FLINT)**. Both need a CIF with its reflections, and the refinement also needs the refinement instructions in it.
+
+Olex2 has to be revision 7982 or newer, and the program tries it out before it offers the tasks. It looks in the registered and usual folders and in `\devel\` on every fixed disk; the line at the bottom right names the one in use. **File › NoSpherA2 and Olex2 installations…** lists all that were found with the reason why one cannot be used, lets you choose, and takes further folders, also for NoSpherA2 itself.
 
 ## Let an AI assistant run jobs
 
@@ -56,7 +63,7 @@ Without the library the window still opens and shows files; Run is disabled with
 
 Lookup, exactly (`src/nosgui/project.py`):
 
-- **Library** (`find_library`): the first existing file of `NOSGUI_LIB`, then the path saved by File > Locate NoSpherA2 library (setting `dll`), then `.nos-bin/win/NoSpherA2.dll` (Windows) or `.nos-bin/linux/libNoSpherA2.so` (everything else, so on macOS set `NOSGUI_LIB`).
+- **Library** (`find_library`): the first existing file of `NOSGUI_LIB`, then the path saved by File > Locate NoSpherA2 library or chosen in File > NoSpherA2 and Olex2 installations… (setting `dll`), then `.nos-bin/win/NoSpherA2.dll` (Windows) or `.nos-bin/linux/libNoSpherA2.so` (everything else, so on macOS set `NOSGUI_LIB`).
 - **DUSK's basis files** (`job_env`): jobs get `DUSK_BASIS_DIR=<library folder>/basis` when that folder exists and the environment does not set `DUSK_BASIS_DIR` already. DUSK needs its `.gbs` files for the ECPs of `-occ` (elements beyond Kr) and for `-eqc_basis`; on its own it looks beside the executable (python.exe here) and then in a source-tree path compiled into the library, which exists only on the build machine. From a checkout, put `basis/` (the build's `bin/basis`) next to the library or set `DUSK_BASIS_DIR`.
 - **Settings** (`settings_for`): normally Qt's per-user store (`AKL` / `nosgui`) and the app data folder. `NOSGUI_SETTINGS` redirects them for tests and screenshots: a path ending in `.ini` (data in `data/` next to it) or a bare name (store `AKL/<name>`, data under `AKL/<name>` in the generic data location).
 

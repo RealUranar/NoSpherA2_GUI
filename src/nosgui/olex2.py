@@ -55,7 +55,9 @@ class Olex2:
         """Changes when the installation does, so that a check is remembered no longer than it holds."""
         return repr([self.revision, STEP.stat().st_mtime_ns, SERVE.stat().st_mtime_ns, *((p.name, p.stat().st_mtime_ns) for p in self.consoles)])
 
-    def try_out(self, seconds=60):
+    slow = False  # the check ran out of time: that may be the computer, so it is not remembered
+
+    def try_out(self, seconds=200):  # longer than olex2_serve waits for a console
         """Starts each console with a harmless step until one answers: some do not run scripts, some wait for ever."""
         if self._lacks():
             return self
@@ -68,7 +70,10 @@ class Olex2:
                     try:
                         subprocess.run(self.command(argv), cwd=d, env=self.env(d, argv), stdin=subprocess.DEVNULL, stdout=log,
                                        stderr=log, timeout=seconds, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                    except (OSError, subprocess.TimeoutExpired) as e:
+                    except subprocess.TimeoutExpired:
+                        said, self.slow = f"no answer in {seconds} s; File › “NoSpherA2 and Olex2 installations…” can check it again", True
+                        continue
+                    except OSError as e:
                         said = type(e).__name__
                         continue
                 if (out := answer(d, argv)) and out["ok"]:
@@ -190,6 +195,8 @@ def survey(added, known, data):
             x.why, x.flint, x.console = old[1], old[2], old[3] and Path(old[3])
         else:
             known[str(root)] = [x.stamp(), x.try_out().why, x.flint, x.console and str(x.console)]
+            if x.why and x.slow:
+                del known[str(root)]
         out.append(x)
     return sorted(out, key=lambda x: (bool(x.why), -(x.revision or 0)))
 
