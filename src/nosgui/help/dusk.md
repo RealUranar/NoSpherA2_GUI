@@ -11,9 +11,10 @@ CI, excited states), to see the energies and orbitals, or one wavefunction for s
 
 ## 1 Molecule
 
-- **Choose .xyz…**, or open a structure in the 3D view first and click **Use the molecule shown in the 3D view**:
+- **Choose .xyz…**, or open a structure in the 3D view first: the panel takes the molecule shown by itself, that is
   the selected atoms, or for a CIF the complete molecules of the asymmetric unit (written as `<name>_dusk.xyz` next to
-  it when you press Run).
+  it when you press Run). The button **Use the molecule shown in the 3D view** appears below it only when the view
+  shows another structure or selection than the panel has.
 - Set the **charge** and the [multiplicity](term:multiplicity): 1 for a closed shell, 2 for one unpaired electron.
   The line below counts the electrons; check it.
 

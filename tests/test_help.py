@@ -327,3 +327,15 @@ def test_the_help_uses_the_words_of_the_window():
     assert "put on a **Look**" in text["viewer.md"] and "**Look** in the toolbar" in text["user-guide.md"]
     assert "Embed session" in text["views/interaction.md"] and "not kept with the scene" not in text["views/interaction.md"]
     assert "**Look** in the toolbar" in text["tour.py"]
+
+
+def test_the_help_names_menu_entries_and_buttons_as_they_are(main):
+    """A "Help › X" path is an entry of the Help menu (the other pages are in the Help panel's Contents); the DUSK
+    panel takes the molecule shown by itself, its button is not a step; one spelling of localisation."""
+    folder = Path(H.__file__).parent / "help"
+    text = {p.relative_to(folder).as_posix(): p.read_text(encoding="utf-8") for p in folder.rglob("*.md")}
+    menu = {a.text().replace("&", "") for a in main.help_menu.actions()}
+    for n, t in text.items():
+        assert set(re.findall(r"\*\*Help › ([^›*]+?) ?[›*]", t)) <= menu, n
+        assert "click **Use the molecule shown" not in t and "localiz" not in t, n
+    assert "User guide" in menu and "Help › User guide" in text["user-guide.md"]

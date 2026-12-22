@@ -104,12 +104,12 @@ The molecule's density minus the density of spherical free atoms at the same pos
 
 ## ELI-D
 
-The electron localizability indicator. Its maxima mark atomic cores, bonds and lone pairs; integrating the density
+The electron localisability indicator. Its maxima mark atomic cores, bonds and lone pairs; integrating the density
 over the region (basin) of each maximum gives the number of electrons in that bond or lone pair.
 
 ## ELF
 
-The electron localization function, a value between 0 and 1 that is high where electron pairs are localised.
+The electron localisation function, a value between 0 and 1 that is high where electron pairs are localised.
 An older relative of ELI-D.
 
 ## QTAIM

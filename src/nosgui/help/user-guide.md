@@ -94,7 +94,7 @@ into a tick when it is complete; Run stays disabled, with the reason next to it,
 
 For your own molecule, give your own wavefunction with **Browse…** (or drop the file on the task). ORCA writes a
 `.gbw`; Gaussian's `formchk` makes a `.fchk`; if Olex2 ran ORCA for a HAR, look in the `olex2/Wfn_job` folder next to
-your structure. **Help › Where your files come from** lists every kind. Only the molecule as `.xyz`? Choose
+your structure. **Where your files come from** in the Help panel (F1, then **Contents**) lists every kind. Only the molecule as `.xyz`? Choose
 **Density from › Calculate it now (DUSK)** in step 1 (section 13).
 
 ## 4 Presets and repeating a job
@@ -130,7 +130,7 @@ job runs or waits asks first, then cancels it.
 
 ## 6 The tasks
 
-**Help › Which task do I need?** starts from your goal: refine with aspherical form factors, a picture of the
+**Which task do I need?** in the Help panel (F1, then **Contents**) starts from your goal: refine with aspherical form factors, a picture of the
 density or ESP, atomic charges, bonding, disorder, no wavefunction yet. Each task's help page (F1 while it is open)
 says what each input is and where it comes from, explains every setting, says what you get and what to do with it,
 and lists the common problems with their fix.
@@ -451,8 +451,9 @@ No ORCA or Gaussian at hand? Start page › **Run a quantum-chemical calculation
 often do not need the panel: the task can run DUSK itself, section 13. The panel offers every method and shows the
 energies and orbitals.)
 
-1. **Molecule**: choose an `.xyz` file, or open a structure in 3D and click **Use the molecule shown in the 3D view**
-   (the selected atoms, or a crystal's complete molecules). Set charge and multiplicity and check the electron count.
+1. **Molecule**: choose an `.xyz` file, or open a structure in 3D first: the panel takes the molecule shown by itself
+   (the selected atoms, or a crystal's complete molecules). **Use the molecule shown in the 3D view** appears below it
+   only when the view shows another structure or selection than the panel has. Set charge and multiplicity and check the electron count.
 2. **Method**: *Quick look* (Hartree-Fock / def2-SVP) checks the setup in seconds; *Standard DFT for HAR*
    (r²SCAN / def2-TZVP) is the usual choice for a refinement; *Hybrid DFT* (PBE0) is a little slower; *Correlated*
    (CCSD / cc-pVTZ) is for about ten atoms. The line below says how many basis functions that is and roughly how long
@@ -584,7 +585,7 @@ The most frequent ones:
 - Maps miss electrons: raise *Margin around the molecule* for anions and heavy atoms.
 - Results vanished from the 3D view: they belong to another structure; open it again.
 
-**Help › When something goes wrong** has every entry.
+**When something goes wrong** in the Help panel (F1, then **Contents**) has every entry.
 
 ## 17 Glossary
 
@@ -627,9 +628,9 @@ The most frequent ones:
 
 **deformation density**: The molecule's density minus the density of spherical free atoms at the same positions: what forming bonds moved.
 
-**ELI-D**: The electron localizability indicator. Its maxima mark atomic cores, bonds and lone pairs; integrating the density over the region (basin) of each maximum gives the number of electrons in that bond or lone pair.
+**ELI-D**: The electron localisability indicator. Its maxima mark atomic cores, bonds and lone pairs; integrating the density over the region (basin) of each maximum gives the number of electrons in that bond or lone pair.
 
-**ELF**: The electron localization function, a value between 0 and 1 that is high where electron pairs are localised. An older relative of ELI-D.
+**ELF**: The electron localisation function, a value between 0 and 1 that is high where electron pairs are localised. An older relative of ELI-D.
 
 **QTAIM**: The quantum theory of atoms in molecules (Bader). It divides a molecule into atoms along the surfaces where the density's gradient has no flux, and characterises bonds by the density's critical points.
 
