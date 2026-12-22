@@ -64,12 +64,12 @@ class Export:
     def _offscreen(self, publication=False, scale=1, _warm=True):
         """An off-screen plotter showing the same props and camera: exports never disturb the live view, and work
         before the widget has ever been painted (and under Qt's offscreen platform, which has no OpenGL)."""
-        from nosgui.viewer import BACKGROUNDS
         p = pv.Plotter(off_screen=True, window_size=(max(self.width(), 200) * scale, max(self.height(), 150) * scale))
         if publication:
             p.set_background("white")
         else:
-            p.set_background(BACKGROUNDS[self.bg][0], top=BACKGROUNDS[self.bg][1])
+            bottom, top, _ = self.theme["background"][self.bg]
+            p.set_background(bottom, top=top)
         self.look(p, export=True)
         props = self.pl.renderer.GetViewProps()
         for i in range(props.GetNumberOfItems()):

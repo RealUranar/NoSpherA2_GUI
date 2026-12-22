@@ -15,6 +15,7 @@ from PySide6 import QtCore, QtWidgets
 
 from nosgui import crystal as X
 from nosgui.cube import ANGSTROM
+from nosgui.scene_style import THEME
 from nosgui.scene_tools import lines_mesh, segments
 from nosgui.structure import Structure
 
@@ -24,7 +25,7 @@ PROBABILITIES = (0.3, 0.5, 0.7, 0.9)
 H_RADIUS = 0.12 * ANGSTROM  # riding hydrogens: small fixed spheres (ORTEP convention)
 CUBE_HALF = 0.22 * ANGSTROM  # marker of a non-positive-definite ADP
 NO_ADP = 0.25 * ANGSTROM
-HBOND, CONTACT = "#1c7ed6", "#e64980"
+HBOND, CONTACT = THEME["hbond"], THEME["contact"]  # the defaults; a view draws from its own theme
 THREADED = ("cell", "packing", "cluster")  # modes that can be big: built off the GUI thread on screen
 
 
@@ -139,7 +140,7 @@ class CrystalTools:
         self._build_id += 1
         bid = self._build_id
         if self.threaded_builds and not wait and self.show_mode in THREADED:
-            self.pl.add_text("Building…", position="upper_left", font_size=11, color=self._fg(), name="building")
+            self.pl.add_text("Building…", position="upper_left", font_size=self._pt(11), color=self._fg(), name="building")
             self.pl.render()
             threading.Thread(target=lambda: self._built.emit(bid, *self._try_build(args)), daemon=True).start()
         else:
@@ -235,7 +236,7 @@ class CrystalTools:
         surf["rgb"] = rgb[surf["atom"]]
         a = self.pl.add_mesh(surf, scalars="rgb", rgb=True, name="atoms", **look)
         if rings is not None:
-            self.pl.add_mesh(rings, color="#262626", line_width=1.2 * self._px, name="rings", pickable=False,
+            self.pl.add_mesh(rings, color=self.theme["ring"], line_width=1.2 * self._px, name="rings", pickable=False,
                              lighting=False, reset_camera=False, render=False)
         return a
 
@@ -286,7 +287,7 @@ class CrystalTools:
                 sg = segments(x[[i, j]], 0.12 * ANGSTROM)
                 seg.append(sg)
                 ids += [k] * len(sg)
-                rgb += [pv.Color(HBOND if r["kind"] == "H-bond" else CONTACT).int_rgb] * len(sg)
+                rgb += [pv.Color(self.theme["hbond" if r["kind"] == "H-bond" else "contact"]).int_rgb] * len(sg)
         if not seg:
             return
         m = lines_mesh(np.concatenate(seg))
@@ -315,8 +316,8 @@ class CrystalTools:
             r, x = self.contacts[k], np.asarray(self.structure.xyz, float)
             text = f"{r['distance']:.2f} Å" + (f"  {r['angle']:.0f}°" if r["angle"] else "")
             a = self.pl.add_point_labels(x[list(r["ends"])].mean(0, keepdims=True), [text], name="contact-hover",
-                                         font_size=int(np.clip(self.height() / 36, 12, 22)) * self._px, bold=True,
-                                         text_color=HBOND if r["kind"] == "H-bond" else CONTACT, shape=None,
+                                         font_size=self._pt(int(np.clip(self.height() / 36, 12, 22))), bold=True,
+                                         text_color=self.theme["hbond" if r["kind"] == "H-bond" else "contact"], shape=None,
                                          show_points=False, always_visible=True, reset_camera=False, render=False,
                                          pickable=False)
             a.GetMapper().PlaceAllLabelsOn()

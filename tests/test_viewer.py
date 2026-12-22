@@ -751,11 +751,10 @@ def test_values_or_highlights_of_another_structure_leave_the_view_working(w):
 
 
 def test_a_failing_atom_colouring_leaves_element_colours_not_half_an_atom_set(w, monkeypatch):
-    import nosgui.viewer
     told = []
     w.notice.connect(lambda kind, text: told.append(kind))
     w.set_structure(water())
-    monkeypatch.setattr(nosgui.viewer, "DIVERGING", "no such colour map")
+    monkeypatch.setitem(w.theme, "cmap_diverging", "no such colour map")
     w.colour_atoms(np.array([0.1, -0.2, 0.1]), "q")
     assert {"atoms", "bonds"} <= names(w) and w.atom_values is None and "atoms" not in w.bars and told == ["error"]
     monkeypatch.undo()
@@ -895,3 +894,32 @@ def test_critical_point_card_from_a_log_row():
     t = cp_card({"kind": "nuclear", "xyz": [0, 0, 0], "rho": 1.5, "laplacian": None, "atoms": [0]}, lambda i: "O1")
     assert t.splitlines() == ["Nuclear critical point (3,−3)", "On atom O1", "Position (0.0000, 0.0000, 0.0000) Å",
                               "ρ 1.5 e/bohr³"]
+
+
+def v1_files(d):
+    """The files tests/data/scene_v1.json (a version-1 state(), written before scenes had layers) names."""
+    (d / "w.xyz").write_text("3\n\nO 0 0 0\nH 0.757 0.586 0\nH -0.757 0.586 0\n")
+    write_grid_cube(d / "r_MO_2.cube", 0.2 * (gauss(centre=(-1, 0, 0)) - gauss(centre=(1, 0, 0))))
+    write_grid_cube(d / "m_rho.cube", 0.3 * gauss())
+    write_grid_cube(d / "m_esp.cube", gauss(sign=-0.1, centre=(1, 0, 0)) + 0.02)
+    (d / "t.obj").write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+
+
+def test_the_theme_colours_what_is_drawn_and_one_view_only(w, tmp_path):
+    from nosgui.scene_style import THEME
+    w.set_structure(water())
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * (gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0)))))
+    w.add_points("cp", [[0, 0, 1.0]], ["bond"])
+    told = []
+    w.themeChanged.connect(lambda: told.append(1))
+    w.set_theme(lobe_pos="#00ff00", cp={"bond": "#ff00ff"}, bar={"place": "left"}, font_scale=2.0)
+    assert w.pl.actors["mo:+"].prop.color == pv.Color("#00ff00") and w.pl.actors["mo:-"].prop.color == pv.Color(THEME["lobe_neg"])
+    assert tuple(ds(w, "cp:pts")["rgb"][0]) == (255, 0, 255) and w.theme["cp"]["ring"] == THEME["cp"]["ring"] and told == [1]
+    assert THEME["lobe_pos"] == "#2f6fe0" and THEME["cp"]["bond"] != "#ff00ff"  # the defaults are not this view's to change
+    w.colour_atoms(np.array([0.1, -0.2, 0.1]), "q")
+    bar = w.bars["atoms"]
+    assert bar.GetPosition()[0] < 0.1 and bar.GetLabelTextProperty().GetFontSize() == 26
+    w.set_theme(bar={"place": "hidden"})
+    assert not w.bars["atoms"].GetVisibility()
+    with pytest.raises(KeyError):
+        w.set_theme(no_such_entry=1)

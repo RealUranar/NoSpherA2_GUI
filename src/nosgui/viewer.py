@@ -5,19 +5,20 @@ Tools (selection, measurements, camera, display, clipping, probe, actions) live 
 of SceneView.
 """
 import re
+from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
 import pyvista as pv
 import vtk
-from matplotlib.colors import LinearSegmentedColormap
 from pyvistaqt import QtInteractor
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui.cube import ANGSTROM, Cube, read_cube
 from nosgui.scene_crystal import CrystalTools, read_cif_crystal
 from nosgui.scene_io import Export, read_obj
-from nosgui.scene_tools import SELECT, Tools, lines_mesh, polylines, segments
+from nosgui.scene_style import FONT, THEME, colormap
+from nosgui.scene_tools import Tools, lines_mesh, polylines, segments
 from nosgui.structure import BY_Z, UNKNOWN, Structure, bonds
 
 # Defaults per kind of data, matched on the file name (first match wins). NoSpherA2 cubes are atomic units
@@ -36,25 +37,19 @@ PRESETS = {
 }
 MAPPED_ISO = 0.002  # rho = 0.002 au: the vdW-like surface on which ESP is conventionally shown (= -esp_isosurface default)
 NCI_CUT, NCI_LIM = 0.05, 0.05  # NCI: no surface where |rho| > cut (covalent); colours over +-lim
-SURFACE_OPACITY = 0.75  # the molecule shows through every surface
+# the defaults live in scene_style.THEME (a view draws from its own copy, view.theme); these names stay for importers
+SURFACE_OPACITY = THEME["opacity"]
 FINE = 0.15  # bohr: coarser cubes are refined to this spacing before contouring
 MAX_FINE = 4e6  # points: refinement stops here so a 150^3 cube is contoured as is
 
 LO, HI, STEPS = -5, 1, 600  # iso slider spans 1e-5..1e1
-BACKGROUNDS = {"light": ("#dde3ea", "white", "#202428"), "dark": ("#07080b", "#272c36", "#e8e8e8")}  # bottom, top, text
-CP_COLOURS = {"nuclear": "#b08cff", "bond": "#f2b705", "ring": "#ff5a3c", "cage": "#4aa8ff"}  # bright: on the legend's dark chip
-CP_LEGEND = "#20242c"  # the legend's chip in both themes: the colours (text too, VTK draws both in one) stay readable
+BACKGROUNDS, CP_COLOURS, CP_LEGEND = THEME["background"], THEME["cp"], THEME["cp_chip"]
 CP_NAMES = {"nuclear": "nuclear (3,−3)", "bond": "bond (3,−1)", "ring": "ring (3,+1)", "cage": "cage (3,+3)"}
 CP_THIN = 0.06 * ANGSTROM  # bond radius while critical points are shown; atoms twice that, translucent
 CP_SIZE = 2.6  # critical-point sphere radius in bond radii: clearly bigger than a bond, smaller than an atom
-ARROW, ARROW_COLOUR = 1.2 * ANGSTROM, "#ff8c00"  # longest vector arrow: about a bond, so it is seen beside the atoms
+ARROW, ARROW_COLOUR = 1.2 * ANGSTROM, THEME["arrow"]  # longest vector arrow: about a bond, so it is seen beside the atoms
 CP_SURFACE = 0.3  # surface opacity while critical points are shown: the points inside a density stay visible
-SURF = dict(smooth_shading=True, ambient=0.3, diffuse=0.75, specular=0.25, specular_power=30)
-DIVERGING = "RdBu"  # red negative, blue positive: the ESP convention
-NCI_CMAP = LinearSegmentedColormap.from_list("nci", ["#1f3fff", "#22c55e", "#ff2a1a"])  # attractive, vdW, steric
-# VTK's own font has no Greek letters for the scalar-bar titles; a system font has
-FONT = next((str(p) for p in map(Path, ("C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                                         "/System/Library/Fonts/Supplemental/Arial.ttf")) if p.exists()), None)
+SURF, DIVERGING, NCI_CMAP = THEME["material"], THEME["cmap_diverging"], colormap(THEME["cmap_nci"])
 
 
 def preset(path):
@@ -215,6 +210,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
     contactPicked = QtCore.Signal(dict)  # a row of contacts_table()
     pointPicked = QtCore.Signal(dict)  # a critical point clicked: its row (kind, xyz in bohr, rho, ...)
     notice = QtCore.Signal(str, str)  # (kind, text) for the window's message bar: "warning", "error"
+    themeChanged = QtCore.Signal()
     _built = QtCore.Signal(int, object, object)  # a crystal build from its thread
 
     def __init__(self, parent=None):
@@ -224,6 +220,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.pl.installEventFilter(self)  # a click or wheel in the view: the camera is the user's (Tools.eventFilter)
         self.layout().setContentsMargins(0, 0, 0, 0)
         self.setFocusPolicy(QtCore.Qt.StrongFocus)
+        self.theme = deepcopy(THEME)
         self.look(self.pl)
         vtk.vtkMapper.SetResolveCoincidentTopologyToPolygonOffset()  # contour lines drawn on the slice stay in front
         self.structure, self.objs, self.sel, self.bars, self._grids = None, {}, "", {}, {}
@@ -358,7 +355,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             self._draw_labels()
             self._draw_measurements()
             return
-        fg = BACKGROUNDS[self.bg][2]
+        fg = self._fg()
         vis = self.visible_mask()
         fine = vis.sum() < 500
         r = self.atom_r = self._radii(s)
@@ -366,7 +363,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         pts = pv.PolyData(np.asarray(s.xyz, float)[vis])
         pts["r"] = r[vis]
         sphere = pv.Sphere(radius=1, theta_resolution=28 if fine else 12, phi_resolution=28 if fine else 12)
-        look = dict(SURF, specular=0.35, reset_camera=False, render=False)
+        look = dict(self.theme["material"], specular=0.35, reset_camera=False, render=False)
         thin = self._cp_on()
         atom_look = dict(look, opacity=0.35) if thin else look
         if not vis.any():
@@ -380,9 +377,9 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         else:
             pts["q"] = self.atom_values[vis]
             a = self.atoms_actor = self.pl.add_mesh(pts.glyph(scale="r", orient=False, geom=sphere), scalars="q",
-                                                    cmap="YlOrRd" if self.atom_seq else DIVERGING,
+                                                    cmap=self.theme["cmap_atoms" if self.atom_seq else "cmap_diverging"],
                                                     clim=(0.0, _top(self.atom_values)) if self.atom_seq else _symmetric(self.atom_values),
-                                                    nan_color="#b0b0b0", show_scalar_bar=False, name="atoms", **atom_look)
+                                                    nan_color=self.theme["nan"], show_scalar_bar=False, name="atoms", **atom_look)
             self._bar("atoms", a, self.atom_title or "value")
         b = self._bonds if self.style != "spacefill" or thin else np.zeros((0, 2), int)
         b = b[vis[b[:, 0]] & vis[b[:, 1]]] if len(b) else b
@@ -392,7 +389,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             mid = (s.xyz[i] + s.xyz[j]) / 2
             seg = pv.PolyData(np.concatenate([s.xyz[i], mid, s.xyz[j], mid]),
                               lines=np.column_stack([np.full(2 * m, 2), np.r_[k, 2 * m + k], np.r_[m + k, 3 * m + k]]).ravel())
-            seg["rgb"] = np.full((4 * m, 3), 190, np.uint8) if self.atom_values is not None else np.concatenate([rgb[i], rgb[i], rgb[j], rgb[j]])
+            seg["rgb"] = (np.tile(np.array(pv.Color(self.theme["bond"]).int_rgb, np.uint8), (4 * m, 1)) if self.atom_values is not None
+                          else np.concatenate([rgb[i], rgb[i], rgb[j], rgb[j]]))
             if self.style == "wireframe" and not thin:
                 self.pl.add_mesh(seg, scalars="rgb", rgb=True, line_width=3 * self._px, name="bonds", pickable=False, lighting=False,
                                  reset_camera=False, render=False)
@@ -403,7 +401,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         if self.halo:
             h = pv.PolyData(np.asarray(s.xyz, float)[self.halo])
             h["r"] = r[self.halo] * 1.5 + 0.35
-            self.pl.add_mesh(h.glyph(scale="r", orient=False, geom=pv.Sphere(radius=1)), color="#ffc400", opacity=0.35,
+            self.pl.add_mesh(h.glyph(scale="r", orient=False, geom=pv.Sphere(radius=1)), color=self.theme["halo"], opacity=0.35,
                              name="halo", pickable=False, **look)
         if s.cell is not None:
             cell = np.asarray(s.cell, float)
@@ -415,7 +413,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                              reset_camera=False, render=False)
             for a, end, colour in zip("abc", cell, ("#d62728", "#2ca02c", "#1f77b4")):  # the axis colours
                 self.pl.add_point_labels(end[None] * 1.06, [a], name=f"cellaxis-{a}", bold=True, text_color=colour,
-                                         font_size=int(np.clip(self.height() / 24, 16, 34)) * self._px, shape=None,
+                                         font_size=self._pt(int(np.clip(self.height() / 24, 16, 34))), shape=None,
                                          show_points=False, always_visible=True, reset_camera=False, render=False)
         self._draw_selection()
         self._draw_labels()
@@ -434,7 +432,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
     def _new(self, key, fit=None, **o):
         fit = not self.objs if fit is None else fit
         self.remove(key, release=False)  # the new object's grids are still to be taken from the cache
-        self.objs[key] = dict(visible=True, opacity=SURFACE_OPACITY, actors=set(), widget=None) | o
+        self.objs[key] = dict(visible=True, opacity=self.theme["opacity"], actors=set(), widget=None) | o
         try:
             self._draw(key)
         except Exception:
@@ -555,7 +553,6 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         """Critical points (from the log at `path`); nuclear ones (on the atoms) only when asked for. cps: one row per
         point (read_topology_json), shown on the card a click on the point opens."""
         p = pv.PolyData(np.asarray(xyz_bohr, float).reshape(-1, 3))
-        p["rgb"] = np.array([pv.Color(CP_COLOURS.get(k, "#ff00ff")).int_rgb for k in kinds], dtype=np.uint8).reshape(-1, 3)
         self._new(key, kind="points", mesh=p, kinds=list(kinds), labels=labels, opacity=1.0, nuclear=nuclear,
                   path=path and str(path), cps=cps if cps and len(cps) == p.n_points else None)
 
@@ -624,18 +621,18 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         if not o["visible"] or (o["kinds"][i] == "nuclear" and not o["nuclear"]):
             return
         r = CP_SIZE * CP_THIN * self.bond_scale
-        self._mesh(key, "pick", pv.Sphere(radius=1.7 * r, center=o["mesh"].points[i]), color=SELECT, opacity=0.4,
-                   pickable=False, **SURF)
+        self._mesh(key, "pick", pv.Sphere(radius=1.7 * r, center=o["mesh"].points[i]), color=self.theme["select"], opacity=0.4,
+                   pickable=False, **self.theme["material"])
         lab = self.crystal.labels if self.origin is not None else self.structure.labels if self.structure is not None else []
         o["actors"].add(f"{key}:card")
         a = self.pl.add_text(cp_card(self.point_row(key, i), lambda j: lab[j] if 0 <= j < len(lab) else f"#{j + 1}"),
-                             position="upper_right", font_size=10 * self._px, color="white", name=f"{key}:card")
+                             position="upper_right", font_size=self._pt(10), color="white", name=f"{key}:card")
         t = a.GetTextProperty()
-        t.SetBackgroundColor(pv.Color(CP_LEGEND).float_rgb)  # the legend's chip: one look for both
+        t.SetBackgroundColor(pv.Color(self.theme["cp_chip"]).float_rgb)  # the legend's chip: one look for both
         t.SetBackgroundOpacity(0.9)
-        if FONT:  # VTK's own font has no ρ or ∇
+        if self.theme["font"]:  # VTK's own font has no ρ or ∇
             t.SetFontFamily(vtk.VTK_FONT_FILE)
-            t.SetFontFile(FONT)
+            t.SetFontFile(self.theme["font"])
 
     def remove(self, key, release=True):
         o = self.objs.pop(key, None)
@@ -712,16 +709,16 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         elif o["kind"] == "surface":
             m = o["mesh"]
             if o.get("plain"):  # "Colour by: None": the bare shape
-                self._mesh(key, "surf", m, color="#c8c8c8", opacity=self._opacity(o), **SURF)
+                self._mesh(key, "surf", m, color=self.theme["surface_plain"], opacity=self._opacity(o), **self.theme["material"])
             elif o["has_values"]:
-                a = self._mesh(key, "surf", m, scalars="values", cmap=o.get("cmap") or DIVERGING,
+                a = self._mesh(key, "surf", m, scalars="values", cmap=o.get("cmap") or self.theme["cmap_diverging"],
                                clim=o.get("clim") or _symmetric(m["values"]), show_scalar_bar=False,
-                               opacity=self._opacity(o), **SURF)
+                               opacity=self._opacity(o), **self.theme["material"])
                 self._bar(f"{key}:surf", a, o["title"])
             elif "rgb" in m.point_data:
-                self._mesh(key, "surf", m, scalars="rgb", rgb=True, opacity=self._opacity(o), **SURF)
+                self._mesh(key, "surf", m, scalars="rgb", rgb=True, opacity=self._opacity(o), **self.theme["material"])
             else:
-                self._mesh(key, "surf", m, color="#c8c8c8", opacity=self._opacity(o), **SURF)
+                self._mesh(key, "surf", m, color=self.theme["surface_plain"], opacity=self._opacity(o), **self.theme["material"])
         else:
             self._draw_points(key, o)
         if o["kind"] == "points":
@@ -731,31 +728,31 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         p = pv.PolyData(o["xyz"])
         p["vec"] = o["vec"] * o["scale"]
         arrow = pv.Arrow(tip_length=0.3, tip_radius=0.12, shaft_radius=0.045)
-        self._mesh(key, "arrows", p.glyph(orient="vec", scale="vec", factor=1.0, geom=arrow), color=ARROW_COLOUR,
-                   opacity=o["opacity"], pickable=False, **SURF)
+        self._mesh(key, "arrows", p.glyph(orient="vec", scale="vec", factor=1.0, geom=arrow), color=self.theme["arrow"],
+                   opacity=o["opacity"], pickable=False, **self.theme["material"])
         name, _, unit = o["title"].partition(" / ")
         big = float(np.linalg.norm(o["vec"], axis=1).max()) if len(o["vec"]) else 0.0
         o["actors"].add(f"{key}:legend")
-        self.pl.add_text(f"{name or 'Arrows'} (orange): longest {big:.3g} {unit}".strip(), position="lower_left",
-                         font_size=10 * self._px, color=BACKGROUNDS[self.bg][2], name=f"{key}:legend")
+        self.pl.add_text(f"{name or 'Arrows'}: longest {big:.3g} {unit}".strip(), position="lower_left",
+                         font_size=self._pt(10), color=self._fg(), name=f"{key}:legend")
 
     def _draw_points(self, key, o):
         keep = np.array([k != "nuclear" or o["nuclear"] for k in o["kinds"]], bool)
         if not keep.any():
             return
         m = pv.PolyData(o["mesh"].points[keep])
-        m["rgb"] = o["mesh"]["rgb"][keep]
+        m["rgb"] = np.array([pv.Color(self.theme["cp"].get(k, "#ff00ff")).int_rgb for k in np.asarray(o["kinds"])[keep]],
+                            np.uint8).reshape(-1, 3)
         sphere = pv.Sphere(radius=CP_SIZE * CP_THIN * self.bond_scale, theta_resolution=16, phi_resolution=16)
         self._mesh(key, "pts", m.glyph(orient=False, scale=False, geom=sphere), scalars="rgb", rgb=True,
-                   opacity=o["opacity"], pickable=False, **SURF)
+                   opacity=o["opacity"], pickable=False, **self.theme["material"])
         if o["labels"]:
-            fg = BACKGROUNDS[self.bg][2]
             o["actors"].add(f"{key}:lab-labels")
             self.pl.add_point_labels(m.points, [l for l, k in zip(o["labels"], keep) if k], name=f"{key}:lab",
-                                     font_size=10 * self._px, text_color=fg, shape=None, show_points=False,
+                                     font_size=self._pt(10), text_color=self._fg(), shape=None, show_points=False,
                                      always_visible=True, reset_camera=False, render=False)
-        kinds = [k for k in CP_COLOURS if k in np.asarray(o["kinds"])[keep]]
-        leg = self.pl.add_legend([[CP_NAMES[k], CP_COLOURS[k]] for k in kinds], bcolor=CP_LEGEND, border=False,
+        kinds = [k for k in CP_NAMES if k in np.asarray(o["kinds"])[keep]]
+        leg = self.pl.add_legend([[CP_NAMES[k], self.theme["cp"][k]] for k in kinds], bcolor=self.theme["cp_chip"], border=False,
                                  face="circle", size=_legend_size(self.pl.window_size, len(kinds)), loc="upper left")
         leg.SetBackgroundOpacity(0.9)
         leg.GetEntryTextProperty().BoldOn()
@@ -765,7 +762,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
     def _draw_cube(self, key, o):
         g = o["grid"] if self._coarse else o["fine"]  # the coarse grid while the iso slider is dragged
         clim = None  # shared by both lobes, from the first one drawn
-        for sign, part, colour in ((1, "+", "#2f6fe0"), (-1, "-", "#e5402f")):
+        for sign, part, colour in ((1, "+", self.theme["lobe_pos"]), (-1, "-", self.theme["lobe_neg"])):
             if sign < 0 and not o["pm"]:
                 continue
             m = g.contour([sign * o["iso"]], scalars="values", compute_normals=True)
@@ -784,11 +781,12 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                     if not m.n_points:
                         continue
                 clim = clim or ((-NCI_LIM, NCI_LIM) if nci else _symmetric(m["mapped"]))
-                a = self._mesh(key, part, m, scalars="mapped", cmap=NCI_CMAP if nci else DIVERGING, clim=clim,
-                               nan_color="#b0b0b0", show_scalar_bar=False, opacity=self._opacity(o), **SURF)
+                a = self._mesh(key, part, m, scalars="mapped", cmap=colormap(self.theme["cmap_nci" if nci else "cmap_diverging"]),
+                               clim=clim, nan_color=self.theme["nan"], show_scalar_bar=False, opacity=self._opacity(o),
+                               **self.theme["material"])
                 self._bar(f"{key}:+", a, preset(o["colour_by"])[2])
             else:
-                self._mesh(key, part, m, color=colour, opacity=self._opacity(o), **SURF)
+                self._mesh(key, part, m, color=colour, opacity=self._opacity(o), **self.theme["material"])
         if o["slice"]:
             self._draw_slice(key)
             if o["widget"] is None and self.pl.iren is not None:
@@ -796,7 +794,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                 o["widget"] = self.pl.add_plane_widget(
                     lambda n, p, key=key: self._drag(key, n, p), normal=o["normal"], origin=o["origin"],
                     bounds=o["box"], factor=1.0, assign_to_axis=None if free else o["axis"], normal_rotation=free,
-                    interaction_event="always", outline_opacity=0.15, color="#ffb000", test_callback=False)
+                    interaction_event="always", outline_opacity=0.15, color=self.theme["plane"], test_callback=False)
 
     def _drag(self, key, normal, origin):
         o = self.objs[key]
@@ -818,7 +816,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         else:
             alpha = np.clip(np.abs(np.linspace(-1, 1, 33)) * 8, 0.0, 0.75)  # translucent where |value| is tiny
         # control points (pyvista takes an array of n_colors as 0-1 but shorter ones as 0-255: keep it short)
-        a = self._mesh(key, "slice", s, scalars="values", cmap=DIVERGING if o["signed"] else "YlGnBu",
+        a = self._mesh(key, "slice", s, scalars="values", cmap=self.theme["cmap_diverging" if o["signed"] else "cmap_sequential"],
                        clim=o["slim"], log_scale=o["slog"], show_scalar_bar=False, pickable=True, lighting=False,
                        opacity=alpha.tolist())
         self._bar(f"{key}:slice", a, o["title"])
@@ -835,7 +833,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                 s = c.strip(join=True)
                 seg = [segments(s.points[ids], 0.15 * ANGSTROM if s["values"][ids[0]] < 0 else None)
                        for ids in polylines(s)]
-                self._mesh(key, "lines", lines_mesh(np.concatenate(seg)), color="#202020", line_width=2 * self._px,
+                self._mesh(key, "lines", lines_mesh(np.concatenate(seg)), color=self.theme["contour"], line_width=self.theme["contour_width"] * self._px,
                            pickable=False, lighting=False)
 
     # ---- scalar bars -----------------------------------------------------------------------------------------
@@ -847,8 +845,6 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             b = vtk.vtkScalarBarActor()
             b.SetLookupTable(actor.mapper.lookup_table)
             b.SetTitle(title)
-            b.SetNumberOfLabels(5)
-            b.SetLabelFormat("%-#6.2g")
             b.SetBarRatio(0.3)
             b.UnconstrainedFontSizeOn()
             b.SetUseOpacity(False)
@@ -857,26 +853,51 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self._style_bars()
 
     def _style_bars(self):
-        fg = pv.Color(BACKGROUNDS[self.bg][2]).float_rgb
+        fg, bar = pv.Color(self._fg()).float_rgb, self.theme["bar"]
         for i, b in enumerate(reversed(list(self.bars.values()))):
-            b.SetPosition(0.89 - 0.11 * i, 0.08)
-            b.SetPosition2(0.1, 0.42)
-            b.SetVerticalTitleSeparation(round(10 * self._px))  # the top tick label had touched the title
+            b.SetVisibility(bar["place"] != "hidden" and i < bar["max"])
+            b.SetNumberOfLabels(bar["labels"])
+            b.SetLabelFormat(bar["format"])
+            if bar["place"] == "bottom":  # lying bars stack upwards
+                b.SetOrientationToHorizontal()
+                b.SetPosition(0.3, 0.02 + 0.12 * i)
+                b.SetPosition2(0.4, 0.1)
+            else:
+                b.SetOrientationToVertical()
+                b.SetPosition(0.01 + 0.11 * i if bar["place"] == "left" else 0.89 - 0.11 * i, 0.08)
+                b.SetPosition2(0.1, 0.42)
+            b.SetVerticalTitleSeparation(self._pt(10))  # the top tick label had touched the title
             fit = 0.1 * max(self.width(), 1) / (0.65 * max(len(b.GetTitle()), 1))  # a title wider than the bar is clipped
             for t, size in ((b.GetTitleTextProperty(), max(9, min(15, fit))), (b.GetLabelTextProperty(), 13)):
                 t.SetColor(fg)
-                t.SetFontSize(round(size * self._px))
+                t.SetFontSize(self._pt(size))
                 t.ShadowOff()
                 t.ItalicOff()
                 t.SetBold(t is b.GetTitleTextProperty())
-                if FONT:
+                if self.theme["font"]:
                     t.SetFontFamily(vtk.VTK_FONT_FILE)
-                    t.SetFontFile(FONT)
+                    t.SetFontFile(self.theme["font"])
 
     # ---- look ------------------------------------------------------------------------------------------------
+    def _pt(self, size):
+        """A font size in pixels: scaled by the theme, and with an image rendered larger than the view."""
+        return round(size * self.theme["font_scale"] * self._px)
+
+    def set_theme(self, **kw):
+        """Change entries of the theme (scene_style.THEME) and redraw. An entry that is a dict (cp, bar, material,
+        background) takes the keys given and keeps its others."""
+        for k, v in kw.items():
+            old = self.theme[k]  # KeyError: not a theme entry
+            self.theme[k] = {**old, **v} if isinstance(old, dict) else v
+        bottom, top, _ = self.theme["background"][self.bg]
+        self.pl.set_background(bottom, top=top)
+        self._redraw_all()
+        self.themeChanged.emit()
+        self.pl.render()
+
     def set_background(self, mode):
         self.bg = mode
-        bottom, top, _ = BACKGROUNDS[mode]
+        bottom, top, _ = self.theme["background"][mode]
         self.pl.set_background(bottom, top=top)
         self._draw_structure()
         for k, o in self.objs.items():

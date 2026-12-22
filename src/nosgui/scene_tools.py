@@ -9,10 +9,10 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui import theme
 from nosgui.cube import ANGSTROM
+from nosgui.scene_style import THEME
 from nosgui.structure import BY_Z, UNKNOWN
 
-ANNOT = "#e8590c"  # measurement annotations: readable on light and dark backgrounds
-SELECT = "#1d8bff"
+ANNOT, SELECT = THEME["annotation"], THEME["select"]  # the defaults; a view draws from its own theme
 PALETTE = ["#4e79a7", "#f28e2b", "#59a14f", "#e15759", "#76b7b2", "#edc948", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac"]
 MODES = {"select": 0, "distance": 2, "angle": 3, "dihedral": 4, "probe": 0}  # atoms one measurement consumes
 STYLES = ("ball-stick", "sticks", "spacefill", "wireframe", "ellipsoids")
@@ -306,7 +306,7 @@ class Tools:
         lab = self.atom_labels()
         # labels that would collide are left out by VTK's label placer; size follows the view height
         a = self.pl.add_point_labels(np.asarray(s.xyz, float)[idx], [lab[i] for i in idx], name="labels",
-                                 font_size=int(np.clip(self.height() / 42, 11, 20)) * self._px, bold=True,
+                                 font_size=self._pt(int(np.clip(self.height() / 42, 11, 20))), bold=True,
                                  text_color=self._fg(), shape=None, show_points=False, always_visible=True,
                                  reset_camera=False, render=False, pickable=False, justification_horizontal="left",
                                  justification_vertical="center")
@@ -332,8 +332,7 @@ class Tools:
             pts.Modified()
 
     def _fg(self):
-        from nosgui.viewer import BACKGROUNDS
-        return BACKGROUNDS[self.bg][2]
+        return self.theme["background"][self.bg][2]
 
     def _draw_selection(self):
         self.pl.remove_actor("selection", reset_camera=False, render=False)
@@ -347,7 +346,7 @@ class Tools:
             return
         h = pv.PolyData(np.asarray(s.xyz, float)[idx + pend])
         h["r"] = self.atom_r[idx + pend] * 1.25 + 0.3
-        h["rgb"] = np.array([pv.Color(SELECT).int_rgb] * len(idx) + [pv.Color(ANNOT).int_rgb] * len(pend), np.uint8)
+        h["rgb"] = np.array([pv.Color(self.theme["select"]).int_rgb] * len(idx) + [pv.Color(self.theme["annotation"]).int_rgb] * len(pend), np.uint8)
         g = h.glyph(scale="r", orient=False, geom=pv.Sphere(radius=1, theta_resolution=20, phi_resolution=20))
         self.pl.add_mesh(g, scalars="rgb", rgb=True, opacity=0.4, name="selection", pickable=False, smooth_shading=True,
                          reset_camera=False, render=False)
@@ -402,11 +401,11 @@ class Tools:
                 at.append(p[1] + u / (np.linalg.norm(u) or 1) * (self.atom_r[m["atoms"][1]] + 0.3 * ANGSTROM))
             else:  # on the first arm: the central bond often carries a distance already
                 at.append((p[0] + p[1]) / 2)
-        a = self.pl.add_mesh(lines_mesh(np.concatenate(seg)), color=ANNOT, line_width=3 * self._px, name="meas",
+        a = self.pl.add_mesh(lines_mesh(np.concatenate(seg)), color=self.theme["annotation"], line_width=3 * self._px, name="meas",
                              pickable=False, lighting=False, reset_camera=False, render=False)
         a.mapper.SetRelativeCoincidentTopologyLineOffsetParameters(0, -66000)  # drawn over the atoms and bonds
-        a = self.pl.add_point_labels(np.array(at), [m["text"] for m in self.meas], name="meas", text_color=ANNOT, bold=True,
-                                 font_size=int(np.clip(self.height() / 36, 12, 22)) * self._px, shape=None, show_points=False,
+        a = self.pl.add_point_labels(np.array(at), [m["text"] for m in self.meas], name="meas", text_color=self.theme["annotation"], bold=True,
+                                 font_size=self._pt(int(np.clip(self.height() / 36, 12, 22))), shape=None, show_points=False,
                                  always_visible=True, reset_camera=False, render=False, pickable=False)
         a.GetMapper().SetMaximumLabelFraction(1.0)
         a.GetMapper().PlaceAllLabelsOn()  # a measurement is never hidden behind another label
@@ -634,7 +633,7 @@ class Tools:
         length, frac = self.scale_bar_length()
         line, text = self._sb
         line.GetProperty().SetLineWidth(3 * self._px)
-        text.GetTextProperty().SetFontSize(15 * self._px)
+        text.GetTextProperty().SetFontSize(self._pt(15))
         line.GetMapper().SetInputData(pv.PolyData(np.array([[0.04, 0.05, 0], [0.04 + frac, 0.05, 0]]), lines=[2, 0, 1]))
         fg = pv.Color(self._fg()).float_rgb
         line.GetProperty().SetColor(fg)
@@ -674,7 +673,7 @@ class Tools:
         if on and self.pl.iren is not None:
             self._clip_widget = self.pl.add_plane_widget(
                 lambda n, p: self.set_clip_plane(n, p), normal=self.clip["normal"], origin=self.clip["origin"],
-                bounds=self.pl.bounds, interaction_event="always", outline_opacity=0.1, color=SELECT,
+                bounds=self.pl.bounds, interaction_event="always", outline_opacity=0.1, color=self.theme["select"],
                 test_callback=False)
         self._reclip()
         self._check_actions()
@@ -719,7 +718,7 @@ class Tools:
                  values=values, mapped=mapped)
         lines = [f"{k}: {v:.4g}" + (f"   mapped {mapped[k]:.4g}" if k in mapped else "") for k, v in values.items()]
         lines.append("at ({:.2f}, {:.2f}, {:.2f}) Å".format(*d["xyz_angstrom"]))
-        self.pl.add_text("\n".join(lines), position="lower_left", font_size=10, color=self._fg(), name="probe")
+        self.pl.add_text("\n".join(lines), position="lower_left", font_size=self._pt(10), color=self._fg(), name="probe")
         self.probed.emit(d)
         self.pl.render()
         return d
