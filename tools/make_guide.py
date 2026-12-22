@@ -1,57 +1,38 @@
-"""Regenerates the user guide's screenshots by driving the real application, fills the guide's shortcut table and
-glossary, and copies the guide into the package (Help › User guide reads it from there).
+"""Regenerates the user guide's screenshots by driving the real application and copies the guide with its pictures into
+the package (Help › User guide reads it from there).
 
     uv run python tools/make_guide.py                      # every screenshot, on the real desktop
-    uv run python tools/make_guide.py --only dusk,crystal   # some of them
+    uv run python tools/make_guide.py --only dusk,open      # some of them
     uv run python tools/make_guide.py --out some/folder    # elsewhere than docs/user-guide
-    uv run python tools/make_guide.py --text               # only the shortcut table, glossary and packaged copy
+    uv run python tools/make_guide.py --text               # only the packaged copy of the guide and its pictures
     uv run python tools/make_guide.py --list               # the screenshots and what each shows
 
-It needs a desktop with OpenGL (Qt's offscreen platform cannot show the 3D view) and the NoSpherA2 library (most
-pictures show results of the bundled examples). The window runs at 1400 x 900 with a throw-away settings scope
-(NOSGUI_SETTINGS in a temporary folder, deleted afterwards), so the owner's settings, presets and recent files are
-untouched; examples are copied into that folder too. Every job is waited for through the queue's jobFinished signal
-with a timeout; at the end every job is cancelled, the window closed, and the script checks that no worker process
-is left. The 3D view is composited from SceneView.image(): a plain grab of the window leaves an OpenGL view blank.
+It needs the NoSpherA2 library (most pictures show results of the bundled examples). The window runs at 1400 x 900,
+shown without taking the keyboard focus, with a throw-away settings scope (NOSGUI_SETTINGS in a temporary folder,
+deleted afterwards), so the owner's settings, presets and recent files are untouched; examples are copied into that
+folder too. Every job is waited for through the queue's jobFinished signal with a timeout; at the end every job is
+cancelled, the window closed, and the script checks that no worker process is left. The 3D view is composited from
+SceneView.image(), which draws off screen: a plain grab of the window leaves an OpenGL view blank. For the same
+reason QT_QPA_PLATFORM=offscreen gives the same pictures without a window (to try a change).
 
-The screenshots, as the guide uses them (docs/user-guide/<name>.png):
+The screenshots, as the guide uses them (docs/user-guide/<name>.png), in the guide's order:
 
 | Name | State captured |
 | --- | --- |
-| start | Start page on a first start: task cards, the tour offer above them |
-| tour | The first tour's first step: the spotlight on a card and its bubble |
-| maps-inputs | Maps task with the example filled in: step 1 and the molecule in 3D |
-| maps-settings | Maps task scrolled to step 2 (presets row, settings) and step 3 (Run) |
-| presets | Maps step 2 after choosing the preset "Every field at once": the note of what changed |
-| maps-result | Maps after its run: density in 3D, steps 1-2 folded, step 4 with Show / Adjust the look / What next? |
-| display | Display tab: In the view and the chosen row's controls on top, Molecule and crystal below |
-| window | The whole window after a run, with numbered marks on toolbar, Project, 3D view, Task, bottom panel |
-| queue | Jobs tab with one job running and two queued; the task's step 3 shows Cancel |
-| help | Help pane opened with F1 on the grid-spacing setting |
+| start | Start page on a first start: the task cards, the tour offer above them |
+| open | A CIF (the copper complex of the first task's example) as it opens: complete molecules in the cell |
+| first-task | Form factors for a refinement after Try example and Run, with numbered marks on the parts of the window |
+| results | Atomic charges of the example: the table under Results, atoms coloured by charge, dipole arrows |
+| critical-points | Critical points of the epoxide, one bond point clicked: its card in the view, the table below |
+| density | Density of the copper complex, see-through; Display with its row chosen and the controls under it |
+| deformation | Deformation density of the copper complex, both signs, at the isovalue and opacity the step sets |
+| look | The Look pop-up over that scene: the scene in every look |
+| ellipsoids | The same crystal as 50 % displacement ellipsoids with an octant cut out |
+| export | The Export image window: preview on the left, a journal's column width, the Publication look |
+| dusk | DUSK after a quick-look run: convergence plot, energies, orbital levels, What next? |
+| queue | Jobs tab with one job running and two queued; the toolbar counts them |
 | failure | A failed job: the red banner with Show details and What does this mean? |
-| tsc-result | Form factors for a refinement: the table summary under Results |
-| basins-result | Critical points (molecule drawn thin) and the critical-point table |
-| delocalisation | The basins result switched to its QTAIM atoms part (charges, localisation and delocalisation indices) |
-| nbo-result | NBO result: natural charges and the orbital tables |
-| charges-result | MBIS charges with atomic dipole arrows and atoms coloured by charge |
-| rgbi-result | Roby-Gould bond indices of NH3BH3, atoms and groups |
-| eqc-result | EQC of ethane's C-C bond: the bar and the terms |
-| interaction-result | Interaction energies in the epoxide crystal, with the lattice energy |
-| polarizability-result | Atomic polarisabilities of acetylene, with the molecule's tensor card |
-| profile-result | Laplacian along a bond of the epoxide |
-| fractal-result | Fractal plot of the sucrose residual map |
-| fingerprint-result | Hirshfeld surface (d_norm) and the fingerprint plot |
-| crystal | The epoxide crystal packed, with hydrogen bonds, Display on the crystal controls |
-| ellipsoids | The same crystal as 50 % displacement ellipsoids |
-| measure | Complete molecules with labels and two measured distances |
-| dusk | The DUSK panel before a run |
-| dusk-result | DUSK after a quick-look run: convergence plot, energies, orbital levels, What next? |
-| source-dusk | Maps with Density from: Calculate it now (DUSK), alanine.xyz filled in, method and basis set under it |
-| source-dusk-result | The same after Run: DUSK's wavefunction listed with its SCF, the density coloured by the ESP |
-| source-salted-result | Maps of alanine predicted by SALTED (NoSpherA2's test model); What next? offers the check |
-| salted-check-result | Check a SALTED model on alanine: the novelty table and the atoms coloured by it |
-| expert | The All options page |
-| xcw-result | The XCW monitor after the example's lambda scan: GooF against lambda, the step's numbers, the tabs (last: it leaves the bottom panel tall) |
+| xcw | The XCW monitor after the example's lambda scan (last: it leaves the bottom panel tall) |
 """
 import argparse, os, re, shutil, sys, tempfile, time
 from pathlib import Path
@@ -68,9 +49,9 @@ SHOTS = [r for r in re.findall(r"^\| ([a-z-]+) \| (.+) \|$", __doc__, re.M) if r
 def parse_args(argv=None):
     names = [n for n, _ in SHOTS]
     a = argparse.ArgumentParser(description="Regenerate the user guide's screenshots (see the table in this file).")
-    a.add_argument("--only", default="", help="comma-separated screenshot names, e.g. dusk,crystal (default: all)")
+    a.add_argument("--only", default="", help="comma-separated screenshot names, e.g. dusk,open (default: all)")
     a.add_argument("--out", type=Path, default=IMAGES, help=f"folder for the PNGs (default: {IMAGES})")
-    a.add_argument("--text", action="store_true", help="only update the shortcut table, glossary and packaged guide")
+    a.add_argument("--text", action="store_true", help="only update the packaged copy of the guide and its pictures")
     a.add_argument("--list", action="store_true", help="print the screenshots and what each shows, then stop")
     args = a.parse_args(argv)
     args.only = [n.strip() for n in args.only.split(",") if n.strip()] or names
@@ -79,16 +60,14 @@ def parse_args(argv=None):
     return args
 
 
-def write_text(shortcuts):
-    from nosgui.help import glossary, shortcut_table
-    terms = "".join(f"**{t}**: {' '.join(text.split())}\n\n" for t, text in glossary().values())
-    md = GUIDE.read_text(encoding="utf-8")
-    for marker, text in (("shortcuts", shortcut_table(shortcuts).lstrip()), ("glossary", terms)):
-        md = re.sub(rf"(<!-- {marker} -->\n).*?(<!-- /{marker} -->)", lambda m: m.group(1) + text + m.group(2), md, flags=re.S)
-    GUIDE.write_text(md, encoding="utf-8", newline="\n")
-    PACKAGED.write_text(md, encoding="utf-8", newline="\n")
+def write_text():
+    """The guide and its pictures into the package, byte for byte (the guide's line ends stay as they are)."""
+    shutil.copyfile(GUIDE, PACKAGED)
     pics = PACKAGED.parent / "user-guide"  # the package's copy of the screenshots (Help shows them from there)
     pics.mkdir(exist_ok=True)
+    for old in pics.glob("*.png"):
+        if not (IMAGES / old.name).exists():
+            old.unlink()
     for png in IMAGES.glob("*.png"):
         shutil.copy2(png, pics / png.name)
 
@@ -165,7 +144,7 @@ class Guide:
         m = self.m
         self.settle(1)  # big cubes are read in threads and drawn when read
         for j in m.queue.jobs:
-            for o in j["outputs"]:
+            for o in j.get("outputs", ()):  # a queued job has none yet
                 if m.key(o) in m.scene.keys():
                     m.display(o, False)
         for k in m.scene.keys():  # anything drawn under another key (a surface coloured by a cube)
@@ -190,28 +169,6 @@ class Guide:
         p.run_btn.click()
         self.wait_jobs(f"the {wid} example")
         self.ran[wid] = p
-        return p
-
-    def sourced_panel(self, wid, source):
-        """The task with "Density from" set to source and that source's example filled in, not run."""
-        p = self.m.show_workflow(wid)
-        p.set_option("source", source)
-        if p.example() is None:
-            raise RuntimeError(f"{wid} has no {source} example here (SALTED: NoSpherA2's tests/SALTED/Model, NOS_REPO)")
-        self.m.load_example(p)
-        return p
-
-    def run_sourced(self, wid, source):
-        """The task run once on the density of its example's molecule from source ("dusk", "salted")."""
-        key = f"{wid}@{source}"
-        if key in self.ran:
-            return self.m.show_workflow(wid)
-        self.hide_results()
-        p = self.sourced_panel(wid, source)
-        self.settle()
-        p.run_btn.click()
-        self.wait_jobs(f"the {key} example")
-        self.ran[key] = p
         return p
 
     def page(self):
@@ -242,30 +199,49 @@ class Guide:
         m.banner.hide()
         m.side.setCurrentIndex(0)
         m.scene.set_mode("select")
-        m.a_labels.setChecked(False)  # the measure picture turns them on
-        m.scene.clear_measurements()
+        m.scene.pick_point()  # the critical-point card
+        m.scene.colour_atoms()  # atoms coloured by a table's values
+        m.scene.set_style("ball-stick")
+        m.scene.apply_look("Default")
+        if (d := getattr(m.scene, "_export_dlg", None)) is not None:
+            d.close()
         m.show_bottom(0)  # not the Results page of the picture before
 
-    # -- the picture
+    # -- the picture: what draws in 3D off screen; tests replace these three
     def scene_image(self):
-        """The 3D view as an array; tests replace it (no OpenGL offscreen)."""
+        """The 3D view as an array."""
         return self.m.scene.image(scale=1)
 
-    def shot(self, name, tour=None, marks=()):
+    def thumbnails(self, button):
+        """Every picture of the Look pop-up, at once (the pop-up makes them one by one while it is open)."""
+        while button._todo:
+            button._next()
+
+    def preview(self, dialog):
+        """The export window's preview, now (the window makes it 0.2 s after the last change)."""
+        dialog._preview()
+
+    def shot(self, name, marks=(), widget=None, popup=None):
+        """The window as a picture; widget: that window alone (a dialog); popup: (a menu, the button it opens under),
+        drawn where it would open, without opening it (an open menu takes the keyboard)."""
         from PySide6 import QtCore, QtGui
         from nosgui import theme
         m = self.m
+        m.statusBar().clearMessage()  # "results of another structure were hidden": not this picture's subject
         self.app.processEvents()
-        img = m.grab().toImage().convertToFormat(QtGui.QImage.Format_RGB32)
+        img = (widget or m).grab().toImage().convertToFormat(QtGui.QImage.Format_RGB32)
         p = QtGui.QPainter(img)
-        if m.centre.currentWidget() is m.scene and m.scene.isVisible():
+        if widget is None and m.centre.currentWidget() is m.scene and m.scene.isVisible():
             a = self.scene_image()
             h, w, c = a.shape
             q = QtGui.QImage(a.tobytes(), w, h, c * w, QtGui.QImage.Format_RGB888 if c == 3 else QtGui.QImage.Format_RGBA8888)
             p.drawImage(QtCore.QRect(m.scene.mapTo(m, QtCore.QPoint()), m.scene.size()), q)
-        if tour is not None:
-            p.drawPixmap(0, 0, tour.dim.grab())
-            p.drawPixmap(tour.bubble.pos() - m.geometry().topLeft(), tour.bubble.grab())
+            strip = m.scene.interact.strip  # the quick toggles lie on the view: the 3D picture covered them
+            if strip.isVisible():
+                p.drawPixmap(strip.mapTo(m, QtCore.QPoint()), strip.grab())
+        if popup is not None:
+            menu, button = popup
+            p.drawPixmap(button.mapTo(m, QtCore.QPoint(0, button.height())), menu.grab())
         accent = QtGui.QColor(theme.tokens()["accent"])
         f = p.font()
         f.setBold(True)
@@ -288,9 +264,9 @@ class Guide:
     def capture(self, names):
         for name in names:
             self.reset()
-            tour = PREPARE[name](self)
+            how = PREPARE[name](self)
             self.settle()
-            self.shot(name, **(tour or {}))
+            self.shot(name, **(how or {}))
 
 
 # -- one function per screenshot: the window into that state; may return shot() keywords
@@ -302,72 +278,34 @@ def _start(g):
     g.settle(1.5)
 
 
-def _tour(g):
-    t = g.m.tours.start("first")
-    g.settle()
-    return {"tour": t}
-
-
-def _maps_inputs(g):
-    g.m.show_workflow("maps", example=True)
-    g.wait_for(lambda: g.m.scene.structure is not None, "the epoxide in 3D")
-
-
-def _maps_settings(g):
-    from PySide6 import QtWidgets
-    p = g.m.show_workflow("maps", example=True)
-    p.findChild(QtWidgets.QScrollArea).ensureWidgetVisible(p.run_btn, 0, 200)
-
-
-def _presets(g):
-    from PySide6 import QtWidgets
-    p = g.m.show_workflow("maps", example=True)
-    p.apply_preset("Every field at once (0.5 Å grid)")
-    p.findChild(QtWidgets.QScrollArea).ensureWidgetVisible(p.preset_combo, 0, 200)
-
-
-def _maps_result(g):
-    p = g.run_example("maps")
-    if p.outputs:
-        g.m.display(p.outputs[0])
-
-
-def _display(g):
-    _maps_result(g)
-    g.m.side.setCurrentIndex(1)
-
-
-def _window(g):
-    _maps_result(g)
-    m = g.m
-    return {"marks": [m.toolbar, m.project_dock, m.centre, m.task_dock, m.bottom_dock]}
-
-
-def _queue(g):
-    m = g.m
+def _crystal(g, style="ball-stick", ellipsoids="rings"):
+    """test.cif (the copper complex of the first task's example) opened as a user opens a CIF: its complete
+    molecules, zoomed in on them; Display beside it."""
+    from nosgui.project import example_root
+    m, s = g.m, g.m.scene
     g.hide_results()
-    for wid, opts in (("maps", {"maps": ["rho", "esp"], "res": 0.06}), ("esp_surface", {}), ("fukui", {})):
-        p = m.show_workflow(wid, example=True)
-        for k, v in opts.items():
-            p.set_option(k, v)
-        p.run_btn.click()
-    m.show_bottom(1)  # shot while the first still runs; the next reset() waits for the three
+    m.go_home()
+    cif = example_root("copper_complex", m.data_dir) / "copper_complex" / "test.cif"
+    here = lambda: s.crystal is not None and not m.reading and m.shown_structure() == str(cif.resolve())
+    if not here():
+        m.open_path(cif, remember=False)
+        g.wait_for(here, "the crystal of the copper complex")
+        g.settle(1.5)  # the scene kept for this file (style, view) comes back after the structure
+    s.set_crystal_view("molecules", wait=True)  # as a CIF opens
+    s.set_style(style)
+    s.set_theme(ellipsoids=ellipsoids)
+    s.select_all()
+    s.fit_selection()  # F
+    s.select_none()
+    m.side.setCurrentIndex(1)
+    g.settle(2)
 
 
-def _help(g):
-    g.hide_results()  # what the queue picture's jobs drew
-    g.m.show_workflow("maps", example=True)
-    g.m.show_help("maps", "grid-spacing")
-
-
-def _failure(g):
+def _first_task(g):
     m = g.m
-    j = {"id": 10 ** 6, "title": "Form factors for a refinement", "status": "failed", "started": time.time() - 3,
-         "ended": time.time(), "outputs": [], "code": 1, "cwd": Path(tempfile.gettempdir()), "argv": [],
-         "error": "0 asym atoms is imposible! something is wrong with reading the CIF!"}
-    m.show_workflow("tsc_hkl", example=True)
-    g.structure_ready()
-    m._job_finished(j)
+    _view("tsc_hkl")(g)
+    m.scene.view_along("y")  # Y: the complex side by side, not end on
+    return {"marks": [m.toolbar, m.project_dock, m.centre, m.task_dock, m.bottom_dock]}
 
 
 def _view(wid, segment=None, options=None, boxes=()):
@@ -382,6 +320,119 @@ def _view(wid, segment=None, options=None, boxes=()):
     return prepare
 
 
+def _critical(g):
+    _view("basins", "Critical points")(g)
+    s = g.m.scene
+    for k, o in s.objs.items():  # a click on the first bond critical point: its card
+        if "bond" in (kinds := list(dict.get(o, "kinds", ()))):
+            s.pick_point(k, kinds.index("bond"))
+            break
+
+
+def _surface(kind, **look):
+    """The copper complex of the first task with one map of it, started as that task's What next? starts it (its
+    wavefunction carried over) with density and deformation density ticked; Display with the map's row chosen."""
+    def prepare(g):
+        m = g.m
+        if "maps@copper" not in g.ran:
+            first = g.run_example("tsc_hkl")
+            g.hide_results()
+            p = m.show_workflow("maps", carry={"inputs": {"wfn": first.files["wfn"]}, "options": {}})
+            p.set_option("maps", ["rho", "def"])
+            g.settle()
+            p.run_btn.click()
+            g.wait_jobs("the maps of the copper complex")
+            g.ran["maps@copper"] = p
+        p = m.show_workflow("maps")
+        g.hide_results()
+        for o in p.outputs:
+            if str(o["path"]).endswith(f"_{kind}.cube"):
+                m.display(o)
+                g.settle(1)
+                m.scene.select(m.key(o))
+                if look:
+                    m.scene.edit(m.key(o), **look)
+        g.structure_ready()
+        m.scene.view_along("y")
+        m.side.setCurrentIndex(1)
+    return prepare
+
+
+DEFORMATION = dict(iso=0.015, opacity=0.7)  # as the guide's step sets them: the lobes apart, the molecule seen through
+
+
+def _look(g):
+    _surface("def", **DEFORMATION)(g)
+    b = g.m.look_btn
+    b.fill()
+    b._timer.stop()
+    g.thumbnails(b)
+    b.menu().adjustSize()
+    return {"popup": (b.menu(), b)}
+
+
+def _export(g):
+    from PySide6 import QtCore
+    from nosgui.scene_export import ExportDialog
+    _surface("def", **DEFORMATION)(g)
+    s = g.m.scene
+    if getattr(s, "_export_dlg", None) is None:  # as Export image… makes it, but shown without taking the keyboard
+        s._export_dlg = ExportDialog(s)
+        s._export_dlg.setAttribute(QtCore.Qt.WA_ShowWithoutActivating)
+    d = s._export_dlg
+    d.show()
+    d.preset.setCurrentIndex(d.preset.findText("RSC single column", QtCore.Qt.MatchStartsWith))
+    d.look.setCurrentText("Publication")
+    d._timer.stop()
+    g.preview(d)
+    return {"widget": d}
+
+
+def _dusk(g):
+    """DUSK with the epoxide as its molecule (copied into the data folder), after a Quick look run."""
+    from PySide6 import QtWidgets
+    m = g.m
+    panel = m.show_workflow("dusk")
+    if panel is None:
+        raise RuntimeError("the DUSK panel did not open")
+    if "dusk" not in g.ran:
+        g.hide_results()
+        folder = m.data_dir / "dusk_example"
+        folder.mkdir(parents=True, exist_ok=True)
+        panel.set_xyz(shutil.copy(ROOT / "src" / "nosgui" / "examples" / "epoxide_pairs" / "epoxide_b.xyz", folder / "epoxide.xyz"))
+        panel.preset_group.button(0).click()  # Quick look
+        g.settle()
+        panel.run_btn.click()
+        g.wait_jobs("the DUSK quick look")
+        g.ran["dusk"] = panel
+    g.structure_ready()
+    sa = panel.findChild(QtWidgets.QScrollArea)
+    sa.verticalScrollBar().setValue(sa.verticalScrollBar().maximum())  # the results at the panel's end
+    m.show_bottom(0)
+
+
+def _queue(g):
+    m = g.m
+    g.hide_results()
+    for wid, opts in (("maps", {"maps": ["rho", "esp"], "res": 0.06}), ("esp_surface", {}), ("fukui", {})):
+        p = m.show_workflow(wid, example=True)
+        for k, v in opts.items():
+            p.set_option(k, v)
+        p.run_btn.click()
+    g.hide_results()  # the epoxide's earlier results came back with it
+    m.show_bottom(1)  # shot while the first still runs; the next reset() waits for the three
+
+
+def _failure(g):
+    m = g.m
+    j = {"id": 10 ** 6, "title": "Form factors for a refinement", "status": "failed", "started": time.time() - 3,
+         "ended": time.time(), "outputs": [], "code": 1, "cwd": Path(tempfile.gettempdir()), "argv": [],
+         "error": "0 asym atoms is imposible! something is wrong with reading the CIF!"}
+    m.show_workflow("tsc_hkl", example=True)
+    g.structure_ready()
+    m._job_finished(j)
+
+
 def _xcw(g):
     from PySide6 import QtCore
     _view("xcw")(g)
@@ -391,125 +442,18 @@ def _xcw(g):
     g.settle(0.5)
 
 
-def _crystal(g, mode="packing", style="ball-stick"):
-    from nosgui.project import example_root
-    m = g.m
-    g.hide_results()
-    m.go_home()
-    if m.scene.crystal is None:
-        m.open_path(example_root("epoxide", m.data_dir) / "epoxide" / "epoxide.cif", remember=False)
-        g.wait_for(lambda: m.scene.crystal is not None, "the epoxide crystal")
-    m.scene.set_crystal_view(mode, wait=True)
-    m.scene.set_style(style)
-    m.scene.set_hbonds(mode == "packing")
-    m.scene.reset_view()
-    m.side.setCurrentIndex(1)
-    g.settle(2)
-    if mode == "molecules":  # one molecule in its cell: frame the molecule, not the cell (after the redraw)
-        m.scene.pl.set_focus(m.scene.structure.xyz.mean(axis=0))
-        m.scene.pl.camera.zoom(2.5)
-
-
-def _measure(g):
-    _crystal(g, "molecules")
-    s = g.m.scene
-    s.clear_measurements()
-    s.set_labels(True)
-    for pair in ([0, 1], [0, 2]):
-        s.add_measurement(pair)
-
-
-def _dusk_molecule(g):
-    """The DUSK panel with the epoxide as its molecule (copied into the data folder)."""
-    panel = g.m.show_workflow("dusk")
-    if panel is None:
-        raise RuntimeError("the DUSK panel did not open")
-    folder = g.m.data_dir / "dusk_example"
-    folder.mkdir(parents=True, exist_ok=True)
-    panel.set_xyz(shutil.copy(ROOT / "src" / "nosgui" / "examples" / "epoxide_pairs" / "epoxide_b.xyz", folder / "epoxide.xyz"))
-    return panel
-
-
-def _dusk(g):
-    g.hide_results()
-    _dusk_molecule(g)
-    g.structure_ready()
-
-
-def _dusk_result(g):
-    from PySide6 import QtWidgets
-    m = g.m
-    panel = m.show_workflow("dusk")
-    if panel is None:
-        raise RuntimeError("the DUSK panel did not open")
-    if "dusk" not in g.ran:
-        _dusk_molecule(g)
-        panel.preset_group.button(0).click()  # Quick look
-        g.settle()
-        panel.run_btn.click()
-        g.wait_jobs("the DUSK quick look")
-        g.ran["dusk"] = panel
-    sa = panel.findChild(QtWidgets.QScrollArea)
-    sa.verticalScrollBar().setValue(sa.verticalScrollBar().maximum())  # the results at the panel's end
-    m.show_bottom(0)
-
-
-def _source_dusk(g):
-    g.hide_results()
-    g.sourced_panel("maps", "dusk")
-    g.structure_ready()
-
-
-def _source_result(source):
-    def prepare(g):
-        from PySide6 import QtWidgets
-        p = g.run_sourced("maps", source)  # the run draws the density coloured by the ESP by itself
-        g.structure_ready()
-        if p.result_box is not None:  # step 4 with What next? in view
-            p.findChild(QtWidgets.QScrollArea).ensureWidgetVisible(p.result_box, 0, 0)
-    return prepare
-
-
-def _salted_check(g):
-    """As What next? does it after the SALTED maps: the check with the same molecule and model, then Run."""
-    m = g.m
-    p = g.run_sourced("maps", "salted")
-    g.hide_results()
-    if "salted_check" not in g.ran:
-        q = m.show_workflow("salted_check", carry={"inputs": {"xyz": p.files["xyz"], "model": p.files["salted_model"]},
-                                                   "options": {}})
-        g.settle()
-        q.run_btn.click()
-        g.wait_jobs("the SALTED check")
-        g.ran["salted_check"] = q
-    m.show_workflow("salted_check")
-    g.structure_ready()
-    m.show_bottom(2)
-
-
-def _expert(g):
-    g.m.show_expert()
-
-
 PREPARE = {
-    "start": _start, "tour": _tour, "maps-inputs": _maps_inputs, "maps-settings": _maps_settings, "presets": _presets,
-    "maps-result": _maps_result, "display": _display, "window": _window, "queue": _queue, "help": _help,
-    "failure": _failure,
-    "tsc-result": _view("tsc_hkl"),
-    "basins-result": _view("basins", "Critical points"),
-    "delocalisation": _view("basins", "QTAIM atoms"),
-    "nbo-result": _view("nbo"),
-    "charges-result": _view("charges", boxes=("Colour atoms", "Show dipole arrows")),
-    "rgbi-result": _view("rgbi"),
-    "eqc-result": _view("eqc"),
-    "interaction-result": _view("interaction_energy"),
-    "polarizability-result": _view("polarizability"),
-    "profile-result": _view("properties", options={"what": "bonds"}),
-    "fractal-result": _view("cube_tools"),
-    "fingerprint-result": _view("hirshfeld_surface"), "xcw-result": _xcw,
-    "crystal": _crystal, "ellipsoids": lambda g: _crystal(g, "molecules", "ellipsoids"), "measure": _measure,
-    "dusk": _dusk, "dusk-result": _dusk_result, "source-dusk": _source_dusk, "source-dusk-result": _source_result("dusk"),
-    "source-salted-result": _source_result("salted"), "salted-check-result": _salted_check, "expert": _expert}
+    "start": _start,
+    "open": _crystal,
+    "first-task": _first_task,
+    "results": _view("charges", boxes=("Colour atoms", "Show dipole arrows")),
+    "critical-points": _critical,
+    "density": _surface("rho", opacity=0.6),
+    "deformation": _surface("def", **DEFORMATION),
+    "look": _look,
+    "ellipsoids": lambda g: _crystal(g, "ellipsoids", "cut"),
+    "export": _export,
+    "dusk": _dusk, "queue": _queue, "failure": _failure, "xcw": _xcw}
 
 
 def main(argv=None):
@@ -518,6 +462,9 @@ def main(argv=None):
         for n, what in SHOTS:
             print(f"{n:22} {what}")
         return 0
+    if args.text:
+        write_text()
+        return 0
     tmp = Path(tempfile.gettempdir())
     if Path.home() in tmp.parents:  # the pictures ship: no user name in a file field or log
         tmp = Path(ROOT.anchor) / "Temp"
@@ -525,7 +472,7 @@ def main(argv=None):
     scratch = Path(tempfile.mkdtemp(prefix="nosgui-guide-", dir=tmp))
     os.environ["NOSGUI_SETTINGS"] = str(scratch / "settings.ini")  # read by settings_for and the presets
     os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "0"  # screenshots at exactly SIZE pixels
-    from PySide6 import QtWidgets
+    from PySide6 import QtCore, QtWidgets
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
     from nosgui import theme
     from nosgui.main import Main
@@ -533,19 +480,18 @@ def main(argv=None):
     theme.apply(app, "light")
     settings, data = settings_for()
     m = Main(settings, data)
-    write_text(m.scene.shortcuts())
     code = 0
     g = Guide(app, m, args.out)
-    if not args.text:
-        if m.dll is None:
-            print("The NoSpherA2 library was not found: result screenshots will fail (set NOSGUI_LIB).", file=sys.stderr)
-        m.resize(*SIZE)
-        m.show()
-        try:
-            g.capture(args.only)
-        except Exception as e:  # report it, close the window and its jobs anyway
-            print(f"failed after {len(g.taken)} of {len(args.only)}:", type(e).__name__, e, file=sys.stderr)
-            code = 1
+    if m.dll is None:
+        print("The NoSpherA2 library was not found: result screenshots will fail (set NOSGUI_LIB).", file=sys.stderr)
+    m.resize(*SIZE)
+    m.setAttribute(QtCore.Qt.WA_ShowWithoutActivating)  # the owner goes on typing elsewhere
+    m.show()
+    try:
+        g.capture(args.only)
+    except Exception as e:  # report it, close the window and its jobs anyway
+        print(f"failed after {len(g.taken)} of {len(args.only)}:", type(e).__name__, e, file=sys.stderr)
+        code = 1
     for j in m.queue.jobs:
         if j["status"] in ("queued", "running"):
             m.queue.cancel(j["id"])
@@ -557,10 +503,10 @@ def main(argv=None):
         print("worker processes still running:", left, file=sys.stderr)
         code = 1
     shutil.rmtree(scratch, ignore_errors=True)
-    if not args.text:
-        pngs = list(Path(args.out).glob("*.png"))
-        print(f"{len(g.taken)} of {len(args.only)} screenshots; {len(pngs)} images in {args.out}, "
-              f"{sum(f.stat().st_size for f in pngs) / 1e6:.1f} MB")
+    write_text()  # after the pictures: the package gets the new ones
+    pngs = list(Path(args.out).glob("*.png"))
+    print(f"{len(g.taken)} of {len(args.only)} screenshots; {len(pngs)} images in {args.out}, "
+          f"{sum(f.stat().st_size for f in pngs) / 1e6:.1f} MB")
     return code
 
 

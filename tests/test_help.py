@@ -187,8 +187,8 @@ def test_make_guide_arguments(tmp_path):
     G = _make_guide()
     a = G.parse_args([])
     assert a.only == [n for n, _ in G.SHOTS] and a.out == G.IMAGES and not a.text
-    a = G.parse_args(["--only", "dusk, crystal", "--out", str(tmp_path)])
-    assert a.only == ["dusk", "crystal"] and a.out == tmp_path
+    a = G.parse_args(["--only", "dusk, open", "--out", str(tmp_path)])
+    assert a.only == ["dusk", "open"] and a.out == tmp_path
     with pytest.raises(SystemExit):
         G.parse_args(["--only", "nope"])
     import subprocess, sys
@@ -203,7 +203,7 @@ def test_make_guide_lists_exactly_the_guides_pictures():
     used = re.findall(r"!\[[^\]]*\]\(user-guide/([\w-]+)\.png\)", G.GUIDE.read_text(encoding="utf-8"))
     assert len(names) == len(set(names)) and sorted(used) == sorted(names)
     assert set(G.PREPARE) == set(names)
-    assert G.GUIDE.read_text(encoding="utf-8") == G.PACKAGED.read_text(encoding="utf-8")
+    assert G.GUIDE.read_bytes() == G.PACKAGED.read_bytes()  # line ends too: --text copies it byte for byte
     assert sorted(p.stem for p in (G.PACKAGED.parent / "user-guide").glob("*.png")) == sorted(names)  # in the package
 
 
@@ -227,6 +227,7 @@ def test_make_guide_state_machine_offscreen(tmp_path, monkeypatch):
     g = G.Guide(app, m, tmp_path / "shots")
     g.settle = lambda secs=0: app.processEvents()
     g.scene_image = lambda: np.zeros((m.scene.height(), m.scene.width(), 3), np.uint8)
+    g.thumbnails = g.preview = lambda widget: None  # the Look pop-up's and the export window's 3D pictures
     ran = []
     g.run_example = lambda wid, options=None: ran.append(wid) or m.show_workflow(wid, example=True)
     names = [n for n, _ in G.SHOTS]
@@ -237,8 +238,7 @@ def test_make_guide_state_machine_offscreen(tmp_path, monkeypatch):
             m.tours.tour.close()
         m.close()
     assert g.taken == names and all((tmp_path / "shots" / f"{n}.png").stat().st_size > 1000 for n in names)
-    assert {"maps", "tsc_hkl", "basins", "nbo", "charges", "rgbi", "eqc", "interaction_energy", "polarizability",
-            "properties", "cube_tools", "hirshfeld_surface", "xcw"} == set(ran)
+    assert {"tsc_hkl", "charges", "basins", "xcw"} == set(ran)
     assert not m.queue.jobs  # nothing was queued, nothing left running
 
 

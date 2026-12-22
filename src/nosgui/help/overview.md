@@ -4,7 +4,8 @@ NoSpherA2 turns the result of a quantum-chemical calculation into things a cryst
 form factors for a refinement, maps and surfaces to look at, and numbers that describe the bonding.
 
 New here? **Help › Tours › Your first task** runs one complete task with example data in three minutes. Not sure
-which task you need? [Which task do I need?](help:which-task) starts from your goal.
+which task you need? [Which task do I need?](help:which-task) starts from your goal. A tour step that waits for you
+has **Skip this step**; **Esc** ends the tour.
 
 ## How every task works
 
