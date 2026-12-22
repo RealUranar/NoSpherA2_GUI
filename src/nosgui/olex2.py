@@ -17,6 +17,7 @@ FILES = {"util/pyUtil/PyToolLib/cif_refine.py": "", "util/pyUtil/PyToolLib/cif_b
 STEP, SERVE = (Path(__file__).with_name(n) for n in ("olex2_step.py", "olex2_serve.py"))
 LINE = '@py "import os; exec(compile(open(os.environ[\'NOSGUI_OLEX2_PY\'], encoding=\'utf-8\').read(), \'olex2_step\', \'exec\'))"\n'
 CONVERGED = 0.01  # largest shift over its s.u. between two tables, as in Olex2's own HAR
+FLOOR = 0.05  # below this a shift that no longer falls is the rounding of the model file (sucrose stays at 0.015)
 BLOWN = 0.1  # R1 risen by this much: diverged, as in Olex2's own HAR
 WEIGH = 0.15  # below this R1 the suggested weights are applied, as Olex2 does (update_weight_maxR1)
 
@@ -249,12 +250,6 @@ def _percent(x):
     return "?" if x is None else f"{100 * x:.2f} %"
 
 
-def _same(a, b):
-    """Two model files hold the same numbers up to one unit in the last decimal they are written with."""
-    x, y = (re.findall(r"-?\d+\.\d+", t) for t in (a, b))
-    return len(x) == len(y) and all(abs(float(i) - float(j)) < 1.5 * 10.0 ** -min(len(n.split(".")[1]) for n in (i, j)) for i, j in zip(x, y))
-
-
 def har(o, olex2, folder, table):
     """Hirshfeld atom refinement: a table for the model, a refinement against it, again until the atoms stay.
     o: the task's values. table: (density file, CIF, reflections) -> NoSpherA2's arguments. Olex2 refines."""
@@ -265,7 +260,7 @@ def har(o, olex2, folder, table):
         job = yield {"program": olex2, "title": title, "argv": write_step(folder, step["do"], name=name, cif=str(src), **step)}
         return answer(job["cwd"], job["argv"])
     start = yield from ask("Olex2 reads the structure…", do="prepare", h_pos=o["h_pos"], h_adp=o["h_adp"])
-    rows, last, model = [], None, _read(folder / f"{name}.ins")
+    rows, last = [], None
     for n in range(1, o["cycles"] + 1):
         text, _, _ = SRC.cif_molecule(folder / f"{name}_model.cif")
         xyz = folder / f"{name}.xyz"
@@ -288,13 +283,12 @@ def har(o, olex2, folder, table):
                              (f"The model of cycle {n - 1} is kept as {stem}_har.res. " if last else "") + "Try riding hydrogen atoms.")
         for ext in ("cif", "res", "hkl"):
             shutil.copyfile(folder / f"{name}.{ext}", folder / f"{stem}_har.{ext}")
+        done = abs(r["shift"]) <= CONVERGED or last and 0.9 * abs(last["shift"]) < abs(r["shift"]) < FLOOR
         last = r
         rows.append(f"{n:5d}  {_percent(r['r1']):>8}  {_percent(r['wr2']):>8}  {r['shift']:14.3f}  {r['shift_of']}")
         (folder / f"{stem}_har.log").write_text("Cycle       R1       wR2  Largest shift  of\n" + "".join(x + "\n" for x in rows) +
                                                 "(shift over its s.u. against the model the form factors were made for)\n", encoding="utf-8")
-        before, model = model, _read(folder / f"{name}.ins")
-        # the file's last decimal alone keeps the shift of a finished refinement near 0.015 s.u. (sucrose)
-        if done := abs(r["shift"]) <= CONVERGED or _same(before, model):
+        if done:
             break
     shutil.copyfile(folder / f"{name}.tscb", folder / f"{stem}_har.tscb")
     return (f"{'Converged after' if done else 'NOT converged after'} {n} cycle{'s' * (n != 1)}: R1 {_percent(start['r1'])} → {_percent(last['r1'])}, "

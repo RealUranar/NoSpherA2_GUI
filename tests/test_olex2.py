@@ -86,11 +86,6 @@ def test_cancel_ends_the_server_with_its_driver(tmp_path):
     assert not alive()
 
 
-def test_one_unit_in_the_last_written_decimal_is_the_same_model():
-    assert O._same("C1 1 0.100000 11.00000 0.03142", "C1 1 0.100001 11.00000 0.03143")  # U has five decimals
-    assert not O._same("C1 1 0.100000", "C1 1 0.100003") and not O._same("C1 0.1", "C1 0.1 0.2")
-
-
 def test_added_folders_are_found_and_a_check_is_remembered(tmp_path, monkeypatch):
     monkeypatch.setattr(O, "_registered", lambda: [])
     root, known, tried = installation(tmp_path / "Mine"), {}, []
@@ -130,7 +125,6 @@ def play(folder, results, **options):
                 ask = json.loads((folder / step["argv"][1]).with_suffix(".json").read_text())
                 out = {"r1": 0.04, "wr2": 0.1, "hkl_args": ["-dmin", "0.8"]} if ask["do"] == "prepare" else next(results)
                 shutil.copy(W.EXAMPLES / "epoxide_xyz/epoxide.cif", folder / "har_model.cif")
-                (folder / "har.ins").write_text(f"C1 1 {out.get('x', 0.1):.6f}")
                 for e in ("cif", "res", "hkl"):
                     (folder / f"har.{e}").write_text(str(out["r1"]))
                 (folder / step["argv"][1]).with_suffix(".json.out").write_text(json.dumps({"ok": True, **out}))
@@ -143,12 +137,12 @@ def play(folder, results, **options):
         return titles, e.value, commands
 
 
-def R(shift, r1=0.03, x=0.1):
-    return {"r1": r1, "wr2": 0.08, "shift": shift, "shift_of": "C1.x", "x": x, "weight": ["0.02", "0.1"]}
+def R(shift, r1=0.03):
+    return {"r1": r1, "wr2": 0.08, "shift": shift, "shift_of": "C1.x", "weight": ["0.02", "0.1"]}
 
 
 def test_a_refinement_repeats_until_the_atoms_stay(tmp_path):
-    titles, note, commands = play(tmp_path, [R(5, x=0.2), R(0.3, x=0.3), R(-0.004, x=0.31)])
+    titles, note, commands = play(tmp_path, [R(5), R(0.3), R(-0.004)])
     assert len(titles) == 1 + 3 * 3 and note.startswith("Converged after 3 cycles: R1 4.00 % → 3.00 %")
     assert commands[2] == ["table", "har_r2scan_def2-svp.owf.fchk", "har_model.cif", "['-dmin', '0.8']"]
     assert {p.name for p in tmp_path.glob("epoxide_har.*")} == {f"epoxide_har.{e}" for e in ("cif", "res", "hkl", "log", "tscb")}
@@ -159,22 +153,27 @@ def test_olex2s_suggested_weights_go_into_the_next_round(tmp_path):
     asked = lambda: json.loads((tmp_path / "refine.json").read_text())["weight"]
     play(tmp_path, [R(0.001)])
     assert asked() == []  # the first round refines with the CIF's own
-    play(tmp_path, [R(5, x=0.2), R(0.001)])
+    play(tmp_path, [R(5), R(0.001)])
     assert asked() == ["0.02", "0.1"]
-    play(tmp_path, [R(5, r1=0.13, x=0.2), R(5, r1=0.16, x=0.3), R(0.001, r1=0.16)])
+    play(tmp_path, [R(5, r1=0.13), R(5, r1=0.16), R(0.001, r1=0.16)])
     assert asked() == []  # the model is not good enough yet
 
 
-def test_rounding_in_the_file_is_no_movement_and_the_rounds_are_limited(tmp_path):
-    (a := tmp_path / "a").mkdir(), (b := tmp_path / "b").mkdir()
-    # sucrose stays at 0.0145 s.u. for ever: the last decimal of its .ins
-    assert play(a, [R(1, x=0.2), R(0.0145, x=0.200001)])[1].startswith("Converged after 2 cycles")
-    assert play(b, [R(1, x=0.2), R(1, x=0.3)], cycles=2)[1].startswith("NOT converged after 2 cycles")
+@pytest.mark.parametrize("shifts, n", [
+    # sucrose, riding / distances refined / free with RIGU: the last decimal of the .ins keeps it at 0.013 to 0.015 s.u. for ever
+    ((10.918, 0.975, 0.125, 0.018, 0.015, 0.015, 0.015), 6), ((10.893, 1.803, 0.445, 0.056, 0.015, 0.012, 0.013, 0.013), 7),
+    ((10.621, -1.849, 0.433, 0.108, 0.027, -0.014, 0.014, 0.014), 7)])
+def test_a_shift_that_no_longer_falls_is_rounding(tmp_path, shifts, n):
+    assert play(tmp_path, [R(s) for s in shifts])[1].startswith(f"Converged after {n} cycles")
+
+
+def test_the_rounds_are_limited(tmp_path):
+    assert play(tmp_path, [R(1), R(1)], cycles=2)[1].startswith("NOT converged after 2 cycles")
 
 
 def test_a_diverging_refinement_keeps_the_last_sound_model(tmp_path):
     with pytest.raises(ValueError, match="diverged in cycle 2 .* cycle 1 is kept"):
-        play(tmp_path, [R(5, x=0.2), R(50, r1=0.2, x=0.9)])
+        play(tmp_path, [R(5), R(50, r1=0.2)])
     assert (tmp_path / "epoxide_har.res").read_text() == "0.03"
 
 
@@ -280,7 +279,7 @@ def real(tmp_path_factory):
     return _real(tmp_path_factory) or pytest.skip("no Olex2 that can refine from a CIF (NOSGUI_TEST_OLEX2)")
 
 
-def run(w, wid, cif, options, seconds=280):
+def run(w, wid, cif, options, seconds=1200):  # 1 min, much longer on a busy computer
     from nosgui import mcp
     out = mcp.run_task(w, wid, {"cif": str(cif)}, options)
     end, titles = time.time() + seconds, set()
