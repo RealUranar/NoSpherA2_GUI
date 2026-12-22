@@ -9,10 +9,20 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui import theme
 from nosgui.cube import ANGSTROM
+from nosgui.scene_style import ATOM, THEME
+from nosgui.scene_undo import step, tag, undoable
 from nosgui.structure import BY_Z, UNKNOWN
 
-ANNOT = "#e8590c"  # measurement annotations: readable on light and dark backgrounds
-SELECT = "#1d8bff"
+ANNOT, SELECT = THEME["annotation"], THEME["select"]  # the defaults; a view draws from its own theme
+SURFACES = ("+", "-", "surf")  # the actors the clip plane cuts and the camera frames
+
+
+def part_of(name):
+    """("+", 2) for the actor "key:+#2": what it shows, and of which layer (0 when no number follows)."""
+    p, _, i = name.rsplit(":", 1)[-1].partition("#")
+    return p, int(i or 0)
+
+
 PALETTE = ["#4e79a7", "#f28e2b", "#59a14f", "#e15759", "#76b7b2", "#edc948", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac"]
 MODES = {"select": 0, "distance": 2, "angle": 3, "dihedral": 4, "probe": 0}  # atoms one measurement consumes
 STYLES = ("ball-stick", "sticks", "spacefill", "wireframe", "ellipsoids")
@@ -68,6 +78,7 @@ class Tools:
     def _init_tools(self):
         self.mode, self.pending, self.selected, self.hidden, self.hydrogens = "select", [], [], set(), True
         self.meas, self.label_mode, self.colouring, self.elem_colours = [], "all", "element", {}
+        self.atom_over = {}  # shown atom -> what it alone is drawn with (ATOM; set_atoms)
         self.atom_scale, self.bond_scale, self.clip, self.views, self.parallel = 1.0, 1.0, None, {}, False
         self.spin, self.axes_on, self.scale_bar_on, self.depth_cue, self.ssao = None, False, False, False, False
         self._frag, self._fly, self._press, self._actions, self._clip_widget, self._phase = None, None, None, {}, None, 0.0
@@ -82,6 +93,7 @@ class Tools:
 
     def _reset_atoms_state(self):
         self.selected, self.hidden, self.pending, self.meas, self._frag = [], set(), [], [], None
+        self.atom_over = {}
 
     # ---- mouse -----------------------------------------------------------------------------------------------
     def _on_press(self, *_):
@@ -226,6 +238,7 @@ class Tools:
         n = len(self._symbols())
         m = np.ones(n, bool)
         m[list(self.hidden)] = False
+        m[[i for i, v in self._over("hidden").items() if v]] = False
         if not self.hydrogens and n:
             m &= np.asarray(self.structure.z) != 1
         return m
@@ -236,6 +249,9 @@ class Tools:
 
     def show_atoms(self, indices=None):
         self.hidden = set() if indices is None else self.hidden - set(map(int, indices))
+        for i in list(self.atom_over) if indices is None else map(int, indices):  # "show" means every way of hiding
+            if i in self.atom_over and not (self.atom_over[i].pop("hidden", None), self.atom_over[i])[1]:
+                del self.atom_over[i]
         self._redraw_atoms()
 
     def show_only(self, indices=None):
@@ -243,6 +259,7 @@ class Tools:
         self.hidden = set(range(len(self._symbols()))) - keep
         self._redraw_atoms()
 
+    @undoable("hydrogens", "hydrogens")
     def set_hydrogens(self, on):
         self.hydrogens = bool(on)
         self._redraw_atoms()
@@ -259,8 +276,52 @@ class Tools:
             cols = [PALETTE[f % len(PALETTE)] for f in self.fragments()]
         else:
             cols = [self.elem_colours.get(sym, BY_Z.get(int(z), UNKNOWN)[1]) for sym, z in zip(s.symbols, s.z)]
-        return np.array([pv.Color(c).int_rgb for c in cols], np.uint8).reshape(-1, 3)
+        rgb = np.array([pv.Color(c).int_rgb for c in cols], np.uint8).reshape(-1, 3)
+        for i, c in self._over("colour").items():
+            rgb[i] = pv.Color(c).int_rgb
+        return rgb
 
+    # ---- single atoms ----------------------------------------------------------------------------------------
+    def _over(self, field):
+        """{atom: value} of one thing set for single atoms, for the atoms there are."""
+        n = len(self._symbols())
+        return {i: d[field] for i, d in self.atom_over.items() if i < n and field in d}
+
+    def set_atoms(self, indices, **kw):
+        """Draw the shown atoms `indices` their own way: style (ball-stick, sticks, spacefill, wireframe), colour,
+        scale (times the radius), hidden, label (True: always, False: never, a text: that text). None takes one of
+        these back. Among ellipsoids only colour, hidden and label count. One undo step."""
+        if bad := sorted(set(kw) - set(ATOM)):
+            raise ValueError(f"an atom has no {', '.join(bad)} (it has {', '.join(ATOM)})")
+        if kw.get("style") not in (None, *STYLES[:4]):
+            raise ValueError(f"a single atom's style is one of {', '.join(STYLES[:4])}")
+        if kw.get("colour"):
+            kw["colour"] = pv.Color(kw["colour"]).hex_rgb
+        f = kw.get("scale")
+        if f is not None and (isinstance(f, bool) or not isinstance(f, (int, float)) or not f > 0):
+            raise ValueError(f"a single atom's scale is a number above 0, not {f!r}")
+        idx = [int(i) for i in indices]
+        if min(idx, default=0) < 0:  # -1 would be the last atom
+            raise ValueError(f"atoms are counted from 0: there is no atom {min(idx)}")
+        with step(self, "atom look", lambda: self.atom_over, self._put_atoms, tag("atoms", *idx, **kw)):
+            for i in idx:
+                self.atom_over[i] = {k: v for k, v in {**self.atom_over.get(i, {}), **kw}.items() if v is not None}
+                if not self.atom_over[i]:
+                    del self.atom_over[i]
+            self._redraw_atoms()
+
+    def clear_atoms(self, indices=None):
+        """The atoms `indices` (None: all) drawn like the others again."""
+        with step(self, "atom look", lambda: self.atom_over, self._put_atoms):
+            for i in list(self.atom_over) if indices is None else map(int, indices):
+                self.atom_over.pop(i, None)
+            self._redraw_atoms()
+
+    def _put_atoms(self, d):
+        self.atom_over = d
+        self._redraw_atoms()
+
+    @undoable("atom colouring", "colouring")
     def set_colouring(self, mode):
         """'element' or 'fragment' (one colour per molecule); per-atom values go through colour_atoms."""
         self.colouring = mode
@@ -268,20 +329,24 @@ class Tools:
 
     def set_element_colour(self, symbol, colour=None):
         """Override (or with None restore) one element's colour."""
-        if colour is None:
-            self.elem_colours.pop(symbol, None)
-        else:
-            self.elem_colours[symbol] = pv.Color(colour).hex_rgb
-        self._redraw_atoms()
+        with step(self, "element colour", lambda: self.elem_colours, lambda d: (setattr(self, "elem_colours", d), self._redraw_atoms())):
+            if colour is None:
+                self.elem_colours.pop(symbol, None)
+            else:
+                self.elem_colours[symbol] = pv.Color(colour).hex_rgb
+            self._redraw_atoms()
 
+    @undoable("atom size", "atom_scale", merge=True)
     def set_atom_scale(self, f):
         self.atom_scale = float(f)
         self._redraw_atoms()
 
+    @undoable("bond width", "bond_scale", merge=True)
     def set_bond_scale(self, f):
         self.bond_scale = float(f)
         self._redraw_atoms()
 
+    @undoable("label choice", "label_mode")
     def set_label_mode(self, mode):
         """Which atoms get labels when labels are on: 'all', 'heavy' (no H) or 'selected'."""
         self.label_mode = mode
@@ -293,20 +358,25 @@ class Tools:
         self.pl.remove_actor("labels-labels", reset_camera=False, render=False)
         self._labels = None
         s = self.structure
-        if not self.labels_on or s is None or not len(s.z):
+        if s is None or not len(s.z):
             return
-        m = self.visible_mask()
+        vis = self.visible_mask()
+        m = vis.copy() if self.labels_on else np.zeros(len(vis), bool)
         if self.label_mode == "heavy":
             m &= np.asarray(s.z) != 1
         elif self.label_mode == "selected":
             m &= np.isin(np.arange(len(m)), self.selected)
+        lab = list(self.atom_labels())
+        for i, v in self._over("label").items():  # an atom's own: shown or not whatever the choice above, or its text
+            m[i] = vis[i] and bool(v)
+            if isinstance(v, str):
+                lab[i] = v
         idx = np.flatnonzero(m)
         if not len(idx):
             return
-        lab = self.atom_labels()
         # labels that would collide are left out by VTK's label placer; size follows the view height
         a = self.pl.add_point_labels(np.asarray(s.xyz, float)[idx], [lab[i] for i in idx], name="labels",
-                                 font_size=int(np.clip(self.height() / 42, 11, 20)) * self._px, bold=True,
+                                 font_size=self._pt(int(np.clip(self.height() / 42, 11, 20))), bold=True,
                                  text_color=self._fg(), shape=None, show_points=False, always_visible=True,
                                  reset_camera=False, render=False, pickable=False, justification_horizontal="left",
                                  justification_vertical="center")
@@ -332,8 +402,7 @@ class Tools:
             pts.Modified()
 
     def _fg(self):
-        from nosgui.viewer import BACKGROUNDS
-        return BACKGROUNDS[self.bg][2]
+        return self.theme["background"][self.bg][2]
 
     def _draw_selection(self):
         self.pl.remove_actor("selection", reset_camera=False, render=False)
@@ -347,7 +416,7 @@ class Tools:
             return
         h = pv.PolyData(np.asarray(s.xyz, float)[idx + pend])
         h["r"] = self.atom_r[idx + pend] * 1.25 + 0.3
-        h["rgb"] = np.array([pv.Color(SELECT).int_rgb] * len(idx) + [pv.Color(ANNOT).int_rgb] * len(pend), np.uint8)
+        h["rgb"] = np.array([pv.Color(self.theme["select"]).int_rgb] * len(idx) + [pv.Color(self.theme["annotation"]).int_rgb] * len(pend), np.uint8)
         g = h.glyph(scale="r", orient=False, geom=pv.Sphere(radius=1, theta_resolution=20, phi_resolution=20))
         self.pl.add_mesh(g, scalars="rgb", rgb=True, opacity=0.4, name="selection", pickable=False, smooth_shading=True,
                          reset_camera=False, render=False)
@@ -402,11 +471,11 @@ class Tools:
                 at.append(p[1] + u / (np.linalg.norm(u) or 1) * (self.atom_r[m["atoms"][1]] + 0.3 * ANGSTROM))
             else:  # on the first arm: the central bond often carries a distance already
                 at.append((p[0] + p[1]) / 2)
-        a = self.pl.add_mesh(lines_mesh(np.concatenate(seg)), color=ANNOT, line_width=3 * self._px, name="meas",
+        a = self.pl.add_mesh(lines_mesh(np.concatenate(seg)), color=self.theme["annotation"], line_width=3 * self._px, name="meas",
                              pickable=False, lighting=False, reset_camera=False, render=False)
         a.mapper.SetRelativeCoincidentTopologyLineOffsetParameters(0, -66000)  # drawn over the atoms and bonds
-        a = self.pl.add_point_labels(np.array(at), [m["text"] for m in self.meas], name="meas", text_color=ANNOT, bold=True,
-                                 font_size=int(np.clip(self.height() / 36, 12, 22)) * self._px, shape=None, show_points=False,
+        a = self.pl.add_point_labels(np.array(at), [m["text"] for m in self.meas], name="meas", text_color=self.theme["annotation"], bold=True,
+                                 font_size=self._pt(int(np.clip(self.height() / 36, 12, 22))), shape=None, show_points=False,
                                  always_visible=True, reset_camera=False, render=False, pickable=False)
         a.GetMapper().SetMaximumLabelFraction(1.0)
         a.GetMapper().PlaceAllLabelsOn()  # a measurement is never hidden behind another label
@@ -441,7 +510,7 @@ class Tools:
         for o in self.objs.values():
             for n in o["actors"] if o["visible"] else ():
                 a = self.pl.actors.get(n)
-                if a is not None and n.split(":")[-1] in ("+", "-", "surf", "pts"):
+                if a is not None and a.GetVisibility() and part_of(n)[0] in (*SURFACES, "pts"):  # not a hidden layer's
                     a.mapper.Update()  # pyvista feeds mappers through a pipeline that is only current after a render
                     p = a.mapper.dataset.points
                     pts.append(p[:: max(1, len(p) // 5000)].reshape(-1, 3))
@@ -634,7 +703,7 @@ class Tools:
         length, frac = self.scale_bar_length()
         line, text = self._sb
         line.GetProperty().SetLineWidth(3 * self._px)
-        text.GetTextProperty().SetFontSize(15 * self._px)
+        text.GetTextProperty().SetFontSize(self._pt(15))
         line.GetMapper().SetInputData(pv.PolyData(np.array([[0.04, 0.05, 0], [0.04 + frac, 0.05, 0]]), lines=[2, 0, 1]))
         fg = pv.Color(self._fg()).float_rgb
         line.GetProperty().SetColor(fg)
@@ -674,7 +743,7 @@ class Tools:
         if on and self.pl.iren is not None:
             self._clip_widget = self.pl.add_plane_widget(
                 lambda n, p: self.set_clip_plane(n, p), normal=self.clip["normal"], origin=self.clip["origin"],
-                bounds=self.pl.bounds, interaction_event="always", outline_opacity=0.1, color=SELECT,
+                bounds=self.pl.bounds, interaction_event="always", outline_opacity=0.1, color=self.theme["select"],
                 test_callback=False)
         self._reclip()
         self._check_actions()
@@ -686,13 +755,15 @@ class Tools:
     def _reclip(self):
         for o in self.objs.values():
             for n in o["actors"]:
-                if n.split(":")[-1] in ("+", "-", "surf") and n in self.pl.actors:
-                    self._apply_clip(self.pl.actors[n])
+                p, i = part_of(n)
+                if p in SURFACES and n in self.pl.actors:
+                    self._apply_clip(self.pl.actors[n], (o.layer(i) or {}).get("clip", True))
         self.pl.render()
 
-    def _apply_clip(self, actor):
+    def _apply_clip(self, actor, on=True):
+        """The clip plane on a surface's actor; on False: a layer that is left whole."""
         actor.mapper.RemoveAllClippingPlanes()
-        if self.clip:
+        if self.clip and on:
             p = vtk.vtkPlane()
             p.SetNormal(*self.clip["normal"])
             p.SetOrigin(*self.clip["origin"])
@@ -709,17 +780,15 @@ class Tools:
             s = pt.sample(o["fine"])
             if s["vtkValidPointMask"][0]:
                 values[k] = float(s["values"][0])
-                if "mapped" in s.point_data:
-                    mapped[k] = float(s["mapped"][0])
-            if o["cb"] is not None and o["cb"] != "same":
-                t = pt.sample(o["cb"])
+            if (g := o["maps"].get(o["colour_by"])) is not None:
+                t = pt.sample(g)
                 if t["vtkValidPointMask"][0]:
                     mapped[k] = float(t["values"][0])
         d = dict(xyz=[float(x) for x in np.ravel(xyz)], xyz_angstrom=[float(x) / ANGSTROM for x in np.ravel(xyz)],
                  values=values, mapped=mapped)
         lines = [f"{k}: {v:.4g}" + (f"   mapped {mapped[k]:.4g}" if k in mapped else "") for k, v in values.items()]
         lines.append("at ({:.2f}, {:.2f}, {:.2f}) Å".format(*d["xyz_angstrom"]))
-        self.pl.add_text("\n".join(lines), position="lower_left", font_size=10, color=self._fg(), name="probe")
+        self.pl.add_text("\n".join(lines), position="lower_left", font_size=self._pt(10), color=self._fg(), name="probe")
         self.probed.emit(d)
         self.pl.render()
         return d
@@ -859,7 +928,7 @@ class Tools:
             f.addRow(label, w)
         self.m_style.currentIndexChanged.connect(lambda i: self.set_style(STYLES[i]))
         for s, fn in ((self.m_atom, self.set_atom_scale), (self.m_bond, self.set_bond_scale)):  # redraw on release
-            s.sliderReleased.connect(lambda s=s, fn=fn: fn(s.value() / 100))
+            s.sliderReleased.connect(lambda s=s, fn=fn: (fn(s.value() / 100), self.settle()))
             s.valueChanged.connect(lambda v, s=s, fn=fn: None if s.isSliderDown() else fn(v / 100))
         self.m_labels.currentIndexChanged.connect(self._labels_combo)
         self.m_colour.currentIndexChanged.connect(lambda i: self.set_colouring(("element", "fragment")[i]))
@@ -890,9 +959,11 @@ class Tools:
         self._sync_mol()
 
     def _labels_combo(self, i):
-        if i:
-            self.label_mode = LABEL_MODES[i - 1]
-        self.set_labels(i > 0)
+        with step(self, "labels", lambda: (self.label_mode, self.labels_on),
+                  lambda s: (self.set_label_mode(s[0]), self.set_labels(s[1]))):
+            if i:
+                self.set_label_mode(LABEL_MODES[i - 1])
+            self.set_labels(i > 0)
 
     def _sync_mol(self):
         ws = (self.m_style, self.m_atom, self.m_bond, self.m_labels, self.m_colour, self.m_h)

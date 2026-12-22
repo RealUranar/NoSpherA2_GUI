@@ -5,19 +5,21 @@ Tools (selection, measurements, camera, display, clipping, probe, actions) live 
 of SceneView.
 """
 import re
+from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
 import pyvista as pv
 import vtk
-from matplotlib.colors import LinearSegmentedColormap
 from pyvistaqt import QtInteractor
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui.cube import ANGSTROM, Cube, read_cube
 from nosgui.scene_crystal import CrystalTools, read_cif_crystal
 from nosgui.scene_io import Export, read_obj
-from nosgui.scene_tools import SELECT, Tools, lines_mesh, polylines, segments
+from nosgui.scene_style import FONT, LAYER, MOL, SLICE, THEME, colormap, look, new_layer, partials
+from nosgui.scene_tools import STYLES, SURFACES, Tools, lines_mesh, part_of, polylines, segments
+from nosgui.scene_undo import step, tag, undoable
 from nosgui.structure import BY_Z, UNKNOWN, Structure, bonds
 
 # Defaults per kind of data, matched on the file name (first match wins). NoSpherA2 cubes are atomic units
@@ -36,25 +38,20 @@ PRESETS = {
 }
 MAPPED_ISO = 0.002  # rho = 0.002 au: the vdW-like surface on which ESP is conventionally shown (= -esp_isosurface default)
 NCI_CUT, NCI_LIM = 0.05, 0.05  # NCI: no surface where |rho| > cut (covalent); colours over +-lim
-SURFACE_OPACITY = 0.75  # the molecule shows through every surface
+# the defaults live in scene_style.THEME (a view draws from its own copy, view.theme); these names stay for importers
+SURFACE_OPACITY = THEME["opacity"]
 FINE = 0.15  # bohr: coarser cubes are refined to this spacing before contouring
 MAX_FINE = 4e6  # points: refinement stops here so a 150^3 cube is contoured as is
 
 LO, HI, STEPS = -5, 1, 600  # iso slider spans 1e-5..1e1
-BACKGROUNDS = {"light": ("#dde3ea", "white", "#202428"), "dark": ("#07080b", "#272c36", "#e8e8e8")}  # bottom, top, text
-CP_COLOURS = {"nuclear": "#b08cff", "bond": "#f2b705", "ring": "#ff5a3c", "cage": "#4aa8ff"}  # bright: on the legend's dark chip
-CP_LEGEND = "#20242c"  # the legend's chip in both themes: the colours (text too, VTK draws both in one) stay readable
+BACKGROUNDS, CP_COLOURS, CP_LEGEND = THEME["background"], THEME["cp"], THEME["cp_chip"]
 CP_NAMES = {"nuclear": "nuclear (3,−3)", "bond": "bond (3,−1)", "ring": "ring (3,+1)", "cage": "cage (3,+3)"}
 CP_THIN = 0.06 * ANGSTROM  # bond radius while critical points are shown; atoms twice that, translucent
 CP_SIZE = 2.6  # critical-point sphere radius in bond radii: clearly bigger than a bond, smaller than an atom
-ARROW, ARROW_COLOUR = 1.2 * ANGSTROM, "#ff8c00"  # longest vector arrow: about a bond, so it is seen beside the atoms
+ARROW, ARROW_COLOUR = 1.2 * ANGSTROM, THEME["arrow"]  # longest vector arrow: about a bond, so it is seen beside the atoms
+RESTYLE = {"opacity", "colours", "style", "visible", "clim", "symmetric", "name"}  # layer fields set on its actors, no redraw
 CP_SURFACE = 0.3  # surface opacity while critical points are shown: the points inside a density stay visible
-SURF = dict(smooth_shading=True, ambient=0.3, diffuse=0.75, specular=0.25, specular_power=30)
-DIVERGING = "RdBu"  # red negative, blue positive: the ESP convention
-NCI_CMAP = LinearSegmentedColormap.from_list("nci", ["#1f3fff", "#22c55e", "#ff2a1a"])  # attractive, vdW, steric
-# VTK's own font has no Greek letters for the scalar-bar titles; a system font has
-FONT = next((str(p) for p in map(Path, ("C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                                         "/System/Library/Fonts/Supplemental/Arial.ttf")) if p.exists()), None)
+SURF, DIVERGING, NCI_CMAP = THEME["material"], THEME["cmap_diverging"], colormap(THEME["cmap_nci"])
 
 
 def preset(path):
@@ -203,6 +200,46 @@ def _same_frame(a, b):
     return a.dimensions == b.dimensions and np.allclose(a.points[[0, -1]], b.points[[0, -1]])
 
 
+class Obj(dict):
+    """A scene object. A cube or a surface is drawn as its layers (o["layers"], scene_style.new_layer); a layer's field
+    read as o["iso"] is the active layer's, or that of the first layer that has it, so code written for one surface per
+    object keeps working. Writing goes through SceneView.edit."""
+    def __init__(self, theme, **kw):
+        super().__init__(kw)
+        self.theme = theme
+
+    def layer(self, id=None, field=None):
+        """Layer `id` (None: the active one); with `field`, the first layer that has it when that one has not."""
+        ls = dict.get(self, "layers", ())
+        id = dict.get(self, "active") if id is None else id
+        l = next((l for l in ls if l["id"] == id), None)
+        if field is None or l is not None and field in l:
+            return l
+        return next((l for l in ls if field in l), None)
+
+    def __missing__(self, k):
+        if k == "slice":  # the slice plane is shown
+            l = self.layer(field="axis")
+            return bool(l and l["visible"])
+        if k == "plain" and self.layer(field="colour_by"):  # a mesh shown without its colours
+            return self["colour_by"] is None
+        if k == "cb":  # the grid the surface is coloured by; "same" when it is on the cube's own frame
+            g = self["maps"].get(self["colour_by"])
+            return "same" if g is not None and self["colour_by"] in self["fine"].point_data else g
+        l = self.layer(field=k)
+        if l is not None:
+            return self.theme["opacity"] if k == "opacity" and l[k] is None else l[k]
+        if k in SLICE and dict.get(self, "kind") == "cube":  # no slice yet: what it would start with
+            return tuple(self["grid"].center) if k == "origin" else SLICE[k]
+        raise KeyError(k)
+
+    def get(self, k, default=None):
+        try:
+            return self[k]
+        except KeyError:
+            return default
+
+
 class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
     atomPicked = QtCore.Signal(int)  # every click on an atom, whatever the mode; asymmetric-unit index for a crystal
     atomClicked = QtCore.Signal(dict)  # the same click described: atom_info() (label, parent atom, symmetry code)
@@ -215,6 +252,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
     contactPicked = QtCore.Signal(dict)  # a row of contacts_table()
     pointPicked = QtCore.Signal(dict)  # a critical point clicked: its row (kind, xyz in bohr, rho, ...)
     notice = QtCore.Signal(str, str)  # (kind, text) for the window's message bar: "warning", "error"
+    themeChanged = QtCore.Signal()
+    layersChanged = QtCore.Signal(str)  # key of the object whose layers were edited, added or removed
     _built = QtCore.Signal(int, object, object)  # a crystal build from its thread
 
     def __init__(self, parent=None):
@@ -224,6 +263,9 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.pl.installEventFilter(self)  # a click or wheel in the view: the camera is the user's (Tools.eventFilter)
         self.layout().setContentsMargins(0, 0, 0, 0)
         self.setFocusPolicy(QtCore.Qt.StrongFocus)
+        self.undo, self._muted = QtGui.QUndoStack(self), False  # every step is a scene_undo.Change
+        self._gesture = 0  # counts drags: steps merge within one only (settle)
+        self.theme = deepcopy(THEME)
         self.look(self.pl)
         vtk.vtkMapper.SetResolveCoincidentTopologyToPolygonOffset()  # contour lines drawn on the slice stay in front
         self.structure, self.objs, self.sel, self.bars, self._grids = None, {}, "", {}, {}
@@ -238,6 +280,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self._build_crystal_controls()
         self._build_controls()
         self.set_background("light")
+        self.undo.clear()
 
     @staticmethod
     def look(p, export=False):
@@ -255,6 +298,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.crystal = crystal if crystal is not None else read_cif_crystal(s)
         self.origin = self._U = None
         self.npd = []
+        self.undo.clear()  # the steps were this structure's
         if self.crystal is not None:
             self.show_mode, self.part = "molecules", None
             self.rebuild(wait=True)
@@ -275,12 +319,14 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             self.reset_view()
         self.pl.render()
 
+    @undoable("atom style", "style")
     def set_style(self, style):
         self.style = {"licorice": "sticks", "ball-and-stick": "ball-stick"}.get(style, style)
         self._draw_structure()
         self._check_actions()
         self.pl.render()
 
+    @undoable("labels", "labels_on")
     def set_labels(self, on):
         self.labels_on = bool(on)
         self._draw_labels()
@@ -312,9 +358,10 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         """Critical points are shown: the molecule turns into thin sticks with see-through atoms so none hides."""
         return any(o["kind"] == "points" and o["visible"] for o in self.objs.values())
 
-    def _opacity(self, o):
-        """A surface's opacity; see-through while critical points are shown, so the points inside stay visible."""
-        return min(o["opacity"], CP_SURFACE) if self._cp_on() else o["opacity"]
+    def _opacity(self, l):
+        """A layer's opacity; see-through while critical points are shown, so the points inside stay visible."""
+        v = self.theme["opacity"] if l["opacity"] is None else l["opacity"]
+        return min(v, CP_SURFACE) if self._cp_on() else v
 
     def _cp_follow(self):
         """Critical points shown or not: thin sticks and see-through surfaces while they are."""
@@ -331,11 +378,22 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         if self.style == "ellipsoids" and (r := self._adp_radii()) is not None:
             return r
         rc = np.array([BY_Z.get(int(z), UNKNOWN)[2] for z in s.z]) * ANGSTROM
-        ball = self.style in ("ball-stick", "ellipsoids")  # ellipsoids without ADPs (not a crystal): ball and stick
-        r = 0.15 * ANGSTROM + 0.35 * rc if ball else {
-            "sticks": np.full(len(rc), 0.2 * ANGSTROM), "spacefill": rc + 0.8 * ANGSTROM,  # rcov + 0.8 A ~ vdW radius
-            "wireframe": np.full(len(rc), 0.1 * ANGSTROM)}[self.style]
-        return r * (self.atom_scale if ball else 1.0)
+        st = self._atom_styles()
+        ball = np.isin(st, ("ball-stick", "ellipsoids"))  # ellipsoids without ADPs (not a crystal): ball and stick
+        r = np.select([ball, st == "sticks", st == "spacefill"],  # rcov + 0.8 A ~ vdW radius; else wireframe
+                      [(0.15 * ANGSTROM + 0.35 * rc) * self.atom_scale, 0.2 * ANGSTROM, rc + 0.8 * ANGSTROM], 0.1 * ANGSTROM)
+        if self.style != "ellipsoids":
+            for i, f in self._over("scale").items():
+                r[i] *= f
+        return r
+
+    def _atom_styles(self):
+        """The style each atom is drawn in: the view's, or its own (set_atoms; not among ellipsoids)."""
+        st = np.full(len(self.structure.z), self.style, dtype=object)
+        if self.style != "ellipsoids":
+            for i, v in self._over("style").items():
+                st[i] = v
+        return st
 
     def _draw_structure(self):
         try:
@@ -348,7 +406,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             self._build_structure()
 
     def _build_structure(self):
-        for n in ("atoms", "rings", "bonds", "halo", "cell", "cellaxes", *(f"cellaxis-{a}-labels" for a in "abc")):
+        for n in ("atoms", "rings", "bonds", "bondlines", "halo", "cell", "cellaxes", *(f"cellaxis-{a}-labels" for a in "abc")):
             self.pl.remove_actor(n, reset_camera=False, render=False)
         self._bar("atoms", None)
         s = self.structure
@@ -358,7 +416,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             self._draw_labels()
             self._draw_measurements()
             return
-        fg = BACKGROUNDS[self.bg][2]
+        fg = self._fg()
         vis = self.visible_mask()
         fine = vis.sum() < 500
         r = self.atom_r = self._radii(s)
@@ -366,7 +424,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         pts = pv.PolyData(np.asarray(s.xyz, float)[vis])
         pts["r"] = r[vis]
         sphere = pv.Sphere(radius=1, theta_resolution=28 if fine else 12, phi_resolution=28 if fine else 12)
-        look = dict(SURF, specular=0.35, reset_camera=False, render=False)
+        look = dict(self.theme["material"], specular=0.35, reset_camera=False, render=False)
         thin = self._cp_on()
         atom_look = dict(look, opacity=0.35) if thin else look
         if not vis.any():
@@ -380,30 +438,38 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         else:
             pts["q"] = self.atom_values[vis]
             a = self.atoms_actor = self.pl.add_mesh(pts.glyph(scale="r", orient=False, geom=sphere), scalars="q",
-                                                    cmap="YlOrRd" if self.atom_seq else DIVERGING,
+                                                    cmap=self.theme["cmap_atoms" if self.atom_seq else "cmap_diverging"],
                                                     clim=(0.0, _top(self.atom_values)) if self.atom_seq else _symmetric(self.atom_values),
-                                                    nan_color="#b0b0b0", show_scalar_bar=False, name="atoms", **atom_look)
+                                                    nan_color=self.theme["nan"], show_scalar_bar=False, name="atoms", **atom_look)
             self._bar("atoms", a, self.atom_title or "value")
-        b = self._bonds if self.style != "spacefill" or thin else np.zeros((0, 2), int)
+        b = self._bonds
+        if len(b) and not thin:  # nothing to see between two space-filling atoms
+            st = self._atom_styles()
+            b = b[(st[b[:, 0]] != "spacefill") | (st[b[:, 1]] != "spacefill")]
         b = b[vis[b[:, 0]] & vis[b[:, 1]]] if len(b) else b
         if len(b):
-            i, j = b.T
-            m, k = len(i), np.arange(len(i))
-            mid = (s.xyz[i] + s.xyz[j]) / 2
-            seg = pv.PolyData(np.concatenate([s.xyz[i], mid, s.xyz[j], mid]),
-                              lines=np.column_stack([np.full(2 * m, 2), np.r_[k, 2 * m + k], np.r_[m + k, 3 * m + k]]).ravel())
-            seg["rgb"] = np.full((4 * m, 3), 190, np.uint8) if self.atom_values is not None else np.concatenate([rgb[i], rgb[i], rgb[j], rgb[j]])
-            if self.style == "wireframe" and not thin:
-                self.pl.add_mesh(seg, scalars="rgb", rgb=True, line_width=3 * self._px, name="bonds", pickable=False, lighting=False,
-                                 reset_camera=False, render=False)
-            else:
-                br = CP_THIN * self.bond_scale if thin else                     {"sticks": 0.2, "ellipsoids": 0.07}.get(self.style, 0.12) * ANGSTROM * self.bond_scale
-                self.pl.add_mesh(seg.tube(radius=br, n_sides=20 if fine else 8, capping=False), scalars="rgb", rgb=True,
-                                 name="bonds", pickable=False, **look)
+            # each half of a bond is its atom's: the colour, and the width its style has (0: a line)
+            bw = self.bond_scale * (np.full(len(s.z), CP_THIN) if thin else ANGSTROM * np.array(
+                [{"sticks": 0.2, "ellipsoids": 0.07, "wireframe": 0.0}.get(x, 0.12) for x in st]))
+            col = np.tile(np.array(pv.Color(self.theme["bond"]).int_rgb, np.uint8), (len(s.z), 1)) if self.atom_values is not None else rgb
+            h, mid = b.T.ravel(), (s.xyz[b[:, 0]] + s.xyz[b[:, 1]]) / 2
+            ends, line = np.r_[mid, mid], bw[h] == 0
+            for sel in (~line, line):
+                if not (m := int(sel.sum())):
+                    continue
+                k = np.arange(m)
+                seg = pv.PolyData(np.concatenate([s.xyz[h[sel]], ends[sel]]), lines=np.column_stack([np.full(m, 2), k, m + k]).ravel())
+                seg["rgb"], seg["r"] = np.tile(col[h[sel]], (2, 1)), np.tile(bw[h[sel]], 2)
+                if sel is line:  # "bonds" when every bond is a line: the one bond actor, as before single-atom styles
+                    self.pl.add_mesh(seg, scalars="rgb", rgb=True, line_width=3 * self._px, name="bondlines" if (~line).any() else "bonds",
+                                     pickable=False, lighting=False, reset_camera=False, render=False)
+                else:  # a tube whose two halves may differ in width: then capped, the wider half would stand open
+                    self.pl.add_mesh(seg.tube(scalars="r", absolute=True, n_sides=20 if fine else 8, capping=bool(np.ptp(seg["r"]))),
+                                     scalars="rgb", rgb=True, name="bonds", pickable=False, **look)
         if self.halo:
             h = pv.PolyData(np.asarray(s.xyz, float)[self.halo])
             h["r"] = r[self.halo] * 1.5 + 0.35
-            self.pl.add_mesh(h.glyph(scale="r", orient=False, geom=pv.Sphere(radius=1)), color="#ffc400", opacity=0.35,
+            self.pl.add_mesh(h.glyph(scale="r", orient=False, geom=pv.Sphere(radius=1)), color=self.theme["halo"], opacity=0.35,
                              name="halo", pickable=False, **look)
         if s.cell is not None:
             cell = np.asarray(s.cell, float)
@@ -415,7 +481,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                              reset_camera=False, render=False)
             for a, end, colour in zip("abc", cell, ("#d62728", "#2ca02c", "#1f77b4")):  # the axis colours
                 self.pl.add_point_labels(end[None] * 1.06, [a], name=f"cellaxis-{a}", bold=True, text_color=colour,
-                                         font_size=int(np.clip(self.height() / 24, 16, 34)) * self._px, shape=None,
+                                         font_size=self._pt(int(np.clip(self.height() / 24, 16, 34))), shape=None,
                                          show_points=False, always_visible=True, reset_camera=False, render=False)
         self._draw_selection()
         self._draw_labels()
@@ -434,7 +500,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
     def _new(self, key, fit=None, **o):
         fit = not self.objs if fit is None else fit
         self.remove(key, release=False)  # the new object's grids are still to be taken from the cache
-        self.objs[key] = dict(visible=True, opacity=SURFACE_OPACITY, actors=set(), widget=None) | o
+        self.objs[key] = Obj(self.theme, visible=True, actors=set(), widget=None, **o)
         try:
             self._draw(key)
         except Exception:
@@ -471,18 +537,23 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         if o["kind"] != "cube" or o.get("stamp") is None:
             return False
         try:
-            return stamp(o["path"]) != o["stamp"] or bool(o["colour_by"]) and stamp(o["colour_by"]) != o["cb_stamp"]
+            # a colouring cube is current while the grid read for its file as it is now is the one drawn from
+            return stamp(o["path"]) != o["stamp"] or any(self._grids.get(stamp(p), (None,) * 3)[2] is not g
+                                                         for p, g in o["maps"].items())
         except OSError:  # deleted meanwhile: keep what is drawn
             return False
 
     def _release(self):
         """Forget grids no object shows: the objects hold their own, a removed cube's memory goes with it."""
-        used = {str(p) for o in self.objs.values() for p in (o.get("path"), o.get("colour_by")) if p}
+        used = {str(p) for o in self.objs.values() for p in (o.get("path"), *o.get("maps", ())) if p}
         for k in [k for k in self._grids if k[0] not in used]:
             del self._grids[k]
 
-    def add_cube(self, key, path, colour_by=None, iso=None):
-        """Isosurfaces of a cube: a file path, or an already-read Cube (then `key` stands for the file name)."""
+    def add_cube(self, key, path, colour_by=None, iso=None, layers=None, **first):
+        """Isosurfaces of a cube: a file path, or an already-read Cube (then `key` stands for the file name). layers:
+        partial layers (scene_style.LAYER), one surface each, where one would do; `first`: fields of the first one."""
+        ls = partials(layers, first)
+        colour_by, iso = colour_by or ls[0].get("colour_by"), ls[0].pop("iso", iso)
         if isinstance(path, Cube):
             c, g, fine = load_grids(path)
             path, st = key, None
@@ -509,11 +580,13 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             iso = MAPPED_ISO if colour_by and kind == "rho" else iso0
         thr = 0.02 * max(abs(slim[0]), abs(slim[1])) if signed else slim[0]
         self._new(key, fit, kind="cube", path=str(path), stamp=st, natoms=len(c.atoms_z), grid=g, fine=fine, preset=kind, title=title,
-                  iso=max(min(iso, 0.5 * float(a.max())), 10.0**LO), pm=bool(v.min() < 0) and kind != "nci",
-                  colour_by=None, cb=None, slice=False, axis="z", normal=(0.0, 0.0, 1.0), origin=tuple(g.center),
-                  contours=True, interval=None, slim=slim, slog=slog, signed=signed, box=self._data_box(fine, thr))
-        if colour_by:
-            self._edit(key, colour_by=str(colour_by))
+                  slim0=slim, slog0=slog, signed=signed, box=self._data_box(fine, thr), maps={}, active=0,
+                  layers=[new_layer(id=n, iso=max(min(iso, 0.5 * float(a.max())), 10.0**LO), pm=bool(v.min() < 0) and kind != "nci")
+                          | {**l, "colour_by": None} for n, l in enumerate(ls)])
+        for n, by in enumerate([colour_by, *(l.get("colour_by") for l in ls[1:])]):
+            if by:  # part of adding it: not a step to undo; an isovalue asked for is not swapped for the customary one
+                own = {"iso": self.objs[key].layer(n)["iso"]} if n == 0 or "iso" in ls[n] else {}
+                self._apply(key, n, colour_by=str(by), **own)
         self._release()
 
     @staticmethod
@@ -525,14 +598,19 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         lo, hi = p.min(0) - 0.5, p.max(0) + 0.5
         return tuple(np.ravel([lo, hi], order="F"))
 
-    def add_surface(self, key, obj_path, values=None, title="", mesh=None, cmap=None, clim=None):
+    def add_surface(self, key, obj_path, values=None, title="", mesh=None, cmap=None, clim=None, layers=None, **first):
         """An .obj mesh (`mesh`: the file already read with scene_io.read_obj, e.g. in a worker thread). Per-face values
-        are coloured with `cmap` over `clim` (default: the diverging map, symmetric about 0)."""
+        are coloured with `cmap` over `clim` (default: the diverging map, symmetric about 0). layers, first: as add_cube."""
+        ls = partials(layers, first)
+        if bad := [l["colour_by"] for l in ls if l.get("colour_by") not in (None, "own")]:
+            raise ValueError(f"a surface mesh is coloured by its own values, not by {bad[0]}")
         m = read_obj(obj_path) if mesh is None else mesh.copy()  # NoSpherA2 writes .obj in bohr: no scaling
         if values is not None:
             m.cell_data["values"] = np.asarray(values, float)[: m.n_cells]
         self._new(key, kind="surface", path=str(obj_path), mesh=m, title=title or _prop(obj_path),
-                  has_values=values is not None, cmap=cmap, clim=clim and tuple(clim))
+                  has_values=values is not None, maps={}, active=0,
+                  layers=[new_layer("surf", id=n, colour_by="own", cmap=cmap, clim=clim and list(clim)) | l
+                          for n, l in enumerate(ls)])
 
     def add_vectors(self, key, xyz_bohr, vectors, title=""):
         """Arrows (e.g. atomic dipoles) from xyz (bohr; None: the shown structure's atoms in file order, every copy of
@@ -555,7 +633,6 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         """Critical points (from the log at `path`); nuclear ones (on the atoms) only when asked for. cps: one row per
         point (read_topology_json), shown on the card a click on the point opens."""
         p = pv.PolyData(np.asarray(xyz_bohr, float).reshape(-1, 3))
-        p["rgb"] = np.array([pv.Color(CP_COLOURS.get(k, "#ff00ff")).int_rgb for k in kinds], dtype=np.uint8).reshape(-1, 3)
         self._new(key, kind="points", mesh=p, kinds=list(kinds), labels=labels, opacity=1.0, nuclear=nuclear,
                   path=path and str(path), cps=cps if cps and len(cps) == p.n_points else None)
 
@@ -624,23 +701,24 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         if not o["visible"] or (o["kinds"][i] == "nuclear" and not o["nuclear"]):
             return
         r = CP_SIZE * CP_THIN * self.bond_scale
-        self._mesh(key, "pick", pv.Sphere(radius=1.7 * r, center=o["mesh"].points[i]), color=SELECT, opacity=0.4,
-                   pickable=False, **SURF)
+        self._mesh(key, "pick", pv.Sphere(radius=1.7 * r, center=o["mesh"].points[i]), color=self.theme["select"], opacity=0.4,
+                   pickable=False, **self.theme["material"])
         lab = self.crystal.labels if self.origin is not None else self.structure.labels if self.structure is not None else []
         o["actors"].add(f"{key}:card")
         a = self.pl.add_text(cp_card(self.point_row(key, i), lambda j: lab[j] if 0 <= j < len(lab) else f"#{j + 1}"),
-                             position="upper_right", font_size=10 * self._px, color="white", name=f"{key}:card")
+                             position="upper_right", font_size=self._pt(10), color="white", name=f"{key}:card")
         t = a.GetTextProperty()
-        t.SetBackgroundColor(pv.Color(CP_LEGEND).float_rgb)  # the legend's chip: one look for both
+        t.SetBackgroundColor(pv.Color(self.theme["cp_chip"]).float_rgb)  # the legend's chip: one look for both
         t.SetBackgroundOpacity(0.9)
-        if FONT:  # VTK's own font has no ρ or ∇
+        if self.theme["font"]:  # VTK's own font has no ρ or ∇
             t.SetFontFamily(vtk.VTK_FONT_FILE)
-            t.SetFontFile(FONT)
+            t.SetFontFile(self.theme["font"])
 
     def remove(self, key, release=True):
         o = self.objs.pop(key, None)
         if o is None:
             return
+        self.undo.clear()  # its steps have nothing to act on
         self._clear(key, o)
         if self._cp_pick and self._cp_pick[0] == key:
             self._cp_pick = None
@@ -672,10 +750,10 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.selectionChanged.emit(self.sel)
 
     def _clear(self, key, o, parts=None):
-        for n in [n for n in o["actors"] if parts is None or n.split(":")[-1] in parts]:
+        for n in [n for n in o["actors"] if parts is None or part_of(n)[0] in parts]:
             self.pl.remove_actor(n, reset_camera=False, render=False)
             o["actors"].discard(n)
-        for n in [n for n in self.bars if n.startswith(key + ":") and (parts is None or n.split(":")[-1] in parts)]:
+        for n in [n for n in self.bars if n.startswith(key + ":") and (parts is None or part_of(n)[0] in parts)]:
             self._bar(n, None)
         if parts is None or "widget" in parts:
             if o["widget"] is not None:
@@ -689,8 +767,9 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         name = f"{key}:{part}"
         self.objs[key]["actors"].add(name)
         a = self.pl.add_mesh(mesh, name=name, reset_camera=False, render=False, **kw)
-        if part in ("+", "-", "surf"):
-            self._apply_clip(a)
+        kind, i = part_of(name)
+        if kind in SURFACES:
+            self._apply_clip(a, (self.objs[key].layer(i) or {}).get("clip", True))
         return a
 
     def _draw(self, key):
@@ -705,23 +784,10 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self._clear(key, o)
         if not o["visible"]:
             pass
-        elif o["kind"] == "cube":
-            self._draw_cube(key, o)
+        elif o["kind"] in ("cube", "surface"):
+            self._draw_layers(key, o)
         elif o["kind"] == "vectors":
             self._draw_vectors(key, o)
-        elif o["kind"] == "surface":
-            m = o["mesh"]
-            if o.get("plain"):  # "Colour by: None": the bare shape
-                self._mesh(key, "surf", m, color="#c8c8c8", opacity=self._opacity(o), **SURF)
-            elif o["has_values"]:
-                a = self._mesh(key, "surf", m, scalars="values", cmap=o.get("cmap") or DIVERGING,
-                               clim=o.get("clim") or _symmetric(m["values"]), show_scalar_bar=False,
-                               opacity=self._opacity(o), **SURF)
-                self._bar(f"{key}:surf", a, o["title"])
-            elif "rgb" in m.point_data:
-                self._mesh(key, "surf", m, scalars="rgb", rgb=True, opacity=self._opacity(o), **SURF)
-            else:
-                self._mesh(key, "surf", m, color="#c8c8c8", opacity=self._opacity(o), **SURF)
         else:
             self._draw_points(key, o)
         if o["kind"] == "points":
@@ -731,100 +797,187 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         p = pv.PolyData(o["xyz"])
         p["vec"] = o["vec"] * o["scale"]
         arrow = pv.Arrow(tip_length=0.3, tip_radius=0.12, shaft_radius=0.045)
-        self._mesh(key, "arrows", p.glyph(orient="vec", scale="vec", factor=1.0, geom=arrow), color=ARROW_COLOUR,
-                   opacity=o["opacity"], pickable=False, **SURF)
+        self._mesh(key, "arrows", p.glyph(orient="vec", scale="vec", factor=1.0, geom=arrow), color=self.theme["arrow"],
+                   opacity=o["opacity"], pickable=False, **self.theme["material"])
         name, _, unit = o["title"].partition(" / ")
         big = float(np.linalg.norm(o["vec"], axis=1).max()) if len(o["vec"]) else 0.0
         o["actors"].add(f"{key}:legend")
-        self.pl.add_text(f"{name or 'Arrows'} (orange): longest {big:.3g} {unit}".strip(), position="lower_left",
-                         font_size=10 * self._px, color=BACKGROUNDS[self.bg][2], name=f"{key}:legend")
+        self.pl.add_text(f"{name or 'Arrows'}: longest {big:.3g} {unit}".strip(), position="lower_left",
+                         font_size=self._pt(10), color=self._fg(), name=f"{key}:legend")
 
     def _draw_points(self, key, o):
         keep = np.array([k != "nuclear" or o["nuclear"] for k in o["kinds"]], bool)
         if not keep.any():
             return
         m = pv.PolyData(o["mesh"].points[keep])
-        m["rgb"] = o["mesh"]["rgb"][keep]
+        m["rgb"] = np.array([pv.Color(self.theme["cp"].get(k, "#ff00ff")).int_rgb for k in np.asarray(o["kinds"])[keep]],
+                            np.uint8).reshape(-1, 3)
         sphere = pv.Sphere(radius=CP_SIZE * CP_THIN * self.bond_scale, theta_resolution=16, phi_resolution=16)
         self._mesh(key, "pts", m.glyph(orient=False, scale=False, geom=sphere), scalars="rgb", rgb=True,
-                   opacity=o["opacity"], pickable=False, **SURF)
+                   opacity=o["opacity"], pickable=False, **self.theme["material"])
         if o["labels"]:
-            fg = BACKGROUNDS[self.bg][2]
             o["actors"].add(f"{key}:lab-labels")
             self.pl.add_point_labels(m.points, [l for l, k in zip(o["labels"], keep) if k], name=f"{key}:lab",
-                                     font_size=10 * self._px, text_color=fg, shape=None, show_points=False,
+                                     font_size=self._pt(10), text_color=self._fg(), shape=None, show_points=False,
                                      always_visible=True, reset_camera=False, render=False)
-        kinds = [k for k in CP_COLOURS if k in np.asarray(o["kinds"])[keep]]
-        leg = self.pl.add_legend([[CP_NAMES[k], CP_COLOURS[k]] for k in kinds], bcolor=CP_LEGEND, border=False,
+        kinds = [k for k in CP_NAMES if k in np.asarray(o["kinds"])[keep]]
+        leg = self.pl.add_legend([[CP_NAMES[k], self.theme["cp"][k]] for k in kinds], bcolor=self.theme["cp_chip"], border=False,
                                  face="circle", size=_legend_size(self.pl.window_size, len(kinds)), loc="upper left")
         leg.SetBackgroundOpacity(0.9)
         leg.GetEntryTextProperty().BoldOn()
         if self._cp_pick and self._cp_pick[0] == key:  # redrawn (size, nuclear on/off): the picked point keeps its card
             self._draw_cp_pick(key, o)
 
-    def _draw_cube(self, key, o):
-        g = o["grid"] if self._coarse else o["fine"]  # the coarse grid while the iso slider is dragged
-        clim = None  # shared by both lobes, from the first one drawn
-        for sign, part, colour in ((1, "+", "#2f6fe0"), (-1, "-", "#e5402f")):
-            if sign < 0 and not o["pm"]:
+    def _draw_layers(self, key, o, only=None):
+        for l in o["layers"]:
+            if not l["visible"] or only is not None and l is not only:
                 continue
-            m = g.contour([sign * o["iso"]], scalars="values", compute_normals=True)
-            if not m.n_points:
+            if l["type"] != "slice":
+                self._draw_layer(key, o, l)
                 continue
-            if g.field_data["h"][0] > 1.5 * FINE:  # too big to refine: smooth the mesh instead (does not shrink it)
-                m = m.smooth_taubin(n_iter=20, pass_band=0.05, normalize_coordinates=True)
-            if o["cb"] is not None:
-                if o["cb"] != "same":  # another grid: sample it at the surface (refined, so colours stay smooth)
-                    p = m.sample(o["cb"], pass_point_data=False)
-                    m["mapped"] = np.where(p["vtkValidPointMask"] > 0, p["values"], np.nan)
-                nci = o["preset"] == "nci"
-                if nci:  # NCIPLOT's density cut: the covalent part of the RDG surface is not an interaction
-                    m["abs"] = np.abs(np.nan_to_num(m["mapped"], nan=1.0))
-                    m = m.clip_scalar(scalars="abs", invert=True, value=NCI_CUT)
-                    if not m.n_points:
-                        continue
-                clim = clim or ((-NCI_LIM, NCI_LIM) if nci else _symmetric(m["mapped"]))
-                a = self._mesh(key, part, m, scalars="mapped", cmap=NCI_CMAP if nci else DIVERGING, clim=clim,
-                               nan_color="#b0b0b0", show_scalar_bar=False, opacity=self._opacity(o), **SURF)
-                self._bar(f"{key}:+", a, preset(o["colour_by"])[2])
-            else:
-                self._mesh(key, part, m, color=colour, opacity=self._opacity(o), **SURF)
-        if o["slice"]:
             self._draw_slice(key)
             if o["widget"] is None and self.pl.iren is not None:
-                free = o["axis"] == "free"
+                free = l["axis"] == "free"
                 o["widget"] = self.pl.add_plane_widget(
-                    lambda n, p, key=key: self._drag(key, n, p), normal=o["normal"], origin=o["origin"],
-                    bounds=o["box"], factor=1.0, assign_to_axis=None if free else o["axis"], normal_rotation=free,
-                    interaction_event="always", outline_opacity=0.15, color="#ffb000", test_callback=False)
+                    lambda n, p, key=key: self._drag(key, n, p), normal=l["normal"], origin=l["origin"],
+                    bounds=o["box"], factor=1.0, assign_to_axis=None if free else l["axis"], normal_rotation=free,
+                    interaction_event="always", outline_opacity=0.15, color=self.theme["plane"], test_callback=False)
+
+    def _redraw_layer(self, key, o, l):
+        """Layer l alone drawn again: the object's other layers keep their actors (no second contouring)."""
+        mine = lambda n: n.startswith(key + ":") and part_of(n)[0] in SURFACES and part_of(n)[1] == l["id"]
+        try:
+            if l["type"] == "slice":  # one at most, its actors carry no id
+                self._clear(key, o, ("slice", "lines", "widget"))
+            for n in filter(mine, list(o["actors"])):
+                self.pl.remove_actor(n, reset_camera=False, render=False)
+                o["actors"].discard(n)
+            for n in filter(mine, list(self.bars)):
+                self._bar(n, None)
+            if o["visible"]:
+                self._draw_layers(key, o, only=l)
+        except Exception:  # as _draw: nothing half drawn stays
+            self._clear(key, o)
+            raise
+
+    def _restyle(self, key, o, l, fields):
+        """Opacity, colours, style, range and visibility of surface layer l put on the actors it has, which stay the
+        same objects (nothing is contoured). False when it has none and should: then it is drawn."""
+        sfx = f"#{l['id']}" if l["id"] else ""
+        acts = [(part, self.pl.actors[n]) for part in SURFACES if (n := f"{key}:{part}{sfx}") in o["actors"] and n in self.pl.actors]
+        if not acts:
+            return not (l["visible"] and o["visible"])
+        surf = l["type"] == "surf"
+        mapped = bool(l["colour_by"] and o["has_values"]) if surf else l["colour_by"] in o["maps"]
+        kw = self._layer_kw(o, l)
+        for part, a in acts:
+            a.SetVisibility(l["visible"])
+            for k, v in kw.items():  # what add_mesh would have set on the actor's property
+                if hasattr(a.prop, k):
+                    setattr(a.prop, k, v)
+            if not mapped and not surf:
+                a.prop.color = l["colours"][part] or self.theme["lobe_pos" if part == "+" else "lobe_neg"]
+        if mapped and fields & {"clim", "symmetric"}:
+            acts[0][1].mapper.Update()  # the pipeline's output: the values the automatic range is taken from
+            clim = self._clim(o, l, acts[0][1].mapper.dataset["values" if surf else "mapped"])
+            for _, a in acts:
+                a.mapper.scalar_range = a.mapper.lookup_table.scalar_range = clim
+        bar = f"{key}:{'surf' if surf else '+'}{sfx}"  # where _draw_layer puts it
+        if mapped and l["visible"] != (bar in self.bars):
+            self._bar(bar, acts[-1][1] if l["visible"] else None, o["title"] if surf else preset(l["colour_by"])[2])
+        return True
+
+    def _layer_kw(self, o, l):
+        """What add_mesh gets for every surface of layer l: material, opacity, solid / mesh / dots."""
+        return dict(self.theme["material"], opacity=self._opacity(l),
+                    style={"mesh": "wireframe", "dots": "points"}.get(l["style"], "surface"))
+
+    def _cmap(self, l, auto):
+        return colormap(l["cmap"] or self.theme[auto], l["reversed"])
+
+    @staticmethod
+    def _clim(o, l, v):
+        if l["clim"]:
+            return tuple(l["clim"])
+        if l["type"] == "iso" and o["preset"] == "nci":
+            return -NCI_LIM, NCI_LIM
+        return _symmetric(v) if l["symmetric"] else (float(np.nanmin(v)), float(np.nanmax(v)))
+
+    def _draw_layer(self, key, o, l):
+        """The surfaces of one layer. The first layer's actors are key:+, key:- (a mesh: key:surf); a later layer's
+        carry its id, key:+#2."""
+        sfx, kw, by = f"#{l['id']}" if l["id"] else "", self._layer_kw(o, l), l["colour_by"]
+        if l["type"] == "surf":
+            m = o["mesh"]
+            if by and o["has_values"]:
+                a = self._mesh(key, "surf" + sfx, m, scalars="values", cmap=self._cmap(l, "cmap_diverging"),
+                               clim=self._clim(o, l, m["values"]), show_scalar_bar=False, **kw)
+                self._bar(f"{key}:surf{sfx}", a, o["title"])
+            elif by and "rgb" in m.point_data:
+                self._mesh(key, "surf" + sfx, m, scalars="rgb", rgb=True, **kw)
+            else:  # "Colour by: None", or nothing to colour by: the bare shape
+                self._mesh(key, "surf" + sfx, m, color=self.theme["surface_plain"], **kw)
+            return
+        g = o["grid"] if self._coarse else o["fine"]  # the coarse grid while the iso slider is dragged
+        cf = o["maps"].get(by)
+        clim = None  # shared by both lobes, from the first one drawn
+        for sign, part in ((1, "+"), (-1, "-")):
+            if sign < 0 and not l["pm"]:
+                continue
+            m = g.contour([sign * l["iso"]], scalars="values", compute_normals=True)
+            if not m.n_points:
+                continue
+            if l["smooth"] or l["smooth"] is None and g.field_data["h"][0] > 1.5 * FINE:
+                # too big to refine: smooth the mesh instead (does not shrink it)
+                m = m.smooth_taubin(n_iter=20, pass_band=0.05, normalize_coordinates=True)
+            if cf is None:
+                self._mesh(key, part + sfx, m, color=l["colours"][part] or self.theme["lobe_pos" if sign > 0 else "lobe_neg"], **kw)
+                continue
+            if by in m.point_data:  # on the cube's own frame: contoured along with it
+                m["mapped"] = m[by]
+            else:  # another grid: sample it at the surface (refined, so colours stay smooth)
+                q = m.sample(cf, pass_point_data=False)
+                m["mapped"] = np.where(q["vtkValidPointMask"] > 0, q["values"], np.nan)
+            nci = o["preset"] == "nci"
+            if nci:  # NCIPLOT's density cut: the covalent part of the RDG surface is not an interaction
+                m["abs"] = np.abs(np.nan_to_num(m["mapped"], nan=1.0))
+                m = m.clip_scalar(scalars="abs", invert=True, value=NCI_CUT)
+                if not m.n_points:
+                    continue
+            clim = clim or self._clim(o, l, m["mapped"])
+            a = self._mesh(key, part + sfx, m, scalars="mapped", cmap=self._cmap(l, "cmap_nci" if nci else "cmap_diverging"),
+                           clim=clim, nan_color=self.theme["nan"], show_scalar_bar=False, **kw)
+            self._bar(f"{key}:+{sfx}", a, preset(by)[2])
 
     def _drag(self, key, normal, origin):
-        o = self.objs[key]
-        o["normal"], o["origin"] = tuple(normal), tuple(origin)
+        l = self.objs[key].layer(field="axis")
+        l["normal"], l["origin"] = tuple(normal), tuple(origin)
         self._draw_slice(key)
 
     def _draw_slice(self, key):
         o = self.objs[key]
+        l = o.layer(field="axis")
         self._clear(key, o, ("slice", "lines"))
-        s = o["fine"].slice(normal=o["normal"], origin=o["origin"])
+        s = o["fine"].slice(normal=l["normal"], origin=l["origin"])
         if s.n_points:
             s = s.clip_box(o["box"], invert=False)
         if not s.n_points:
             return
-        lo, hi = o["slim"]
-        if o["slog"]:
+        lo, hi = slim = l["slim"] or o["slim0"]  # the layer's range, else the one found in the data
+        slog = o["slog0"] if l["slog"] is None else l["slog"]
+        if slog:
             s["values"] = np.clip(s["values"], lo, None)
             alpha = np.clip(np.linspace(0, 1, 33) * 2.5, 0, 0.92)  # the faint outskirts fade out
         else:
             alpha = np.clip(np.abs(np.linspace(-1, 1, 33)) * 8, 0.0, 0.75)  # translucent where |value| is tiny
         # control points (pyvista takes an array of n_colors as 0-1 but shorter ones as 0-255: keep it short)
-        a = self._mesh(key, "slice", s, scalars="values", cmap=DIVERGING if o["signed"] else "YlGnBu",
-                       clim=o["slim"], log_scale=o["slog"], show_scalar_bar=False, pickable=True, lighting=False,
+        a = self._mesh(key, "slice", s, scalars="values", cmap=self._cmap(l, "cmap_diverging" if o["signed"] else "cmap_sequential"),
+                       clim=slim, log_scale=slog, show_scalar_bar=False, pickable=True, lighting=False,
                        opacity=alpha.tolist())
         self._bar(f"{key}:slice", a, o["title"])
-        if o["contours"]:
-            d = o["interval"]
-            if o["slog"]:
+        if l["contours"]:
+            d = l["interval"]
+            if slog:
                 levels = np.geomspace(lo, hi, 9) if not d else np.arange(d, hi, d)
             else:
                 d = d or nice(hi / 7)
@@ -835,8 +988,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
                 s = c.strip(join=True)
                 seg = [segments(s.points[ids], 0.15 * ANGSTROM if s["values"][ids[0]] < 0 else None)
                        for ids in polylines(s)]
-                self._mesh(key, "lines", lines_mesh(np.concatenate(seg)), color="#202020", line_width=2 * self._px,
-                           pickable=False, lighting=False)
+                self._mesh(key, "lines", lines_mesh(np.concatenate(seg)), color=self.theme["contour"],
+                           line_width=self.theme["contour_width"] * self._px, pickable=False, lighting=False)
 
     # ---- scalar bars -----------------------------------------------------------------------------------------
     def _bar(self, name, actor, title=""):
@@ -847,8 +1000,6 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
             b = vtk.vtkScalarBarActor()
             b.SetLookupTable(actor.mapper.lookup_table)
             b.SetTitle(title)
-            b.SetNumberOfLabels(5)
-            b.SetLabelFormat("%-#6.2g")
             b.SetBarRatio(0.3)
             b.UnconstrainedFontSizeOn()
             b.SetUseOpacity(False)
@@ -857,26 +1008,114 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self._style_bars()
 
     def _style_bars(self):
-        fg = pv.Color(BACKGROUNDS[self.bg][2]).float_rgb
+        fg, bar = pv.Color(self._fg()).float_rgb, self.theme["bar"]
         for i, b in enumerate(reversed(list(self.bars.values()))):
-            b.SetPosition(0.89 - 0.11 * i, 0.08)
-            b.SetPosition2(0.1, 0.42)
-            b.SetVerticalTitleSeparation(round(10 * self._px))  # the top tick label had touched the title
+            b.SetVisibility(bar["place"] != "hidden" and i < bar["max"])
+            b.SetNumberOfLabels(bar["labels"])
+            b.SetLabelFormat(bar["format"])
+            if bar["place"] == "bottom":  # lying bars stack upwards
+                b.SetOrientationToHorizontal()
+                b.SetPosition(0.3, 0.02 + 0.12 * i)
+                b.SetPosition2(0.4, 0.1)
+            else:
+                b.SetOrientationToVertical()
+                b.SetPosition(0.01 + 0.11 * i if bar["place"] == "left" else 0.89 - 0.11 * i, 0.08)
+                b.SetPosition2(0.1, 0.42)
+            b.SetVerticalTitleSeparation(self._pt(10))  # the top tick label had touched the title
             fit = 0.1 * max(self.width(), 1) / (0.65 * max(len(b.GetTitle()), 1))  # a title wider than the bar is clipped
             for t, size in ((b.GetTitleTextProperty(), max(9, min(15, fit))), (b.GetLabelTextProperty(), 13)):
                 t.SetColor(fg)
-                t.SetFontSize(round(size * self._px))
+                t.SetFontSize(self._pt(size))
                 t.ShadowOff()
                 t.ItalicOff()
                 t.SetBold(t is b.GetTitleTextProperty())
-                if FONT:
+                if self.theme["font"]:
                     t.SetFontFamily(vtk.VTK_FONT_FILE)
-                    t.SetFontFile(FONT)
+                    t.SetFontFile(self.theme["font"])
 
     # ---- look ------------------------------------------------------------------------------------------------
+    def _pt(self, size):
+        """A font size in pixels: scaled by the theme, and with an image rendered larger than the view."""
+        return round(size * self.theme["font_scale"] * self._px)
+
+    def set_theme(self, **kw):
+        """Change entries of the theme (scene_style.THEME) and redraw. An entry that is a dict (cp, bar, material,
+        background) takes the keys given and keeps its others."""
+        for k, v in kw.items():
+            if isinstance(old := self.theme[k], str) and old.startswith("#"):  # KeyError: not a theme entry
+                pv.Color(v)  # ValueError: not a colour
+        if kw.get("bar", {}).get("place", "right") not in ("right", "left", "bottom", "hidden"):
+            raise ValueError(f"the colour bars are placed right, left, bottom or hidden, not {kw['bar']['place']!r}")
+        with step(self, "look", lambda: self.theme, self._put_theme, tag("theme", **kw)):
+            before = deepcopy(self.theme)
+            try:
+                for k, v in kw.items():
+                    old = self.theme[k]
+                    self.theme[k] = {**old, **v} if isinstance(old, dict) else v
+                self._show_theme()
+            except Exception:  # an entry the scene cannot be drawn with: the theme from before, so the view still draws
+                self.theme.clear()
+                self.theme.update(before)
+                self._show_theme()
+                raise
+        self.themeChanged.emit()
+        self.pl.render()
+
+    def _show_theme(self):
+        bottom, top, _ = self.theme["background"][self.bg]
+        self.pl.set_background(bottom, top=top)
+        self._redraw_all()
+
+    def _put_theme(self, t):
+        self.theme.clear()  # in place: the scene objects read from this dict
+        self.theme.update(t)
+        self.set_theme()
+
+    def apply_preset(self, d):
+        """Put on a look (scene_style.look, e.g. one of load_presets): its theme entries, its molecule settings, and
+        its layer part on every surface shown. One undo step."""
+        d = look(d)
+        if d.get("mol", {}).get("style", self.style) not in STYLES:
+            raise ValueError(f"a molecule's style is one of {', '.join(STYLES)}, not {d['mol']['style']!r}")
+        with step(self, "look", self._look_state, self._put_look):
+            before = deepcopy(self._look_state())
+            try:
+                if d.get("theme"):
+                    self.set_theme(**d["theme"])
+                self._put_mol(d.get("mol", {}))
+                for key, o in self.objs.items() if d.get("layer") else ():
+                    for l in dict.get(o, "layers", ()):
+                        if l["type"] != "slice":
+                            self.edit(key, l["id"], **d["layer"])
+            except Exception:  # half a look is none: everything as it was
+                self._put_look(before)
+                raise
+
+    def _look_state(self):
+        """Everything a look can change, as apply_preset's undo step keeps it."""
+        return dict(theme=self.theme, mol={k: getattr(self, "labels_on" if k == "labels" else k) for k in MOL},
+                    layers={k: self._layer_state(k) for k, o in self.objs.items() if "layers" in o})
+
+    def _put_look(self, s):
+        """Only what differs is set and drawn again: undoing a change of opacity builds no molecule."""
+        self._put_mol(s["mol"])  # first: a theme is drawn with the molecule as it is
+        if s["theme"] != self.theme:
+            self._put_theme(s["theme"])
+        for k, state in s["layers"].items():
+            if state != self._layer_state(k):
+                self._put_layers(k, state)
+
+    def _put_mol(self, mol):
+        """Molecule settings (scene_style.MOL) set together: the structure is built once, and not at all for none new."""
+        new = {a: v for k, v in mol.items() if getattr(self, a := "labels_on" if k == "labels" else k) != v}
+        for a, v in new.items():
+            setattr(self, a, v)
+        if new:
+            self._redraw_atoms()
+
     def set_background(self, mode):
         self.bg = mode
-        bottom, top, _ = BACKGROUNDS[mode]
+        bottom, top, _ = self.theme["background"][mode]
         self.pl.set_background(bottom, top=top)
         self._draw_structure()
         for k, o in self.objs.items():
@@ -935,7 +1174,8 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.c_iso.valueChanged.connect(lambda v: self._edit(self.sel, iso=10 ** (LO + (HI - LO) * v / STEPS)))
         self.c_iso.sliderPressed.connect(lambda: setattr(self, "_coarse", True))
         self.c_iso.sliderReleased.connect(self._refine)
-        self.c_iso_box.editingFinished.connect(lambda: self._edit(self.sel, iso=float(self.c_iso_box.text())))
+        self.c_opacity.sliderReleased.connect(self.settle)
+        self.c_iso_box.editingFinished.connect(lambda: self._typed(iso=float(self.c_iso_box.text())))
         self.c_pm.toggled.connect(lambda on: self._edit(self.sel, pm=on))
         self.c_opacity.valueChanged.connect(lambda v: self._edit(self.sel, opacity=v / 100))
         self.c_cb.currentIndexChanged.connect(self._pick_colour)
@@ -944,7 +1184,7 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         self.c_contours.toggled.connect(lambda on: self._edit(self.sel, contours=on))
         self.c_nuclear.toggled.connect(lambda on: self._edit(self.sel, nuclear=on))
         self.c_interval.editingFinished.connect(
-            lambda: self._edit(self.sel, interval=float(self.c_interval.text()) if self.c_interval.text() else None))
+            lambda: self._typed(interval=float(self.c_interval.text()) if self.c_interval.text() else None))
         self._sync()
 
     def _pick_colour(self, i):
@@ -958,43 +1198,199 @@ class SceneView(Tools, CrystalTools, Export, QtWidgets.QWidget):
         """Iso slider released: the coarse preview drawn while dragging is replaced by the refined surface."""
         self._coarse = False
         if self.sel in self.objs:
-            self._edit(self.sel)
+            self._edit(self.sel, iso=self.objs[self.sel]["iso"])  # that layer alone
+        self.settle()
 
-    def _edit(self, key, **kw):
+    def settle(self):
+        """A drag has ended (a slider released): the next change is a new undo step, also when it is of the same
+        kind."""
+        self._gesture += 1
+
+    def _typed(self, **kw):
+        """A value typed into a box: always a step of its own."""
+        self.settle()
+        self._edit(self.sel, **kw)
+        self.settle()
+
+    # ---- layers ----------------------------------------------------------------------------------------------
+    def layers(self, key):
+        """The layers of `key` (the list itself: change them through edit)."""
+        return self.objs[key].get("layers", [])
+
+    def set_active(self, key, id):
+        """The layer the Display controls, and o["iso"]-style reads, stand for."""
+        if self.objs[key].layer(id) is None:
+            raise KeyError(f"{key} has no layer {id}")
+        self.objs[key]["active"] = id
+        self._sync()
+        self.layersChanged.emit(key)
+
+    def _slice_layer(self, o):
+        """The cube's slice layer (one at most: the plane's handle is the object's), made hidden when there is none."""
+        l = o.layer(field="axis")
+        if l is None:
+            l = new_layer("slice", id=1 + max(x["id"] for x in o["layers"]), visible=False, origin=tuple(o["grid"].center))
+            o["layers"].append(l)
+        return l
+
+    def add_layer(self, key, type="iso", **kw):
+        """Another layer of `key`: a second isosurface (starting from the first one's isovalue), or the slice. It becomes
+        the active one; returns its id."""
+        o = self.objs[key]
+        if type not in {"cube": ("iso", "slice"), "surface": ("surf",)}.get(o["kind"], ()):
+            raise ValueError(f"{key} cannot have a layer of type {type}")
+        with step(self, "new layer", lambda: self._layer_state(key), lambda s: self._put_layers(key, s)):
+            if type == "slice":
+                l = self._slice_layer(o)
+                kw = {"visible": True, **kw}
+            else:
+                src = o.layer(field="iso")
+                l = new_layer(type, id=1 + max(x["id"] for x in o["layers"]), iso=src["iso"], pm=src["pm"])
+                o["layers"].append(l)
+            o["active"] = l["id"]
+            self.edit(key, l["id"], **kw)
+        return l["id"]
+
+    def remove_layer(self, key, id):
+        """Take a layer away; the last surface of an object stays (remove the object instead)."""
+        o = self.objs[key]
+        l = o.layer(id)
+        if l is None or l["type"] != "slice" and sum(x["type"] != "slice" for x in o["layers"]) < 2:
+            return
+        with step(self, "removed layer", lambda: self._layer_state(key), lambda s: self._put_layers(key, s)):
+            o["layers"].remove(l)
+            if o["active"] == id:
+                o["active"] = o["layers"][0]["id"]
+            self.edit(key)
+        self._release()  # the cube it was coloured by (read again if the layer is brought back)
+
+    def set_layers(self, key, layers, active=None):
+        """Replace the layers of `key` by saved ones (dicts; fields they lack take the defaults). A colouring cube that
+        is gone or cannot be read is left out; without any surface among them the object keeps the layers it has."""
+        o = self.objs[key]
+        ls = [new_layer(**l) for l in layers]
+        if all(l["type"] == "slice" for l in ls):
+            return
+        for l in ls:
+            if o["kind"] == "cube" and l.get("colour_by"):
+                try:
+                    self._load(l["colour_by"])
+                except (OSError, ValueError):
+                    l["colour_by"] = None
+            for k in ("normal", "origin"):  # lists in a saved scene
+                if l.get(k) is not None:
+                    l[k] = tuple(l[k])
+        o["layers"], o["active"] = ls, active if any(l["id"] == active for l in ls) else ls[0]["id"]
+        self.edit(key)
+
+    def _maps(self, o):
+        """Load the cubes this cube's layers are coloured by: o["maps"] {path: refined grid}. One on the cube's own
+        frame (NoSpherA2 writes all cubes of a run on one grid) is also put on its grids, named by the path: exact
+        colours without sampling."""
+        want = {l["colour_by"] for l in o["layers"] if l.get("colour_by")}
+        for p in set(o["maps"]) - want:
+            del o["maps"][p]
+            for g in (o["grid"], o["fine"]):
+                g.point_data.pop(p, None)
+        for p in want - set(o["maps"]):
+            _, cg, cf = self._load(p)
+            o["maps"][p] = cf
+            if _same_frame(o["grid"], cg):
+                o["grid"][p], o["fine"][p] = cg["values"], cf["values"]
+
+    def edit(self, key, layer=None, **kw):
+        """Set fields of a layer of `key` (None: its active layer) and redraw. A field that layer has not goes to the
+        first layer that has it, the slice plane's fields to the slice layer (made when first needed; slice=True/False
+        shows and hides it), anything else to the object itself. One step of view.undo; a drag (numbers set on the
+        same layer again and again) is one step too."""
+        i = layer if layer is not None or key not in self.objs else dict.get(self.objs[key], "active")
+        with step(self, f"change of {key}", lambda: self._layer_state(key, kw), lambda s: self._put_layers(key, s),
+                  tag(key, i, **kw)):
+            self._apply(key, layer, **kw)
+
+    _edit = edit  # the name from before layers
+
+    def _layer_state(self, key, fields=None):
+        """What a change of `key` reads and puts back: its layers, and those of `fields` the object itself holds (...
+        for one it has not). Without `fields` (a layer added or removed) the active layer too; an edit leaves the
+        choice of layer alone."""
+        o = self.objs.get(key)
+        return o and (dict.get(o, "layers"), dict.get(o, "active") if fields is None else None,
+                      {k: dict.get(o, k, ...) for k in fields or () if o.layer(field=k) is None})
+
+    def _put_layers(self, key, state):
+        """Undo and redo: `key` as _layer_state() read it."""
+        o = self.objs.get(key)
+        if not o or not state:
+            return
+        layers, active, own = state
+        if layers is not None:
+            o["layers"] = layers
+            active = dict.get(o, "active") if active is None else active
+            o["active"] = active if o.layer(active) is not None else layers[0]["id"]
+        for k, v in own.items():
+            o.pop(k, None) if v is ... else o.__setitem__(k, v)
+        try:
+            self._apply(key)
+        except Exception as e:  # a colouring cube that is gone meanwhile: those layers are drawn plain
+            self.notice.emit("error", f"{key} could not be drawn as it was: {e}")
+            for l in o["layers"]:
+                if l.get("colour_by") not in (None, "own", *dict.get(o, "maps", ())):
+                    l["colour_by"] = None
+            self._apply(key)
+        self._release()
+
+    def _apply(self, key, layer=None, **kw):
         o = self.objs.get(key)
         if o is None:
             return
-        if "colour_by" in kw and kw["colour_by"] != o.get("colour_by"):
-            self._colour_by(o, kw["colour_by"])
-        if "axis" in kw and kw["axis"] != "free":
-            o["normal"] = tuple(float(kw["axis"] == a) for a in "xyz")
-        o.update(kw)
-        try:
-            if kw and kw.keys() <= {"contours", "interval"}:
-                if o["slice"]:
-                    self._draw_slice(key)
+        if layer is not None and o.layer(layer) is None:  # not the first layer in its place
+            raise KeyError(f"{key} has no layer {layer}")
+        if kw.get("axis", "free") != "free":  # a normal given beside the axis wins
+            kw = {"normal": tuple(float(kw["axis"] == a) for a in "xyz"), **kw}
+        cube = o["kind"] == "cube"
+        by = cube and o.layer(layer, "colour_by")
+        was = by and by["colour_by"]
+        hit, whole = {}, not kw  # layer id: the fields set on it; whole: the object itself changed
+        for k, v in kw.items():
+            if k == "slice":
+                if not (v or o["slice"]):  # hiding a plane that is not there
+                    continue
+                l, k, v = self._slice_layer(o), "visible", bool(v)
+            elif k == "plain":
+                l, k, v = o.layer(layer, "colour_by"), "colour_by", None if v else "own"
+            elif cube and k in SLICE and k not in LAYER:
+                l = self._slice_layer(o)
             else:
+                l = o.layer(layer, k)
+            if l is not None:
+                l[k] = v
+                hit.setdefault(l["id"], set()).add(k)
+            else:
+                o[k], whole = v, True
+        if cube:
+            try:
+                self._maps(o)
+            except Exception:  # a colouring cube that cannot be read: the caller says so, the layer stays as it was
+                by["colour_by"] = was
+                raise
+            if by["colour_by"] != was and "iso" not in kw and o["preset"] == "rho" and by["iso"] in (PRESETS["rho"][1], MAPPED_ISO):
+                by["iso"] = MAPPED_ISO if by["colour_by"] else PRESETS["rho"][1]  # the customary surface for each
+        try:
+            if whole:
                 self._draw(key)
+            for i, fields in () if whole else hit.items():
+                l = o.layer(i)
+                if l["type"] == "slice" and fields <= {"contours", "interval"}:
+                    if l["visible"] and o["visible"]:
+                        self._draw_slice(key)
+                elif l["type"] == "slice" or not (fields <= RESTYLE and self._restyle(key, o, l, fields)):
+                    self._redraw_layer(key, o, l)
         except Exception as e:  # a control's slot: say so, keep the window
             self.notice.emit("error", f"{key} could not be drawn: {e}")
         self._sync()
+        self.layersChanged.emit(key)
         self.pl.render()
-
-    def _colour_by(self, o, p):
-        if o["kind"] != "cube":
-            return
-        for g in (o["grid"], o["fine"]):
-            g.point_data.pop("mapped", None)
-        o["cb"] = o["cb_stamp"] = None
-        if p:
-            _, cg, cf = self._load(p)
-            o["cb_stamp"] = stamp(p)
-            if _same_frame(o["grid"], cg):  # same grid (NoSpherA2 writes all cubes of a run on one): exact, no sampling
-                o["grid"]["mapped"], o["fine"]["mapped"], o["cb"] = cg["values"], cf["values"], "same"
-            else:
-                o["cb"] = cf
-        if o["preset"] == "rho" and o["iso"] in (PRESETS["rho"][1], MAPPED_ISO):
-            o["iso"] = MAPPED_ISO if p else PRESETS["rho"][1]
 
     def _sync(self):
         o = self.objs.get(self.sel)

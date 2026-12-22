@@ -1,0 +1,138 @@
+{
+ "version": 1,
+ "structure": "@DIR@\\w.xyz",
+ "objects": [
+  {
+   "key": "mo",
+   "kind": "cube",
+   "visible": true,
+   "opacity": 0.75,
+   "path": "@DIR@\\r_MO_2.cube",
+   "colour_by": null,
+   "iso": 0.03,
+   "pm": true,
+   "slice": true,
+   "axis": "x",
+   "contours": true,
+   "interval": 0.02,
+   "normal": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "origin": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "key": "rho",
+   "kind": "cube",
+   "visible": true,
+   "opacity": 0.5,
+   "path": "@DIR@\\m_rho.cube",
+   "colour_by": "@DIR@\\m_esp.cube",
+   "iso": 0.002,
+   "pm": false,
+   "slice": false,
+   "axis": "z",
+   "contours": true,
+   "interval": null,
+   "normal": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "origin": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "key": "t",
+   "kind": "surface",
+   "visible": true,
+   "opacity": 0.75,
+   "path": "@DIR@\\t.obj",
+   "title": "ESP",
+   "cmap": "viridis",
+   "clim": [
+    0.0,
+    1.0
+   ],
+   "values": [
+    0.5
+   ]
+  },
+  {
+   "key": "cp",
+   "kind": "points",
+   "visible": false,
+   "opacity": 1.0,
+   "xyz": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ]
+   ],
+   "kinds": [
+    "bond"
+   ],
+   "labels": [
+    "b1"
+   ],
+   "nuclear": false,
+   "path": null,
+   "cps": null
+  }
+ ],
+ "selected": "t",
+ "display": {
+  "style": "sticks",
+  "labels": false,
+  "label_mode": "all",
+  "background": "light",
+  "atom_scale": 1.0,
+  "bond_scale": 1.0,
+  "colouring": "element",
+  "element_colours": {
+   "O": "#112233"
+  },
+  "hydrogens": true,
+  "hidden": [],
+  "selection": [],
+  "measurements": [],
+  "clip": null,
+  "axes": false,
+  "scale_bar": false,
+  "depth_cue": false,
+  "ssao": false,
+  "hbonds": false,
+  "contacts": false
+ },
+ "crystal": null,
+ "camera": {
+  "position": [
+   5.995760386364978,
+   6.179342391635438,
+   6.0875513890002075
+  ],
+  "focal_point": [
+   -0.09179100263522956,
+   0.09179100263522956,
+   -7.206018050629824e-18
+  ],
+  "up": [
+   -0.408248290463863,
+   -0.408248290463863,
+   0.8164965809277261
+  ],
+  "parallel": false,
+  "scale": 2.352927713508482,
+  "angle": 30.0
+ },
+ "views": {}
+}

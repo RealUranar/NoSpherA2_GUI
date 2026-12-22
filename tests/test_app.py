@@ -934,6 +934,21 @@ def test_a_planned_table_that_cannot_be_read_says_so(make, tmp_path):
     assert "x.nbo.json" in w.banner.text.text()
 
 
+def test_a_plan_with_two_layers_draws_two_surfaces(make, tmp_path):
+    from test_viewer import gauss, write_grid_cube
+    w = make(library=None)
+    c = write_grid_cube(tmp_path / "d_diff.cube", 0.2 * (gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0))))
+    out = {"kind": "cube", "path": c, "label": "Difference"}
+    w.show_plan([{"key": "diff", "path": str(c), "as": "isosurface", "label": "Difference", "primary": True, "both_signs": False,
+                  "opacity": 0.5, "layers": [{}, {"iso": 0.02, "style": "mesh", "pm": True}], "output": out}])
+    key, s = w.key(out), w.scene
+    assert {f"{key}:+", f"{key}:+#1", f"{key}:-#1"} <= set(s.pl.actors) and f"{key}:-" not in s.pl.actors  # both_signs: false
+    assert [(l["opacity"], l["style"]) for l in s.layers(key)] == [(0.5, "solid"), (None, "mesh")]
+    s.remove(key)
+    w.display(out)  # shown again later: drawn the same way
+    assert len(s.layers(key)) == 2
+
+
 @needs_dll
 def test_ctrl_enter_runs_the_task_shown_and_never_cancels_it(make):
     w = make()
@@ -1019,3 +1034,17 @@ def test_a_finished_job_removed_from_the_tree_leaves_view_and_job_list_but_keeps
     w._tree_remove(w.tree.jobs[j])
     assert j not in w.tree.jobs and all(x["id"] != j for x in w.queue.jobs) and not w.jobs.topLevelItemCount()
     assert "epoxide_rho.cube" not in w.scene.keys() and cube.exists()
+
+
+def test_a_scene_kept_before_cubes_had_layers_comes_back_with_its_structure(make, tmp_path):
+    from test_viewer import v1_scene
+    old = v1_scene(tmp_path)
+    w = make()
+    w.settings.setValue("scenes", json.dumps({str((tmp_path / "w.xyz").resolve()): old}))
+    w.open_path(tmp_path / "w.xyz")
+    assert wait(lambda: "rho" in w.scene.keys(), 20000)
+    sc = w.scene
+    assert sc.keys() == ["mo", "rho", "t", "cp"] and sc.objs["mo"]["iso"] == 0.03 and sc.objs["mo"]["slice"]
+    assert sc.objs["rho"]["cb"] == "same" and sc.pl.actors["rho:+"].prop.opacity == 0.5 and "t:surf" in sc.pl.actors
+    w.save_scene()
+    assert json.loads(w.settings.value("scenes"))[str((tmp_path / "w.xyz").resolve())]["version"] == 2

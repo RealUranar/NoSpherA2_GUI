@@ -751,11 +751,10 @@ def test_values_or_highlights_of_another_structure_leave_the_view_working(w):
 
 
 def test_a_failing_atom_colouring_leaves_element_colours_not_half_an_atom_set(w, monkeypatch):
-    import nosgui.viewer
     told = []
     w.notice.connect(lambda kind, text: told.append(kind))
     w.set_structure(water())
-    monkeypatch.setattr(nosgui.viewer, "DIVERGING", "no such colour map")
+    monkeypatch.setitem(w.theme, "cmap_diverging", "no such colour map")
     w.colour_atoms(np.array([0.1, -0.2, 0.1]), "q")
     assert {"atoms", "bonds"} <= names(w) and w.atom_values is None and "atoms" not in w.bars and told == ["error"]
     monkeypatch.undo()
@@ -895,3 +894,618 @@ def test_critical_point_card_from_a_log_row():
     t = cp_card({"kind": "nuclear", "xyz": [0, 0, 0], "rho": 1.5, "laplacian": None, "atoms": [0]}, lambda i: "O1")
     assert t.splitlines() == ["Nuclear critical point (3,−3)", "On atom O1", "Position (0.0000, 0.0000, 0.0000) Å",
                               "ρ 1.5 e/bohr³"]
+
+
+def v1_files(d):
+    """The files tests/data/scene_v1.json (a version-1 state(), written before scenes had layers) names."""
+    (d / "w.xyz").write_text("3\n\nO 0 0 0\nH 0.757 0.586 0\nH -0.757 0.586 0\n")
+    write_grid_cube(d / "r_MO_2.cube", 0.2 * (gauss(centre=(-1, 0, 0)) - gauss(centre=(1, 0, 0))))
+    write_grid_cube(d / "m_rho.cube", 0.3 * gauss())
+    write_grid_cube(d / "m_esp.cube", gauss(sign=-0.1, centre=(1, 0, 0)) + 0.02)
+    (d / "t.obj").write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+
+
+def v1_scene(d):
+    """tests/data/scene_v1.json as a dict, its files written to `d`."""
+    import json
+    from pathlib import Path
+    v1_files(d)
+    return json.loads((Path(__file__).parent / "data/scene_v1.json").read_text().replace("@DIR@", json.dumps(str(d))[1:-1]))
+
+
+def test_the_theme_colours_what_is_drawn_and_one_view_only(w, tmp_path):
+    from nosgui.scene_style import THEME
+    w.set_structure(water())
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * (gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0)))))
+    w.add_points("cp", [[0, 0, 1.0]], ["bond"])
+    told = []
+    w.themeChanged.connect(lambda: told.append(1))
+    w.set_theme(lobe_pos="#00ff00", cp={"bond": "#ff00ff"}, bar={"place": "left"}, font_scale=2.0)
+    assert w.pl.actors["mo:+"].prop.color == pv.Color("#00ff00") and w.pl.actors["mo:-"].prop.color == pv.Color(THEME["lobe_neg"])
+    assert tuple(ds(w, "cp:pts")["rgb"][0]) == (255, 0, 255) and w.theme["cp"]["ring"] == THEME["cp"]["ring"] and told == [1]
+    assert THEME["lobe_pos"] == "#2f6fe0" and THEME["cp"]["bond"] != "#ff00ff"  # the defaults are not this view's to change
+    w.colour_atoms(np.array([0.1, -0.2, 0.1]), "q")
+    bar = w.bars["atoms"]
+    assert bar.GetPosition()[0] < 0.1 and bar.GetLabelTextProperty().GetFontSize() == 26
+    w.set_theme(bar={"place": "hidden"})
+    assert not w.bars["atoms"].GetVisibility()
+    with pytest.raises(KeyError):
+        w.set_theme(no_such_entry=1)
+
+
+def test_a_cube_draws_every_layer_and_old_reads_reach_the_active_one(w, tmp_path):
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * (gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0)))))
+    esp = write_grid_cube(tmp_path / "s_esp.cube", gauss(sign=-0.1, centre=(1, 0, 0)) + 0.02)
+    o, told = w.objs["mo"], []
+    w.layersChanged.connect(told.append)
+    assert [l["type"] for l in w.layers("mo")] == ["iso"] and o["slice"] is False and o["axis"] == "z"  # no slice layer yet
+    i = w.add_layer("mo", iso=0.01, pm=False, opacity=0.2, style="mesh", colours={"+": "#00ff00", "-": None})
+    assert i == 1 and {"mo:+", "mo:-", "mo:+#1"} <= names(w) and "mo:-#1" not in names(w) and told == ["mo"]
+    a = w.pl.actors["mo:+#1"]
+    assert a.prop.color == pv.Color("#00ff00") and a.prop.opacity == 0.2 and a.prop.style == "Wireframe"
+    assert ds(w, "mo:+#1").n_points > ds(w, "mo:+").n_points  # the lower isovalue lies further out
+    assert o["iso"] == 0.01 and w.c_iso_box.text() == "0.01"  # the new layer is the active one
+    w.set_active("mo", 0)
+    assert o["iso"] == 0.05 and o["opacity"] == w.theme["opacity"] and w.c_iso_box.text() == "0.05"
+    w.c_opacity.setValue(40)  # the controls edit the active layer only
+    assert w.pl.actors["mo:+"].prop.opacity == 0.4 and w.pl.actors["mo:+#1"].prop.opacity == 0.2
+    w.edit("mo", 1, colour_by=str(esp), cmap="viridis", reversed=True, symmetric=False)
+    assert "mo:+#1" in w.bars and "mo:+" not in w.bars and o["colour_by"] is None and list(o["maps"]) == [str(esp)]
+    m = ds(w, "mo:+#1")
+    assert w.pl.actors["mo:+#1"].mapper.scalar_range == pytest.approx((m["mapped"].min(), m["mapped"].max()))
+    s = w.add_layer("mo", "slice")
+    assert s == 2 and w.add_layer("mo", "slice") == 2 and o["slice"] and "mo:slice" in names(w)  # one slice at most
+    assert o["iso"] == 0.05  # the slice has no isovalue: the first layer that has one answers
+    w.set_clip(True, normal=(0, 0, 1), origin=(0, 0, 0))
+    w.edit("mo", 1, clip=False)  # this layer stays whole
+    planes = lambda n: w.pl.actors[n].mapper.GetClippingPlanes()
+    assert planes("mo:+").GetNumberOfItems() == 1 and not (planes("mo:+#1") and planes("mo:+#1").GetNumberOfItems())
+    w.remove_layer("mo", 1)
+    assert "mo:+#1" not in names(w) and "mo:+#1" not in w.bars and o["maps"] == {} and "mo:+" in names(w)
+    w.remove_layer("mo", 0)  # the last surface stays
+    assert [l["id"] for l in w.layers("mo")] == [0, 2]
+    w.edit("mo", slice=False)
+    assert not o["slice"] and "mo:slice" not in names(w) and w.layers("mo")[1]["visible"] is False
+
+
+def test_a_version_1_scene_restores_unchanged(w, tmp_path):
+    import json
+    from pathlib import Path
+    from nosgui.scene_style import THEME
+    v1_files(tmp_path)
+    text = (Path(__file__).parent / "data/scene_v1.json").read_text()
+    old = json.loads(text.replace("@DIR@", json.dumps(str(tmp_path))[1:-1]))
+    w.set_theme(lobe_pos="#00ff00")  # a version-1 scene had the default look: it comes back
+    assert old["version"] == 1 and w.restore(old) == [] and w.keys() == ["mo", "rho", "t", "cp"] and w.theme == THEME
+    for d in old["objects"]:  # every field the old scene kept, read as before
+        o = w.objs[d["key"]]
+        for k in set(d) - {"key", "values", "xyz"}:
+            assert d[k] == (list(o[k]) if isinstance(o[k], tuple) else o[k]), (d["key"], k)
+    assert [l["type"] for l in w.layers("mo")] == ["iso", "slice"] and [l["type"] for l in w.layers("rho")] == ["iso", "slice"]
+    assert {"mo:+", "mo:-", "mo:slice", "rho:+", "t:surf"} <= names(w) and "cp:pts" not in names(w)
+    assert w.objs["rho"]["cb"] == "same" and {"rho:+", "t:surf", "mo:slice"} <= set(w.bars)
+    assert w.pl.actors["rho:+"].prop.opacity == 0.5 and w.pl.actors["t:surf"].mapper.scalar_range == (0.0, 1.0)
+    new = w.state()
+    assert new["version"] == 2 and new["display"] == old["display"] and new["selected"] == old["selected"] and new["theme"] == {}
+    assert np.allclose(new["camera"]["position"], old["camera"]["position"])
+    (tmp_path / "m_esp.cube").unlink()  # a colouring cube that is gone: the surface comes back in its own colour
+    assert w.restore(old) == [] and w.objs["rho"]["colour_by"] is None and "rho:+" in names(w)
+
+
+def test_layers_and_theme_are_kept_with_the_scene(w, tmp_path):
+    import json
+    v1_files(tmp_path)
+    from nosgui.structure import load_structure
+    w.set_structure(load_structure(tmp_path / "w.xyz"))
+    w.add_cube("mo", tmp_path / "r_MO_2.cube")
+    w.add_layer("mo", iso=0.01, opacity=0.3, style="mesh", colour_by=str(tmp_path / "m_esp.cube"), clim=[-0.05, 0.05])
+    w.edit("mo", 0, colours={"+": "#00ff00", "-": None}, clip=False)
+    w.add_layer("mo", "slice", axis="y", interval=0.02)
+    w.set_active("mo", 1)
+    w.add_surface("t", tmp_path / "t.obj", values=[0.5], title="ESP")
+    w.edit("t", plain=True)
+    w.set_theme(lobe_neg="#ff00ff", bar={"place": "left"})
+    st = json.loads(json.dumps(w.state()))
+    assert st["theme"] == {"lobe_neg": "#ff00ff", "bar": {**w.theme["bar"]}} and st["objects"][0]["active"] == 1
+    v = SceneView()
+    v.resize(600, 450)
+    assert v.restore(st) == [] and v.state()["objects"] == st["objects"] and v.state()["theme"] == st["theme"]
+    assert {"mo:+", "mo:-", "mo:+#1", "mo:slice", "t:surf"} <= set(v.pl.actors) and "mo:+#1" in v.bars and "t:surf" not in v.bars
+    assert v.pl.actors["mo:+"].prop.color == pv.Color("#00ff00") and v.pl.actors["mo:-"].prop.color == pv.Color("#ff00ff")
+    assert v.pl.actors["mo:+#1"].prop.opacity == 0.3 and v.pl.actors["mo:+#1"].mapper.scalar_range == (-0.05, 0.05)
+    assert v.objs["mo"]["iso"] == 0.01 and v.objs["mo"]["axis"] == "y" and v.objs["t"]["plain"] and v.c_iso_box.text() == "0.01"
+    v.close()
+
+
+def test_a_version_1_scene_keeps_a_hidden_plane_and_follows_the_theme(w, tmp_path):
+    old = v1_scene(tmp_path)
+    old["objects"][1]["origin"] = [0.4, 0.0, 0.0]  # rho: the plane dragged, then hidden
+    assert w.restore(old) == []
+    o = w.objs["rho"]
+    assert not o["slice"] and o["origin"] == (0.4, 0.0, 0.0) and "rho:slice" not in names(w)
+    assert w.layers("mo")[0]["opacity"] is None and w.layers("t")[0]["opacity"] is None  # 0.75 was the default, not a choice
+    assert w.layers("rho")[0]["opacity"] == 0.5
+    w.set_theme(opacity=0.4)
+    assert [w.pl.actors[n].prop.opacity for n in ("mo:+", "t:surf", "rho:+")] == [0.4, 0.4, 0.5]
+
+
+def test_a_colouring_cube_that_cannot_be_read_is_left_out(w, tmp_path):
+    old = v1_scene(tmp_path)
+    (tmp_path / "m_esp.cube").write_text("not a cube\n")
+    assert w.restore(old) == [] and w.objs["rho"]["colour_by"] is None and "rho:+" in names(w) and "rho:+" not in w.bars
+    w.edit("rho", opacity=0.3)  # and it can still be edited
+    assert w.pl.actors["rho:+"].prop.opacity == 0.3 and w.state()["objects"][1]["layers"][0]["colour_by"] is None
+
+
+def test_a_layer_that_does_not_fit_or_does_not_exist_is_refused(w, tmp_path):
+    v1_files(tmp_path)
+    w.add_cube("mo", tmp_path / "r_MO_2.cube")
+    w.add_surface("t", tmp_path / "t.obj", values=[0.5], title="ESP")
+    w.add_points("cp", [[0, 0, 1.0]], ["bond"])
+    iso = w.objs["mo"]["iso"]
+    for key, type in (("mo", "surf"), ("t", "iso"), ("t", "slice"), ("cp", "iso")):
+        with pytest.raises(ValueError):
+            w.add_layer(key, type)
+    with pytest.raises(KeyError):
+        w.edit("mo", 99, iso=iso * 2)  # not layer 0 in its place
+    assert len(w.layers("mo")) == 1 and len(w.layers("t")) == 1 and w.objs["mo"]["iso"] == iso
+    w.set_theme(opacity=0.5)  # everything can still be drawn
+    assert w.add_layer("t", "surf") == 1 and {"t:surf", "t:surf#1"} <= names(w)
+
+
+def two_layers(w, tmp_path):
+    """An orbital with a second, ESP-coloured isosurface (layer 1); returns its object and the ESP cube's path."""
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * (gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0)))))
+    esp = write_grid_cube(tmp_path / "s_esp.cube", gauss(sign=-0.1, centre=(1, 0, 0)) + 0.02)
+    w.add_layer("mo", iso=0.01, pm=False, colour_by=str(esp))
+    return w.objs["mo"], str(esp)
+
+
+def count_contours(o, monkeypatch):
+    calls, grid = [], type(o["fine"])
+    real = grid.contour
+    monkeypatch.setattr(grid, "contour", lambda g, *a, **k: calls.append(1) or real(g, *a, **k), raising=False)
+    return calls
+
+
+def test_cheap_layer_edits_keep_the_actors_and_contour_nothing(w, tmp_path, monkeypatch):
+    o, esp = two_layers(w, tmp_path)
+    had = {n: w.pl.actors[n] for n in ("mo:+", "mo:-", "mo:+#1")}
+    calls = count_contours(o, monkeypatch)
+    w.edit("mo", 0, opacity=0.3, style="mesh", colours={"+": "#00ff00", "-": "#ff00ff"})
+    w.edit("mo", 1, clim=[-0.02, 0.04], opacity=0.5, name="ESP on the tail")
+    w.edit("mo", 1, visible=False)
+    assert not had["mo:+#1"].GetVisibility() and "mo:+#1" not in w.bars and had["mo:+"].GetVisibility()
+    n = len(w._scene_points())
+    w.edit("mo", 1, visible=True)
+    assert len(w._scene_points()) > n  # the camera does not frame a hidden layer
+    assert not calls and all(w.pl.actors[k] is a for k, a in had.items())
+    p, q = had["mo:+"].prop, had["mo:+#1"]
+    assert (p.opacity, p.style, p.color) == (0.3, "Wireframe", pv.Color("#00ff00")) and had["mo:-"].prop.color == pv.Color("#ff00ff")
+    assert q.GetVisibility() and q.prop.opacity == 0.5 and q.prop.style == "Surface" and q.mapper.scalar_range == (-0.02, 0.04)
+    assert w.bars["mo:+#1"].GetLookupTable().GetRange() == (-0.02, 0.04) and w.layers("mo")[1]["name"] == "ESP on the tail"
+    w.edit("mo", 1, clim=None, symmetric=False)  # automatic again: the values' own ends
+    m = ds(w, "mo:+#1")["mapped"]
+    assert q.mapper.scalar_range == pytest.approx((m.min(), m.max())) and not calls
+    w.set_visible("mo", False)  # nothing to restyle: the edit is kept and drawn when the object is shown
+    w.edit("mo", 0, opacity=0.9)
+    assert not calls and "mo:+" not in names(w)
+    w.set_visible("mo", True)
+    assert w.pl.actors["mo:+"].prop.opacity == 0.9
+
+
+def test_an_isovalue_recontours_its_own_layer_only(w, tmp_path, monkeypatch):
+    o, esp = two_layers(w, tmp_path)
+    other, first = w.pl.actors["mo:+#1"], w.pl.actors["mo:+"]
+    calls = count_contours(o, monkeypatch)
+    w.edit("mo", 0, iso=0.08)
+    assert len(calls) == 2 and w.pl.actors["mo:+#1"] is other and w.pl.actors["mo:+"] is not first  # both lobes of layer 0
+    assert ds(w, "mo:+").n_points < ds(w, "mo:+#1").n_points and "mo:+#1" in w.bars
+    w.select("mo")
+    w.set_active("mo", 0)
+    w.c_iso.sliderPressed.emit()  # a drag: coarse previews, then the refined surface on release
+    w.c_iso.setValue(w.c_iso.value() - 40)
+    w.c_iso.setValue(w.c_iso.value() - 40)
+    w.c_iso.sliderReleased.emit()
+    assert len(calls) == 8 and w.pl.actors["mo:+#1"] is other and o["iso"] < 0.08
+    w.edit("mo", slice=True)  # the plane comes and goes without touching the surfaces
+    w.edit("mo", axis="x")
+    w.edit("mo", slice=False)
+    assert len(calls) == 8 and w.pl.actors["mo:+#1"] is other and "mo:slice" not in names(w) and o["widget"] is None
+    w.edit("mo", 1, iso=0.02)  # the mapped layer: its bar follows the new actor
+    assert w.pl.actors["mo:+#1"] is not other and w.bars["mo:+#1"].GetLookupTable() is w.pl.actors["mo:+#1"].mapper.lookup_table
+
+
+def test_two_isosurfaces_of_one_cube_are_independent(w, tmp_path):
+    import os
+    o, esp = two_layers(w, tmp_path)  # layer 0 plain with both lobes, layer 1 coloured by the ESP
+    w.edit("mo", 0, colours={"+": "#00ff00", "-": None}, opacity=0.9)
+    w.edit("mo", 1, opacity=0.2, cmap="viridis", reversed=True, smooth=True, name="Outer")
+    plain, mapped = w.pl.actors["mo:+"], w.pl.actors["mo:+#1"]
+    assert (plain.prop.color, plain.prop.opacity, mapped.prop.opacity) == (pv.Color("#00ff00"), 0.9, 0.2)
+    assert not plain.mapper.scalar_visibility and mapped.mapper.scalar_visibility and list(w.bars) == ["mo:+#1"]
+    assert [l["name"] for l in w.layers("mo")] == ["Isosurface", "Outer"] and o["iso"] == 0.01  # the new layer is the active one
+    w.edit("mo", 0, visible=False)  # one hidden, the other stays; and the other way round
+    assert not plain.GetVisibility() and not w.pl.actors["mo:-"].GetVisibility() and mapped.GetVisibility()
+    w.edit("mo", 0, visible=True)
+    w.edit("mo", 1, visible=False)
+    assert plain.GetVisibility() and not mapped.GetVisibility() and not w.bars
+    st = w.state()["objects"][0]["layers"]
+    assert [l["visible"] for l in st] == [True, False] and st[1]["colour_by"] == esp and st[1]["cmap"] == "viridis"
+    w.set_layers("mo", st, 1)  # drawn afresh, the hidden layer has no actor until it is shown
+    assert "mo:+#1" not in names(w) and "mo:+" in names(w)
+    w.edit("mo", 1, visible=True)
+    assert "mo:+#1" in names(w) and "mo:+#1" in w.bars
+    with pytest.raises(KeyError):
+        w.set_active("mo", 7)
+    # the cube a layer is coloured by is that layer's: kept while it is used, watched for changes, let go with the layer
+    assert w.cached(esp) and not w.stale("mo")
+    os.utime(esp, ns=(1, 1))
+    assert w.stale("mo")
+    w.remove_layer("mo", 1)
+    assert not w.stale("mo") and esp not in [k[0] for k in w._grids] and o["maps"] == {} and o["active"] == 0
+
+
+def test_layer_edits_are_undone_and_redone(w, tmp_path):
+    from copy import deepcopy
+    w.set_structure(water())
+    o, esp = two_layers(w, tmp_path)
+    u = w.undo
+    assert u.count() == 1 and u.undoText() == "new layer"  # adding the cube itself is not a step
+    start = deepcopy(w.layers("mo"))
+    w.edit("mo", 0, iso=0.08, opacity=0.3, colours={"+": "#00ff00", "-": None})
+    w.edit("mo", 0, pm=False)
+    w.edit("mo", 0, pm=False)  # nothing changed: no step
+    w.edit("mo", slice=True, axis="x")
+    edited = deepcopy(w.layers("mo"))
+    assert u.count() == 4 and "mo:-" not in names(w) and "mo:slice" in names(w)
+    for _ in range(3):
+        u.undo()
+    assert w.layers("mo") == start and {"mo:+", "mo:-", "mo:+#1"} <= names(w) and "mo:slice" not in names(w)
+    assert w.pl.actors["mo:+"].prop.opacity == w.theme["opacity"] and w.c_iso_box.text() == "0.01" and u.count() == 4
+    u.undo()  # the second isosurface goes, with its bar and the cube it was coloured by
+    assert len(w.layers("mo")) == 1 and "mo:+#1" not in names(w) and not w.bars and o["maps"] == {} and not u.canUndo()
+    for _ in range(4):
+        u.redo()
+    assert w.layers("mo") == edited and not u.canRedo() and "mo:+#1" in w.bars and "mo:slice" in names(w)
+    assert w.pl.actors["mo:+"].prop.color == pv.Color("#00ff00") and w.pl.actors["mo:+"].prop.opacity == 0.3
+    w.remove_layer("mo", 1)
+    assert u.undoText() == "removed layer" and "mo:+#1" not in names(w)
+    u.undo()
+    assert w.layers("mo") == edited and "mo:+#1" in w.bars and o["active"] == 1
+    w.add_points("cp", [[0, 0, 1.0]], ["nuclear"])  # a field of the object itself
+    w.edit("cp", nuclear=True)
+    assert "cp:pts" in names(w)
+    u.undo()
+    assert not w.objs["cp"]["nuclear"] and "cp:pts" not in names(w)
+
+
+def test_a_drag_is_one_undo_step(w, tmp_path):
+    w.set_structure(water())
+    o, esp = two_layers(w, tmp_path)
+    w.select("mo")
+    w.set_active("mo", 0)
+    u, iso = w.undo, o["iso"]
+    n = u.count()
+    w.c_iso.sliderPressed.emit()
+    for _ in range(3):
+        w.c_iso.setValue(w.c_iso.value() - 30)
+    w.c_iso.sliderReleased.emit()
+    for v in (60, 50, 40):
+        w.c_opacity.setValue(v)
+    assert u.count() == n + 2 and o["iso"] < iso and o["opacity"] == 0.4  # one step for each slider
+    w.set_active("mo", 1)
+    w.c_opacity.setValue(20)  # the same slider on another layer: its own step
+    w.edit("mo", 1, visible=False)
+    w.edit("mo", 1, visible=True)  # a tick box set twice is two steps
+    assert u.count() == n + 5
+    for _ in range(3):
+        u.undo()
+    assert w.layers("mo")[1]["opacity"] is None and o.layer(0)["opacity"] == 0.4
+    u.undo()
+    assert o.layer(0)["opacity"] is None and o.layer(0)["iso"] < iso
+    u.undo()
+    assert o.layer(0)["iso"] == iso and u.count() == n + 5 and u.index() == n
+
+
+def test_two_drags_are_two_undo_steps_and_a_typed_value_is_its_own(w, tmp_path):
+    w.set_structure(water())
+    o, esp = two_layers(w, tmp_path)
+    w.select("mo")
+    w.set_active("mo", 0)
+    u, isos = w.undo, [o["iso"]]
+    n = u.count()
+    for _ in range(2):  # the same slider dragged twice
+        w.c_iso.sliderPressed.emit()
+        for _ in range(2):
+            w.c_iso.setValue(w.c_iso.value() - 20)
+        w.c_iso.sliderReleased.emit()
+        isos.append(o["iso"])
+    assert u.count() == n + 2
+    u.undo()
+    assert o["iso"] == isos[1]  # the value between the drags, not the one before both
+    u.redo()
+    for v in (60, 50):
+        w.c_opacity.setValue(v)
+    w.c_opacity.sliderReleased.emit()
+    w.c_opacity.setValue(40)
+    for text in ("0.05", "0.06"):  # typed one after the other
+        w.c_iso_box.setText(text)
+        w.c_iso_box.editingFinished.emit()
+    assert u.count() == n + 6
+    u.undo()
+    assert o["iso"] == 0.05 and o["opacity"] == 0.4
+    u.undo()
+    u.undo()
+    assert o["iso"] == isos[2] and o["opacity"] == 0.5
+    for f in (1.2, 1.4):  # the molecule's sliders set on release
+        w.m_atom.setSliderDown(True)
+        w.m_atom.setValue(round(f * 100))
+        w.m_atom.setSliderDown(False)
+    assert u.count() == n + 3 + 2  # three steps were undone
+    u.undo()
+    assert w.atom_scale == 1.2
+
+
+def test_label_choice_from_the_list_is_one_undo_step(w):
+    w.set_structure(water())
+    u = w.undo
+    w.m_labels.setCurrentIndex(1)  # all atoms
+    w.m_labels.setCurrentIndex(2)  # all -> heavy: labels stay on, the choice alone changes
+    assert u.count() == 2 and (w.labels_on, w.label_mode) == (True, "heavy")
+    u.undo()
+    assert (w.labels_on, w.label_mode) == (True, "all") and w.m_labels.currentIndex() == 1
+    u.undo()
+    w.m_labels.setCurrentIndex(3)  # off -> selected: one step for both
+    assert u.count() == 1 and (w.labels_on, w.label_mode) == (True, "selected")
+    u.undo()
+    assert (w.labels_on, w.label_mode) == (False, "all")
+
+
+def test_undo_keeps_the_chosen_layer_a_new_field_and_a_lost_colouring_cube(w, tmp_path):
+    w.set_structure(water())
+    o, esp = two_layers(w, tmp_path)
+    u, told = w.undo, []
+    w.notice.connect(lambda kind, text: told.append(kind))
+    w.edit("mo", 1, opacity=0.3)
+    w.set_active("mo", 0)
+    u.undo()  # an edit of layer 1 undone while layer 0 is chosen
+    assert o["active"] == 0 and w.layers("mo")[1]["opacity"] is None
+    w.edit("mo", foo=1)  # a field the object had not
+    u.undo()
+    assert "foo" not in o
+    u.redo()
+    assert dict.get(o, "foo") == 1
+    w.remove_layer("mo", 1)
+    os.remove(esp)
+    u.undo()  # the layer comes back without the cube it was coloured by: drawn plain, and still to be edited
+    assert told == ["error"] and len(w.layers("mo")) == 2 and "mo:+#1" in names(w) and "mo:+#1" not in w.bars
+    assert w.layers("mo")[1]["colour_by"] is None and o["maps"] == {}
+    w.edit("mo", 1, opacity=0.5)
+    assert w.pl.actors["mo:+#1"].prop.opacity == 0.5
+
+
+def test_molecule_settings_and_the_theme_are_undone_and_the_history_ends_with_its_objects(w, tmp_path):
+    from nosgui.scene_style import THEME
+    w.set_structure(water())
+    u, told = w.undo, []
+    w.themeChanged.connect(lambda: told.append(1))
+    w.set_style("sticks")
+    w.set_labels(True)
+    w.set_hydrogens(False)
+    w.set_colouring("fragment")
+    w.set_label_mode("heavy")
+    w.set_element_colour("O", "#00ff00")
+    for f in (1.2, 1.4):
+        w.set_atom_scale(f)  # a slider: one step
+    for f in (1.2, 1.6):
+        w.set_bond_scale(f)
+    assert u.count() == 8 and u.undoText() == "bond width"
+    while u.canUndo():
+        u.undo()
+    assert (w.style, w.labels_on, w.hydrogens, w.colouring, w.label_mode, w.elem_colours) == ("ball-stick", False, True, "element", "all", {})
+    assert (w.atom_scale, w.bond_scale) == (1.0, 1.0) and w.actions()["labels"].isChecked() is False
+    while u.canRedo():
+        u.redo()
+    assert (w.style, w.labels_on, w.hydrogens, w.colouring, w.label_mode) == ("sticks", True, False, "fragment", "heavy")
+    assert (w.atom_scale, w.bond_scale) == (1.4, 1.6) and w.elem_colours == {"O": "#00ff00"}
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * (gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0)))))
+    n = u.count()
+    w.set_theme(lobe_pos="#00ff00", bar={"place": "left"})
+    for v in (0.5, 0.4):
+        w.set_theme(opacity=v)
+    assert u.count() == n + 2 and w.pl.actors["mo:+"].prop.opacity == 0.4
+    u.undo()
+    u.undo()
+    assert w.theme == THEME and w.pl.actors["mo:+"].prop.color == pv.Color(THEME["lobe_pos"]) and len(told) == 5
+    u.redo()
+    assert w.theme["lobe_pos"] == "#00ff00" and w.theme["bar"]["place"] == "left" and w.theme["opacity"] == THEME["opacity"]
+    st = w.state()
+    w.edit("mo", iso=0.1)
+    w.remove("mo")  # its steps have nothing left to act on
+    assert u.count() == 0
+    w.set_style("spacefill")
+    assert u.count() == 1 and w.restore(st) == [] and u.count() == 0 and w.style == "sticks"
+    w.set_style("spacefill")
+    w.set_structure(water())
+    assert u.count() == 0
+
+
+def test_single_atoms_take_their_own_look_and_a_click_still_picks_them(w):
+    import json
+    s = water()
+    w.set_structure(s)
+    w.pl.render_window.SetSize(600, 450)  # off screen it has no size, and a click no place
+    u, r0 = w.undo, w.atom_r.copy()
+    for f in (2.0, 3.0):
+        w.set_atoms([1], scale=f)  # a slider: one step
+    w.set_atoms([1], colour="lime", style="sticks")
+    assert np.isclose(w.atom_r[1], 3 * 0.2 * ANGSTROM) and np.allclose(w.atom_r[[0, 2]], r0[[0, 2]]) and u.count() == 2
+    assert tuple(w.atom_rgb()[1]) == (0, 255, 0) and tuple(ds(w, "bonds")["rgb"][0]) != (0, 255, 0)
+    assert len(set(np.round(ds(w, "bonds")["r"], 6))) == 2  # the stick's half of its bond is wider than the ball's
+
+    def click(p):  # the atom a click on world point p reaches, through the picker as the mouse does
+        w.pl.render()
+        ren = w.pl.renderer
+        ren.SetWorldPoint(*p, 1.0)
+        ren.WorldToDisplay()
+        hit = w._pick(*map(int, ren.GetDisplayPoint()[:2]), atoms=True)
+        return -1 if hit is None else w._atom_at(hit)
+    cam = w.pl.camera
+    right = np.cross(np.subtract(cam.focal_point, cam.position), cam.up)
+    edge = s.xyz[1] + 0.9 * w.atom_r[1] * right / np.linalg.norm(right)
+    assert 0.9 * w.atom_r[1] > 1.2 * r0[1] + 0.1  # outside the sphere it had
+    assert click(s.xyz[1]) == 1 and click(edge) == 1 and click(s.xyz[2]) == 2
+    w.set_atoms([2], style="wireframe")
+    assert ds(w, "bondlines").n_cells == 1 and not w.pl.actors["bondlines"].GetPickable() and "bonds" in names(w)
+    w.set_atoms([2], hidden=True)
+    w.set_atoms([0], label="O1w")
+    assert not w.visible_mask()[2] and click(s.xyz[2]) == -1 and "bondlines" not in names(w)
+    assert not w.labels_on and "labels-labels" in names(w)  # its label is shown though labels are off
+    with pytest.raises(ValueError, match="an atom has no size"):
+        w.set_atoms([0], size=2)
+    with pytest.raises(ValueError, match="style is one of"):
+        w.set_atoms([0], style="ellipsoids")
+    over = {1: {"scale": 3.0, "colour": "#00ff00", "style": "sticks"}, 2: {"style": "wireframe", "hidden": True}, 0: {"label": "O1w"}}
+    assert w.atom_over == over and u.count() == 5
+    st = json.loads(json.dumps(w.state()))
+    w.clear_atoms()
+    assert w.atom_over == {} and np.allclose(w.atom_r, r0) and "labels-labels" not in names(w)
+    u.undo()
+    assert w.atom_over == over
+    while u.canUndo():
+        u.undo()
+    assert w.atom_over == {} and w.visible_mask().all()
+    assert w.restore(st) == [] and w.atom_over == over and np.isclose(w.atom_r[1], 3 * 0.2 * ANGSTROM)
+    w.set_style("ellipsoids")  # no ADPs: balls; the atoms keep their colour, hiding and label, not their style or size
+    assert np.isclose(w.atom_r[1], r0[1]) and tuple(w.atom_rgb()[1]) == (0, 255, 0) and not w.visible_mask()[2]
+    w.set_style("ball-stick")
+    w.set_atoms([1], scale=None, colour=None, style=None)
+    w.show_atoms()  # "show all" reaches an atom hidden this way too
+    assert w.atom_over == {2: {"style": "wireframe"}, 0: {"label": "O1w"}} and w.visible_mask().all()
+    w.set_structure(water())
+    assert w.atom_over == {}
+
+
+def test_a_cube_and_a_surface_are_added_with_the_layers_asked_for(w, tmp_path):
+    c = write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * (gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0))))
+    w.add_cube("mo", c, layers=[{"iso": 0.05}, {"iso": 0.02, "style": "mesh", "opacity": 0.3}], opacity=0.5, pm=False,
+               colours={"+": "#00ff00", "-": None})
+    assert {"mo:+", "mo:+#1", "mo:-#1"} <= names(w) and "mo:-" not in names(w) and w.undo.count() == 0
+    assert [(l["id"], l["iso"], l["opacity"], l["style"], l["pm"]) for l in w.layers("mo")] == [
+        (0, 0.05, 0.5, "solid", False), (1, 0.02, 0.3, "mesh", True)]  # what stands on its own is the first layer's
+    assert w.pl.actors["mo:+"].prop.color == pv.Color("#00ff00") and w.pl.actors["mo:+#1"].prop.style == "Wireframe"
+    w.add_cube("by", c, layers=[{}, {"colour_by": str(c)}])  # a later layer coloured by a cube
+    assert w.layers("by")[1]["colour_by"] == str(c) and w.layers("by")[0]["colour_by"] is None and "by:+#1" in w.bars
+    w.add_surface("s", tmp_path / "s.obj", mesh=pv.Sphere(), layers=[{}, {"style": "dots"}], opacity=0.4)
+    assert {"s:surf", "s:surf#1"} <= names(w) and w.pl.actors["s:surf"].prop.opacity == 0.4
+    for bad, said in (({"isovalue": 1}, "a layer has no isovalue"), ({"id": 3}, "a layer has no id"), ({"style": "wire"}, "solid, mesh or dots"),
+                      ({"opacity": 2}, "from 0 to 1"), ({"colours": {"x": "red"}}, "a layer's colours are")):
+        with pytest.raises(ValueError, match=said):
+            w.add_cube("x", c, layers=[bad])
+    assert "x" not in w.keys()
+
+
+def test_a_look_is_saved_read_and_put_on_as_one_undo_step(w, tmp_path):
+    from nosgui.scene_style import THEME, load_presets, save_preset
+    w.set_structure(water())
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * (gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0)))))
+    w.edit("mo", slice=True)
+    d = {"theme": {"lobe_pos": "#00ff00", "bar": {"place": "left"}, "of_a_later_version": 1},
+         "mol": {"style": "sticks", "labels": True, "atom_scale": 1.3}, "layer": {"opacity": 0.4, "style": "mesh", "iso": 9}, "more": 1}
+    looks = tmp_path / "looks"
+    assert save_preset(looks, "Green mesh", d) == looks / "Green mesh.json"
+    (looks / "broken.json").write_text("{not json")
+    (looks / "odd.json").write_text('{"layer": {"style": "wire"}}')
+    (looks / "list.json").write_text("[1]")
+    known = {"theme": {"lobe_pos": "#00ff00", "bar": {"place": "left"}}, "mol": d["mol"], "layer": {"opacity": 0.4, "style": "mesh"}}
+    assert load_presets(looks) == {"Green mesh": known} and load_presets(tmp_path / "none") == {}
+    for name, bad in (("a/b", d), ("", d), ("x", {"layer": {"opacity": 7}}), ("x", {"mol": 1})):
+        with pytest.raises(ValueError):
+            save_preset(looks, name, bad)
+    assert sorted(p.name for p in looks.iterdir()) == ["Green mesh.json", "broken.json", "list.json", "odd.json"]
+    u, told = w.undo, []
+    n = u.count()
+    w.themeChanged.connect(lambda: told.append(1))
+
+    def now():
+        l = w.layers("mo")[0]
+        return (w.theme["lobe_pos"], w.theme["bar"]["place"], w.style, w.labels_on, w.atom_scale, l["opacity"], l["style"],
+                w.pl.actors["mo:+"].prop.opacity, w.pl.actors["mo:+"].prop.style)
+    before = now()
+    w.apply_preset(load_presets(looks)["Green mesh"])
+    on = ("#00ff00", "left", "sticks", True, 1.3, 0.4, "mesh", 0.4, "Wireframe")
+    assert now() == on and u.count() == n + 1 and w.theme["bar"]["max"] == THEME["bar"]["max"] and told
+    assert w.layers("mo")[0]["iso"] != 9 and "mo:slice" in names(w)  # a look sets no isovalue and leaves the slice alone
+    u.undo()
+    assert now() == before == (THEME["lobe_pos"], "right", "ball-stick", False, 1.0, None, "solid", THEME["opacity"], "Surface")
+    u.redo()
+    assert now() == on
+    w.apply_preset({})  # nothing in it: no step
+    assert u.count() == n + 1
+
+
+def test_a_look_that_cannot_be_put_on_leaves_the_view_as_it_was(w, tmp_path):
+    from copy import deepcopy
+    w.set_structure(water())
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * (gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0)))))
+    was, n = deepcopy(w._look_state()), w.undo.count()
+    for bad in ({"theme": {"lobe_pos": "notacolour"}}, {"mol": {"style": "blob"}}, {"theme": {"bar": {"place": "nowhere"}}},
+                {"theme": {"lobe_pos": "#00ff00"}, "layer": {"opacity": 0.4}, "mol": {"atom_scale": "big"}}):  # fails at the last part
+        with pytest.raises((ValueError, TypeError)):
+            w.apply_preset(bad)
+        assert w._look_state() == was and w.undo.count() == n
+    with pytest.raises(ValueError):
+        w.set_theme(contour="notacolour")
+    w.set_theme()  # the view still draws
+    assert w.theme == was["theme"] and w.pl.actors["mo:+"].prop.color == pv.Color("#2f6fe0")
+
+
+def test_a_look_and_its_undo_draw_again_only_what_they_change(w, tmp_path, monkeypatch):
+    w.set_structure(water())
+    c = write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * (gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0))))
+    w.add_cube("mo", c)
+    w.add_cube("mo2", c)
+    w.add_surface("s", tmp_path / "s.obj", mesh=pv.Sphere())
+    calls = []
+    for name in ("_draw_structure", "_draw"):
+        monkeypatch.setattr(w, name, lambda *a, f=getattr(w, name), name=name: (calls.append(name), f(*a))[1])
+    w.apply_preset({"layer": {"opacity": 0.4}})
+    assert w.pl.actors["s:surf"].prop.opacity == w.pl.actors["mo:+"].prop.opacity == 0.4  # a surface mesh takes the look too
+    calls.clear()
+    w.undo.undo()
+    assert calls.count("_draw_structure") == 0 and calls.count("_draw") <= 3 and w.pl.actors["s:surf"].prop.opacity == 0.75
+    w.apply_preset({"mol": {"style": "sticks", "atom_scale": 1.3, "labels": True}})
+    w.undo.undo()
+    assert calls.count("_draw_structure") == 2 and calls.count("_draw") <= 3  # the molecule once each way, no cube
+    assert (w.style, w.atom_scale, w.labels_on) == ("ball-stick", 1.0, False)
+    w.undo.redo()
+    assert (w.style, w.atom_scale, w.labels_on) == ("sticks", 1.3, True)
+
+
+def test_single_atoms_and_layers_refuse_what_cannot_be_drawn(w, tmp_path):
+    w.set_structure(water())
+    for kw, said in (({"scale": "big"}, "a number above 0"), ({"scale": -1}, "a number above 0"), ({"scale": True}, "a number above 0")):
+        with pytest.raises(ValueError, match=said):
+            w.set_atoms([1], **kw)
+    with pytest.raises(ValueError, match="no atom -1"):
+        w.set_atoms([0, -1], colour="red")
+    assert w.atom_over == {} and w.undo.count() == 0
+    w._draw_structure()
+    w.set_atoms([2], hidden=True)
+    w.show_atoms([2])
+    assert w.atom_over == {}  # no empty entry stays (and is saved)
+    st = w.state()
+    st["atoms"] = {"-1": {"colour": "#ff0000"}, "1": {"colour": "#ff0000"}}
+    assert w.restore(st) == [] and w.atom_over == {1: {"colour": "#ff0000"}}
+    c = write_grid_cube(tmp_path / "s_rho.cube", gauss())
+    w.add_cube("r", c, layers=[{}, {"iso": 0.05, "colour_by": str(c)}, {"colour_by": str(c)}])
+    assert [l["iso"] for l in w.layers("r")] == [0.05, 0.05, MAPPED_ISO]  # an isovalue asked for stays; the customary one otherwise
+    w.add_cube("r2", c, colour_by=str(c), iso=0.05)
+    assert w.layers("r2")[0]["iso"] == 0.05
+    for bad, said in (({"iso": "x"}, "iso is a number"), ({"pm": "yes"}, "pm is true or false"), ({"clim": 3}, r"clim is \[low, high\]")):
+        with pytest.raises(ValueError, match=said):
+            w.add_cube("x", c, layers=[bad])
+    with pytest.raises(ValueError, match="coloured by its own values"):
+        w.add_surface("x", tmp_path / "s.obj", mesh=pv.Sphere(), layers=[{}, {"colour_by": str(c)}])
+    assert "x" not in w.keys()
