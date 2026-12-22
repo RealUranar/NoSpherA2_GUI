@@ -756,6 +756,13 @@ def file_problem(label, exts, path, folder=False):
         return f"{p.name} is a {p.suffix or 'extension-less'} file; “{label}” takes {', '.join(exts)}."
 
 
+def model_folder(path):
+    """The folder with the SALTED models when a published set's top folder is given (<set>/model). NoSpherA2 finds them from
+    the top too, but only from here does it take the models of the structure's class first (<set>/model/organometallic)."""
+    m = Path(path) / "model"
+    return str(m if any(m.glob("*.salted")) and not any(Path(path).glob("*.salted")) else path)
+
+
 def input_problem(i, path):
     msg = file_problem(i["label"], i.get("ext", []), path, i.get("kind") == "folder")
     suffix = Path(path).suffix.lower()
@@ -1829,6 +1836,8 @@ class WorkflowPanel(QtWidgets.QWidget):
 
     def set_input(self, key, path, note=""):
         """note: shown in the slot in place of "Ready." (what a file made for it holds)."""
+        if ".salted" in self.slots[key].spec.get("ext", []):
+            path = model_folder(path)
         self.files[key] = str(path)
         self.mol_own |= key == "xyz"  # a molecule file given is the user's choice over the CIF's
         self.slots[key].note = note

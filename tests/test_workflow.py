@@ -1007,3 +1007,12 @@ def test_nbo_view_without_a_reference_scf_says_how_to_get_e2d(app):
     text = " ".join(l.text() for l in w.findChildren(QLabel))
     assert "how many electrons each donation moves" in text and "SCF of the same calculation" in text
 
+
+def test_the_top_folder_of_a_model_set_stands_for_its_models(tmp_path):
+    (tmp_path / "set/model/organometallic").mkdir(parents=True)
+    (tmp_path / "set/model/C.salted").touch()
+    models = str(tmp_path / "set/model")
+    assert W.model_folder(tmp_path / "set") == W.model_folder(models) == models
+    (tmp_path / "set/own.salted").touch()  # models of its own: taken as given
+    assert W.model_folder(tmp_path / "set") == str(tmp_path / "set")
+    assert W.model_folder(tmp_path / "gone") == str(tmp_path / "gone")
