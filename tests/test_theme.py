@@ -84,3 +84,14 @@ def test_live_switch(app):
     finally:
         theme.changed.disconnect(seen.append)
         hints.unsetColorScheme()
+
+
+def test_the_font_of_the_3d_view_has_every_sign_its_titles_use():
+    ft = pytest.importorskip("fontTools.ttLib")
+    from nosgui.scene_style import FONT
+    from nosgui.viewer import CP_CARD_NAMES, CP_NAMES, PRESETS
+    if FONT is None:
+        pytest.skip("no font found on this computer")
+    have = ft.TTFont(FONT).getBestCmap()
+    text = "".join([*(t for _, _, t in PRESETS.values()), *CP_CARD_NAMES.values(), *CP_NAMES.values(), "Åρ∇²⁵³−"])
+    assert not sorted({c for c in text if ord(c) not in have and not c.isspace()})  # Segoe UI has no nabla: no "∇²ρ"

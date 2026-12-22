@@ -15,7 +15,7 @@ def read_text(path) -> str:
     """UTF-8, or Latin-1 when that fails (an older CIF or a file written on Windows): never an encoding error."""
     b = Path(path).read_bytes()
     try:
-        return b.decode("utf-8")
+        return b.decode("utf-8-sig")  # without the byte-order mark Windows tools put first
     except UnicodeDecodeError:
         return b.decode("latin-1")
 
@@ -84,6 +84,29 @@ def read_face_values(path) -> dict[str, np.ndarray]:
     if not names or not data.size or data.shape[1] != len(names):
         raise ValueError(f"{Path(path).name} is not a complete table (a '#' line of column names, then one number per column).")
     return {n: data[:, i] for i, n in enumerate(names)}
+
+
+def esp_surface_values(obj):
+    """Per-face ESP (Eh/e) of the surface -esp_isosurface writes, read back from the colours NoSpherA2 gave its
+    faces: red (-limit), white (0), blue (+limit), the limit as the cube log beside it says (in steps of limit/255).
+    None when no log beside it tells of this file."""
+    obj = Path(obj)
+    try:
+        log = read_log(obj.with_name("NoSpherA2_cube.log"))
+    except OSError:
+        return None
+    lim = re.search(r"coloured red \((-?[\d.eE+-]+)\) white \(0\) blue", log)
+    if not lim or f'"{obj.name}"' not in log:
+        return None
+    lim, v, now = abs(float(lim[1])), [], math.nan
+    with open(obj, "rb") as f:
+        for line in f:
+            if line.startswith(b"usemtl"):
+                g = re.search(rb"(\d+)_(\d+)_(\d+)\s*$", line)  # FaceMaterial_r_g_b
+                now = lim * (int(g[3]) - int(g[1])) / 255 if g else math.nan
+            elif line.startswith(b"f "):
+                v.append(now)
+    return np.array(v) if v else None
 
 
 def read_fingerprint(path) -> tuple[np.ndarray, np.ndarray]:

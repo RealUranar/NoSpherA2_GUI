@@ -501,3 +501,8 @@ def test_a_gallery_card_of_a_task_runs_its_example_and_shows_the_result(make):
     assert m.current_panel().wf["id"] == "maps" and wait(lambda: m.queue.jobs and m.queue.jobs[0]["status"] != "running" and
                                                          any(k.endswith("epoxide_rho.cube") for k in m.scene.keys()), 120000)
     assert m.queue.jobs[0]["status"] == "done" and m.centre.currentWidget() is m.scene
+
+
+def test_tab_goes_from_colour_to_element_colours_and_on(w):
+    assert w.m_colour.nextInFocusChain() is w.interact.b_elements
+    assert w.interact.b_elements.nextInFocusChain() is w.m_bond_one

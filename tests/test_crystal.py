@@ -421,3 +421,30 @@ def test_cluster_origin_and_contacts():
     rec = X.reciprocal_axes(c)
     assert np.allclose(c.cell @ rec.T, np.eye(3))
     assert np.allclose(X.fractional(c, X.cartesian(c, c.frac)), c.frac)
+
+
+@needs_repo
+def test_contacts_of_a_packing_are_found_without_a_table_of_all_pairs(monkeypatch):
+    from nosgui import structure as S
+    s, o = X.cluster(X.read_crystal(SUCROSE), 3.5)
+    x, r = s.xyz / ANGSTROM, np.array([X.VDW.get(e, 2.0) for e in s.symbols])
+    d = np.linalg.norm(x[:, None] - x[None], axis=-1)
+    hit = np.triu((d < r[:, None] + r[None] + 0.1) & (o.mol[:, None] != o.mol[None]), 1)
+    monkeypatch.setattr(S, "_DENSE", 50)  # binned, as a packing of thousands of atoms is
+    sc = X.short_contacts(s, o, 0.1)
+    assert [(i, j) for i, j, _ in sc] == [tuple(p) for p in np.argwhere(hit).tolist()]
+    assert np.allclose([dd for _, _, dd in sc], d[hit])
+    calls, norm = [], np.linalg.norm
+    monkeypatch.setattr(np.linalg, "norm", lambda *a, **k: calls.append(1) or norm(*a, **k))
+    hb = X.hbonds(s)
+    monkeypatch.undo()
+    dh = sum(1 for i, j in S.bonds(s) for a, b in ((i, j), (j, i)) if s.symbols[b] == "H" and s.symbols[a] == "O")
+    assert dh > 50 and len(calls) < 12 * dh  # a few per O-H bond, not one for each of its hundred acceptors
+    sym, bonded = s.symbols, {tuple(p) for p in S.bonds(s).tolist()}
+    want = set()
+    for dn, h in [(a, b) for i, j in S.bonds(s) for a, b in ((i, j), (j, i)) if sym[b] == "H" and sym[a] == "O"]:
+        for a in [k for k, e in enumerate(sym) if e in ("N", "O", "F") and k != dn and tuple(sorted((h, k))) not in bonded]:
+            u, w = x[dn] - x[h], x[a] - x[h]
+            if np.linalg.norm(w) <= 2.7 and np.degrees(np.arccos(u @ w / np.linalg.norm(u) / np.linalg.norm(w))) >= 110:
+                want.add((int(dn), int(h), a))
+    assert {(dn, h, a) for dn, h, a, _, _ in hb} == want and len(hb) == len(want)

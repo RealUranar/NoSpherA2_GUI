@@ -1,12 +1,18 @@
 """How the 3D scene looks: every colour, font, bar placement and material in one JSON-ready dict. A SceneView holds a
 copy (view.theme) that view.set_theme() changes; a saved scene keeps what differs from THEME."""
+import importlib.util
 import json
 from copy import deepcopy
 from pathlib import Path
 
-# VTK's own font has no Greek letters for the scalar-bar titles; a system font has
-FONT = next((str(p) for p in map(Path, ("C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                                         "/System/Library/Fonts/Supplemental/Arial.ttf")) if p.exists()), None)
+# VTK's own font has no Greek letters for the scalar-bar titles; a system font has. The first one found, and the first
+# three have every sign the view writes: Segoe UI itself and Arial lack the nabla of ∇²ρ (Arial also ₂ and ⁻), so
+# Segoe UI Symbol (the same letters) stands first and the DejaVu Sans that comes with matplotlib before those two.
+_mpl = importlib.util.find_spec("matplotlib")
+FONT = next((str(p) for p in map(Path, (
+    "C:/Windows/Fonts/seguisym.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    *([Path(_mpl.origin).parent / "mpl-data/fonts/ttf/DejaVuSans.ttf"] if _mpl and _mpl.origin else []),
+    "C:/Windows/Fonts/segoeui.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf")) if p.exists()), None)
 
 THEME = dict(
     lobe_pos="#2f6fe0", lobe_neg="#e5402f",  # isosurface lobes

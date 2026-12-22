@@ -1,6 +1,7 @@
 """SceneView looks: one-click looks, the renderer state of the live view and of every off-screen copy, outlines,
 which faces of a surface are drawn, the colour bars' numbers and units, the legend as a drawing. A mixin of
 viewer.SceneView; the data and the plain functions are looks.py's."""
+import json
 from copy import deepcopy
 from pathlib import Path
 
@@ -66,10 +67,17 @@ class Looks:
         self.apply_preset(d)
         return name
 
+    def scene_key(self):
+        """What the scene shows apart from its look, as text: pictures of it in the looks (the Look button's
+        thumbnails) are good until this changes."""
+        d = self.state()
+        d["theme"] = {k: v for k, v in d["theme"].items() if k not in looks.BASE and k != "look"}  # what every look sets
+        return json.dumps([d, id(self.structure), self.width(), self.height()], sort_keys=True, default=str)
+
     def look_thumbnail(self, name, size=(160, 120)):
         """The scene in look `name` as an (h, w, 3) uint8 picture of `size` pixels, rendered off screen; the view,
         its undo history and what is on screen stay as they are."""
-        # shortcut: the scene is drawn twice per picture; a chooser of a huge packing should make them one by one
+        # shortcut: the scene is drawn twice per picture; the Look button makes them one by one and keeps them
         before, muted, quiet = deepcopy(self._look_state()), self._muted, self.pl.suppress_rendering
         self._muted = self.pl.suppress_rendering = True
         self._px = size[0] / max(self.width(), 200)  # text and lines as small as the picture
@@ -140,7 +148,8 @@ class Looks:
 
     # ---- outlines --------------------------------------------------------------------------------------------
     def _aim(self, camera):
-        for n in [n for n in self._outlines if n not in self.pl.actors]:  # went with its object
+        shown = self.pl.actors if self._outlines else {}  # read once: pyvista builds this dict anew every time
+        for n in [n for n in self._outlines if n not in shown]:  # went with its object
             del self._outlines[n]
         for s in self._outlines.values():
             if s.GetCamera() is not camera:
@@ -149,8 +158,8 @@ class Looks:
     def _outline(self, name, actor=None):
         """The dark outline of actor `name` (None: taken away): its silhouette for the camera, as lines."""
         oname = outline_name(name)
-        if self._outlines.pop(oname, None) is not None:
-            self.pl.remove_actor(oname, reset_camera=False, render=False)
+        if self._outlines.pop(oname, None) is not None and (old := self.pl.actors.get(oname)) is not None:
+            self.pl.renderer.RemoveActor(old)
         if actor is None:
             return None
         actor.mapper.Update()  # pyvista feeds mappers through a pipeline that is only current after a render
@@ -162,8 +171,9 @@ class Looks:
         r, s = self.theme["render"], vtk.vtkPolyDataSilhouette()
         s.SetInputData(d)
         s.SetCamera(self.pl.renderer.GetActiveCamera())
-        a = self.pl.add_mesh(s, color=r["outline_colour"], line_width=r["outline_width"] * self._px, name=oname,
-                             lighting=False, pickable=False, reset_camera=False, render=False)
+        a = self.pl.add_mesh(s, color=r["outline_colour"], line_width=r["outline_width"] * self._px,  # named below: by
+                             lighting=False, pickable=False, reset_camera=False, render=False)  # name, add_mesh lists all actors
+        a.name = oname
         a.mapper.SetScalarVisibility(False)  # the lines would take the surface's colours
         self._outlines[oname] = s
         return a
@@ -211,9 +221,10 @@ class Looks:
         """After layer l's fields were put on its actors in place: what follows from them."""
         for _, a in acts:
             self._faces(a, l)
+        shown = self.pl.actors
         for n in o["actors"]:
-            if ":outline:" in n and part_of(n)[1] == l["id"] and n in self.pl.actors:
-                self.pl.actors[n].SetVisibility(l["visible"])
+            if ":outline:" in n and part_of(n)[1] == l["id"] and n in shown:
+                shown[n].SetVisibility(l["visible"])
         if fields & {"clim", "symmetric"}:
             self._style_bars()  # the bar's numbers and their format follow the range
 

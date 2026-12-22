@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 import pyvista as pv
 import vtk
+from pyvista.plotting.renderer import map_loc_to_pos
 from pyvistaqt import QtInteractor
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -42,6 +43,10 @@ PRESETS = {
 }
 MAPPED_ISO = 0.002  # rho = 0.002 au: the vdW-like surface on which ESP is conventionally shown (= -esp_isosurface default)
 NCI_CUT, NCI_LIM = 0.05, 0.05  # NCI: no surface where |rho| > cut (covalent); colours over +-lim
+# nor where |rho| < NCI_LOW (e/bohr³), and no piece smaller than NCI_SPECK (bohr²). Measured on epoxide.gbw at 0.1 Å: 314
+# pieces, none over 0.3 bohr², 45 % of the points below 1e-3; the contact patches of a dimer start at 7.7 bohr² and
+# lose 0.6 % of their area to the lower cut
+NCI_LOW, NCI_SPECK = 1e-3, 0.5
 # the defaults live in scene_style.THEME (a view draws from its own copy, view.theme); these names stay for importers
 SURFACE_OPACITY = THEME["opacity"]
 FINE = 0.15  # bohr: coarser cubes are refined to this spacing before contouring
@@ -91,7 +96,8 @@ def _prop(path):
 
 def _legend_size(window, rows):
     """The critical-point legend about 130 x 20 px a row (scaled with the export like the window): a fraction of the
-    view would make it grow with a tall view."""
+    view would make it grow with a tall view. window: the widget's size (the render window has none before it is
+    first shown, and never off screen)."""
     w, h = max(window[0], 1), max(window[1], 1)
     return min(0.45, 130 / w), min(0.5, 20 * rows / h)
 
@@ -631,6 +637,9 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         m = read_obj(obj_path) if mesh is None else mesh.copy()  # NoSpherA2 writes .obj in bohr: no scaling
         if values is not None:
             m.cell_data["values"] = np.asarray(values, float)[: m.n_cells]
+            # drawn from the corners, as read_obj blends colours: face by face, a quantity that changes sign from one
+            # triangle to the next (sign(λ₂)ρ on an NCI surface) is a checkerboard
+            m.point_data["values"] = m.cell_data_to_point_data()["values"]
         # the customary colours of d_norm, shape index and curvedness, unless the caller chose
         custom = looks.surface_preset(title) if values is not None and cmap is None and clim is None else {}
         self._new(key, kind="surface", path=str(obj_path), mesh=m, title=title or _prop(obj_path),
@@ -777,10 +786,18 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self._sync()
         self.selectionChanged.emit(self.sel)
 
-    def _clear(self, key, o, parts=None):
-        for n in [n for n in o["actors"] if parts is None or part_of(n)[0] in parts]:
-            self.pl.remove_actor(n, reset_camera=False, render=False)
+    def _drop(self, o, names):
+        """Object o's actors `names` taken out of the renderer. Not pl.remove_actor: that lists every actor of the
+        scene anew for each name, which made a redraw of many objects quadratic."""
+        acts = self.pl.actors if names else {}
+        for n in names:
+            if n in acts:
+                self.pl.renderer.RemoveActor(acts[n])
             o["actors"].discard(n)
+            self._outlines.pop(n, None)
+
+    def _clear(self, key, o, parts=None):
+        self._drop(o, [n for n in o["actors"] if parts is None or part_of(n)[0] in parts])
         for n in [n for n in self.bars if n.startswith(key + ":") and (parts is None or part_of(n)[0] in parts)]:
             self._bar(n, None)
         if parts is None or "widget" in parts:
@@ -793,8 +810,10 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
 
     def _mesh(self, key, part, mesh, **kw):
         name = f"{key}:{part}"
+        fresh = name not in self.objs[key]["actors"]  # none of that name to replace: add_mesh need not look for it
         self.objs[key]["actors"].add(name)
-        a = self.pl.add_mesh(mesh, name=name, reset_camera=False, render=False, **kw)
+        a = self.pl.add_mesh(mesh, name=None if fresh else name, reset_camera=False, render=False, **kw)
+        a.name = name
         kind, i = part_of(name)
         if kind in SURFACES:
             l = self.objs[key].layer(i) or {}
@@ -854,13 +873,24 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                                      always_visible=True, reset_camera=False, render=False)
         kinds = [k for k in CP_NAMES if k in np.asarray(o["kinds"])[keep]]
         leg = self.pl.add_legend([[CP_NAMES[k], self.theme["cp"][k]] for k in kinds], bcolor=self.theme["cp_chip"], border=False,
-                                 face="circle", size=_legend_size(self.pl.window_size, len(kinds)), loc="upper left")
+                                 face="circle", size=_legend_size((self.width(), self.height()), len(kinds)), loc="upper left")
         leg.SetBackgroundOpacity(0.9)
         leg.GetEntryTextProperty().BoldOn()
         if self._cp_pick and self._cp_pick[0] == key:  # redrawn (size, nuclear on/off): the picked point keeps its card
             self._draw_cp_pick(key, o)
 
+    def _fit_legend(self):
+        """The critical-point legend at its size in pixels in the view as large as it is now (resizeEvent)."""
+        leg = self.pl.legend
+        if leg is not None:
+            size = _legend_size((self.width(), self.height()), leg.GetNumberOfEntries())
+            x, y, size = map_loc_to_pos("upper left", size, border=0.05)  # as add_legend places it
+            leg.SetPosition(x, y)
+            leg.SetPosition2(*size)
+
     def _draw_layers(self, key, o, only=None):
+        if only is None and "lobes" in o:  # a removed layer's surfaces are not kept
+            o["lobes"] = {k: c for k, c in o["lobes"].items() if o.layer(k[0]) is not None}
         for l in o["layers"]:
             if not l["visible"] or only is not None and l is not only:
                 continue
@@ -881,9 +911,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         try:
             if l["type"] == "slice":  # one at most, its actors carry no id
                 self._clear(key, o, ("slice", "lines", "widget"))
-            for n in filter(mine, list(o["actors"])):
-                self.pl.remove_actor(n, reset_camera=False, render=False)
-                o["actors"].discard(n)
+            self._drop(o, list(filter(mine, o["actors"])))
             for n in filter(mine, list(self.bars)):
                 self._bar(n, None)
             if o["visible"]:
@@ -897,8 +925,8 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         same objects (nothing is contoured). False when it has none and should: then it is drawn."""
         if l.get("centre") is not None and fields & {"clim", "symmetric"}:
             return False  # a pinned colour scale is made for its range: drawn again
-        sfx = f"#{l['id']}" if l["id"] else ""
-        acts = [(part, self.pl.actors[n]) for part in SURFACES if (n := f"{key}:{part}{sfx}") in o["actors"] and n in self.pl.actors]
+        sfx, shown = f"#{l['id']}" if l["id"] else "", self.pl.actors
+        acts = [(part, shown[n]) for part in SURFACES if (n := f"{key}:{part}{sfx}") in o["actors"] and n in shown]
         if not acts:
             return not (l["visible"] and o["visible"])
         surf = l["type"] == "surf"
@@ -942,6 +970,41 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             return -NCI_LIM, NCI_LIM
         return _symmetric(v) if l["symmetric"] else (float(np.nanmin(v)), float(np.nanmax(v)))
 
+    def _lobe(self, o, l, g, sign):
+        """Layer l's surface at sign * its isovalue on grid g, with the values it is coloured by ("mapped"). Kept on
+        the object until what it is made from changes: a redraw for another look, theme or picture size, or an undo,
+        contours nothing."""
+        by = l["colour_by"]
+        cf = o["maps"].get(by)
+        smooth = bool(l["smooth"] or l["smooth"] is None and g.field_data["h"][0] > 1.5 * FINE)
+        made, kept = (sign * l["iso"], smooth, by), o.setdefault("lobes", {})
+        c = kept.get((l["id"], sign))
+        if c is not None and c[0] is g and c[1] is cf and c[2] == made:
+            return c[3]
+        m = g.contour([sign * l["iso"]], scalars="values", compute_normals=True)
+        if m.n_points and smooth:  # too big to refine: smooth the mesh instead (does not shrink it)
+            m = m.smooth_taubin(n_iter=20, pass_band=0.05, normalize_coordinates=True)
+        if m.n_points and cf is not None:
+            if by in m.point_data:  # on the cube's own frame: contoured along with it
+                m["mapped"] = m[by]
+            else:  # another grid: sample it at the surface (refined, so colours stay smooth)
+                q = m.sample(cf, pass_point_data=False)
+                m["mapped"] = np.where(q["vtkValidPointMask"] > 0, q["values"], np.nan)
+            if o["preset"] == "nci":  # NCIPLOT's density cut: the covalent part of the RDG surface is not an interaction
+                m["abs"] = np.abs(np.nan_to_num(m["mapped"], nan=1.0))
+                m = m.clip_scalar(scalars="abs", invert=True, value=NCI_CUT)
+                if m.n_points:  # nor is the density's far tail, where the RDG is numerical noise: a shell of specks
+                    m = m.clip_scalar(scalars="abs", invert=False, value=NCI_LOW)
+                if m.n_cells:  # and what the cuts leave of the surface around the bonds: slivers
+                    c = m.connectivity()
+                    area = np.bincount(c.cell_data["RegionId"], weights=c.compute_cell_sizes(length=False, volume=False).cell_data["Area"])
+                    m = c.remove_cells(area[c.cell_data["RegionId"]] < NCI_SPECK)
+                if not m.n_cells and not self._coarse:  # a molecule on its own: say why nothing is drawn
+                    self.notice.emit("info", f"No non-covalent contact shows at RDG = {l['iso']:g}: the surface lies only where the "
+                                             f"density is above {NCI_CUT} or below {NCI_LOW} e/bohr³, or in specks.")
+        kept[(l["id"], sign)] = (g, cf, made, m)
+        return m
+
     def _draw_layer(self, key, o, l):
         """The surfaces of one layer. The first layer's actors are key:+, key:- (a mesh: key:surf); a later layer's
         carry its id, key:+#2."""
@@ -964,26 +1027,13 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         for sign, part in ((1, "+"), (-1, "-")):
             if sign < 0 and not l["pm"]:
                 continue
-            m = g.contour([sign * l["iso"]], scalars="values", compute_normals=True)
-            if not m.n_points:
+            m = self._lobe(o, l, g, sign)
+            if not m.n_cells:
                 continue
-            if l["smooth"] or l["smooth"] is None and g.field_data["h"][0] > 1.5 * FINE:
-                # too big to refine: smooth the mesh instead (does not shrink it)
-                m = m.smooth_taubin(n_iter=20, pass_band=0.05, normalize_coordinates=True)
             if cf is None:
                 self._mesh(key, part + sfx, m, color=l["colours"][part] or self.theme["lobe_pos" if sign > 0 else "lobe_neg"], **kw)
                 continue
-            if by in m.point_data:  # on the cube's own frame: contoured along with it
-                m["mapped"] = m[by]
-            else:  # another grid: sample it at the surface (refined, so colours stay smooth)
-                q = m.sample(cf, pass_point_data=False)
-                m["mapped"] = np.where(q["vtkValidPointMask"] > 0, q["values"], np.nan)
             nci = o["preset"] == "nci"
-            if nci:  # NCIPLOT's density cut: the covalent part of the RDG surface is not an interaction
-                m["abs"] = np.abs(np.nan_to_num(m["mapped"], nan=1.0))
-                m = m.clip_scalar(scalars="abs", invert=True, value=NCI_CUT)
-                if not m.n_points:
-                    continue
             clim = clim or self._clim(o, l, m["mapped"])
             a = self._mesh(key, part + sfx, m, scalars="mapped", cmap=self._cmap(l, "cmap_nci" if nci else "cmap_diverging", clim),
                            clim=clim, nan_color=self.theme["nan"], show_scalar_bar=False, **kw)
@@ -1370,14 +1420,18 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         if not o or not state:
             return
         layers, active, own = state
+        hit = None  # layer id: the fields that differ, when that is all that does: drawn as the edit itself was
         if layers is not None:
+            old = dict.get(o, "layers") or []
+            if not own and [(l["id"], l["type"]) for l in old] == [(l["id"], l["type"]) for l in layers]:
+                hit = {n["id"]: f for a, n in zip(old, layers) if (f := {k for k in a.keys() | n.keys() if a.get(k, ...) != n.get(k, ...)})}
             o["layers"] = layers
             active = dict.get(o, "active") if active is None else active
             o["active"] = active if o.layer(active) is not None else layers[0]["id"]
         for k, v in own.items():
             o.pop(k, None) if v is ... else o.__setitem__(k, v)
         try:
-            self._apply(key)
+            self._apply(key, _hit=hit)
         except Exception as e:  # a colouring cube that is gone meanwhile: those layers are drawn plain
             self.notice.emit("error", f"{key} could not be drawn as it was: {e}")
             for l in o["layers"]:
@@ -1386,7 +1440,9 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             self._apply(key)
         self._release()
 
-    def _apply(self, key, layer=None, **kw):
+    def _apply(self, key, layer=None, _hit=None, **kw):
+        """Fields `kw` set on a layer of `key` and what follows from them drawn; without any, the whole object is
+        drawn again, or only the layers of `_hit` {layer id: fields already set on it} (_put_layers)."""
         o = self.objs.get(key)
         if o is None:
             return
@@ -1397,7 +1453,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         cube = o["kind"] == "cube"
         by = cube and o.layer(layer, "colour_by")
         was = by and by["colour_by"]
-        hit, whole = {}, not kw  # layer id: the fields set on it; whole: the object itself changed
+        hit, whole = dict(_hit or {}), not kw and _hit is None  # layer id: the fields set on it; whole: the object itself changed
         for k, v in kw.items():
             if k == "slice":
                 if not (v or o["slice"]):  # hiding a plane that is not there

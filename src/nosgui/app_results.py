@@ -5,7 +5,7 @@ from pathlib import Path
 import shiboken6
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from nosgui.results import critical_points_for, read_face_values
+from nosgui.results import critical_points_for, esp_surface_values, read_face_values
 from nosgui.runner import copy_methods
 from nosgui.workflow import command_line
 
@@ -66,7 +66,8 @@ class ResultsHost:
             self.banner.say(f"{path.name} was made for {other.name}, not for {Path(cur).name} shown now: it may not line "
                             "up with these atoms.", "info", f"Show {other.name}", lambda: self.open_path(other), "foreign")
         if on and key in self.scene.keys() and self.scene.stale(key):  # a rerun rewrote the file: draw it anew
-            o = {**o, "colour_by": o.get("colour_by") or self.scene.objs[key]["colour_by"]}
+            old = self.scene.objs[key]  # its layers (isovalues, colours, a second surface) are the user's: kept
+            o = {**o, "colour_by": o.get("colour_by") or old["colour_by"], "_layers": (old["layers"], old["active"])}
             self.scene.remove(key)
             self.statusBar().showMessage(f"{path.name} was rewritten by the last run: the 3D view shows the new one.", 15000)
         look = o.get("look", {})  # how the task's definition wants it drawn (WorkflowPanel.display_plan)
@@ -82,6 +83,8 @@ class ResultsHost:
                     self._load_async(o)  # shows it when read; the tick follows now
                 elif o["kind"] == "cube":
                     self.scene.add_cube(key, path, colour_by=o.get("colour_by") or look.get("colour_by"), iso=look.get("iso"), **how)
+                    if "_layers" in o:
+                        self.scene.set_layers(key, *o["_layers"])
                 elif o["kind"] == "surface":
                     m, values, title = mesh or (None, *surface_values(o))
                     try:
@@ -460,9 +463,14 @@ def surface_values(o):
     """(per-face values, title) of a surface output: the column its look names ({"path", "column"}), else face_values."""
     v = o.get("look", {}).get("values")
     try:
-        return (read_face_values(v["path"])[v["column"]], v["column"].replace("_", " ")) if v else face_values(o["path"])
+        return (read_face_values(v["path"])[v["column"]], _title(v["column"])) if v else face_values(o["path"])
     except (OSError, ValueError, KeyError):
         return face_values(o["path"])
+
+
+def _title(column):
+    """The colour bar's title for a column of per-face values: the quantity with its unit where it is known."""
+    return {"signed_rho": "sign(λ₂)ρ (e/bohr³)"}.get(column, column.replace("_", " "))  # as the cube of it is titled
 
 
 def colour_range(values, look):
@@ -486,14 +494,15 @@ def face_values(obj):
         dat = obj.with_name("Hirshfeld_surface.dat")
     else:
         col, dat = None, obj.with_suffix(".dat")
-    if not dat.is_file():
-        return None, ""
+    if not dat.is_file():  # the ESP-coloured density surface has colours only: its values are read back from them
+        v = esp_surface_values(obj) if obj.stem.endswith("_esp") else None
+        return (None, "") if v is None else (v, "ESP (Eh/e)")
     try:
         cols = read_face_values(dat)
     except (OSError, ValueError):
         return None, ""
     name = col if col in cols else next(iter(cols), None)
-    return (cols[name], name.replace("_", " ")) if name else (None, "")
+    return (cols[name], _title(name)) if name else (None, "")
 
 
 def show_in_folder(path):

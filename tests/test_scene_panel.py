@@ -334,7 +334,21 @@ def test_the_look_button_shows_the_scene_in_every_look_and_the_saved_ones(w, mo,
     assert b.save("Mine").name == "Mine.json" and b.save("a/b") is None
     w.set_theme(lobe_pos="#2f6fe0")
     w.edit("mo", opacity=0.9)
+    made = []
+    thumb = looks.thumbnail
+    monkeypatch.setattr(looks, "thumbnail", lambda *a: made.append(a[1]) or thumb(*a))
     b.fill()
+    assert not made and len(b._todo) == len(looks.names())  # the pop-up opens without waiting for a picture
+    while b._todo:
+        b._next()  # one per turn of the event loop
+    assert made == looks.names()
+    b.fill()
+    assert made == looks.names() and not b._todo  # the same scene: the pictures made for it
+    w.rotate(30)
+    b.fill()
+    assert len(b._todo) == len(looks.names())  # seen from elsewhere: made anew
+    while b._todo:
+        b._next()
     grid = b.menu().actions()[0].defaultWidget()
     bs = grid.findChildren(QtWidgets.QToolButton)
     assert [x.text() for x in bs] == looks.names() and all(x.accessibleName() for x in bs)
@@ -364,7 +378,10 @@ def test_the_look_button_shows_the_scene_in_every_look_and_the_saved_ones(w, mo,
     said = []
     w.notice.connect(lambda *a: said.append(a))
     monkeypatch.setattr(looks, "thumbnail", lambda *a: 1 / 0)
+    w.rotate(30)
     b.fill()
+    while b._todo:
+        b._next()
     assert len(said) == 1 and said[0][0] == "warning" and "Default" in said[0][1]
     assert len(b.menu().actions()[0].defaultWidget().findChildren(QtWidgets.QToolButton)) == len(looks.names())
 

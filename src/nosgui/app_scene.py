@@ -144,8 +144,8 @@ class SceneGlue:
 
     def _restored(self, path, st):
         if self.scene.structure is None or Path(self.scene.structure.source) != Path(path) or self.scene.keys():
-            return  # another structure, or results, arrived meanwhile
-        self.scene.restore(st)
+            return []  # another structure, or results, arrived meanwhile
+        missing = self.scene.restore(st)
         for o in st["objects"]:
             self.owner[o["key"]] = self.shown_structure()
             if o.get("path") and o["key"] in self.scene.keys():  # cubes, surfaces, the log critical points came from
@@ -156,6 +156,7 @@ class SceneGlue:
                 if not self.tree.items_for(o["path"]):
                     self.tree.add_opened(out, True)
                 self.tree.set_checked(o["path"], o["visible"])
+        return missing
 
     def open_session_image(self, path=None):
         """File › Open session from image…: the scene kept in a PNG or TIFF picture exported with "Embed session".
@@ -179,11 +180,11 @@ class SceneGlue:
                 self.scene.remove(k)
             for p in self.keys:
                 self.tree.set_checked(p.removesuffix("#cp"), False)
-            if src:
-                self._restored(Path(src), st)
-            else:
-                self.scene.restore(st)
+            missing = self._restored(Path(src), st) if src else self.scene.restore(st)
             self._show_scene()
+            if missing:  # the picture holds file paths, not the data
+                return self.banner.say(f"Opened the session of {Path(path).name}. Not found, left out: "
+                                       + ", ".join(Path(str(m)).name for m in missing), "warning")
             self.statusBar().showMessage(f"Opened the session of {Path(path).name}.", 15000)
 
         if not src or self.shown_structure() == str(Path(src).resolve()):

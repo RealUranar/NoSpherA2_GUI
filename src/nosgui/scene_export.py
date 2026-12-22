@@ -84,13 +84,15 @@ def stage(view, size=None, background="shown", ss=1, look=None, bars=True, scale
     if not isinstance(said, _Held):  # (else a stage inside another one, which keeps them)
         view.notice = held
     quiet, view.pl.suppress_rendering = view.pl.suppress_rendering, True
+    px = ss * h / vh
     try:
+        view._px, view._frame = px, (w, h)  # first: a look is then drawn once, at the picture's size
         if look:
             view.apply_look(look)
         if dark:
             view.set_background("light")
-        view._px, view._frame = ss * h / vh, (w, h)
-        view._redraw_all()
+        if not look and px != 1:  # nothing is drawn again for a picture as large as the view
+            view._redraw_all()
         p, shown = view._offscreen(white or clear, size=(w * ss, h * ss)), []  # a plain background: a gradient is opaque
 
         def shot():
@@ -118,11 +120,13 @@ def stage(view, size=None, background="shown", ss=1, look=None, bars=True, scale
         view._px, view._frame = 1, None
         for a in hidden:
             a.SetVisibility(True)
+        same = not before or before["theme"] == view.theme
         if before:
-            view._put_look(before)
+            view._put_look(before)  # a theme that differs is drawn again by this
         if dark:
             view.set_background("dark")
-        view._redraw_all()
+        if same:
+            view._redraw_all() if px != 1 else view._update_scale_bar()
         view.set_camera_state(cam)
         if view._cut_stale():  # cut-out ellipsoids: drawn for the last picture's camera, now for the view's own
             view._draw_structure()

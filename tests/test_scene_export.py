@@ -287,6 +287,12 @@ def test_open_session_from_image_in_the_window(tmp_path):
     m.open_session_image(str(tmp_path / "fig.png"))
     assert wait(lambda: shown("water") and "rho" in m.scene.keys())
     assert same(m.scene.camera_state(), cam) and len(m.scene.structure.z) == 3
+    assert "Opened the session of fig.png" in m.statusBar().currentMessage()
+    m.scene.remove("rho")
+    (tmp_path / "rho.cube").unlink()  # the picture holds the file's path, not its data
+    m.open_session_image(str(tmp_path / "fig.png"))
+    assert "rho" not in m.scene.keys() and m.banner.property("kind") == "warning"
+    assert "Not found, left out: rho.cube" in m.banner.text.text()
     m.close()
 
 
@@ -378,3 +384,18 @@ def test_what_the_view_says_during_an_export_is_said_afterwards(w):
     assert said == [("info", "told meanwhile"), ("warning", "inside")] and not w.signalsBlocked()
     w.notice.emit("info", "live again")
     assert said[-1] == ("info", "live again")
+
+
+def test_a_picture_draws_the_scene_again_only_when_its_size_or_look_asks_for_it(w, tmp_path, monkeypatch):
+    from test_viewer import gauss, write_grid_cube
+    w.add_cube("rho", write_grid_cube(tmp_path / "d_rho.cube", 0.3 * gauss()))
+    n, redraw = [], w._redraw_all
+    monkeypatch.setattr(w, "_redraw_all", lambda: n.append(1) or redraw())
+    a = X.render(w, size=(600, 450))
+    assert not n  # as large as the view: its actors as they are
+    X.render(w, size=(300, 225))
+    assert len(n) == 2  # smaller text and lines, and back
+    del n[:]
+    b = X.render(w, size=(600, 450), look="Publication")
+    assert len(n) == 2 and w.theme["look"] == "Default" and w._px == 1  # the look on, and off again: once each
+    assert arr(a).std() > 5 and np.abs(arr(a) - arr(b)).max() > 50 and np.abs(arr(a) - arr(X.render(w, size=(600, 450)))).max() < 3

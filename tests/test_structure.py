@@ -178,7 +178,9 @@ def test_unknown_extension(tmp_path):
 
 
 @pytest.mark.parametrize("name, text", [("a.fchk", "junk\n"), ("a.molden", "[Molden Format]\n[Atoms] AU\nC 1\n"),
-                                        ("a.wfx", "<Number of Nuclei>\n3\n"), ("a.xyz", "2\n\nO 0 0\n")])
+                                        ("a.wfx", "<Number of Nuclei>\n3\n"), ("a.xyz", "2\n\nO 0 0\n"),
+                                        ("a.xyz", "5\n\nO 0 0 0\nH 0 0 1\n"),  # cut short: not shown with 2 atoms
+                                        ("a.xyz", "-1\n\nO 0 0 0\n"), ("a.xyz", "2\n\nO 0 0 0\nH 0 0 nan\n")])
 def test_a_garbled_structure_file_is_one_plain_sentence(tmp_path, name, text):
     (tmp_path / name).write_text(text)
     with pytest.raises(ValueError, match=f"^{name} is not a complete {name[2:]} file.$"):
@@ -191,3 +193,9 @@ def test_a_garbled_obj_is_refused_before_vtk_reads_it(tmp_path, text, why):
     (tmp_path / "s.obj").write_text(text)  # VTK's reader crashes the process on the first one
     with pytest.raises(ValueError, match=why):
         read_obj(tmp_path / "s.obj")
+
+
+def test_an_xyz_with_a_byte_order_mark_or_lines_after_its_atoms_is_read(tmp_path):
+    (tmp_path / "w.xyz").write_bytes(b"\xef\xbb\xbf2\ncomment\nO 0 0 0\nH 0 0 0.96\n\nmore\n")  # as PowerShell 5 writes UTF-8
+    s = load_structure(tmp_path / "w.xyz")
+    assert s.z.tolist() == [8, 1] and np.allclose(s.xyz[1], [0, 0, 0.96 * ANGSTROM])

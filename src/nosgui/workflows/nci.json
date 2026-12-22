@@ -59,7 +59,7 @@
     {"key": "mtl", "pattern": "{unit.stem}_{surround.stem}_nci.mtl", "kind": "other", "label": "Surface colours for other 3D programs", "show_if": {"method": "promol"}}
   ],
   "display": [
-    {"output": "surface", "as": "surface", "values": "surface_values:signed_rho", "range": ["-{colour_max}", "{colour_max}"], "cmap": "jet", "primary": true},
+    {"output": "surface", "as": "surface", "values": "surface_values:signed_rho", "range": ["-{colour_max}", "{colour_max}"], "cmap": "NCI", "primary": true},
     {"output": "rdg", "as": "isosurface", "iso": 0.5, "colour_by": "signed_rho"},
     {"output": "scatter", "as": "table", "view": "nci_scatter"}
   ],

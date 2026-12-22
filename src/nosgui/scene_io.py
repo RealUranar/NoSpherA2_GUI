@@ -198,7 +198,7 @@ class Export:
                 d |= dict(path=o["path"], active=o["active"],
                           layers=[{f: list(v) if isinstance(v, tuple) else v for f, v in deepcopy(l).items()} for l in o["layers"]])
                 if o["kind"] == "surface":
-                    d |= dict(title=o["title"], values=o["mesh"]["values"].tolist() if o["has_values"] else None)
+                    d |= dict(title=o["title"], values=o["mesh"].cell_data["values"].tolist() if o["has_values"] else None)
             elif o["kind"] == "framework":
                 d |= self._framework_state(o)
             else:

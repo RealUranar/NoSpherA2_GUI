@@ -564,13 +564,17 @@ def test_a_rerun_shows_the_new_cube_and_replaces_the_earlier_run(make):
     rho = next(o["path"] for o in w.queue.jobs[0]["outputs"] if str(o["path"]).endswith("_rho.cube"))
     key = w.keys[str(rho)]
     first = w.scene.objs[key]["grid"].dimensions
+    w.scene.edit(key, 0, iso=0.01)  # the user's look: another isovalue and a second surface, which is the active one
+    second = w.scene.add_layer(key, "iso", iso=0.2)
     p.set_option("res", 0.25)
     p.set_option("maps", ["rho"])
     p.run_btn.click()
     assert finished(w, 2) and w.queue.jobs[1]["status"] == "done"
     shown = w.scene.objs[key]["grid"].dimensions
     assert shown == read_cube(rho).values.shape != first
-    assert w.scene.objs[key]["colour_by"].endswith("_esp.cube")  # the look stays
+    ls = w.scene.layers(key)
+    assert [(l["id"], l["iso"]) for l in ls] == [(0, 0.01), (second, 0.2)] and w.scene.objs[key]["active"] == second
+    assert ls[0]["colour_by"].endswith("_esp.cube") and f"{key}:+" in w.scene.bars  # the look stays, the ESP colours too
     assert "rewritten" in w.statusBar().currentMessage()
     w.scene.remove(key)  # remove and show again: still the new file
     w.display(next(o for o in w.queue.jobs[1]["outputs"] if o["path"] == rho))

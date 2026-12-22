@@ -6,7 +6,7 @@ import numpy as np
 
 from nosgui.cube import ANGSTROM
 from nosgui.results import read_text
-from nosgui.structure import BY_Z, ELEMENTS, UNKNOWN, Structure, bonds, cell_matrix
+from nosgui.structure import BY_Z, ELEMENTS, UNKNOWN, Structure, bonds, cell_matrix, close_pairs
 
 MERGE_A = 0.05  # atoms closer than this are one site (special positions)
 # Bondi 1964 (+ Mantina 2009 for alkali/alkaline earth); others fall back to 2.0
@@ -550,19 +550,19 @@ def hbonds(structure, donors=("N", "O", "F"), max_HA_A=2.7, min_angle=110):
     b = bonds(structure)
     bonded = {tuple(sorted(p)) for p in b.tolist()}
     out = []
-    acc = [i for i, s in enumerate(sym) if s in donors]
+    acc = np.array([i for i, s in enumerate(sym) if s in donors], int)
+    xa = x[acc]
     for i, j in b:
         for d, h in ((i, j), (j, i)):
             if sym[h] != "H" or sym[d] not in donors:
                 continue
-            for a in acc:
+            w = xa - x[h]  # to every acceptor at once: a loop over them took seconds for a packing
+            dist, u = np.linalg.norm(w, axis=1), x[d] - x[h]
+            for k in np.nonzero(dist <= max_HA_A)[0]:
+                a, dha = acc[k], dist[k]
                 if a == d or tuple(sorted((h, a))) in bonded:
                     continue
-                dha = np.linalg.norm(x[a] - x[h])
-                if dha > max_HA_A:
-                    continue
-                u, w = x[d] - x[h], x[a] - x[h]
-                ang = math.degrees(math.acos(np.clip(u @ w / np.linalg.norm(u) / np.linalg.norm(w), -1, 1)))
+                ang = math.degrees(math.acos(np.clip(u @ w[k] / np.linalg.norm(u) / dha, -1, 1)))
                 if ang >= min_angle:
                     out.append((int(d), int(h), int(a), float(dha), ang))
     return out
@@ -572,9 +572,10 @@ def short_contacts(structure, origin, tolerance_A=0.0):
     """(i, j, d Å) between atoms of different molecules closer than the sum of van der Waals radii + tolerance."""
     r = np.array([VDW.get(s, 2.0) for s in structure.symbols])
     x = structure.xyz / ANGSTROM
-    d = np.linalg.norm(x[:, None] - x[None], axis=-1)
-    hit = np.triu((d < r[:, None] + r[None] + tolerance_A) & (origin.mol[:, None] != origin.mol[None]), 1)
-    return [(int(i), int(j), float(d[i, j])) for i, j in np.argwhere(hit)]
+    mol = np.asarray(origin.mol)
+    p = close_pairs(x, r + tolerance_A / 2)  # binned: an n x n table of a large packing does not fit in memory
+    p = p[mol[p[:, 0]] != mol[p[:, 1]]]
+    return [(int(i), int(j), float(d)) for (i, j), d in zip(p, np.linalg.norm(x[p[:, 0]] - x[p[:, 1]], axis=1))]
 
 
 def scatterer_ids(c: Crystal) -> dict[str, str]:

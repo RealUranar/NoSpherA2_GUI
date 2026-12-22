@@ -323,7 +323,6 @@ class CrystalTools:
                                      label=f"{lab[d]}–{lab[h]}···{lab[a]}"))
             if self.contacts_on:
                 mol = self.origin.mol if self.origin is not None else self.fragments()
-                # shortcut: n x n distances; fine to a few thousand atoms, bin like structure.bonds beyond that
                 for i, j, d in X.short_contacts(s, SimpleNamespace(mol=mol)):
                     rows.append(dict(kind="contact", atoms=[i, j], ends=(i, j), distance=d, angle=None,
                                      label=f"{lab[i]}···{lab[j]}"))

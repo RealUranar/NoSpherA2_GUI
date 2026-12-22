@@ -49,11 +49,16 @@ _DENSE = 2000  # above this many atoms bonds() bins atoms into cells instead of 
 
 
 def bonds(s):
-    r = np.array([BY_Z.get(int(z), UNKNOWN)[2] for z in s.z]) * ANGSTROM * 1.2
+    return close_pairs(s.xyz, np.array([BY_Z.get(int(z), UNKNOWN)[2] for z in s.z]) * ANGSTROM * 1.2)
+
+
+def close_pairs(xyz, r):
+    """Pairs (i < j), sorted, of points closer than r[i] + r[j]."""
+    xyz = np.asarray(xyz, float)
     if len(r) <= _DENSE:
-        d = np.linalg.norm(s.xyz[:, None] - s.xyz[None], axis=-1)
+        d = np.linalg.norm(xyz[:, None] - xyz[None], axis=-1)
         return np.argwhere(np.triu(d < r[:, None] + r[None], 1))
-    key = np.floor((s.xyz - s.xyz.min(0)) / (2 * r.max())).astype(int)
+    key = np.floor((xyz - xyz.min(0)) / (2 * r.max())).astype(int)
     cells = {}
     for i, k in enumerate(map(tuple, key)):
         cells.setdefault(k, []).append(i)
@@ -62,7 +67,7 @@ def bonds(s):
     for (x, y, z), a in cells.items():
         a = np.array(a)
         b = np.array([j for o in off for j in cells.get((x + o[0], y + o[1], z + o[2]), ())])
-        d = np.linalg.norm(s.xyz[a][:, None] - s.xyz[b][None], axis=-1)
+        d = np.linalg.norm(xyz[a][:, None] - xyz[b][None], axis=-1)
         i, j = np.nonzero((d < r[a][:, None] + r[b][None]) & (a[:, None] < b[None]))
         out.append(np.column_stack([a[i], b[j]]))
     p = np.concatenate(out)
@@ -81,6 +86,8 @@ def _z(symbol):
 def _xyz(path):
     lines = read_text(path).splitlines()
     rows = [l.split()[:4] for l in lines[2 : 2 + int(lines[0])]]
+    if len(rows) != int(lines[0]):  # cut short (a half-synced copy): never shown with fewer atoms than it declares
+        raise ValueError("fewer atoms than declared")
     z = [int(r[0]) if r[0].isdigit() else _z(r[0]) for r in rows]
     return z, np.array([r[1:] for r in rows], float) * ANGSTROM, None
 
@@ -161,7 +168,8 @@ def read_structure(path):
     path = Path(path)
     try:
         z, xyz, cell = _READERS[path.suffix.lower()](path)
-        np.asarray(xyz, float).reshape(-1, 3)
+        if not np.isfinite(np.asarray(xyz, float).reshape(-1, 3)).all():
+            raise ValueError(f"{path.name} has a coordinate that is not a number.")
     except (IndexError, KeyError, TypeError, AttributeError, StopIteration, ValueError) as e:
         if isinstance(e, ValueError) and path.suffix.lower() == ".cif":
             raise

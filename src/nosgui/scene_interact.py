@@ -304,6 +304,8 @@ class Interact(QtCore.QObject):
         self.b_elements.clicked.connect(self.element_colours)
         f = v.mol_controls.layout()
         f.insertRow(f.getWidgetPosition(v.m_colour)[0] + 1, "", self.b_elements)
+        QtWidgets.QWidget.setTabOrder(v.m_colour, self.b_elements)  # Tab goes down the form, not by age
+        QtWidgets.QWidget.setTabOrder(self.b_elements, v.m_bond_one)
         f.insertRow(0, c)
 
     def sync(self):

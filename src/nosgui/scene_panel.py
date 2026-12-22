@@ -902,34 +902,54 @@ class LookButton(QtWidgets.QToolButton):
         view.looks_folder = folder  # the export window and the right-click menu offer the saved looks too
         self.setAccessibleName("Look")
         self.setMenu(QtWidgets.QMenu(self))
+        self._key, self._pix, self._todo, self._failed = None, {}, [], False  # the pictures made for scene _key
+        self._timer = QtCore.QTimer(self, interval=0, timeout=self._next)
         self.menu().aboutToShow.connect(self.fill)
+        self.menu().aboutToHide.connect(self._timer.stop)
 
     def fill(self):
-        """The pop-up, made when it opens: the thumbnails show the scene as it is now."""
+        """The pop-up, made when it opens: the thumbnails show the scene as it is now. Those made for this scene
+        before are there at once; the others come one by one (_next) while the pop-up is open, so it opens without
+        a wait however large the scene is."""
         m = self.menu()
         m.clear()
+        if (key := self.view.scene_key()) != self._key:
+            self._key, self._pix = key, {}
         grid = QtWidgets.QWidget()
         g = QtWidgets.QGridLayout(grid)
-        failed = None
+        blank = QtGui.QPixmap(self.SIZE, self.SIZE)  # the room a picture takes, until it is there
+        blank.fill(Qt.transparent)
+        self._todo, self._failed = [], False
         for i, name in enumerate(looks.names()):
             b = QtWidgets.QToolButton(text=name, autoRaise=True, toolButtonStyle=Qt.ToolButtonTextUnderIcon)
             b.setAccessibleName(f"Look: {name}")
-            try:
-                b.setIcon(QtGui.QIcon(_pixmap(looks.thumbnail(self.view, name, (self.SIZE, self.SIZE)))))
-                b.setIconSize(QtCore.QSize(self.SIZE, self.SIZE))
-            except Exception as e:  # a look that cannot be previewed is offered by name only
-                failed = failed or f"{name}: {e}"
+            b.setIcon(QtGui.QIcon(self._pix.get(name, blank)))
+            b.setIconSize(QtCore.QSize(self.SIZE, self.SIZE))
+            if name not in self._pix:
+                self._todo.append((name, b))
             b.clicked.connect(lambda _=False, name=name: (m.close(), self.apply(name)))
             g.addWidget(b, i // 3, i % 3)
         a = QtWidgets.QWidgetAction(m)
         a.setDefaultWidget(grid)
         m.addAction(a)
-        if failed:
-            self.view.notice.emit("warning", f"A look has no preview picture ({failed}).")
         m.addSeparator()
         for name, d in load_presets(self.folder).items():
             m.addAction(name, lambda name=name, d=d: self.apply({**d, "name": name}))
         m.addAction("Save current look…", self.ask_save)
+        self._timer.start()
+
+    def _next(self):
+        """One thumbnail made per turn of the event loop."""
+        if not self._todo:
+            return self._timer.stop()
+        name, b = self._todo.pop(0)
+        try:
+            self._pix[name] = _pixmap(looks.thumbnail(self.view, name, (self.SIZE, self.SIZE)))
+            b.setIcon(QtGui.QIcon(self._pix[name]))
+        except Exception as e:  # a look that cannot be previewed is offered by name only; said once per pop-up
+            if not self._failed:
+                self._failed = True
+                self.view.notice.emit("warning", f"A look has no preview picture ({name}: {e}).")
 
     def _try(self, fn):
         try:

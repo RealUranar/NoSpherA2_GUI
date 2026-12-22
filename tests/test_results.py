@@ -582,3 +582,18 @@ def test_a_section_log_finds_the_json_of_its_stem(tmp_path):
     (tmp_path / "epoxide.qtaim_log").write_text(text("json/eli.log").replace("wrote epoxide.basins.json", ""))
     assert basins_for(tmp_path / "epoxide.qtaim_log")[1] == tmp_path / "epoxide.basins.json"
     assert basins_for([{"kind": "wavefunction", "path": tmp_path / "epoxide.wfx"}])[1] == tmp_path / "epoxide.basins.json"
+
+
+def test_esp_surface_values_are_read_back_from_its_colours_and_the_log(tmp_path):
+    from nosgui.results import esp_surface_values
+    obj = tmp_path / "m_rho_esp.obj"
+    faces = ["255_255_255", "255_0_0", "0_0_255", "255_128_128"]
+    obj.write_text("mtllib m_rho_esp.mtl\n" + "".join(f"v {i} 0 0\nv {i} 1 0\nv {i} 0 1\n" for i in range(4))
+                   + "".join(f"usemtl FaceMaterial_{c}\nf {3 * i + 1} {3 * i + 2} {3 * i + 3}\n" for i, c in enumerate(faces)))
+    assert esp_surface_values(obj) is None  # no log: the colours have no scale
+    log = tmp_path / "NoSpherA2_cube.log"
+    log.write_text('ESP on the surface from -0.06183 to 0.03318 au, coloured red (-0.06183) white (0) blue (+0.06183)\n'
+                   'OBJ file written to "m_rho_esp.obj"\n')
+    assert list(esp_surface_values(obj)) == pytest.approx([0, -0.06183, 0.06183, -0.06183 * 127 / 255])
+    log.write_text(log.read_text().replace("m_rho_esp.obj", "other_rho_esp.obj"))
+    assert esp_surface_values(obj) is None  # the log of another run

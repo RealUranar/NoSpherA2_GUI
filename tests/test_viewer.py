@@ -3,7 +3,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import numpy as np
 import pytest
 import pyvista as pv
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 from test_worker import DLL, REPO, run_worker
 
 from nosgui.structure import Structure
@@ -120,6 +120,11 @@ def test_obj_surface_values_and_missing_mtl(w, ep, tmp_path):
 def test_points_and_legend(w):
     w.add_points("cp", [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], ["nuclear", "bond", "ring", "cage"], labels=list("abcd"))
     assert {"cp:pts", "cp:lab-labels"} <= names(w) and w.pl.legend is not None
+    size = lambda: tuple(w.pl.legend.GetPosition2())
+    assert np.allclose(size(), (130 / 600, 60 / 450))  # about 130 x 20 px a row of the view, which has no window yet
+    w.resize(1200, 900)
+    w.resizeEvent(QtGui.QResizeEvent(w.size(), QtCore.QSize(600, 450)))
+    assert np.allclose(size(), (130 / 1200, 60 / 900)) and np.isclose(w.pl.legend.GetPosition()[1], 1 - 60 / 900 - 0.05)
     w.remove("cp")
     assert not w.keys() and w.pl.legend is None and w.sel == ""
 
@@ -272,7 +277,7 @@ def test_robustness(w, tmp_path):
 # ---- defaults, refinement, slice ---------------------------------------------------------------------------------
 from nosgui.cube import ANGSTROM
 from nosgui.scene_tools import geometry, segments
-from nosgui.viewer import MAPPED_ISO, NCI_CUT, SURFACE_OPACITY, load_grids, preset, refine
+from nosgui.viewer import MAPPED_ISO, NCI_CUT, NCI_LOW, SURFACE_OPACITY, load_grids, preset, refine
 
 
 @pytest.mark.parametrize("name, kind, iso", [
@@ -333,6 +338,20 @@ def test_mapped_density_and_nci_defaults(w, tmp_path):
     assert o["colour_by"].endswith("m_signed_rho.cube") and o["iso"] == 0.5 and not o["pm"]
     mapped = ds(w, "nci:+")["mapped"]
     assert np.abs(mapped).max() <= NCI_CUT + 1e-9 and mapped.min() < 0 < mapped.max()
+    assert np.abs(mapped).min() >= NCI_LOW - 1e-9  # nor where there is next to no density: that is noise
+    # a speck of RDG < 0.5 beside it (the far tail's noise, a sliver the cuts leave) is no contact: not drawn
+    speck = 2 - 1.8 * gauss(w=2.0)
+    speck[19, 19, 19] = 0.2
+    write_grid_cube(tmp_path / "n_signed_rho.cube", np.full((24, 24, 24), -0.01))
+    w.add_cube("nci2", write_grid_cube(tmp_path / "n_rdg.cube", speck))
+    raw = load_grids(tmp_path / "n_rdg.cube")[2].contour([0.5], scalars="values").connectivity()
+    assert raw["RegionId"].max() == 1 and ds(w, "nci2:+").connectivity()["RegionId"].max() == 0  # two pieces, one drawn
+    assert ds(w, "nci2:+").n_cells == np.bincount(raw.cell_data["RegionId"]).max()
+    said = []
+    w.notice.connect(lambda *a: said.append(a))
+    write_grid_cube(tmp_path / "o_signed_rho.cube", np.full((24, 24, 24), -1e-4))
+    w.add_cube("nci3", write_grid_cube(tmp_path / "o_rdg.cube", 2 - 1.8 * gauss(w=2.0)))
+    assert "nci3:+" not in names(w) and len(said) == 1 and "No non-covalent contact" in said[0][1]
 
 
 def test_slice_contours_dashed_negative_and_interval(w, tmp_path):
@@ -1485,3 +1504,62 @@ def test_single_atoms_and_layers_refuse_what_cannot_be_drawn(w, tmp_path):
     with pytest.raises(ValueError, match="coloured by its own values"):
         w.add_surface("x", tmp_path / "s.obj", mesh=pv.Sphere(), layers=[{}, {"colour_by": str(c)}])
     assert "x" not in w.keys()
+
+
+def test_a_redraw_of_many_objects_lists_the_actors_once_each_and_contours_nothing(w, tmp_path, monkeypatch):
+    from pyvista.plotting.prop_collection import _PropCollection
+    f = write_grid_cube(tmp_path / "a_mo_1.cube", gauss() - gauss(centre=(2, 0, 0)))
+    for i in range(6):
+        w.add_cube(f"c{i}", f)
+    w.set_theme(render={"outline": True})
+    before = {n: a.mapper.dataset.n_points for n, a in w.pl.actors.items() if n.startswith("c")}
+    assert len(before) == 24  # two lobes and their outlines each
+    listed, contoured, keys, contour = [], [], _PropCollection.keys, pv.DataSetFilters.contour
+    monkeypatch.setattr(_PropCollection, "keys", lambda self: listed.append(1) or keys(self))
+    monkeypatch.setattr(pv.DataSetFilters, "contour", lambda self, *a, **k: contoured.append(1) or contour(self, *a, **k))
+    w._redraw_all()
+    w.set_theme(lobe_pos="#00aa00")
+    monkeypatch.undo()
+    assert not contoured  # the surfaces are those of before: a new colour, look or picture size contours nothing
+    assert len(listed) <= 2 * (6 + 25)  # per redraw once per object and some for the molecule: not three times per actor
+    assert {n: a.mapper.dataset.n_points for n, a in w.pl.actors.items() if n.startswith("c")} == before
+    w.edit("c0", iso=0.2)
+    assert ds(w, "c0:+").n_points != before["c0:+"] and ds(w, "c1:+").n_points == before["c1:+"]  # a new isovalue is contoured
+
+
+def test_undo_of_a_colour_or_opacity_keeps_the_actors_and_of_an_isovalue_redraws_that_layer(w, tmp_path, monkeypatch):
+    w.add_cube("mo", write_grid_cube(tmp_path / "u_mo_1.cube", gauss() - gauss(centre=(2, 0, 0))))
+    second = w.add_layer("mo", "iso", iso=0.3)
+    w.undo.clear()
+    a, b = w.pl.actors["mo:+"], w.pl.actors[f"mo:+#{second}"]
+    w.edit("mo", 0, colours={"+": "#ff0000", "-": None})
+    w.settle()
+    w.edit("mo", 0, opacity=0.4)
+    drawn, draw = [], w._draw
+    monkeypatch.setattr(w, "_draw", lambda k: drawn.append(k) or draw(k))
+    w.undo.undo()
+    w.undo.undo()
+    assert w.pl.actors["mo:+"] is a and not drawn  # set on the actors, as the edits were: the object is not drawn again
+    assert a.prop.color == pv.Color(w.theme["lobe_pos"]) and a.prop.opacity == w.theme["opacity"]
+    w.undo.redo()
+    assert w.pl.actors["mo:+"] is a and a.prop.color == pv.Color("#ff0000")
+    w.edit("mo", 0, iso=0.1)
+    n = ds(w, "mo:+").n_points
+    w.undo.undo()
+    assert not drawn and w.pl.actors[f"mo:+#{second}"] is b and ds(w, "mo:+").n_points != n  # that layer alone
+    w.remove_layer("mo", second)
+    del drawn[:]
+    w.undo.undo()  # a layer back: the object as a whole
+    assert drawn == ["mo"] and f"mo:+#{second}" in names(w)
+
+
+def test_face_values_are_drawn_from_the_corners_and_kept_per_face(w, tmp_path):
+    m = pv.Plane(i_resolution=6, j_resolution=6).triangulate()
+    m.save(tmp_path / "p.obj")
+    v = np.where(np.arange(m.n_cells) % 2, 0.01, -0.01)  # the sign changes from each triangle to the next
+    w.set_structure(water())
+    w.add_surface("p", tmp_path / "p.obj", values=v, title="sign(λ₂)ρ (e/bohr³)")
+    d = ds(w, "p:surf")
+    assert d.active_scalars_info.association == pv.FieldAssociation.POINT and d.active_scalars_name == "values"
+    assert np.median(np.abs(d.point_data["values"])) < 0.005  # blended at the corners: no checkerboard of flat triangles
+    assert w.state()["objects"][0]["values"] == v.tolist()  # a saved scene keeps what the file gave

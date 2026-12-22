@@ -504,6 +504,7 @@ class Tools:
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
+        self._fit_legend()
         if getattr(self, "framed", False):  # the window's docks appear after the first structure: keep it framed
             self.reset_view()
 
