@@ -241,7 +241,7 @@ class Inspector(QtWidgets.QWidget):
         v.setContentsMargins(0, 0, 0, 0)
         old = view.controls
         for w in (view.c_title, view.c_iso, view.c_iso_box, view.c_pm, view.c_opacity, view.c_cb, view.c_nuclear,
-                  view.c_slice, view.c_axis, view.c_contours, view.c_interval):
+                  view.c_slice, view.c_axis, view.c_contours, view.c_every, view.c_interval, view.c_log):
             w.setParent(None)  # out of the flat form
         view.controls = self
         old.deleteLater()
@@ -336,8 +336,11 @@ class Inspector(QtWidgets.QWidget):
 
         s = self.s_slice = Section("Slice")
         view.c_slice.setText("Show the plane")
-        self.row(s, None, _line(view.c_slice, "along", view.c_axis))
-        self.row(s, None, _line(view.c_contours, "every", view.c_interval, None))
+        self.through = QtWidgets.QPushButton("Through atoms", toolTip="Lay the plane through the selected atoms (three or more).\n"
+                                             "With three, “View onto plane” in the atoms' panel shows it face on.")
+        self.through.clicked.connect(view.slice_through_atoms)
+        self.row(s, None, _line(view.c_slice, "along", view.c_axis, self.through))
+        self.row(s, None, _line(view.c_contours, view.c_every, view.c_interval, view.c_log, None))
 
         s = self.s_points = Section("Critical points")
         self.row(s, None, view.c_nuclear)

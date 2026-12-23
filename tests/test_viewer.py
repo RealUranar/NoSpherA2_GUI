@@ -354,7 +354,27 @@ def test_mapped_density_and_nci_defaults(w, tmp_path):
     assert "nci3:+" not in names(w) and len(said) == 1 and "No non-covalent contact" in said[0][1]
 
 
-def test_slice_contours_dashed_negative_and_interval(w, tmp_path):
+def test_slice_through_the_selected_atoms(w, tmp_path):
+    w.set_structure(water())
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", gauss()))
+    w.set_active("mo", w.objs["mo"]["layers"][0]["id"])
+    said = []
+    w.notice.connect(lambda level, text: said.append(text))
+    w.select_atoms([0, 1])
+    w.slice_through_atoms()
+    assert not w.objs["mo"]["slice"] and "three or more" in said[-1]  # two atoms have no plane
+    w.select_atoms([0, 1, 2])
+    w.slice_through_atoms()
+    o, x = w.objs["mo"], np.asarray(w.structure.xyz, float)[[0, 1, 2]]
+    assert o["slice"] and o["axis"] == "free" and abs(np.linalg.norm(o["normal"]) - 1) < 1e-9
+    assert np.abs((x - np.array(o["origin"])) @ np.array(o["normal"])).max() < 1e-9
+    pts = ds(w, "mo:slice").points  # the plane drawn is that one
+    assert np.abs((pts - x[0]) @ np.array(o["normal"])).max() < 1e-3
+    w.undo.undo()
+    assert not w.objs["mo"]["slice"]
+
+
+def test_slice_contours_dotted_negative_and_interval(w, tmp_path):
     v = gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0))
     w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * v))
     w._edit("mo", slice=True)
@@ -364,13 +384,73 @@ def test_slice_contours_dashed_negative_and_interval(w, tmp_path):
     assert lut.GetTableValue(128)[3] < 0.1 < lut.GetTableValue(0)[3]  # translucent where |value| is tiny
     neg, pos = lines.points[:, 0] > 0, lines.points[:, 0] < 0  # the negative lobe sits at +x
     seg_len = lambda m: np.linalg.norm(np.diff(lines.points.reshape(-1, 2, 3), axis=1), axis=-1)[m[::2]]
-    assert seg_len(neg).sum() < 0.7 * seg_len(pos).sum()  # same contours, but every other dash left out
+    assert seg_len(neg).sum() < 0.7 * seg_len(pos).sum()  # same contours, but every other piece left out
+    assert seg_len(neg).max() <= 0.03 * 1.8897261246 + 1e-5  # dots: a long piece cuts across a tight curve
     n_auto = lines.n_cells
     w._edit("mo", interval=0.004)
     assert ds(w, "mo:lines").n_cells > n_auto
     assert all(lo >= b - 1e-6 for lo, b in zip(s.bounds[::2], o["box"][::2]))
     w._edit("mo", contours=False)
     assert "mo:lines" not in names(w)
+
+
+def test_logarithmic_contours(w, tmp_path, monkeypatch):
+    drawn, real = [], pv.DataSetFilters.contour
+    monkeypatch.setattr(pv.DataSetFilters, "contour", lambda self, iso, *a, **k: drawn.append(iso) or real(self, iso, *a, **k))
+    v = gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0))
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * v))
+    w._edit("mo", slice=True, interval=0.002)
+    assert not w.c_log.isChecked() and w.c_every.text() == "every"
+    w.c_log.setChecked(True)
+    up = [x for x in drawn[-1] if x > 0]
+    assert np.allclose(up[:5], [0.002, 0.004, 0.008, 0.02, 0.04]) and np.allclose(drawn[-1], sorted([-x for x in up] + up))
+    assert w.c_every.text() == "from" and ds(w, "mo:lines").n_cells
+    w._edit("mo", interval=None)  # the lowest line is found from the map's range
+    assert drawn[-1] and max(drawn[-1]) <= abs(ds(w, "mo:slice")["values"]).max() * (1 + 1e-6)
+    w._edit("mo", interval=5.0)  # above every value: no lines, no error
+    assert "mo:lines" not in names(w) and "mo:slice" in names(w)
+    w.add_cube("rho", write_grid_cube(tmp_path / "s_rho.cube", gauss()))  # coloured on a log scale: so are its lines
+    w._edit("rho", slice=True)
+    assert w.c_log.isChecked() and min(drawn[-1]) > w.objs["rho"]["slim0"][0]
+    w.c_log.setChecked(False)
+    assert np.allclose(np.diff(drawn[-1]), drawn[-1][0])
+
+
+@pytest.mark.parametrize("skew", [False, True])
+def test_a_dragged_slice_is_a_light_preview_until_it_is_dropped(w, tmp_path, monkeypatch, skew):
+    v = gauss(n=40, h=0.25, centre=(-1.5, 0, 0)) - gauss(n=40, h=0.25, centre=(1.5, 0, 0))
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * v, h=0.25))
+    o = w.objs["mo"]
+    if skew:  # a cube along the axes of a monoclinic cell
+        g = o["fine"].cast_to_structured_grid()
+        g.points = g.points + 0.2 * g.points[:, [2]] * [1, 0, 0]
+        o["fine"] = g
+    w.edit("mo", slice=True, axis="free")
+    a, bar = w.pl.actors["mo:slice"], w.bars["mo:slice"]
+    n = np.array((0.3, 0.2, 1.0)) / np.linalg.norm((0.3, 0.2, 1.0))
+    calls, events = count_contours(o, monkeypatch), {}
+    w._light_drag(type("Handle", (), {"AddObserver": lambda _, name, f: events.update({name: f})})(), lambda: w._draw_slice("mo"))
+    events["StartInteractionEvent"]()
+    w._drag("mo", n, (0, 0, 0.1))
+    s = ds(w, "mo:slice")
+    assert not calls and o["thin"].n_points < o["fine"].n_points / 4 and not w.pl.renderer.GetUseDepthPeeling()
+    assert w.pl.actors["mo:slice"] is a and w.bars["mo:slice"] is bar and not w.pl.actors["mo:lines"].GetVisibility()
+    assert s.n_points and np.allclose(s.points @ n, np.dot((0, 0, 0.1), n), atol=1e-5)
+    box = np.reshape(o["box"], (3, 2))
+    if not skew:
+        assert (s.points >= box[:, 0] - 0.3).all() and (s.points <= box[:, 1] + 0.3).all()
+    w._drag("mo", n, (0, 0, 99))  # out of the data and back
+    assert not a.GetVisibility()
+    w._drag("mo", n, (0, 0, 0.1))
+    assert a.GetVisibility()
+    events["EndInteractionEvent"]()
+    assert w.pl.renderer.GetUseDepthPeeling() and w.pl.actors["mo:lines"].GetVisibility() and ds(w, "mo:slice").n_points > s.n_points
+    assert np.allclose(ds(w, "mo:slice").points @ n, np.dot((0, 0, 0.1), n), atol=1e-5)
+    events["StartInteractionEvent"]()  # and the handle is taken away while it is held
+    o["widget"] = type("Handle", (), {"Off": lambda _: None})()
+    w.pl.widgets.plane_widgets.append(o["widget"])
+    w._clear("mo", o, ["widget"])
+    assert w.pl.renderer.GetUseDepthPeeling()
 
 
 def test_segments_dash_and_geometry():
