@@ -161,11 +161,11 @@ Two tasks need nothing but a CIF, and Olex2 on this computer. The line at the bo
 ### Refine with aspherical form factors (HAR)
 
 1. **Home**, then **Try example** on **Refine with aspherical form factors (HAR)**; for your own structure choose its CIF.
-2. For a polar molecule try **Water** under **Surroundings** in step 1.
-3. Under **Settings** choose how the hydrogen atoms are treated; the default suits any data.
-4. Click **Run**. Each round is a wavefunction, its form factors and a refinement; the rounds end when the atoms stay.
-5. Read step 4: *Converged after … cycles*, with R1 before and after.
-6. Open `<name>_har.res` in Olex2 to go on from there.
+2. Under **Settings** choose how the hydrogen atoms are treated; the default suits any data. For a polar molecule try
+   **Water** under **Surroundings** in step 1.
+3. Click **Run**. Each round is a wavefunction, its form factors and a refinement; the rounds end when the atoms stay.
+4. Read step 4: *Converged after … cycles*, with R1 before and after.
+5. Open `<name>_har.res` in Olex2 to go on from there.
 
 ![A finished refinement](user-guide/har.png)
 
