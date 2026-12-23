@@ -122,7 +122,7 @@ class ProgramsWindow(QtWidgets.QDialog):
         super().__init__(main)
         self.main = main
         self.setWindowTitle("NoSpherA2 and Olex2 installations")
-        self.resize(860, 460)
+        self.resize(900, 700)
         lay = QtWidgets.QVBoxLayout(self)
         self.lists = {}
         for kind, title, note in (
