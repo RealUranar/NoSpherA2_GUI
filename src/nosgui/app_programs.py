@@ -94,6 +94,8 @@ class Programs:
                 return {**chain, "next": nxt}, True
             except StopIteration as e:
                 ok, j["note"] = True, e.value
+                if j["status"] == "failed":  # only this setting: the note counts it, the table names it
+                    j["status"], j["error"] = "done", None
             except Exception as e:  # whatever the chain stumbles over ends this run, not the window
                 ok, j["error"] = False, str(e) or repr(e)
         wf, st = self.workflows[chain["workflow"]], {"cif": chain["snap"]["inputs"]["cif"]}

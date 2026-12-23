@@ -254,6 +254,21 @@ def test_a_failed_job_of_a_chain_says_what_it_said_before(tmp_path):
         assert nxt is None and not ok and said in j["error"]
 
 
+def test_a_chain_that_goes_on_without_its_last_job_is_done(tmp_path):
+    from nosgui.app_programs import Programs
+
+    def steps():
+        try:
+            yield {"title": "1", "argv": ["-occ", "x.toml"]}
+        except ValueError as e:
+            return f"without it: {e}"
+    next(g := steps())
+    j = {"status": "failed", "error": "no functions for I", "code": 1, "outputs": []}
+    app = type("App", (), {"workflows": DEFS})()
+    nxt, ok = Programs.olex2_step(app, j, {"steps": g, "workflow": "har", "snap": {"inputs": {"cif": str(CIF)}}, "cwd": str(tmp_path)}, False)
+    assert (nxt, ok, j["status"], j["error"], j["note"]) == (None, True, "done", None, "without it: no functions for I")
+
+
 def test_a_salted_density_needs_no_scf(tmp_path):
     titles, _, commands = play(tmp_path, [R(0.001)], source="salted")
     assert len(titles) == 3 and commands[1][1] == "har.xyz"
