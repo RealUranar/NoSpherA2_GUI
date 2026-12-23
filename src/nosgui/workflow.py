@@ -81,7 +81,7 @@ FIELD = {"order": NUM, "min": NUM, "max": NUM, "step": NUM, "decimals": int, "ba
          "source_examples": dict}
 # where the density comes from (an input with "sources"): the slot's file, or made from a molecule by DUSK or SALTED
 SOURCES = {"file": "A wavefunction file", "dusk": "Calculate it now (DUSK)", "salted": "Predict it with a SALTED model"}
-SOURCE_KEYS = ("source", "xyz", "salted_model", "dusk_method", "dusk_basis", "dusk_charge", "dusk_mult")
+SOURCE_KEYS = ("source", "xyz", "salted_model", "dusk_method", "dusk_basis", "dusk_charge", "dusk_mult", "dusk_solvent")
 SOURCE_HELP = {"file": "A wavefunction you calculated before with another program (ORCA, Gaussian, ...).",
                "dusk": "NoSpherA2 calculates the wavefunction of the molecule first, with its own SCF program DUSK; "
                        "seconds for small molecules. Choose method and basis set below.",
@@ -189,7 +189,11 @@ def _expand(d, name):
            {"key": "dusk_charge", "label": "Charge", "type": "int", "default": 0, "min": -10, "max": 10, **dusk,
             "help": "The molecule's total charge: 0 for a neutral molecule, -1 for an anion."},
            {"key": "dusk_mult", "label": "Multiplicity", "type": "int", "default": 1, "min": 1, "max": 9, **dusk,
-            "help": "1 when all electrons are paired; 2 for a radical with one unpaired electron."}] if "dusk" in srcs else []),
+            "help": "1 when all electrons are paired; 2 for a radical with one unpaired electron."},
+           {"key": "dusk_solvent", "label": "Surroundings", "type": "choice", "default": "none", **dusk,
+            "choices": [{"value": v, "label": t} for t, v in SRC.DUSK_SOLVENTS],
+            "help": "An implicit solvent (C-PCM) polarises the molecule, roughly as its neighbours in a crystal do. Worth a "
+                    "try for polar molecules and zwitterions; Water is the strongest. Takes about half as long again."}] if "dusk" in srcs else []),
         *d.get("options", [])]
     if "salted" in srcs:  # a prediction is only as good as the model's training: offer the check first
         d["next"] = [{"text": "Check how well the SALTED model knows this molecule", "workflow": "salted_check",
@@ -216,7 +220,8 @@ def effective(d, state, cwd=None):
         return state
     xyz = state.get("xyz")
     if xyz and src == "dusk":
-        xyz = str(SRC.dusk_wfn(xyz, state["dusk_method"], state["dusk_basis"], state["dusk_charge"], state["dusk_mult"], cwd))
+        xyz = str(SRC.dusk_wfn(xyz, state["dusk_method"], state["dusk_basis"], state["dusk_charge"], state["dusk_mult"], cwd,
+                               state.get("dusk_solvent", "none")))
     return {**state, slot["key"]: xyz or ""}
 
 
@@ -1288,11 +1293,12 @@ class WorkflowPanel(QtWidgets.QWidget):
         v.addWidget(box)
 
     def _dusk_box(self, v):
-        """DUSK's method and basis set, then charge and multiplicity on one line, under the molecule."""
+        """DUSK's method and basis set, charge and multiplicity on one line, then the solvent, under the molecule."""
         box = QtWidgets.QWidget(objectName="duskBox")
         grid = QtWidgets.QGridLayout(box)
         grid.setContentsMargins(8, 0, 0, 4)
-        at = {"dusk_method": (0, 0, 3), "dusk_basis": (1, 0, 3), "dusk_charge": (2, 0, 1), "dusk_mult": (2, 2, 1)}
+        at = {"dusk_method": (0, 0, 3), "dusk_basis": (1, 0, 3), "dusk_charge": (2, 0, 1), "dusk_mult": (2, 2, 1),
+              "dusk_solvent": (3, 0, 3)}
         for key, (r, c, span) in at.items():
             o, row = self.opts[key], QtWidgets.QHBoxLayout()
             self.setters[key] = self._control(o, row)
@@ -1768,7 +1774,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         st = self.state()
         if st.get("source") != "dusk" or not visible(self.wf, self.opts["source"], st) or not st.get("xyz") or not self.cwd():
             return None
-        return SRC.dusk_stage(st["xyz"], st["dusk_method"], st["dusk_basis"], st["dusk_charge"], st["dusk_mult"], self.cwd())
+        return SRC.dusk_stage(st["xyz"], st["dusk_method"], st["dusk_basis"], st["dusk_charge"], st["dusk_mult"], self.cwd(), st["dusk_solvent"])
 
     def chosen(self):
         return chosen_for(self.wf, self.state(), self.cwd())
@@ -2313,7 +2319,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         names ={v: t.split(" (")[0] for t, v in SRC.DUSK_METHODS + SRC.DUSK_BASES}
         log = wfn.parent / "NoSpherA2_OCC.log"
         scf = parse_scf(read_log(log)) if log.is_file() else {}
-        how = f"{names[st['dusk_method']]}/{names[st['dusk_basis']]}"
+        how = f"{names[st['dusk_method']]}/{names[st['dusk_basis']]}" + f" in {st['dusk_solvent']}" * (st["dusk_solvent"] != "none")
         if scf.get("toml") != wfn.name.removesuffix(".owf.fchk") + ".toml" or scf.get("energy") is None:  # the log of another calculation
             text = f"Wavefunction calculated with DUSK ({how})"
         else:
@@ -2357,7 +2363,7 @@ class WorkflowPanel(QtWidgets.QWidget):
                if files[i["key"]] and visible(self.wf, i, st) and not sourced(i, st)]
         if st.get("source") == "dusk":
             word = lambda k: next(c["label"] for c in self.opts[k]["choices"] if c["value"] == st[k]).split(" (")[0]
-            ins.insert(1, f"DUSK {word('dusk_method')}/{word('dusk_basis')}")
+            ins.insert(1, f"DUSK {word('dusk_method')}/{word('dusk_basis')}" + f" in {st['dusk_solvent']}" * (st["dusk_solvent"] != "none"))
         changed = [o["label"] for k, o in self.opts.items() if visible(self.wf, o, st) and self.values[k] != default(o)
                    and not (source_slot(self.wf) and k in SOURCE_KEYS)]
         texts = [" · ".join(ins) or "No input files",

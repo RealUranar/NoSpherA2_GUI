@@ -10,21 +10,26 @@ DUSK_METHODS = [("r2SCAN", "r2scan"), ("PBE0", "pbe0"), ("PBE", "pbe"), ("B3LYP"
                 ("Hartree-Fock", "hf")]
 DUSK_BASES = [("def2-SVP", "def2-svp"), ("def2-TZVP", "def2-tzvp"), ("cc-pVDZ", "cc-pvdz"), ("cc-pVTZ", "cc-pvtz"),
               ("STO-3G (only for a quick test)", "sto-3g")]
+# (label, DUSK's name of the solvent), from polar to hardly polar; dusk.SOLVENTS has more of them
+DUSK_SOLVENTS = [("Vacuum (none)", "none"), ("Water", "water"), ("Acetonitrile", "acetonitrile"), ("Methanol", "methanol"),
+                 ("Acetone", "acetone"), ("Dichloromethane", "dichloromethane"), ("Tetrahydrofuran", "tetrahydrofuran"),
+                 ("Toluene", "toluene")]
 MARK = "# Written by the NoSpherA2 GUI"  # a stage's toml without it is the user's own and is never overwritten
 
 
-def dusk_name(xyz, method, basis, charge, mult) -> str:
-    """<xyz stem>_<method>_<basis>[_q<charge>][_m<multiplicity>]: runs with other settings never share a file."""
-    parts = [Path(xyz).stem, method, basis] + [f"q{int(charge)}"] * (int(charge) != 0) + [f"m{int(mult)}"] * (int(mult) != 1)
+def dusk_name(xyz, method, basis, charge, mult, solvent="none") -> str:
+    """<xyz stem>_<method>_<basis>[_q<charge>][_m<multiplicity>][_<solvent>]: runs with other settings never share a file."""
+    parts = [Path(xyz).stem, method, basis] + [f"q{int(charge)}"] * (int(charge) != 0) + [f"m{int(mult)}"] * (int(mult) != 1) \
+        + [solvent] * (solvent != "none")
     return re.sub(r"[^\w.+-]", "_", "_".join(parts))
 
 
-def dusk_wfn(xyz, method, basis, charge, mult, cwd=None) -> Path:
+def dusk_wfn(xyz, method, basis, charge, mult, cwd=None, solvent="none") -> Path:
     """The wavefunction the stage writes: <working folder>/<dusk_name>.owf.fchk (DUSK names it after the toml)."""
-    return Path(cwd or Path(xyz).parent) / f"{dusk_name(xyz, method, basis, charge, mult)}.owf.fchk"
+    return Path(cwd or Path(xyz).parent) / f"{dusk_name(xyz, method, basis, charge, mult, solvent)}.owf.fchk"
 
 
-def dusk_stage(xyz, method, basis, charge, mult, cwd) -> dict:
+def dusk_stage(xyz, method, basis, charge, mult, cwd, solvent="none") -> dict:
     """{"path": the toml, "toml": its text, "argv", "wfn"} of the SCF that makes the task's wavefunction."""
     xyz, cwd = Path(xyz), Path(cwd)
     where = xyz.name if xyz.parent.resolve() == cwd.resolve() else xyz.resolve().as_posix()
@@ -32,9 +37,9 @@ def dusk_stage(xyz, method, basis, charge, mult, cwd) -> dict:
     mol = hashlib.sha256(xyz.read_bytes()).hexdigest()[:16] if xyz.is_file() else "none"
     text = "\n".join([f"{MARK} (molecule {mol})", "[scf]", f"input = {json.dumps(where)}", f'method = "{method}"', f'basis = "{basis}"',
                       f"charge = {int(charge)}", f"multiplicity = {int(mult)}", "spherical = true", 'output = "fchk"',
-                      'df-basis = "def2-universal-jkfit"', ""])
-    path = cwd / f"{dusk_name(xyz, method, basis, charge, mult)}.toml"
-    return {"path": path, "toml": text, "argv": ["-occ", path.name], "wfn": dusk_wfn(xyz, method, basis, charge, mult, cwd)}
+                      'df-basis = "def2-universal-jkfit"', *[f'solvent = "{solvent}"', 'solvent_model = "cpcm"'] * (solvent != "none"), ""])
+    path = cwd / f"{dusk_name(xyz, method, basis, charge, mult, solvent)}.toml"
+    return {"path": path, "toml": text, "argv": ["-occ", path.name], "wfn": dusk_wfn(xyz, method, basis, charge, mult, cwd, solvent)}
 
 
 def foreign_toml(stage) -> bool:
