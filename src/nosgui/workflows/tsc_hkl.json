@@ -24,10 +24,10 @@
      "help": "Form factors are computed exactly for these reflections (and their symmetry equivalents)."}
   ],
   "options": [
-    {"key": "partition", "label": "Partitioning", "type": "choice", "default": "hirshfeld",
-     "help": "How the molecule's density is shared out among the atoms. Hirshfeld is the partition of Hirshfeld atom refinement (HAR) and what most papers use; change it only to compare schemes.",
+    {"key": "partition", "label": "Partitioning", "type": "choice", "default": "embis", "emit_default": true,
+     "help": "How the molecule's density is shared out among the atoms. EMBIS is the default, as in Olex2; Hirshfeld is what Hirshfeld atom refinement (HAR) is named after. Do not mix schemes when you compare structures.",
      "choices": [
-       {"value": "hirshfeld", "label": "Hirshfeld (standard)", "help": "Each atom gets the share its free, spherical atom would have at that point."},
+       {"value": "hirshfeld", "label": "Hirshfeld", "help": "Each atom gets the share its free, spherical atom would have at that point."},
        {"value": "becke", "label": "Becke", "flags": {"-becke": ""}, "help": "Smooth cell-like division; fast, less physical."},
        {"value": "tfvc", "label": "TFVC (smooth QTAIM-like cells)", "flags": {"-tfvc": ""}, "help": "Topological fuzzy Voronoi cells: close to the QTAIM atoms, but smooth."},
        {"value": "mbis", "label": "MBIS (atoms adapt to the molecule)", "flags": {"-mbis": ""}, "help": "Minimal basis iterative stockholder: the atoms adapt to the molecule."},
@@ -92,6 +92,7 @@
     "inputs": {"wfn": "test.wfn", "cif": "test.cif", "hkl": "test.hkl"},
     "options": {"acc": "1"},
     "test": "wfn_reading",
-    "differs": {"-all_charges": "always on here so the log lists the charges of all partitionings; tests.toml adds it through [defaults]"}
+    "differs": {"-all_charges": "always on here so the log lists the charges of all partitionings; tests.toml adds it through [defaults]",
+                "-embis": "the task's default partitioning; the test runs with Hirshfeld"}
   }
 }

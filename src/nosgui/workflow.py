@@ -190,10 +190,10 @@ def _expand(d, name):
             "help": "The molecule's total charge: 0 for a neutral molecule, -1 for an anion."},
            {"key": "dusk_mult", "label": "Multiplicity", "type": "int", "default": 1, "min": 1, "max": 9, **dusk,
             "help": "1 when all electrons are paired; 2 for a radical with one unpaired electron."},
-           {"key": "dusk_solvent", "label": "Surroundings", "type": "choice", "default": "none", **dusk,
+           {"key": "dusk_solvent", "label": "Surroundings", "type": "choice", "default": "water" if d["group"] == "Refinement" else "none", **dusk,
             "choices": [{"value": v, "label": t} for t, v in SRC.DUSK_SOLVENTS],
-            "help": "An implicit solvent (C-PCM) polarises the molecule, roughly as its neighbours in a crystal do. Worth a "
-                    "try for polar molecules and zwitterions; Water is the strongest. Takes about half as long again."}] if "dusk" in srcs else []),
+            "help": "An implicit solvent (C-PCM) polarises the molecule, roughly as its neighbours in a crystal do; Water is the "
+                    "strongest and the default for refinements. Takes about half as long again as the vacuum."}] if "dusk" in srcs else []),
         *d.get("options", [])]
     if "salted" in srcs:  # a prediction is only as good as the model's training: offer the check first
         d["next"] = [{"text": "Check how well the SALTED model knows this molecule", "workflow": "salted_check",

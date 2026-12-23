@@ -70,10 +70,10 @@
     {"key": "dmin", "label": "Resolution limit (d_min)", "type": "float", "flag": "-dmin", "default": 0.0, "min": 0.0, "max": 10.0, "step": 0.05, "decimals": 2, "unit": "Å",
      "min_text": "From the reflection file",
      "help": "Only when you have no reflection file: the table then covers every reflection up to this resolution, Friedel mates included, so about twice as many as a unique data set."},
-    {"key": "partition", "label": "Partitioning", "type": "choice", "default": "hirshfeld", "advanced": true,
-     "help": "How each fragment's density is shared out among its atoms. Hirshfeld is the partition of Hirshfeld atom refinement (HAR) and what most papers use; change it only to compare schemes.",
+    {"key": "partition", "label": "Partitioning", "type": "choice", "default": "embis", "emit_default": true, "advanced": true,
+     "help": "How each fragment's density is shared out among its atoms. EMBIS is the default, as in Olex2; Hirshfeld is what Hirshfeld atom refinement (HAR) is named after. Do not mix schemes when you compare structures.",
      "choices": [
-       {"value": "hirshfeld", "label": "Hirshfeld (standard)", "help": "Each atom gets the share its free, spherical atom would have at that point."},
+       {"value": "hirshfeld", "label": "Hirshfeld", "help": "Each atom gets the share its free, spherical atom would have at that point."},
        {"value": "becke", "label": "Becke", "flags": {"-becke": ""}, "help": "Smooth cell-like division; fast, less physical."},
        {"value": "tfvc", "label": "TFVC (smooth QTAIM-like cells)", "flags": {"-tfvc": ""}, "help": "Topological fuzzy Voronoi cells: close to the QTAIM atoms, but smooth."},
        {"value": "mbis", "label": "MBIS (atoms adapt to the molecule)", "flags": {"-mbis": ""}, "help": "Minimal basis iterative stockholder: the atoms adapt to the molecule."},
@@ -122,6 +122,7 @@
                 "frag": [{"wfn": "ZP2_part1.gbw", "parts": "0.1", "mult": "1", "charge": "0", "ecp": "0"},
                          {"wfn": "ZP2_part2.gbw", "parts": "0.2", "mult": "1", "charge": "0", "ecp": "0"}]},
     "test": "Hybrid_mode",
-    "differs": {"-all_charges": "always on here so the log lists the charges of all partitionings; tests.toml adds it through [defaults]"}
+    "differs": {"-all_charges": "always on here so the log lists the charges of all partitionings; tests.toml adds it through [defaults]",
+                "-embis": "the task's default partitioning; the test runs with Hirshfeld"}
   }
 }

@@ -35,7 +35,7 @@
        {"value": "cc-pvtz", "label": "cc-pVTZ"},
        {"value": "sto-3g", "label": "STO-3G (only for a quick test)"}
      ]},
-    {"key": "solvents", "label": "Other surroundings to try", "type": "checks", "default": ["water"],
+    {"key": "solvents", "label": "Other surroundings to try", "type": "checks", "default": ["none"],
      "help": "Each ticked one is refined with everything else as in step 1.",
      "items": [
        {"value": "none", "label": "Vacuum (none)"},
@@ -61,7 +61,7 @@
     {"key": "partitions", "label": "Other partitionings to try", "type": "checks", "default": [],
      "help": "Each ticked one is refined with everything else unchanged.",
      "items": [
-       {"value": "hirshfeld", "label": "Hirshfeld (standard)"},
+       {"value": "hirshfeld", "label": "Hirshfeld"},
        {"value": "becke", "label": "Becke"},
        {"value": "tfvc", "label": "TFVC (smooth QTAIM-like cells)"},
        {"value": "mbis", "label": "MBIS (atoms adapt to the molecule)"},
@@ -82,10 +82,10 @@
        {"value": "aniso", "label": "Anisotropic", "help": "Six refined numbers for each hydrogen atom. Only for very good data."},
        {"value": "rigu", "label": "Anisotropic, with RIGU for each group", "help": "Six numbers for each hydrogen atom, held together by one rigid-bond restraint for every parent atom and its hydrogen atoms (a CH3 group: the C and its three H)."}
      ]},
-    {"key": "partition", "label": "Partitioning of the first", "type": "choice", "default": "hirshfeld", "advanced": true,
-     "help": "How the molecule's density is shared out among the atoms. Hirshfeld is what HAR is named after; change it only to compare schemes.",
+    {"key": "partition", "label": "Partitioning of the first", "type": "choice", "default": "embis", "emit_default": true, "advanced": true,
+     "help": "How the molecule's density is shared out among the atoms. EMBIS is the default, as in Olex2; Hirshfeld is what Hirshfeld atom refinement (HAR) is named after. Do not mix schemes when you compare structures.",
      "choices": [
-       {"value": "hirshfeld", "label": "Hirshfeld (standard)"},
+       {"value": "hirshfeld", "label": "Hirshfeld"},
        {"value": "becke", "label": "Becke", "flags": {"-becke": ""}},
        {"value": "tfvc", "label": "TFVC (smooth QTAIM-like cells)", "flags": {"-tfvc": ""}},
        {"value": "mbis", "label": "MBIS (atoms adapt to the molecule)", "flags": {"-mbis": ""}},
