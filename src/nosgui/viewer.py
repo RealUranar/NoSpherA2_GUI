@@ -118,8 +118,11 @@ def cp_card(c, label=lambda i: f"#{i + 1}"):
         lines.append(f"Bonded atoms {label(atoms[0])}–{label(atoms[1])}" + (f", bond path {path['length'] / ANGSTROM:.3f} Å"
                                                                             if path else "")
                      + (f", straight {straight / ANGSTROM:.3f} Å" if straight else ""))
+        lines += [f"The path ends {g / ANGSTROM:.3f} Å from {label(a)}: no density maximum at that nucleus (core potential)"
+                  for a, g in zip(atoms, (path or {}).get("gaps", ())) if g and len(atoms) == 2]
     elif c.get("nearest_atoms"):
-        lines.append("Nearest atoms " + ", ".join(map(label, c["nearest_atoms"])) + " (no bond path traced)")
+        lines.append("Nearest atoms " + ", ".join(map(label, c["nearest_atoms"]))
+                     + (" (the bond path ends at a non-nuclear attractor)" if path else " (no bond path traced)"))
     elif atoms:
         lines.append(f"On atom {label(atoms[0])}")
     elif c.get("near") is not None:
@@ -407,6 +410,10 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         """Critical points or electrons are shown: the molecule turns into thin sticks with see-through atoms so none hides."""
         return any(o["kind"] in ("points", "electrons") and o["visible"] for o in self.objs.values())
 
+    def _paths_on(self):
+        """Bond paths are shown: the straight sticks turn see-through, so the path in or beside each is seen."""
+        return any(o["kind"] == "points" and o["visible"] and o["paths"] and self._bond_paths(o) for o in self.objs.values())
+
     def _opacity(self, l):
         """A layer's opacity; see-through while critical points are shown, so the points inside stay visible."""
         v = self.theme["opacity"] if l["opacity"] is None else l["opacity"]
@@ -517,7 +524,8 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                                      pickable=False, lighting=False, reset_camera=False, render=False)
                 else:  # a tube whose two halves may differ in width: then capped, the wider half would stand open
                     self.pl.add_mesh(seg.tube(scalars="r", absolute=True, n_sides=20 if fine else 8, capping=bool(np.ptp(seg["r"]))),
-                                     scalars="rgb", rgb=True, name="bonds", pickable=False, **look)
+                                     scalars="rgb", rgb=True, name="bonds", pickable=False,
+                                     **(atom_look if self._paths_on() else look))
         if self.halo:
             h = pv.PolyData(np.asarray(s.xyz, float)[self.halo])
             h["r"] = r[self.halo] * 1.5 + 0.35
@@ -711,12 +719,12 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self._new(key, fit=False, kind="electrons", xyz=np.array(at, float).reshape(-1, 3), kinds=kinds, pairs=np.array(pairs, int).reshape(-1, 2),
                   title=title, opacity=0.85)
 
-    def add_points(self, key, xyz_bohr, kinds, labels=None, nuclear=False, path=None, cps=None):
+    def add_points(self, key, xyz_bohr, kinds, labels=None, nuclear=False, path=None, cps=None, paths=True):
         """Critical points (from the log at `path`); nuclear ones (on the atoms) only when asked for. cps: one row per
-        point (read_topology_json), shown on the card a click on the point opens."""
+        point (read_topology_json), shown on the card a click on the point opens. paths: draw their traced bond paths."""
         p = pv.PolyData(np.asarray(xyz_bohr, float).reshape(-1, 3))
         self._new(key, kind="points", mesh=p, kinds=list(kinds), labels=labels, opacity=1.0, nuclear=nuclear,
-                  path=path and str(path), cps=cps if cps and len(cps) == p.n_points else None)
+                  path=path and str(path), cps=cps if cps and len(cps) == p.n_points else None, paths=paths)
 
     # ---- critical point picking -----------------------------------------------------------------------------------
     def _cp_at(self, p):
@@ -787,7 +795,8 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                    pickable=False, **self._material())
         lab = self.crystal.labels if self.origin is not None else self.structure.labels if self.structure is not None else []
         o["actors"].add(f"{key}:card")
-        a = self.pl.add_text(cp_card(self.point_row(key, i), lambda j: lab[j] if 0 <= j < len(lab) else f"#{j + 1}"),
+        text = cp_card(self.point_row(key, i), lambda j: lab[j] if 0 <= j < len(lab) else f"#{j + 1}")
+        a = self.pl.add_text(text.replace("|", "∣"),  # U+2223: VTK starts a new column at a plain |
                              position="upper_right", font_size=self._pt(10), color="white", name=f"{key}:card")
         t = a.GetTextProperty()
         t.SetBackgroundColor(pv.Color(self.theme["cp_chip"]).float_rgb)  # the legend's chip: one look for both
@@ -924,6 +933,12 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                          font_file=self.theme["font"] or None, name=f"{key}:legend")  # VTK's own font has no α
 
     def _draw_points(self, key, o):
+        curves = [p["points"] for p in self._bond_paths(o)] if o["paths"] else []
+        if curves:
+            fg = pv.Color(self._fg())
+            self._mesh(key, "paths", lines_mesh(np.concatenate([segments(c) for c in curves])).tube(
+                radius=0.45 * CP_THIN * self.bond_scale, n_sides=10), pickable=False, lighting=False,
+                color="black" if sum(fg.int_rgb) < 384 else fg)
         keep = np.array([k != "nuclear" or o["nuclear"] for k in o["kinds"]], bool)
         if not keep.any():
             return
@@ -946,6 +961,11 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self._fit_legend()
         if self._cp_pick and self._cp_pick[0] == key:  # redrawn (size, nuclear on/off): the picked point keeps its card
             self._draw_cp_pick(key, o)
+
+    @staticmethod
+    def _bond_paths(o):
+        """The bond paths of a points object whose curve is known."""
+        return [c["bond_path"] for c in o.get("cps") or [] if (c.get("bond_path") or {}).get("points")]
 
     def _fit_legend(self):
         """The critical-point legend at its size in pixels in the view as large as it is now (resizeEvent)."""
@@ -1335,6 +1355,9 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                              f"ρ = {MAPPED_ISO} au, the vdW-like surface on which the ESP is usually shown.")
         self.c_nuclear = QtWidgets.QCheckBox("nuclear critical points too")
         self.c_nuclear.setToolTip("(3,−3) points sit on the nuclei, inside the atoms; off, the others stand out")
+        self.c_paths = QtWidgets.QCheckBox("bond paths")
+        self.c_paths.setToolTip("The ridge of highest density from each bond critical point to its two atoms, as black lines\n"
+                                "(white on the dark background). Straight sticks are the bonds guessed from distances.")
         self.c_slice = QtWidgets.QCheckBox("Show")
         self.c_axis = QtWidgets.QComboBox()
         self.c_axis.addItems(["x", "y", "z", "free"])
@@ -1357,7 +1380,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             sl.addWidget(w)
         f.addRow(self.c_title)
         for label, w in (("Isovalue", iso), ("±", self.c_pm), ("Opacity", self.c_opacity), ("Colour by", self.c_cb),
-                         ("Slice plane", sl), ("Points", self.c_nuclear)):
+                         ("Slice plane", sl), ("Points", self.c_nuclear), ("Paths", self.c_paths)):
             f.addRow(label, w)
         self.c_iso.valueChanged.connect(lambda v: self._edit(self.sel, iso=10 ** (LO + (HI - LO) * v / STEPS)))
         self.c_iso.sliderPressed.connect(lambda: setattr(self, "_coarse", True))
@@ -1372,6 +1395,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.c_contours.toggled.connect(lambda on: self._edit(self.sel, contours=on))
         self.c_log.toggled.connect(lambda on: self._edit(self.sel, clog=on))
         self.c_nuclear.toggled.connect(lambda on: self._edit(self.sel, nuclear=on))
+        self.c_paths.toggled.connect(lambda on: self._edit(self.sel, paths=on))
         self.c_interval.editingFinished.connect(
             lambda: self._typed(interval=float(self.c_interval.text()) if self.c_interval.text() else None))
         self._sync()
@@ -1609,10 +1633,13 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         points = o is not None and o["kind"] == "points"
         if (f := self.controls.layout()).indexOf(self.c_nuclear) >= 0:  # else scene_panel.Inspector has taken the controls
             f.setRowVisible(self.c_nuclear, points)
-        ws += (self.c_opacity, self.c_nuclear)
+            f.setRowVisible(self.c_paths, points)
+        self.c_paths.setEnabled(paths := points and bool(self._bond_paths(o)))
+        ws += (self.c_opacity, self.c_nuclear, self.c_paths)
         for w in ws:
             w.blockSignals(True)
         self.c_nuclear.setChecked(points and o["nuclear"])
+        self.c_paths.setChecked(paths and o["paths"])
         self.c_title.setText(self.sel or "Nothing selected")
         self.c_cb.clear()
         self.c_cb.addItem("None", None)

@@ -1,6 +1,6 @@
 ## Using the results
 
-The critical points are drawn in the 3D view; while they are shown the molecule is drawn thin so none hides. The
+The critical points are drawn in the 3D view; while they are shown the molecule is drawn thin so none hides. Black lines are the [bond paths](term:bond-path). The
 critical-point table, the QTAIM table (charges, volumes, localisation and delocalisation indices) and the ELI-D table
 (populations of cores, bonds and lone pairs) open under **Results**. How to read them:
 [critical points](help:view-critical-points), [QTAIM and ELI-D basins](help:view-basins).

@@ -1141,6 +1141,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                 o["log"] = j.get("log")  # its charge table, for the check in step 4
             if p is not None and (decl := declared(p.wf, p.run_state or p.state(), o["path"])):
                 o["declared"] = decl["label"]  # the task's own words for it, in the Project tree as in step 4
+        outs = self.points_once(outs)
         self.xcw_groups(j, outs)
         self.tree.set_outputs(j, outs, self.can_show)
         beside = j.get("beside")  # the Log tab's label belongs to the queue's job; this one's log is its own file

@@ -262,7 +262,7 @@ double bonds and strained rings.
 ## bond path
 
 The ridge of highest density that links two bonded atoms through their bond critical point. It is longer than the
-straight distance when the bond is bent.
+straight distance when the bond is bent. The 3D view draws it as a black line while critical points are shown.
 
 ## displacement ellipsoid
 

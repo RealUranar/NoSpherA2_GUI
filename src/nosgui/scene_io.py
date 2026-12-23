@@ -203,7 +203,7 @@ class Export:
                 d |= self._framework_state(o)
             else:
                 d |= dict(opacity=o["opacity"], xyz=o["mesh"].points.tolist(), kinds=o["kinds"], labels=o["labels"], nuclear=o["nuclear"],
-                          path=o.get("path"), cps=o.get("cps"))
+                          path=o.get("path"), cps=o.get("cps"), paths=o["paths"])
             objs.append(d)
         s = self.structure
         return dict(
@@ -257,7 +257,8 @@ class Export:
                 elif o["kind"] == "framework":
                     self._framework_restore(k, o)
                 else:
-                    self.add_points(k, o["xyz"], o["kinds"], o["labels"], o.get("nuclear", False), o.get("path"), o.get("cps"))
+                    self.add_points(k, o["xyz"], o["kinds"], o["labels"], o.get("nuclear", False), o.get("path"), o.get("cps"),
+                                    o.get("paths", True))
             except (OSError, ValueError):
                 missing.append(o.get("path", k))
                 continue
