@@ -16,6 +16,7 @@
   "scf.ci_root",
   "scf.ci_roots",
   "scf.ci_tol",
+  "scf.ci_virtuals",
   "scf.cosx_grid",
   "scf.df-basis",
   "scf.dft_grid_max_angular",

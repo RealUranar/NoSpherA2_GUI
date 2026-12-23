@@ -191,7 +191,7 @@ class Export:
         """JSON-ready description of the scene: structure file, objects, display settings, camera and saved views."""
         objs = []
         for k, o in self.objs.items():
-            if o["kind"] == "vectors":  # arrows belong to the open table that drew them
+            if o["kind"] in ("vectors", "electrons"):  # they belong to the open table that drew them
                 continue
             d = dict(key=k, kind=o["kind"], visible=o["visible"])
             if o["kind"] in ("cube", "surface"):

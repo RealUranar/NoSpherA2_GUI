@@ -28,6 +28,7 @@ THEME = dict(
     cp_chip="#20242c",  # the critical-point legend and card in both backgrounds: the colours on it stay readable
     halo="#ffc400", select="#1d8bff",
     annotation="#e8590c",  # measurements: readable on light and dark backgrounds
+    electron={"alpha": "#e5402f", "beta": "#2f6fe0", "both": "#8a3ffc"},  # electrons of an arrangement: spin up, down, one of each
     arrow="#ff8c00", plane="#ffb000",  # vector arrows; the slice plane's handle
     hbond="#1c7ed6", contact="#e64980",
     ring="#262626",  # principal ellipses of the ellipsoids

@@ -51,6 +51,7 @@ Find your goal, then click the task. Each link opens the task; its help page (F1
 - How covalent or ionic each bond is: [bond indices (Roby-Gould)](task:rgbi).
 - Covalent and electrostatic parts of a bond energy: [bond energy (EQC)](task:eqc).
 - Localised orbitals without a Lewis structure: [intrinsic bond orbitals](task:ibo).
+- Where the electrons themselves sit, and how often a bond is covalent or ionic: [probability density analysis](task:pda).
 - The Laplacian along each bond: [more analyses](task:properties).
 - Where a molecule reacts: [Fukui functions](task:fukui).
 - How polarisable each atom is: [atomic polarisabilities](task:polarizability).
