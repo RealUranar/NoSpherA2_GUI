@@ -1170,6 +1170,11 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
                 o["declared"] = decl["label"]  # the task's own words for it, in the Project tree as in step 4
         self.xcw_groups(j, outs)
         self.tree.set_outputs(j, outs, self.can_show)
+        if chain and task and ok:  # a step in the middle: only the last one's node stays, under the task's name (the Jobs tab has all)
+            self.tree.remove_node(self.tree.jobs[j["id"]])
+            j["step_done"] = True
+        elif chain:
+            self.tree.jobs[j["id"]].setText(0, chain["title"])
         beside = j.get("beside")  # the Log tab's label belongs to the queue's job; this one's log is its own file
         say = (lambda t: self.statusBar().showMessage(t, 15000)) if beside else self.step.setText
         if ok:
