@@ -1,8 +1,8 @@
 ## In short
 
 The refinement of [Refine with aspherical form factors](task:har), several times on the same CIF. The first one uses the
-settings of step 1; each of the others changes **one** of them: the method, the basis set, the surroundings or the
-partitioning. A table at the end sets R1, wR2, the residual density and the X–H distances side by side.
+settings of step 1; each of the others changes **one** of them: the method, the basis set, the surroundings, the
+spin state or the partitioning. A table at the end sets R1, wR2, the residual density and the X–H distances side by side.
 
 ## What it needs
 
@@ -15,6 +15,8 @@ a day. Begin with two or three; the job list shows which one is running.
 
 - **Methods and basis sets** are the usual question. Tick one method and one larger basis set first.
 - **Surroundings**: vacuum against water shows how much the neighbours in the crystal matter for this molecule.
+- **Multiplicities** (advanced) compare the spin states of a metal complex: which one describes the data best? Set the most
+  likely one in step 1. An impossible one, for example 2 for an even number of electrons, becomes a line that says *failed*.
 - **Partitionings** share the same density out among the atoms in different ways.
 
 Settings are changed one at a time, not in all combinations. To see the effect of a basis set together with another

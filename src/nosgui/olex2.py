@@ -323,6 +323,7 @@ def flint(o, olex2, folder, table=None):
 
 # setting -> (the task's option with the values to try, [(label, value)])
 VARIED = {"dusk_method": ("methods", SRC.DUSK_METHODS), "dusk_basis": ("bases", SRC.DUSK_BASES), "dusk_solvent": ("solvents", SRC.DUSK_SOLVENTS),
+          "dusk_mult": ("mults", [(f"Multiplicity {m}", m) for m in range(1, 8)]),
           "partition": ("partitions", [("Hirshfeld", "hirshfeld"), ("Becke", "becke"), ("TFVC", "tfvc"), ("MBIS", "mbis"), ("EMBIS", "embis")])}
 
 
@@ -333,6 +334,9 @@ def compare(o, olex2, folder, table):
     stem, rows, weight = Path(o["cif"]).stem, [], None
     label = lambda k, v: next((t.split(" (")[0] for t, x in VARIED[k][1] if x == v), v)
     base = f"{label('dusk_method', o['dusk_method'])}/{label('dusk_basis', o['dusk_basis'])}, {label('dusk_solvent', o['dusk_solvent'])}, {label('partition', o['partition'])}"
+    if o["mults"] or o["dusk_mult"] != 1:
+        base += f", {label('dusk_mult', o['dusk_mult']).lower()}"
+    o = {**o, "mults": [int(m) for m in o["mults"]]}
     runs = [(base, {})] + [(label(k, v), {k: v}) for k, (ticked, _) in VARIED.items() for v in o[ticked] if v != o[k]]
     for n, (setting, changed) in enumerate(runs, 1):
         for p in [*folder.glob("har.*"), *folder.glob("har_model.*"), *folder.glob("experimental.*")]:
@@ -359,11 +363,12 @@ def compare(o, olex2, folder, table):
 
 
 def compare_text(rows):
+    wide = max(len(r["setting"]) for r in rows)
     xh = lambda r: "" if "xh" not in r else f"{r['xh']:+.3f}" + (f" ± {r['xh_ci']:.3f}" if "xh_ci" in r else "") + f" ({r['xh_n']})"
     num = lambda r, k: f"{r[k]:+.2f}" if k in r else ""
-    line = lambda r: (f"{r['setting']:34}  {_percent(r.get('r1')):>8}  {_percent(r.get('wr2')):>8}  {num(r, 'peak'):>6}  {num(r, 'hole'):>6}  "
+    line = lambda r: (f"{r['setting']:{wide}}  {_percent(r.get('r1')):>8}  {_percent(r.get('wr2')):>8}  {num(r, 'peak'):>6}  {num(r, 'hole'):>6}  "
                       f"{xh(r):>20}  {r.get('rounds', ''):>6}  {r['note']}").rstrip()
-    return "\n".join([f"{'Setting':34}  {'R1':>8}  {'wR2':>8}  {'peak':>6}  {'hole':>6}  {'X-H minus neutron':>20}  {'rounds':>6}", *map(line, rows),
+    return "\n".join([f"{'Setting':{wide}}  {'R1':>8}  {'wR2':>8}  {'peak':>6}  {'hole':>6}  {'X-H minus neutron':>20}  {'rounds':>6}", *map(line, rows),
                       "", "One setting changed at a time, the first line's weights in all. Residual peak and hole in e/Å³; X-H in Å: the mean over the",
                       "refined distances (their number in brackets) with its 95 % interval from their spread.", ""])
 

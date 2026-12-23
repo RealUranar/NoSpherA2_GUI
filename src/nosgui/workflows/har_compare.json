@@ -47,6 +47,17 @@
        {"value": "tetrahydrofuran", "label": "Tetrahydrofuran"},
        {"value": "toluene", "label": "Toluene"}
      ]},
+    {"key": "mults", "label": "Other multiplicities to try", "type": "checks", "default": [], "advanced": true,
+     "help": "The spin states of a metal complex or a radical: each ticked one is refined with everything else as in step 1. Only every second one is possible for a given number of electrons.",
+     "items": [
+       {"value": "1", "label": "1 (0 unpaired electrons)"},
+       {"value": "2", "label": "2 (1 unpaired electron)"},
+       {"value": "3", "label": "3 (2 unpaired electrons)"},
+       {"value": "4", "label": "4 (3 unpaired electrons)"},
+       {"value": "5", "label": "5 (4 unpaired electrons)"},
+       {"value": "6", "label": "6 (5 unpaired electrons)"},
+       {"value": "7", "label": "7 (6 unpaired electrons)"}
+     ]},
     {"key": "partitions", "label": "Other partitionings to try", "type": "checks", "default": [],
      "help": "Each ticked one is refined with everything else unchanged.",
      "items": [

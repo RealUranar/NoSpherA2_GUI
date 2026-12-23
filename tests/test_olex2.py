@@ -231,7 +231,15 @@ def test_a_comparison_needs_its_first_setting(tmp_path):
 def test_the_comparison_offers_what_the_refinement_does():
     har, cmp = ({o["key"]: o for o in DEFS[w]["options"]} for w in ("har", "har_compare"))
     for key, (ticked, values) in O.VARIED.items():
-        assert {v for _, v in values} == {c["value"] for c in har[key]["choices"]} == {i["value"] for i in cmp[ticked]["items"]}
+        assert {str(v) for _, v in values} == {i["value"] for i in cmp[ticked]["items"]}
+        assert key == "dusk_mult" or {v for _, v in values} == {c["value"] for c in har[key]["choices"]}
+
+
+def test_spin_states_are_compared(tmp_path, monkeypatch):
+    monkeypatch.setattr("nosgui.refcheck.figures", lambda cif: {})
+    play(tmp_path, [R(0.001)] * 3, "har_compare", methods=[], bases=[], solvents=[], dusk_mult=3, mults=["1", "3", "5"])
+    assert [s for s, _ in compared(tmp_path)] == ["r2SCAN/def2-SVP, Vacuum, Hirshfeld, multiplicity 3", "Multiplicity 1", "Multiplicity 5"]
+    assert "multiplicity = 5" in next(tmp_path.glob("har_*_m5.toml")).read_text()
 
 
 def test_a_failed_job_of_a_chain_says_what_it_said_before(tmp_path):
