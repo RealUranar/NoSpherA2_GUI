@@ -1563,3 +1563,22 @@ def test_face_values_are_drawn_from_the_corners_and_kept_per_face(w, tmp_path):
     assert d.active_scalars_info.association == pv.FieldAssociation.POINT and d.active_scalars_name == "values"
     assert np.median(np.abs(d.point_data["values"])) < 0.005  # blended at the corners: no checkerboard of flat triangles
     assert w.state()["objects"][0]["values"] == v.tolist()  # a saved scene keeps what the file gave
+
+
+def test_electrons_of_an_arrangement(w):
+    w.set_structure(water())
+    el = [{"spin": s, "xyz": p} for s, p in ((1, [0, 0, 0]), (1, [2, 0, 0]), (-1, [0.05, 0, 0]), (-1, [0, 2, 0]), (-1, [0.1, 0, 0]))]
+    w.add_electrons("e", el, [(0, 2), (1, 3), (0, 3)], "Arrangement 1: 60 %", spot=0.2)
+    o = w.objs["e"]
+    # the alpha electron takes the nearer of two beta ones; a pair on one spot needs no line
+    assert o["kinds"] == ["both", "alpha", "beta", "beta"] and o["pairs"].tolist() == [[0, 2], [1, 2]]
+    assert np.allclose(o["xyz"][0], [0.025, 0, 0]) and {"e:electrons", "e:pairs", "e:legend"} <= names(w)
+    thin = w.atom_r.max()
+    assert not w.state()["objects"]  # they belong to the table that drew them
+    w.set_visible("e", False)
+    assert "e:electrons" not in names(w) and w.atom_r.max() > thin  # the molecule is back in its own style
+    w.set_visible("e", True)
+    w.remove("e")
+    assert not {"e:electrons", "e:pairs", "e:legend"} & names(w) and w.atom_r.max() > thin
+    w.add_electrons("e", el[:2], [], "", spot=0.2)
+    assert w.objs["e"]["kinds"] == ["alpha", "alpha"] and "e:pairs" not in names(w)

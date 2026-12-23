@@ -381,8 +381,8 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.pl.render()
 
     def _cp_on(self):
-        """Critical points are shown: the molecule turns into thin sticks with see-through atoms so none hides."""
-        return any(o["kind"] == "points" and o["visible"] for o in self.objs.values())
+        """Critical points or electrons are shown: the molecule turns into thin sticks with see-through atoms so none hides."""
+        return any(o["kind"] in ("points", "electrons") and o["visible"] for o in self.objs.values())
 
     def _opacity(self, l):
         """A layer's opacity; see-through while critical points are shown, so the points inside stay visible."""
@@ -664,6 +664,30 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         big = float(np.linalg.norm(v, axis=1).max()) if len(v) else 0.0
         self._new(key, fit=False, kind="vectors", xyz=xyz, vec=v, title=title, scale=ARROW / big if big else 1.0, opacity=1.0)
 
+    def add_electrons(self, key, electrons, coupled=(), title="", spot=0.2):
+        """An arrangement of electrons ({"spin", "xyz" bohr}): α and β ones closer than `spot` bohr become one marker, a
+        line joins the markers of the pairs (i, j) in `coupled`. The molecule turns thin and see-through around them."""
+        xyz = np.array([e["xyz"] for e in electrons], float).reshape(-1, 3)
+        mark, at, kinds = {}, [], []
+        beta = [i for i, e in enumerate(electrons) if e["spin"] < 0]
+        for i, e in enumerate(electrons):
+            if e["spin"] > 0:
+                j = min(beta, key=lambda j: np.linalg.norm(xyz[i] - xyz[j]), default=None)
+                both = j is not None and np.linalg.norm(xyz[i] - xyz[j]) < spot
+                mark[i] = len(at)
+                if both:
+                    beta.remove(j)
+                    mark[j] = len(at)
+                at.append((xyz[i] + xyz[j]) / 2 if both else xyz[i])
+                kinds.append("both" if both else "alpha")
+        for j in beta:
+            mark[j] = len(at)
+            at.append(xyz[j])
+            kinds.append("beta")
+        pairs = sorted({tuple(sorted((mark[i], mark[j]))) for i, j in coupled if i in mark and j in mark and mark[i] != mark[j]})
+        self._new(key, fit=False, kind="electrons", xyz=np.array(at, float).reshape(-1, 3), kinds=kinds, pairs=np.array(pairs, int).reshape(-1, 2),
+                  title=title, opacity=0.85)
+
     def add_points(self, key, xyz_bohr, kinds, labels=None, nuclear=False, path=None, cps=None):
         """Critical points (from the log at `path`); nuclear ones (on the atoms) only when asked for. cps: one row per
         point (read_topology_json), shown on the card a click on the point opens."""
@@ -759,7 +783,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             self._cp_pick = None
         if release:
             self._release()
-        if o["kind"] == "points":
+        if o["kind"] in ("points", "electrons"):
             self._cp_follow()  # back to the chosen style
             for k, x in self.objs.items():  # the legend is one for all: the points still shown bring theirs back
                 if x["kind"] == "points" and x["visible"]:
@@ -837,11 +861,13 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             self._draw_layers(key, o)
         elif o["kind"] == "vectors":
             self._draw_vectors(key, o)
+        elif o["kind"] == "electrons":
+            self._draw_electrons(key, o)
         elif o["kind"] == "framework":
             self._draw_framework(key, o)
         else:
             self._draw_points(key, o)
-        if o["kind"] == "points":
+        if o["kind"] in ("points", "electrons"):
             self._cp_follow()
 
     def _draw_vectors(self, key, o):
@@ -855,6 +881,23 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         o["actors"].add(f"{key}:legend")
         self.pl.add_text(f"{name or 'Arrows'}: longest {big:.3g} {unit}".strip(), position="lower_left",
                          font_size=self._pt(10), color=self._fg(), name=f"{key}:legend")
+
+    def _draw_electrons(self, key, o):
+        r = CP_SIZE * CP_THIN * self.bond_scale  # wider than the thin atoms: an electron on a proton stays visible
+        m = pv.PolyData(o["xyz"])
+        m["rgb"] = np.array([pv.Color(self.theme["electron"][k]).int_rgb for k in o["kinds"]], np.uint8).reshape(-1, 3)
+        ball = pv.Sphere(radius=r, theta_resolution=20, phi_resolution=20)
+        self._mesh(key, "electrons", m.glyph(orient=False, scale=False, geom=ball), scalars="rgb", rgb=True, opacity=o["opacity"],
+                   pickable=False, **self._material())
+        if len(o["pairs"]):
+            n = len(o["pairs"])
+            seg = pv.PolyData(o["xyz"][o["pairs"]].reshape(-1, 3), lines=np.column_stack([np.full(n, 2), 2 * np.arange(n), 2 * np.arange(n) + 1]).ravel())
+            self._mesh(key, "pairs", seg.tube(radius=0.2 * r, n_sides=12), color=self._fg(), pickable=False, **self._material())
+        o["actors"].add(f"{key}:legend")
+        names = {"alpha": "red: α electron", "beta": "blue: β electron", "both": "violet: one α and one β"}
+        text = ", ".join(v for k, v in names.items() if k in o["kinds"]) + ("; line: always opposite spins" if len(o["pairs"]) else "")
+        self.pl.add_text(f"{o['title']}\n{text}".strip(), position="lower_left", font_size=self._pt(10), color=self._fg(),
+                         font_file=self.theme["font"] or None, name=f"{key}:legend")  # VTK's own font has no α
 
     def _draw_points(self, key, o):
         keep = np.array([k != "nuclear" or o["nuclear"] for k in o["kinds"]], bool)
@@ -1215,7 +1258,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.pl.set_background(bottom, top=top)
         self._draw_structure()
         for k, o in self.objs.items():
-            if o["kind"] in ("points", "vectors", "framework"):  # their labels take the background's text colour
+            if o["kind"] in ("points", "vectors", "framework", "electrons"):  # their labels take the background's text colour
                 self._draw(k)
         self._style_bars()
         self.pl.render()

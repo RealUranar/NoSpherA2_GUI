@@ -22,14 +22,14 @@ VIEWS = {  # result kind (results.classify, views.view_for) -> page on how to re
     "fingerprint": "view-fingerprint", "tsc": "view-tsc", "bond_indices": "view-bond-indices", "eqc": "view-eqc",
     "interaction": "view-interaction", "polarizability": "view-polarizability", "bond_profile": "view-bond-profile",
     "fractal": "view-fractal", "salted_distance": "view-salted-distance", "scf": "view-scf", "log": "view-log", "xcw": "view-xcw",
-    "frequencies": "view-frequencies"}
+    "frequencies": "view-frequencies", "pda": "view-pda"}
 VIEW_CLASSES = {  # widget class of a result view -> its page, for F1 in the Results tab
     "AtomValuesView": "view-charges", "ChargesView": "view-charges", "NboView": "view-nbo", "BasinsView": "view-basins",
     "CriticalPointsView": "view-critical-points", "FingerprintView": "view-fingerprint", "TscView": "view-tsc",
     "BondIndicesView": "view-bond-indices", "EqcView": "view-eqc", "InteractionView": "view-interaction",
     "PairEnergyView": "view-interaction", "PolarizabilityView": "view-polarizability",
     "BondProfileView": "view-bond-profile", "FractalView": "view-fractal", "XcwMonitor": "view-xcw",
-    "FrequenciesView": "view-frequencies", "IboView": "view-ibo"}
+    "FrequenciesView": "view-frequencies", "IboView": "view-ibo", "PdaView": "view-pda"}
 VIEW_PAGES = list(dict.fromkeys([*VIEWS.values(), *VIEW_CLASSES.values()]))  # a view inside a log's tabs has no kind of its own
 ERRORS = [  # (pattern of NoSpherA2's or the window's failure message, anchor in problems.md); first match wins
     (r"being used by another process", "a-file-is-in-use"),

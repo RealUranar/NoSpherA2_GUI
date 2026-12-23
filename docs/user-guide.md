@@ -65,6 +65,16 @@ Critical points are drawn in the 3D view and listed in a table.
 
 ![A bond critical point and its card](user-guide/critical-points.png)
 
+### Where the electrons sit
+
+The most likely arrangements of all electrons at once: the Lewis structures inside a wavefunction.
+
+1. **Home**, then **Try example** on **Where the electrons sit (probability density analysis)**, then **Run**.
+2. Click a row of the table: its electrons appear in the 3D view, spin-up red, spin-down blue, one of each on one spot violet.
+3. The **Bonds** tab adds up how often each bond is shared evenly (1 : 1) or not (2 : 0).
+
+![The most frequent electron arrangement of water](user-guide/electrons.png)
+
 ## 5 The 3D view
 
 ### What is in the view
