@@ -120,7 +120,8 @@ class LogPane:
         sel = self._selected_job()
         self.jobs.clear()
         for j in self.queue.jobs:
-            self.tree.update_job(j)
+            if not j.get("step_done"):  # a finished step of a chain (_job_finished)
+                self.tree.update_job(j)
             started = time.strftime("%H:%M:%S", time.localtime(j["started"])) if j.get("started") else ""
             word = "Stopped early" if j["status"] == "stopped" else j["status"].capitalize()
             it = QtWidgets.QTreeWidgetItem(self.jobs, [j["title"], word, started, ""])

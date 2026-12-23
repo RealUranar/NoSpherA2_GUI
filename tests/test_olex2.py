@@ -312,6 +312,8 @@ def test_a_real_run_through_the_window(wid, window, real, tmp_path):
     s, titles = run(w, wid, cif, {"acc": "1", "h_adp": "iso"} if wid == "har" else {})
     assert s["status"] == "done", s
     assert cif.read_bytes() == before
+    assert [i.text(0) for i in w.tree.jobs.values()] == [DEFS[wid]["title"]]  # one entry, not one for every step
+    assert not [l.text() for l in w.panels[wid].findChildren(QtWidgets.QLabel) if "Wavefunction calculated" in l.text()]
     names = {Path(o["path"]).suffix for o in s["outputs"]}
     assert names >= {".cif", ".res", ".hkl"} and len({t for t in titles if "Olex2" in t}) >= (2 if wid == "har" else 1)
     if wid == "har":
