@@ -291,6 +291,13 @@ def har(o, olex2, folder, table):
         if done:
             break
     shutil.copyfile(folder / f"{name}.tscb", folder / f"{stem}_har.tscb")
+    try:
+        from .refcheck import compare, text
+        found = text(compare(folder / f"{stem}_har.cif", src))
+        with open(folder / f"{stem}_har.log", "a", encoding="utf-8") as f:
+            f.write(f"\nWhat to look at (before → now)\n{found}\n")
+    except Exception as e:  # the refinement is done: a CIF this cannot read must not lose it
+        print(f"No check of the refined model: {e}", file=sys.stderr)
     return (f"{'Converged after' if done else 'NOT converged after'} {n} cycle{'s' * (n != 1)}: R1 {_percent(start['r1'])} → {_percent(last['r1'])}, "
             f"wR2 {_percent(start['wr2'])} → {_percent(last['wr2'])}; the last largest shift was {last['shift']:.3f} s.u. ({last['shift_of']}).")
 

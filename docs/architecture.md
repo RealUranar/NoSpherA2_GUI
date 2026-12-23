@@ -14,6 +14,7 @@ All under `src/nosgui/`. "Pure" means no Qt.
 | `app_results.py` | `ResultsHost`: which result is drawn in 3D (`auto_show`, `show_output`), tables and plots in the Results tab (`open_view`), Project tree clicks and menus. |
 | `app_scene.py` | `SceneGlue`: structures and cubes read off the GUI thread, the scene kept per structure between sessions, atoms picked for a task, crystal contacts, OCC's molecule. |
 | `app_programs.py` | `Programs`: which NoSpherA2 (library or program) and which Olex2 is used, the window that lists them, and the chain of jobs of a task Olex2 does steps of. |
+| `refcheck.py` | `check(cif)`: what to look at in a refined structure (Qt-free); `views.RefinementView` shows it after a HAR |
 | `olex2.py` | Finding and checking Olex2 installations (`survey`; revision `NEEDS` and the functions in `FILES`), and the chains `har` and `flint`: generators that yield the next job and get the finished one back. Pure, no Qt. |
 | `olex2_step.py` | Runs inside Olex2's own Python: does the one step a JSON file names and writes the answer beside it. |
 | `olex2_serve.py` | Drives a released Olex2, whose console runs no script file: its server (127.0.0.1) does the step. Ends with its job. |

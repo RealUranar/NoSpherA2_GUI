@@ -164,9 +164,13 @@ Two tasks need nothing but a CIF, and Olex2 on this computer. The line at the bo
 2. Under **Settings** choose how the hydrogen atoms are treated; the default suits any data.
 3. Click **Run**. Each round is a wavefunction, its form factors and a refinement; the rounds end when the atoms stay.
 4. Read step 4: *Converged after … cycles*, with R1 before and after.
-5. Open `<name>_har.res` in Olex2 to go on from there.
+5. Go through **What to look at** under **Results**: the refined model beside the one you started from. Click a line to read
+   what it means and to see its atoms.
+6. Open `<name>_har.res` in Olex2 to go on from there.
 
 ![A finished refinement](user-guide/har.png)
+
+![What to look at, before and after the refinement](user-guide/har-check.png)
 
 **Solve a crystal structure (FLINT)** works the same way: cell, composition and reflections are read from the CIF,
 and a new structure comes out.

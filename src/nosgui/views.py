@@ -10,13 +10,13 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QAbstractTableModel, QMarginsF, QPoint, QPointF, QRectF, QSizeF, QSortFilterProxyModel, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QPageSize, QPainter, QPalette, QPdfWriter,
+from PySide6.QtGui import (QColor, QFont, QFontDatabase, QIcon, QImage, QKeySequence, QLinearGradient, QPageSize, QPainter, QPalette, QPdfWriter,
                            QPen, QPixmap, QShortcut)
 from PySide6.QtSvg import QSvgGenerator
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QListWidget, QMenu, QPushButton, QSplitter, QStyledItemDelegate,
                                QTableView, QTabWidget, QVBoxLayout, QWidget)
-from PySide6.QtWidgets import QDoubleSpinBox, QSlider
+from PySide6.QtWidgets import QDoubleSpinBox, QPlainTextEdit, QSlider
 
 from .crystal import read_crystal, scatterer_ids
 from .cube import ANGSTROM
@@ -2083,6 +2083,31 @@ class ResultTabs(QTabWidget):
         return view
 
 
+class RefinementView(ResultTabs):
+    """What to look at in the model a HAR ended with, beside the one it started from, and the log of its rounds."""
+    def __init__(self, log, cif, before, parent=None):
+        super().__init__(parent)
+        from .refcheck import compare
+        self.table = DataTable(compare(cif, before if before.is_file() else None), [
+            ("what", "What", "", "", "Read from the CIF. Select a line for what it means."),
+            ("before", "Before", "", "", "In the CIF the refinement started from."), ("value", "Now", "", "", "In the refined CIF."),
+            ("usual", "Usually", "", "", "What a good refinement of good data gives."),
+            ("atoms", "Look at", "", "", "The atoms or bonds that stand out, the worst first; select the line to mark them in the 3D view.")],
+            filter_box=False)
+        self.help = _note(self.NOTE)
+        self.table.rowsSelected.connect(self._picked)
+        self.add(_column(self.table, self.help), "What to look at")
+        rounds = QPlainTextEdit(read_log(log), readOnly=True, objectName="commandPreview")
+        rounds.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
+        self.add(rounds, "Rounds")
+
+    NOTE = "No line decides alone: a wrong structure can pass all of them. Select a line for what it means."
+
+    def _picked(self, rows):
+        self.help.setText(rows[0]["help"] if rows else self.NOTE)
+        self.atomsSelected.emit(sorted({a for r in rows for a in r["_atoms"]}))
+
+
 def log_labels(log, basins=None):
     """0-based atom -> "C2" from the QTAIM basin labels (counted from 0) or the -topology table (counted from 1)."""
     if basins and basins.get("qtaim"):
@@ -2183,6 +2208,8 @@ def view_for(output: dict) -> QWidget | None:
             w.add(CriticalPointsView(cps, labels), "Critical points")
         w.add(BasinsView(read_basins_json(path), labels), "Basins")
         return w
+    if kind == "log" and path.name.endswith("_har.log") and (cif := path.with_suffix(".cif")).is_file():
+        return RefinementView(path, cif, path.with_name("source.cif"))
     if kind == "log":
         log = read_log(path)
         (cps, cps_src), (basins, basins_src) = critical_points_for([output]), basins_for([output])  # the JSON when written
