@@ -93,7 +93,8 @@ range shown now, so that two pictures can be compared colour for colour.
 layer.
 
 **Slice** shows a plane through the map, along x, y, z or **free**: then drag the arrow to turn it and the plane to
-move it. **Through atoms** lays it through the atoms you have selected, three or more. While you drag you see a coarser map without lines, and the full one when you let go. **Contour lines**
+move it. **Through atoms** lays it through the atoms you have selected, three or more. Untick **Handle** to hide the arrow and
+its frame; the plane then stays where it is. While you drag you see a coarser map without lines, and the full one when you let go. **Contour lines**
 switches the lines on it on and off; positive ones are solid, negative ones dotted. Beside it, after **every**, you
 give the interval between two lines in the map's unit; empty means a fitting one is chosen. **logarithmic** draws the
 lines at 1, 2, 4, 10, 20, 40, … times the lowest one, up to the highest value on the plane: the usual choice for a

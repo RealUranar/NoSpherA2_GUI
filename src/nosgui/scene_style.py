@@ -62,6 +62,7 @@ LAYER = _BASE | dict(opacity=None, style="solid",  # style: solid, mesh, dots
                      centre=None)  # the value the colour scale's middle colour is pinned to (d_norm: 0)
 SLICE = _BASE | dict(type="slice", axis="z", normal=(0.0, 0.0, 1.0), origin=None, contours=True, interval=None,
                      clog=None,  # contour lines at interval times 1, 2, 4, 10, 20, ...; None: on a log-coloured map without an interval
+                     handle=True,  # the arrow and frame that turn and move the plane
                      slim=None, slog=None)  # colour range and log scale
 ATOM = ("style", "colour", "scale", "hidden", "label")  # what single atoms can be given (SceneView.set_atoms)
 NAMES = {"iso": "Isosurface", "slice": "Slice", "surf": "Surface"}
