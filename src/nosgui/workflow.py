@@ -2239,7 +2239,7 @@ class WorkflowPanel(QtWidgets.QWidget):
             r.addWidget(log)
             r.addWidget(QtWidgets.QLabel("Fix what it says and press Run again.", wordWrap=True), 1)
             v.addLayout(r)
-        if st.get("source") == "dusk" and (ok or Path(st[source_slot(self.wf)["key"]]).is_file()):  # a failed SCF wrote none
+        if st.get("source") == "dusk" and "olex2" not in self.wf and (ok or Path(st[source_slot(self.wf)["key"]]).is_file()):  # a failed SCF wrote none
             v.addLayout(self._output_row(self._scf_output(st), None))
         made = {Path(o["path"]).name for o in outputs}
         missing = [f"{o['label']} ({output_name(o, self.wf, st).replace('*', '<n>')})" for o in expected_outputs(self.wf, st)
