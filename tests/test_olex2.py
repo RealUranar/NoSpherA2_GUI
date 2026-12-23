@@ -184,6 +184,12 @@ def test_a_salted_density_needs_no_scf(tmp_path):
     assert len(titles) == 3 and commands[1][1] == "har.xyz"
 
 
+def test_the_solvent_reaches_the_wavefunction_and_the_methods_sentence():
+    rec = {"argv": [], "olex2": "1.5-dev r8020", "task": {"id": "har", "options": {"source": "dusk", "dusk_method": "r2scan", "dusk_basis": "def2-svp",
+           "dusk_solvent": "water", "partition": "hirshfeld", "acc": "2", "h_pos": "riding"}}}
+    assert "wavefunctions computed with DUSK in implicit water (C-PCM), Hirshfeld partition" in methods_sentence(rec)
+
+
 def test_the_methods_sentence_names_both_programs():
     rec = {"argv": ["script"], "title": "", "olex2": "1.5-dev r8020", "task": {"id": "har", "options": {
         "source": "dusk", "dusk_method": "r2scan", "dusk_basis": "def2-svp", "partition": "hirshfeld", "acc": "2", "h_pos": "riding"}}}
