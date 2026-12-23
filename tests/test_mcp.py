@@ -1,5 +1,5 @@
 """The assistant's way in: tool calls on a window, and the whole path from stdin of `--mcp` to a job in it."""
-import json, os, subprocess, sys
+import json, os, runpy, subprocess, sys
 from pathlib import Path
 import pytest
 from PySide6 import QtCore
@@ -19,6 +19,18 @@ def refused(*a):
     with pytest.raises(mcp.Refused) as e:
         mcp.call(*a)
     return str(e.value)
+
+
+def test_the_command_starts_a_python_with_stdin(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "a b/python/bin/pythonw.exe"))
+    assert mcp.command() == f'"{tmp_path / "a b/python/bin/python.exe"}" -m nosgui --mcp'
+    (tmp_path / "a b").mkdir()
+    launchers = runpy.run_path(str(Path(__file__).parents[1] / "tools/make_bundle.py"))["LAUNCHERS"]
+    for system in ("linux", "macos"):
+        sh = tmp_path / "a b" / launchers[system][0]
+        sh.touch()
+        assert mcp.command() == f"'{sh}' --mcp"
+        sh.unlink()
 
 
 def test_tasks_are_listed_and_described(make):
@@ -114,6 +126,7 @@ def test_an_assistant_runs_a_task_in_the_open_window(make, tmp_path, epoxide):
     assert talk(ini, run)[0]["result"]["isError"] and not w.queue.jobs  # off until the user allows it
     w.mcp_btn.click()
     assert w.mcp_btn.text() == "MCP: on" and w.mcp.isListening()
+    assert w.banner.button.text() == "Copy" and mcp.command() in w.banner.text.text()  # the one step left to the user
     second = make()
     second.mcp_btn.click()
     assert second.mcp_btn.text() == "MCP: off" and not second.mcp_btn.isChecked() and "Another" in second.banner.text.text()

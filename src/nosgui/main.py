@@ -713,7 +713,7 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
 
     def set_mcp(self, on, quiet=False):
         """Takes an assistant's jobs (nosgui.mcp), or stops to; remembered. quiet: no message when another window has them."""
-        from nosgui.mcp import Listener
+        from nosgui.mcp import Listener, command
         self.settings.setValue("mcp", on)
         if self.mcp is not None:
             self.mcp.close()
@@ -723,6 +723,11 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         self.mcp_btn.setText("MCP: on" if on and not why else "MCP: off")
         if why and not quiet:
             self.banner.say(why, "warning")
+        elif on and not quiet:
+            self.banner.say(f"An assistant can now run tasks in this window. Give it this command once:\n{command()}", "info", "Copy",
+                            lambda: QtWidgets.QApplication.clipboard().setText(command()), tag="mcp")
+        elif self.banner.tag == "mcp":
+            self.banner.hide()
 
     # ---- library -----------------------------------------------------------------------------------------
     def set_library(self, path):

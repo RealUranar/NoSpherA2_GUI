@@ -165,6 +165,19 @@ Jobs run one after another; you can start the next while one runs.
 
 ![One job running, two queued](user-guide/queue.png)
 
+### Let an AI assistant run jobs
+
+Claude, or another assistant that speaks MCP, can run tasks in your open window.
+
+1. Click **MCP: off** at the bottom right; it then reads **MCP: on**.
+2. Click **Copy** in the message above the 3D view and give the command to your assistant once.
+   Claude Code: `claude mcp add nosphera2 -- <the command>`.
+3. Ask it for a task and name the file, for example "map the ESP of epoxide.gbw".
+4. Its jobs appear under **Jobs**, their results in the 3D view.
+5. Click **MCP: on** to switch it off again.
+
+![An assistant's job in the window](user-guide/assistant.png)
+
 ## 10 When something goes wrong
 
 A failed job says why, and the help says what to do.

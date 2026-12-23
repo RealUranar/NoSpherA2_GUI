@@ -4,7 +4,7 @@ The assistant starts `python -m nosgui --mcp` (serve): JSON-RPC, one message a l
 tool calls on to the window's Listener, over a local socket of this user. The jobs are the window's own: set in the
 task's panel, checked by it, in its queue, their results in the Project tree and the 3D view.
 Off until the user clicks "MCP: off" at the bottom right: whoever reaches the socket can start jobs as the user."""
-import functools, hashlib, json, sys, time
+import functools, hashlib, json, shlex, subprocess, sys, time
 from pathlib import Path
 from PySide6 import QtNetwork
 
@@ -218,6 +218,17 @@ def reply(name, msg):
     elif method != "ping":
         return {"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32601, "message": f"No method {method}."}}
     return {"jsonrpc": "2.0", "id": msg["id"], "result": out}
+
+
+def command():
+    """What an assistant has to start to reach this installation, as one line."""
+    exe = Path(sys.executable)
+    if exe.stem.lower() == "pythonw":  # the desktop shortcut's; it has no stdin and stdout
+        exe = exe.with_name("python" + exe.suffix)
+    for name in ("nosphera2-gui", "NoSpherA2-GUI.command"):  # Linux, macOS: a zip's launcher (tools/make_bundle.py)
+        if (sh := exe.parent.parent.parent / name).is_file():
+            return shlex.join([str(sh), "--mcp"])
+    return subprocess.list2cmdline([str(exe), "-m", "nosgui", "--mcp"])
 
 
 def serve():

@@ -42,6 +42,17 @@ memory, and both get slower.
 - **Cancel** works as for any job.
 - Quitting the program stops every running job.
 
+## Let an AI assistant run jobs
+
+Click **MCP: off** at the bottom right of the window. It then reads **MCP: on**, and a message shows the command your
+assistant (Claude, or any other that speaks MCP) needs once. The assistant can then list the tasks, run them on files
+you name and read how they ended. Its jobs are ordinary jobs of this window, with one difference: a task it runs
+replaces what you had set in that task's panel.
+
+- Only programs running under your own user name can use it, and only while the window is open.
+- With two windows open, the first one that has it switched on gets the jobs.
+- The choice is remembered. Click **MCP: on** to switch it off.
+
 ## Notifications
 
 When a job finishes, fails or is stopped while the window is in the background or minimised, a system notification
