@@ -1,0 +1,111 @@
+{
+  "id": "har_compare",
+  "title": "Compare HAR settings on one structure",
+  "summary": "The same refinement with one setting changed at a time: method, basis set, surroundings, partitioning. One table at the end.",
+  "when": "Use this to see how much your result depends on the choices behind it, before you publish or when you wonder which method to take. Every setting is a complete Hirshfeld atom refinement from the same CIF; the table shows R factors, residual density and X-H distances side by side. Needs Olex2 on this computer and as many times the patience as settings are ticked.",
+  "group": "Refinement",
+  "order": 7,
+  "icon": "molecule",
+  "olex2": "compare",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk"], "made": true, "flag": "-wfn", "ext": [".fchk"]},
+    {"key": "cif", "label": "Structure (CIF)", "flag": "-cif", "required": true, "structure": true,
+     "ext": [".cif"],
+     "missing": "Choose the CIF of your structure.",
+     "needs": "A CIF with the .res and the .hkl inside, as SHELXL and Olex2 write it. X-ray data, no disorder, no twin.",
+     "help": "Everything comes from this file: the model, the reflections and the molecule. The file itself is not changed."}
+  ],
+  "options": [
+    {"key": "methods", "label": "Other methods to try", "type": "checks", "default": ["hf"],
+     "help": "Each ticked one is refined with everything else as in step 1. The one chosen there is not repeated.",
+     "items": [
+       {"value": "r2scan", "label": "r2SCAN"},
+       {"value": "pbe0", "label": "PBE0"},
+       {"value": "pbe", "label": "PBE"},
+       {"value": "b3lyp", "label": "B3LYP"},
+       {"value": "wb97x", "label": "ωB97X"},
+       {"value": "hf", "label": "Hartree-Fock"}
+     ]},
+    {"key": "bases", "label": "Other basis sets to try", "type": "checks", "default": ["def2-tzvp"],
+     "help": "Each ticked one is refined with everything else as in step 1. Large ones take most of the time.",
+     "items": [
+       {"value": "def2-svp", "label": "def2-SVP"},
+       {"value": "def2-tzvp", "label": "def2-TZVP"},
+       {"value": "cc-pvdz", "label": "cc-pVDZ"},
+       {"value": "cc-pvtz", "label": "cc-pVTZ"},
+       {"value": "sto-3g", "label": "STO-3G (only for a quick test)"}
+     ]},
+    {"key": "solvents", "label": "Other surroundings to try", "type": "checks", "default": ["water"],
+     "help": "Each ticked one is refined with everything else as in step 1.",
+     "items": [
+       {"value": "none", "label": "Vacuum (none)"},
+       {"value": "water", "label": "Water"},
+       {"value": "acetonitrile", "label": "Acetonitrile"},
+       {"value": "methanol", "label": "Methanol"},
+       {"value": "acetone", "label": "Acetone"},
+       {"value": "dichloromethane", "label": "Dichloromethane"},
+       {"value": "tetrahydrofuran", "label": "Tetrahydrofuran"},
+       {"value": "toluene", "label": "Toluene"}
+     ]},
+    {"key": "partitions", "label": "Other partitionings to try", "type": "checks", "default": [],
+     "help": "Each ticked one is refined with everything else unchanged.",
+     "items": [
+       {"value": "hirshfeld", "label": "Hirshfeld (standard)"},
+       {"value": "becke", "label": "Becke"},
+       {"value": "tfvc", "label": "TFVC (smooth QTAIM-like cells)"},
+       {"value": "mbis", "label": "MBIS (atoms adapt to the molecule)"},
+       {"value": "embis", "label": "EMBIS (MBIS with more shells)"}
+     ]},
+    {"key": "h_pos", "label": "Hydrogen positions", "type": "choice", "default": "distance",
+     "help": "How the hydrogen atoms are placed. Riding ones are first moved to the distances neutron diffraction finds.",
+     "choices": [
+       {"value": "riding", "label": "Riding, at neutron distances", "help": "They follow the atom they are bonded to. The most stable choice; the X-H distances are standard values, not results."},
+       {"value": "distance", "label": "Riding, distances refined", "help": "The direction of each bond stays idealised, its length is refined, one for each group."},
+       {"value": "free", "label": "Free", "help": "Positions refined like any other atom's. Needs good data."}
+     ]},
+    {"key": "h_adp", "label": "Hydrogen displacements", "type": "choice", "default": "riding",
+     "help": "How far the hydrogen atoms move about their positions.",
+     "choices": [
+       {"value": "riding", "label": "Riding (as in the CIF)", "help": "A fixed multiple of the parent atom's displacement, where the CIF's model says so."},
+       {"value": "iso", "label": "Isotropic", "help": "One refined number for each hydrogen atom."},
+       {"value": "aniso", "label": "Anisotropic", "help": "Six refined numbers for each hydrogen atom. Only for very good data."},
+       {"value": "rigu", "label": "Anisotropic, with RIGU for each group", "help": "Six numbers for each hydrogen atom, held together by one rigid-bond restraint for every parent atom and its hydrogen atoms (a CH3 group: the C and its three H)."}
+     ]},
+    {"key": "partition", "label": "Partitioning of the first", "type": "choice", "default": "hirshfeld", "advanced": true,
+     "help": "How the molecule's density is shared out among the atoms. Hirshfeld is what HAR is named after; change it only to compare schemes.",
+     "choices": [
+       {"value": "hirshfeld", "label": "Hirshfeld (standard)"},
+       {"value": "becke", "label": "Becke", "flags": {"-becke": ""}},
+       {"value": "tfvc", "label": "TFVC (smooth QTAIM-like cells)", "flags": {"-tfvc": ""}},
+       {"value": "mbis", "label": "MBIS (atoms adapt to the molecule)", "flags": {"-mbis": ""}},
+       {"value": "embis", "label": "EMBIS (MBIS with more shells)", "flags": {"-embis": ""}}
+     ]},
+    {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2",
+     "help": "How fine the integration grid is. Normal is right for refinements; Low is for a quick test that everything runs.",
+     "choices": [
+       {"value": "1", "label": "Low (quick test)", "flags": {"-acc": "1"}},
+       {"value": "2", "label": "Normal", "flags": {"-acc": "2"}},
+       {"value": "3", "label": "High", "flags": {"-acc": "3"}}
+     ]},
+    {"key": "cycles", "label": "Largest number of rounds", "type": "int", "default": 10, "min": 1, "max": 50, "advanced": true,
+     "help": "A round is density, form factors and refinement. It ends before this when the atoms stay where they are, usually after 4 to 8."},
+    {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
+     "min_text": "All",
+     "help": "How many cores the form factors may use."},
+    {"key": "mem", "label": "Memory", "type": "int", "flag": "-mem", "default": 1000, "min": 100, "max": 1000000, "step": 500, "unit": "MB", "advanced": true,
+     "help": "How much memory the form factors may hold at once; it does not make the result different."}
+  ],
+  "outputs": [
+    {"key": "log", "pattern": "{cif.stem}_compare.log", "kind": "log", "label": "The comparison"},
+    {"key": "cif", "pattern": "{cif.stem}_compare_*_har.cif", "kind": "structure", "label": "Refined structure of one setting (CIF)"},
+    {"key": "rounds", "pattern": "{cif.stem}_compare_*_har.log", "kind": "log", "label": "What to look at in the model of one setting"},
+    {"key": "res", "pattern": "{cif.stem}_compare_*_har.res", "kind": "other", "label": "Its model (.res), to go on in Olex2"}
+  ],
+  "display": [
+    {"output": "log", "as": "table"}
+  ],
+  "example": {"folder": "epoxide_cif", "inputs": {"cif": "epoxide.cif"}, "options": {"acc": "1", "bases": []}, "verified": "Run through the window with Olex2 r8020 on 23 Dec 2026: every setting converged, all with the same weights; tests/test_olex2.py plays the chain."},
+  "source_examples": {
+    "dusk": {"folder": "epoxide_cif", "inputs": {"cif": "epoxide.cif"}, "options": {"acc": "1", "bases": []}, "verified": "Run through the window with Olex2 r8020 on 23 Dec 2026: every setting converged, all with the same weights; tests/test_olex2.py plays the chain."}
+  }
+}

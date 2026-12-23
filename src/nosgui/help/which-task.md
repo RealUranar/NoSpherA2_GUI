@@ -19,6 +19,7 @@ Find your goal, then click the task. Each link opens the task; its help page (F1
 ## I want to refine with aspherical form factors (HAR)
 
 - Only a CIF (with its `.res` and `.hkl` inside), and Olex2 on this computer: [the whole refinement](task:har). Start here.
+- How much does the result depend on method, basis set or partitioning? [Compare HAR settings on one structure](task:har_compare).
 - Wavefunction, CIF and `.hkl`, to refine in Olex2 yourself: [form factors for a refinement](task:tsc_hkl).
 - No `.hkl` at hand, or a table to a resolution: [form factors without a reflection file](task:tsc_dmin).
 - No wavefunction, a quick spherical-atom table: [spherical-atom form factors (IAM)](task:tsc_iam).

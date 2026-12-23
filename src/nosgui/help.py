@@ -29,7 +29,8 @@ VIEW_CLASSES = {  # widget class of a result view -> its page, for F1 in the Res
     "BondIndicesView": "view-bond-indices", "EqcView": "view-eqc", "InteractionView": "view-interaction",
     "PairEnergyView": "view-interaction", "PolarizabilityView": "view-polarizability",
     "BondProfileView": "view-bond-profile", "FractalView": "view-fractal", "XcwMonitor": "view-xcw",
-    "FrequenciesView": "view-frequencies", "IboView": "view-ibo", "RefinementView": "view-refinement"}
+    "FrequenciesView": "view-frequencies", "IboView": "view-ibo", "RefinementView": "view-refinement",
+    "CompareView": "view-refinement"}
 VIEW_PAGES = list(dict.fromkeys([*VIEWS.values(), *VIEW_CLASSES.values()]))  # a view inside a log's tabs has no kind of its own
 ERRORS = [  # (pattern of NoSpherA2's or the window's failure message, anchor in problems.md); first match wins
     (r"being used by another process", "a-file-is-in-use"),

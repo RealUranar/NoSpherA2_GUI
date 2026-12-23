@@ -173,6 +173,15 @@ Two tasks need nothing but a CIF, and Olex2 on this computer. The line at the bo
 
 ![What to look at, before and after the refinement](user-guide/har-check.png)
 
+### Compare settings on one structure
+
+1. **Home**, then **Try example** on **Compare HAR settings on one structure**.
+2. Step 1 sets the first refinement. Under **Settings** tick what to try instead: other methods, basis sets, surroundings or
+   partitionings. Each tick is one more complete refinement with only that changed.
+3. Click **Run**, and read the table under **Results**: a line for each, the first one on top.
+
+![One structure refined with different settings](user-guide/har-compare.png)
+
 **Solve a crystal structure (FLINT)** works the same way: cell, composition and reflections are read from the CIF,
 and a new structure comes out.
 

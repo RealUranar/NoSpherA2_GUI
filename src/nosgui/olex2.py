@@ -1,7 +1,7 @@
 """Olex2 beside this app: which installations there are, what each can do, and the tasks it does steps of.
 
-A task with "olex2": "har" or "flint" in its definition is a chain of queue jobs, some NoSpherA2's, some Olex2's. The
-chain is a generator (har, flint): it yields the next step, gets the finished job sent back, and returns one sentence
+A task with "olex2": "har", "compare" or "flint" in its definition is a chain of queue jobs, some NoSpherA2's, some Olex2's. The
+chain is a generator (har, compare, flint): it yields the next step, gets the finished job sent back, and returns one sentence
 when it is done. It works in a folder of its own beside the user's file, which is only read.
 What Olex2 does in a step is olex2_step.py, run by Olex2's own console program with a settings folder of ours: the
 program runs it as a script file, or, where it cannot (the released olex2c.dll), olex2_serve.py has its server do it."""
@@ -231,7 +231,7 @@ def cif_problem(path, routine):
         return f"{p.name} is {m[1].lower()} diffraction data; this task is for X-ray data."
     if not re.search(r"^\s*(_shelx_hkl_file|_iucr_refine_reflections_details|_diffrn_refln_intensity_net)\b", text, re.M | re.I):
         return f"{p.name} holds no reflections. A CIF written by SHELXL or Olex2 with its .hkl inside does."
-    if routine == "har" and not re.search(r"^\s*(_shelx_res_file|_iucr_refine_instructions_details)\b", text, re.M | re.I):
+    if routine != "flint" and not re.search(r"^\s*(_shelx_res_file|_iucr_refine_instructions_details)\b", text, re.M | re.I):
         return f"{p.name} holds no refinement instructions. A CIF written by SHELXL or Olex2 with its .res inside does."
     return ""
 
@@ -250,9 +250,10 @@ def _percent(x):
     return "?" if x is None else f"{100 * x:.2f} %"
 
 
-def har(o, olex2, folder, table):
+def har(o, olex2, folder, table, weight=None):
     """Hirshfeld atom refinement: a table for the model, a refinement against it, again until the atoms stay.
-    o: the task's values. table: (density file, CIF, reflections) -> NoSpherA2's arguments. Olex2 refines."""
+    o: the task's values. table: (density file, CIF, reflections) -> NoSpherA2's arguments. Olex2 refines.
+    weight: the weighting scheme of every round ([]: the CIF's own); None: the CIF's, then the ones Olex2 suggests."""
     name, stem, src = "har", Path(o["cif"]).stem, folder / "source.cif"
     shutil.copyfile(o["cif"], src)
 
@@ -276,7 +277,7 @@ def har(o, olex2, folder, table):
         yield {"title": f"Cycle {n}: calculating the form factors…", "argv": table(density.name, f"{name}_model.cif", start["hkl_args"])}
         (folder / "experimental.tscb").replace(folder / f"{name}.tscb")
         r = yield from ask(f"Cycle {n}: Olex2 refines…", do="refine", table=f"{name}.tscb", cycles=10,
-                           weight=last["weight"] if last and last["r1"] < WEIGH else [])
+                           weight=weight if weight is not None else last["weight"] if last and last["r1"] < WEIGH else [])
         was = (last or start)["r1"]
         if r["r1"] is None or was is not None and r["r1"] > was + BLOWN:
             raise ValueError(f"The refinement diverged in cycle {n} (R1 went from {_percent(was)} to {_percent(r['r1'])}). " +
@@ -320,7 +321,69 @@ def flint(o, olex2, folder, table=None):
         "The elements come from the density alone, because this Olex2 lacks or could not use FLINT's geometry model: check each one.")
 
 
-ROUTINES = {"har": har, "flint": flint}
+# setting -> (the task's option with the values to try, [(label, value)])
+VARIED = {"dusk_method": ("methods", SRC.DUSK_METHODS), "dusk_basis": ("bases", SRC.DUSK_BASES), "dusk_solvent": ("solvents", SRC.DUSK_SOLVENTS),
+          "partition": ("partitions", [("Hirshfeld", "hirshfeld"), ("Becke", "becke"), ("TFVC", "tfvc"), ("MBIS", "mbis"), ("EMBIS", "embis")])}
+
+
+def compare(o, olex2, folder, table):
+    """The HAR of o, then the same with one setting changed at a time, each from the CIF's model. All keep the weights the
+    first one ended with: with weights of their own their wR2 could not be compared."""
+    from .refcheck import figures
+    stem, rows, weight = Path(o["cif"]).stem, [], None
+    label = lambda k, v: next((t.split(" (")[0] for t, x in VARIED[k][1] if x == v), v)
+    base = f"{label('dusk_method', o['dusk_method'])}/{label('dusk_basis', o['dusk_basis'])}, {label('dusk_solvent', o['dusk_solvent'])}, {label('partition', o['partition'])}"
+    runs = [(base, {})] + [(label(k, v), {k: v}) for k, (ticked, _) in VARIED.items() for v in o[ticked] if v != o[k]]
+    for n, (setting, changed) in enumerate(runs, 1):
+        for p in [*folder.glob("har.*"), *folder.glob("har_model.*"), *folder.glob("experimental.*")]:
+            p.unlink()  # the setting before must not lend this one a file it failed to make
+        row = {"setting": setting, "note": ""}
+        try:
+            note = yield from _titled(har({**o, **changed}, olex2, folder, lambda *a: table(*a, **changed), weight), f"{n} of {len(runs)}, {setting}: ")
+            row.update(figures(folder / f"{stem}_har.cif"), rounds=int(re.search(r"after (\d+)", note)[1]), note="" if note.startswith("Conv") else "not converged")
+            if weight is None:
+                weight = json.loads((folder / "refine.json").read_text(encoding="utf-8"))["weight"]
+        except Exception as e:  # this setting failed: the others still count, but nothing can be compared without the first
+            if n == 1:
+                raise
+            row["note"] = f"failed: {e}"
+        kept = f"{stem}_compare_{n:02d}_{re.sub(r'[^A-Za-z0-9]+', '-', setting).strip('-')}_har"
+        for ext in ("cif", "res", "hkl", "log", "tscb"):
+            if (p := folder / f"{stem}_har.{ext}").is_file():
+                p.replace(folder / f"{kept}.{ext}")
+        rows.append(row)
+        (folder / f"{stem}_compare.json").write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
+        (folder / f"{stem}_compare.log").write_text(compare_text(rows), encoding="utf-8")
+    bad = sum(bool(r["note"]) for r in rows)
+    return f"{len(rows)} refinement{'s' * (len(rows) != 1)} of the same data" + (f"; {bad} failed or did not converge." if bad else ", all converged.")
+
+
+def compare_text(rows):
+    xh = lambda r: "" if "xh" not in r else f"{r['xh']:+.3f}" + (f" ± {r['xh_ci']:.3f}" if "xh_ci" in r else "") + f" ({r['xh_n']})"
+    num = lambda r, k: f"{r[k]:+.2f}" if k in r else ""
+    line = lambda r: (f"{r['setting']:34}  {_percent(r.get('r1')):>8}  {_percent(r.get('wr2')):>8}  {num(r, 'peak'):>6}  {num(r, 'hole'):>6}  "
+                      f"{xh(r):>20}  {r.get('rounds', ''):>6}  {r['note']}").rstrip()
+    return "\n".join([f"{'Setting':34}  {'R1':>8}  {'wR2':>8}  {'peak':>6}  {'hole':>6}  {'X-H minus neutron':>20}  {'rounds':>6}", *map(line, rows),
+                      "", "One setting changed at a time, the first line's weights in all. Residual peak and hole in e/Å³; X-H in Å: the mean over the",
+                      "refined distances (their number in brackets) with its 95 % interval from their spread.", ""])
+
+
+def _titled(steps, prefix):
+    """The jobs of steps with prefix before their titles; results and failures are handed on to steps."""
+    job = next(steps)
+    try:
+        while True:
+            try:
+                done = yield {**job, "title": prefix + job["title"]}
+            except ValueError as e:
+                job = steps.throw(e)
+            else:
+                job = steps.send(done)
+    except StopIteration as e:
+        return e.value
+
+
+ROUTINES = {"har": har, "compare": compare, "flint": flint}
 
 
 if __name__ == "__main__":  # python -m nosgui.olex2: what is on this computer

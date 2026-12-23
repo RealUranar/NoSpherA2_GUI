@@ -32,6 +32,7 @@ The screenshots, as the guide uses them (docs/user-guide/<name>.png), in the gui
 | dusk | DUSK after a quick-look run: convergence plot, energies, orbital levels, What next? |
 | har | A refinement of the epoxide example (HAR) after its last round: R1 before and after, the refined structure |
 | har-check | What to look at in the refined epoxide, before and after, one line explained |
+| har-compare | The epoxide refined with one setting changed at a time: the table of all of them |
 | installations | The window that lists the NoSpherA2 and Olex2 installations found |
 | queue | Jobs tab with one job running and two queued; the toolbar counts them |
 | assistant | MCP switched on: the command for the assistant above the view, a job it started, the button at the bottom right |
@@ -456,6 +457,22 @@ def _har_check(g):
     return {"widget": w}
 
 
+def _har_compare(g):
+    m = g.m
+    if not m.olex2:
+        m.find_olex2()
+        g.wait_for(lambda: not m.looking, "the search for Olex2", 600)
+    g.run_example("har_compare", {"acc": "2", "bases": ["def2-tzvp"]}, secs=5400)
+    from nosgui.views import view_for
+    if (shown := m.results.list.currentItem()) is None:  # the test's window runs nothing
+        return None
+    g.compare = w = view_for({"kind": "log", "path": shown.toolTip()})
+    w.resize(980, 250)
+    w.show()
+    g.settle()
+    return {"widget": w}
+
+
 def _installations(g):
     m = g.m
     m.show_programs()
@@ -524,7 +541,7 @@ PREPARE = {
     "look": _look,
     "ellipsoids": lambda g: _crystal(g, "ellipsoids", "cut"),
     "export": _export,
-    "dusk": _dusk, "har": _har, "har-check": _har_check, "installations": _installations, "queue": _queue, "assistant": _assistant, "failure": _failure, "xcw": _xcw}
+    "dusk": _dusk, "har": _har, "har-check": _har_check, "har-compare": _har_compare, "installations": _installations, "queue": _queue, "assistant": _assistant, "failure": _failure, "xcw": _xcw}
 
 
 def main(argv=None):

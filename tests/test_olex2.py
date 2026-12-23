@@ -111,10 +111,11 @@ def test_what_a_file_lacks_is_said_before_the_run(tmp_path):
     assert "x.hkl is not beside" in O.cif_problem(p, "flint")
 
 
-def play(folder, results, **options):
-    """har() with every job played: results are Olex2's answers to the refinements. Returns (titles, note, commands)."""
-    o = {**{x["key"]: W.default(x) for x in DEFS["har"]["options"]}, "cif": str(CIF), **options}
-    g = O.har(o, "olex2", folder, lambda *a: ["table", *map(str, a)])
+def play(folder, results, task="har", **options):
+    """A chain with every job played: results are Olex2's answers to the refinements, an exception is a job that failed.
+    Returns (titles, note, commands)."""
+    o = {**{x["key"]: W.default(x) for x in DEFS[task]["options"]}, "cif": str(CIF), **options}
+    g = O.ROUTINES[DEFS[task]["olex2"]](o, "olex2", folder, lambda *a, **changed: ["table", *map(str, a), *changed.values()])
     titles, commands, step, results = [], [], next(g), iter(results)
     try:
         while True:
@@ -124,6 +125,9 @@ def play(folder, results, **options):
             if "program" in step:
                 ask = json.loads((folder / step["argv"][1]).with_suffix(".json").read_text())
                 out = {"r1": 0.04, "wr2": 0.1, "hkl_args": ["-dmin", "0.8"]} if ask["do"] == "prepare" else next(results)
+                if isinstance(out, Exception):
+                    step = g.throw(out)
+                    continue
                 shutil.copy(W.EXAMPLES / "epoxide_xyz/epoxide.cif", folder / "har_model.cif")
                 for e in ("cif", "res", "hkl"):
                     (folder / f"har.{e}").write_text(str(out["r1"]))
@@ -177,6 +181,69 @@ def test_a_diverging_refinement_keeps_the_last_sound_model(tmp_path):
     with pytest.raises(ValueError, match="diverged in cycle 2 .* cycle 1 is kept"):
         play(tmp_path, [R(5), R(50, r1=0.2)])
     assert (tmp_path / "epoxide_har.res").read_text() == "0.03"
+
+
+def compared(folder):
+    return [(r["setting"], r["note"]) for r in json.loads((folder / "epoxide_compare.json").read_text(encoding="utf-8"))]
+
+
+def test_a_comparison_changes_one_setting_at_a_time(tmp_path, monkeypatch):
+    monkeypatch.setattr("nosgui.refcheck.figures", lambda cif: {"r1": float(cif.read_text())})
+    asked = []
+    monkeypatch.setattr(O, "write_step", lambda *a, _w=O.write_step, **k: (asked.append(k), _w(*a, **k))[1])
+    titles, note, commands = play(tmp_path, [R(5), R(0.001), R(0.001, r1=0.02), R(0.001), R(0.001)], "har_compare",
+                                  bases=["def2-svp"], partitions=["mbis"])  # def2-SVP is the first one's: not repeated
+    assert compared(tmp_path) == [("r2SCAN/def2-SVP, Vacuum, Hirshfeld", ""), ("Hartree-Fock", ""), ("Water", ""), ("MBIS", "")]
+    assert note == "4 refinements of the same data, all converged." and titles[-1] == "4 of 4, MBIS: Cycle 1: Olex2 refines…"
+    # the first settles its weights, all others keep them from their first round on
+    assert [k["weight"] for k in asked if k["do"] == "refine"] == [[], *[["0.02", "0.1"]] * 4]
+    assert [c[4:] for c in commands if c[0] == "table"] == [[], [], ["hf"], ["water"], ["mbis"]]
+    assert (tmp_path / "epoxide_compare_02_Hartree-Fock_har.res").read_text() == "0.02"
+    assert not list(tmp_path.glob("epoxide_har.*")) and len(list(tmp_path.glob("epoxide_compare_*_har.cif"))) == 4
+
+
+def test_a_setting_that_fails_does_not_end_the_comparison(tmp_path, monkeypatch):
+    monkeypatch.setattr("nosgui.refcheck.figures", lambda cif: {})
+    note = play(tmp_path, [R(0.001), ValueError("no functions for I"), R(9, r1=0.5), R(0.001)], "har_compare", partitions=["mbis"], bases=[])[1]
+    assert [n for _, n in compared(tmp_path)] == ["", "failed: no functions for I", "failed: The refinement diverged in cycle 1 (R1 went "
+                                                  "from 4.00 % to 50.00 %). Try riding hydrogen atoms.", ""]
+    assert note == "4 refinements of the same data; 2 failed or did not converge."
+    assert "failed: no functions for I" in (tmp_path / "epoxide_compare.log").read_text(encoding="utf-8")
+
+
+def test_the_comparison_opens_as_a_table(app, tmp_path):
+    from nosgui.views import view_for
+    rows = [{"setting": "r2SCAN", "note": "", "r1": 0.0222, "wr2": 0.0458, "peak": 0.2, "hole": -0.1, "xh": -0.01, "xh_ci": 0.02, "xh_n": 4, "rounds": 5},
+            {"setting": "Hartree-Fock", "note": "failed: x"}]
+    (log := tmp_path / "x_compare.log").write_text(O.compare_text(rows), encoding="utf-8")
+    log.with_suffix(".json").write_text(json.dumps(rows), encoding="utf-8")
+    assert "2.22 %" in log.read_text(encoding="utf-8") and "-0.010 ± 0.020 (4)" in log.read_text(encoding="utf-8")
+    w = view_for({"kind": "log", "path": str(log)})
+    w.show()
+    assert type(w).__name__ == "CompareView" and [round(r.get("r1", 0), 2) for r in w.table.visible_rows()] == [2.22, 0]
+
+
+def test_a_comparison_needs_its_first_setting(tmp_path):
+    with pytest.raises(ValueError, match="no functions for I"):
+        play(tmp_path, [ValueError("no functions for I")], "har_compare")
+
+
+def test_the_comparison_offers_what_the_refinement_does():
+    har, cmp = ({o["key"]: o for o in DEFS[w]["options"]} for w in ("har", "har_compare"))
+    for key, (ticked, values) in O.VARIED.items():
+        assert {v for _, v in values} == {c["value"] for c in har[key]["choices"]} == {i["value"] for i in cmp[ticked]["items"]}
+
+
+def test_a_failed_job_of_a_chain_says_what_it_said_before(tmp_path):
+    def steps():
+        yield {"title": "first"}
+    from nosgui.app_programs import Programs
+    for error, said in (("out of memory", "out of memory"), (None, "stopped with code 3")):
+        (g := steps()).send(None)
+        j = {"status": "failed", "error": error, "code": 3, "outputs": []}
+        app = type("App", (), {"workflows": DEFS})()
+        nxt, ok = Programs.olex2_step(app, j, {"steps": g, "workflow": "har", "snap": {"inputs": {"cif": str(CIF)}}, "cwd": str(tmp_path)}, False)
+        assert nxt is None and not ok and said in j["error"]
 
 
 def test_a_salted_density_needs_no_scf(tmp_path):
@@ -327,3 +394,18 @@ def test_a_real_run_through_the_window(wid, window, real, tmp_path):
         assert "_shelx_res_file" in cif_out or "_iucr_refine_instructions_details" in cif_out
     else:
         assert "C2 O1" in s["note"], s["note"]
+
+
+def test_a_real_comparison_goes_on_after_a_setting_that_fails(window, real, tmp_path, monkeypatch):
+    monkeypatch.setitem(O.ROUTINES, "compare", lambda o, *a: O.compare({**o, "bases": ["no-such-set"]}, *a))  # the task offers no such basis set
+    shutil.copy(CIF, cif := tmp_path / "x.cif")
+    w = window(scene=True)
+    w._olex2_found(([real], {}), None)
+    s, _ = run(w, "har_compare", cif, {"acc": "1", "methods": [], "solvents": [], "partitions": ["becke"]})
+    assert s["status"] == "done", s
+    assert s["note"] == "3 refinements of the same data; 1 failed or did not converge."
+    log = next(Path(o["path"]) for o in s["outputs"] if Path(o["path"]).name == "x_compare.log")
+    rows = json.loads(log.with_suffix(".json").read_text(encoding="utf-8"))
+    assert rows[1]["note"].startswith("failed: ") and "r1" not in rows[1] and all(0.02 < r["r1"] < 0.035 and r["xh_n"] == 4 for r in rows[::2])
+    assert len({x for f in log.parent.glob("*_har.res") for x in f.read_text(errors="replace").splitlines() if x.startswith("WGHT")}) == 1
+    assert [i.text(0) for i in w.tree.jobs.values()] == [DEFS["har_compare"]["title"]] and w.panels["har_compare"].job == "done"
