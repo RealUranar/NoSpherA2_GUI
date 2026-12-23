@@ -1170,3 +1170,22 @@ def test_a_task_whose_molecule_run_writes_from_the_cif_shows_it(make, tmp_path, 
     assert p.cif_mode() and not p.problems() and w.scene.structure is None
     p.run_btn.click()
     assert wait(lambda: w.shown_structure() == str((tmp_path / "epoxide_from_cif.xyz").resolve()), 10000)
+
+
+def test_pda_draws_the_most_frequent_arrangement_and_takes_it_away_again(make):
+    from nosgui.app_results import ELECTRONS
+    w = make()
+    p = w.show_workflow("pda", example=True)
+    p.run_btn.click()
+    assert finished(w) and w.queue.jobs[0]["status"] == "done"
+    v = w.results.widget(0)
+    assert type(v).__name__ == "PdaView" and wait(lambda: ELECTRONS in w.scene.keys(), 10000)
+    o = w.scene.objs[ELECTRONS]
+    assert sum(2 if k == "both" else 1 for k in o["kinds"]) == 10 - 2  # water without the core of its oxygen
+    v.table.select_row(1)
+    assert w.scene.objs[ELECTRONS]["title"].startswith("Arrangement 2")
+    p.run_btn.click()  # the same run again: one table, one set of electrons
+    assert finished(w, 2) and w.results.count() == 1 and wait(lambda: ELECTRONS in w.scene.keys(), 10000)
+    w.results.removeTab(0, delete=True)
+    QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+    assert wait(lambda: ELECTRONS not in w.scene.keys(), 10000)

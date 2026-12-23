@@ -597,3 +597,18 @@ def test_esp_surface_values_are_read_back_from_its_colours_and_the_log(tmp_path)
     assert list(esp_surface_values(obj)) == pytest.approx([0, -0.06183, 0.06183, -0.06183 * 127 / 255])
     log.write_text(log.read_text().replace("m_rho_esp.obj", "other_rho_esp.obj"))
     assert esp_surface_values(obj) is None  # the log of another run
+
+
+def test_pda_arrangements_and_bonds(tmp_path):
+    from nosgui.results import classify, read_pda
+    f = DATA / "json/h2.pda.json"  # DUSK CASCI(2,2)/STO-3G of H2, -pda_samples 6400
+    assert classify(f)["kind"] == "pda"
+    d = read_pda(f)
+    a = d["arrangements"]
+    assert [x["text"] for x in a] == ["H1-H2 1:1", "H1-H2 0:2", "H1-H2 2:0"] and sum(x["weight"] for x in a) == pytest.approx(1)
+    assert a[0]["coupled"] == [(0, 1)] and [e["spin"] for e in a[0]["electrons"]] == [1, -1] and a[0]["height"] == 0
+    assert [(b["first"], b["second"]) for b in d["bonds"]] == [(1, 1), (0, 2), (2, 0)] and d["determinants"] == 2
+    for text in (f.read_text()[:900], f.read_text().replace('"weight"', '"w"'), f.read_text().replace("nosphera2.pda", "nosphera2.basins")):
+        (tmp_path / "bad.pda.json").write_text(text)
+        with pytest.raises(ValueError, match="bad.pda.json"):
+            read_pda(tmp_path / "bad.pda.json")

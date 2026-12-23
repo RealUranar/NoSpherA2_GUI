@@ -742,6 +742,7 @@ SHOWN = {
     "deformation": ("epoxide_HDEF_1.cube", []),  # the atom the example picked (C2), not atom 1
     "density_difference": ("HF_diff.cube", []),
     "eqc": (None, ["ethane.eqc_log"]),
+    "pda": (None, ["water_casci.pda.json"]),
     "esp_surface": ("epoxide_rho_esp.obj", []),
     "fba": ("NoSpherA2.log", ["epoxide.qtaim_log", "epoxide.eli_log", "epoxide.native.nbo.json", "epoxide.rgbi_log",
                                "epoxide.partition_log", "epoxide.gbw_bondwise_laplacian_0_1.dat"]),

@@ -13,7 +13,7 @@ STRUCTURE_EXT = {".xyz", ".molden", ".input", ".fchk", ".fch", ".wfn", ".wfx", "
 KIND_ICON = {"cube": "isosurface", "surface": "surface", "tsc": "tsc", "nbo": "table", "fingerprint": "chart",
              "table": "table", "wavefunction": "wavefunction", "log": "file", "other": "file", "points": "analysis",
              "structure": "wavefunction", "frequencies": "table",
-             **dict.fromkeys(("charges", "bond_indices", "eqc", "interaction", "polarizability", "critical_points", "basins"), "table"),
+             **dict.fromkeys(("charges", "bond_indices", "eqc", "interaction", "polarizability", "critical_points", "basins", "pda"), "table"),
              **dict.fromkeys(("bond_profile", "fractal"), "chart")}
 STATUS_ICON = {"queued": "queue", "running": "run", "done": "check", "stopped": "check", "failed": "error",
                "cancelled": "stop"}

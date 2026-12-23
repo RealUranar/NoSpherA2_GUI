@@ -334,6 +334,9 @@ def validate(settings: dict, structure) -> list[str]:
         out.append("Local CCSD is for CCSD of a closed shell only.")
     if m == "casci" and not (settings.get("ci_active_orbitals") and "ci_active_electrons" in settings):
         out.append("CASCI needs the number of active orbitals and active electrons.")
+    elif m == "casci" and str(settings.get("ci_virtuals", "canonical")).lower() == "valence" and structure is not None and (
+            lacks := sorted({int(z) for z in structure.z} - {int(z) for z in data()["basis"]["minao"]})):
+        out.append(f"Valence orbitals need the minimal basis MINAO, which has no {', '.join(BY_Z[z][0] for z in lacks)}: untick them.")
     elif k == "ci" and (cm := int(settings.get("ci_multiplicity", 1))):
         orb, el = int(settings.get("ci_active_orbitals", 0)), int(settings.get("ci_active_electrons", 0))
         if cm < 0 or cm % 2 == 0:
@@ -587,7 +590,7 @@ GRIDS = [("Coarse (fast)", {"dft_grid_max_angular": 110}), ("Normal", {}), ("Fin
 GRID_KEYS = ("dft_grid_max_angular",)
 MANAGED = {"threads", "input", "method", "basis", "charge", "multiplicity", "spherical", "output", "df-basis",
            "task", "opt_convergence", "freq_temperature",
-           "ccsd_frozen_core", "ccsd_local", "ci_active_orbitals", "ci_active_electrons", "ci_roots", "ci_root",
+           "ccsd_frozen_core", "ccsd_local", "ci_active_orbitals", "ci_active_electrons", "ci_virtuals", "ci_roots", "ci_root",
            "td_roots", "td_root", "td_triplet", "td_relaxed", "td_functional", "ci_multiplicity", "td_solver", "guess", *ENV}
 UNITS = [("Hartree", 1.0, "{:.8f}"), ("kJ/mol", HARTREE_KJ, "{:.2f}"), ("eV", HARTREE_EV, "{:.4f}")]
 
@@ -1126,6 +1129,7 @@ class DuskPanel(QtWidgets.QWidget):
     def _ci_box(self, v):
         self.ci_orb = QtWidgets.QSpinBox(maximum=64, objectName="duskCiOrbitals", specialValueText="not set")
         self.ci_el = QtWidgets.QSpinBox(maximum=128, objectName="duskCiElectrons")
+        self.ci_valence = QtWidgets.QCheckBox("Valence orbitals (antibonding partners of the bonds)", checked=True, objectName="duskCiValence")
         self.ci_roots = QtWidgets.QSpinBox(minimum=1, maximum=50, objectName="duskCiRoots")
         self.ci_root = QtWidgets.QSpinBox(maximum=49, objectName="duskCiRoot")
         self.ci_mult = QtWidgets.QComboBox(objectName="duskCiMultiplicity")
@@ -1134,6 +1138,8 @@ class DuskPanel(QtWidgets.QWidget):
         self._section(v, "ci", "Configuration interaction", [
             ("Active orbitals", self.ci_orb, "CASCI: orbitals in the active space (around the HOMO-LUMO gap)."),
             ("Active electrons", self.ci_el, "CASCI: electrons in the active space."),
+            (None, self.ci_valence, "CASCI: the empty orbitals of the active space are the antibonding ones of the molecule. Without it they are "
+             "the lowest Hartree-Fock ones, which are diffuse and describe bonds poorly."),
             ("Spin of the states", self.ci_mult, "The multiplicity of the states solved for; the reference stays the "
              "closed-shell Hartree-Fock. Any spin: the lowest states whatever their spin."),
             ("States", self.ci_roots, "How many states to solve for."),
@@ -1363,6 +1369,8 @@ class DuskPanel(QtWidgets.QWidget):
         if k == "ci":
             if self.ci_orb.value():
                 s.update(ci_active_orbitals=self.ci_orb.value(), ci_active_electrons=self.ci_el.value())
+                if m == "casci" and self.ci_valence.isChecked() and library_reads("ci_virtuals"):
+                    s["ci_virtuals"] = "valence"
             s.update(ci_roots=self.ci_roots.value(), ci_root=self.ci_root.value(), ci_multiplicity=self.ci_mult.currentData())
         if k == "td":
             s.update(td_roots=self.td_roots.value(), td_root=self.td_root.value())
@@ -1506,6 +1514,7 @@ class DuskPanel(QtWidgets.QWidget):
             x.blockSignals(False)
         self.frozen.setCurrentIndex(max(self.frozen.findData(int(s.get("ccsd_frozen_core", -1))), 0))
         self.local.setChecked(bool(s.get("ccsd_local")))
+        self.ci_valence.setChecked(str(s.get("ci_virtuals", "" if s.get("ci_active_orbitals") else "valence")).lower() == "valence")
         for key, wd in (("ci_active_orbitals", self.ci_orb), ("ci_active_electrons", self.ci_el), ("ci_roots", self.ci_roots),
                         ("ci_root", self.ci_root), ("td_roots", self.td_roots), ("td_root", self.td_root)):
             if key in s:
@@ -1697,6 +1706,8 @@ class DuskPanel(QtWidgets.QWidget):
             return
         self.files_box.addWidget(QtWidgets.QLabel("<b>What next?</b>", objectName="nextTitle"))
         offers = [("Draw maps of this wavefunction", "maps"), ("Bonding analysis of this wavefunction", "basins")]
+        if wfn.with_suffix(".ci_dets").is_file():  # a CASCI or full CI: its determinants give meaningful weights
+            offers.append(("Where the electrons sit (probability density analysis)", "pda"))
         if not self.parsed["opt"]:  # an optimised molecule no longer has the crystal's geometry
             offers.insert(0, ("Use this wavefunction for form factors", "tsc_hkl"))
         for text, wf in offers:

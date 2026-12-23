@@ -406,6 +406,12 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                           tip="A system notification when a job ends or an XCW scan reaches its target while the "
                               "window is in the background")
         self.a_notify.setChecked(self.settings.value("notify", True, bool))
+        self.mcp, self.mcp_btn = None, QtWidgets.QToolButton(text="MCP: off", checkable=True, objectName="mcpButton")
+        self.mcp_btn.setToolTip("Lets an AI assistant of yours that speaks MCP (Claude, for example) run tasks in this window.\n"
+                                "Click to switch it on or off.")
+        self.mcp_btn.setAccessibleName("Let an AI assistant run jobs (MCP)")
+        self.mcp_btn.clicked.connect(self.set_mcp)
+        self.statusBar().addPermanentWidget(self.mcp_btn)
         self._tray = None
         for key, fn in (("Ctrl+Return", self.run_current), ("Ctrl+Enter", self.run_current),
                         ("Ctrl+1", lambda: self._side(0)), ("Ctrl+2", lambda: self._side(1)),
@@ -696,6 +702,24 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         mode = "dark" if on else "light"
         self.settings.setValue("theme", mode)
         theme.apply(QtWidgets.QApplication.instance(), mode)
+
+    def set_mcp(self, on, quiet=False):
+        """Takes an assistant's jobs (nosgui.mcp), or stops to; remembered. quiet: no message when another window has them."""
+        from nosgui.mcp import Listener, command
+        self.settings.setValue("mcp", on)
+        if self.mcp is not None:
+            self.mcp.close()
+        self.mcp = self.mcp or Listener(self)
+        why = on and self.mcp.start()
+        self.mcp_btn.setChecked(on and not why)
+        self.mcp_btn.setText("MCP: on" if on and not why else "MCP: off")
+        if why and not quiet:
+            self.banner.say(why, "warning")
+        elif on and not quiet:
+            self.banner.say(f"An assistant can now run tasks in this window. Give it this command once:\n{command()}", "info", "Copy",
+                            lambda: QtWidgets.QApplication.clipboard().setText(command()), tag="mcp")
+        elif self.banner.tag == "mcp":
+            self.banner.hide()
 
     # ---- library -----------------------------------------------------------------------------------------
     def set_library(self, path):
@@ -1316,6 +1340,8 @@ def run():
     theme.apply(app, settings.value("theme", "auto"))
     w = Main(settings, data_dir, defer_scene=True)
     w.show()
+    if settings.value("mcp", False, bool):
+        w.set_mcp(True, quiet=True)
     for a in sys.argv[1:]:
         w.open_path(a)  # waits for the 3D view
     timing = os.environ.get("NOSGUI_STARTUP_TIMING")  # measurement only: print first paint and scene ready, then quit

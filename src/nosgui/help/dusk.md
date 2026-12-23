@@ -59,7 +59,8 @@ def2-TZVP. The electron count under the molecule leaves out the core electrons t
 - Correlated methods: the **frozen core**; for CCSD **Local CCSD** and its **LNO threshold** (1e-6 by default).
   Local natural orbitals with a smaller occupation are left out: 1e-7 is closer to canonical CCSD and slower, 1e-5
   faster and rougher.
-- CI (CASCI, full CI): the active space, the **spin of the states** (singlet, triplet, quintet, or the lowest states
+- CI (CASCI, full CI): the active space (with **Valence orbitals** its empty orbitals are the antibonding partners of the bonds; the
+  lowest Hartree-Fock ones are diffuse and describe bonds poorly), the **spin of the states** (singlet, triplet, quintet, or the lowest states
   of any spin), how many states, and the state whose density is written. The reference is always the closed-shell
   Hartree-Fock; a triplet state needs at least two active electrons with room to unpair.
 - Excited states: how many, the state whose density is written, the functional, triplets, the relaxed density, and

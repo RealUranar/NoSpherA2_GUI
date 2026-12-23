@@ -34,6 +34,7 @@ rem NoSpherA2 GUI: everything it needs is in this folder
 set "NOSGUI_LIB=%~dp0nosphera2\\NoSpherA2.dll"
 rem --doctor needs a console, which pythonw has not
 if /i "%~1"=="--doctor" ( "%~dp0python\\python.exe" -m nosgui --doctor & pause & exit /b )
+if /i "%~1"=="--mcp" ( "%~dp0python\\python.exe" -m nosgui --mcp & exit /b )
 start "" "%~dp0python\\pythonw.exe" -m nosgui %*
 """.replace("\n", "\r\n")),
     "linux": ("nosphera2-gui", """#!/bin/sh

@@ -601,10 +601,18 @@ def test_one_atom_has_no_vibrations(app, tmp_path):
     assert "no vibrations" in FrequenciesView(d).findChild(QtWidgets.QLabel).text()
 
 
-def test_spin_solver_lno_and_fresh_start_round_trip(app, tmp_path):
+def test_spin_solver_lno_and_fresh_start_round_trip(app, tmp_path, monkeypatch):
     p = panel(tmp_path, "casci", "cc-pvdz")
     assert p.settings()["ci_multiplicity"] == 1
     p.ci_mult.setCurrentIndex(p.ci_mult.findData(3))
+    p.ci_orb.setValue(4)
+    monkeypatch.setattr(dusk, "library_reads", lambda key: key == "ci_virtuals")
+    assert p.settings()["ci_virtuals"] == "valence"
+    k_salt = Structure(np.array([19, 1]), np.array([[0, 0, 0], [0, 0, 4.0]]), None, Path("kh.xyz"))
+    assert any("MINAO, which has no K" in x for x in dusk.validate(p.settings(), k_salt)) and not any("MINAO" in x for x in p.problems())
+    monkeypatch.setattr(dusk, "library_reads", lambda key: False)
+    assert "ci_virtuals" not in p.settings()  # an older library would stop at the key
+    monkeypatch.undo()
     p.method.set_key("tda")
     p.td_solver.setCurrentIndex(p.td_solver.findData("dense"))
     assert p.settings()["td_solver"] == "dense" and "ci_multiplicity" not in p.settings()
@@ -624,6 +632,7 @@ def test_spin_solver_lno_and_fresh_start_round_trip(app, tmp_path):
     p._changed()
     assert p.fresh.isHidden() and "guess" not in p.settings()  # correlated runs never start from old orbitals
     for keys in ({"method": "casci", "ci_active_orbitals": 4, "ci_active_electrons": 4, "ci_multiplicity": 3},
+                 {"method": "casci", "ci_active_orbitals": 4, "ci_active_electrons": 4, "ci_virtuals": "valence"},
                  {"method": "tddft", "td_solver": "davidson"}, {"method": "hf", "guess": "sad"},
                  {"method": "ccsd", "ccsd_local": True, "lno_threshold": 1e-8},
                  {"method": "ccsd", "ccsd_local": True, "lno_threshold": 3.3e-7}):  # the box cannot show it: kept as it is
