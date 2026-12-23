@@ -354,6 +354,26 @@ def test_mapped_density_and_nci_defaults(w, tmp_path):
     assert "nci3:+" not in names(w) and len(said) == 1 and "No non-covalent contact" in said[0][1]
 
 
+def test_slice_through_the_selected_atoms(w, tmp_path):
+    w.set_structure(water())
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", gauss()))
+    w.set_active("mo", w.objs["mo"]["layers"][0]["id"])
+    said = []
+    w.notice.connect(lambda level, text: said.append(text))
+    w.select_atoms([0, 1])
+    w.slice_through_atoms()
+    assert not w.objs["mo"]["slice"] and "three or more" in said[-1]  # two atoms have no plane
+    w.select_atoms([0, 1, 2])
+    w.slice_through_atoms()
+    o, x = w.objs["mo"], np.asarray(w.structure.xyz, float)[[0, 1, 2]]
+    assert o["slice"] and o["axis"] == "free" and abs(np.linalg.norm(o["normal"]) - 1) < 1e-9
+    assert np.abs((x - np.array(o["origin"])) @ np.array(o["normal"])).max() < 1e-9
+    pts = ds(w, "mo:slice").points  # the plane drawn is that one
+    assert np.abs((pts - x[0]) @ np.array(o["normal"])).max() < 1e-3
+    w.undo.undo()
+    assert not w.objs["mo"]["slice"]
+
+
 def test_slice_contours_dashed_negative_and_interval(w, tmp_path):
     v = gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0))
     w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * v))

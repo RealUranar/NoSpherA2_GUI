@@ -1371,6 +1371,15 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self._sync()
         self.layersChanged.emit(key)
 
+    def slice_through_atoms(self):
+        """The slice of the map in hand, laid through the selected atoms (their best plane when there are more than three)."""
+        x = np.asarray(self.structure.xyz, float)[self.selected] if self.structure is not None else np.zeros((0, 3))
+        spread, v = np.linalg.svd(x - x.mean(axis=0))[1:] if len(x) > 2 else (np.zeros(3), None)
+        if spread[1] < 1e-3:
+            self.notice.emit("info", "Select three or more atoms that are not on one line, then press Through atoms again.")
+            return
+        self.edit(self.sel, slice=True, axis="free", normal=tuple(map(float, v[2])), origin=tuple(map(float, x.mean(axis=0))))
+
     def _slice_layer(self, o):
         """The cube's slice layer (one at most: the plane's handle is the object's), made hidden when there is none."""
         l = o.layer(field="axis")

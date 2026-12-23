@@ -336,7 +336,10 @@ class Inspector(QtWidgets.QWidget):
 
         s = self.s_slice = Section("Slice")
         view.c_slice.setText("Show the plane")
-        self.row(s, None, _line(view.c_slice, "along", view.c_axis))
+        self.through = QtWidgets.QPushButton("Through atoms", toolTip="Lay the plane through the selected atoms (three or more).\n"
+                                             "With three, “View onto plane” in the atoms' panel shows it face on.")
+        self.through.clicked.connect(view.slice_through_atoms)
+        self.row(s, None, _line(view.c_slice, "along", view.c_axis, self.through))
         self.row(s, None, _line(view.c_contours, view.c_every, view.c_interval, view.c_log, None))
 
         s = self.s_points = Section("Critical points")
