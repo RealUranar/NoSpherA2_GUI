@@ -1118,9 +1118,9 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                 pos = np.arange(d, hi + 1e-12, d)
             pos = pos[pos > low * (1 + 1e-6)][:100]
             c = s.contour(list(pos if slog else np.r_[-pos[::-1], pos]), scalars="values") if len(pos) else None
-            if c is not None and c.n_lines:  # crystallographic convention: positive solid, negative dashed
+            if c is not None and c.n_lines:  # crystallographic convention: positive solid, negative dotted (short enough to follow a tight curve)
                 s = c.strip(join=True)
-                seg = [segments(s.points[ids], 0.15 * ANGSTROM if s["values"][ids[0]] < 0 else None)
+                seg = [segments(s.points[ids], 0.03 * ANGSTROM if s["values"][ids[0]] < 0 else None)
                        for ids in polylines(s)]
                 self._mesh(key, "lines", lines_mesh(np.concatenate(seg)), color=self.theme["contour"],
                            line_width=self.theme["contour_width"] * self._px, pickable=False, lighting=False)
@@ -1298,7 +1298,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.c_contours = QtWidgets.QCheckBox("Contour lines")
         self.c_interval = QtWidgets.QLineEdit(maximumWidth=70, placeholderText="auto")
         self.c_interval.setValidator(v)
-        self.c_interval.setToolTip("Interval between two contour lines; empty: automatic. Negative contours are dashed.\n"
+        self.c_interval.setToolTip("Interval between two contour lines; empty: automatic. Negative contours are dotted.\n"
                                    "Logarithmic: the lowest line, 0.002 gives ±0.002, 0.004, 0.008, 0.02, …")
         self.c_every = QtWidgets.QLabel("every")
         self.c_log = QtWidgets.QCheckBox("logarithmic")

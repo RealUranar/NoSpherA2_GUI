@@ -374,7 +374,7 @@ def test_slice_through_the_selected_atoms(w, tmp_path):
     assert not w.objs["mo"]["slice"]
 
 
-def test_slice_contours_dashed_negative_and_interval(w, tmp_path):
+def test_slice_contours_dotted_negative_and_interval(w, tmp_path):
     v = gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0))
     w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * v))
     w._edit("mo", slice=True)
@@ -384,7 +384,8 @@ def test_slice_contours_dashed_negative_and_interval(w, tmp_path):
     assert lut.GetTableValue(128)[3] < 0.1 < lut.GetTableValue(0)[3]  # translucent where |value| is tiny
     neg, pos = lines.points[:, 0] > 0, lines.points[:, 0] < 0  # the negative lobe sits at +x
     seg_len = lambda m: np.linalg.norm(np.diff(lines.points.reshape(-1, 2, 3), axis=1), axis=-1)[m[::2]]
-    assert seg_len(neg).sum() < 0.7 * seg_len(pos).sum()  # same contours, but every other dash left out
+    assert seg_len(neg).sum() < 0.7 * seg_len(pos).sum()  # same contours, but every other piece left out
+    assert seg_len(neg).max() <= 0.03 * 1.8897261246 + 1e-5  # dots: a long piece cuts across a tight curve
     n_auto = lines.n_cells
     w._edit("mo", interval=0.004)
     assert ds(w, "mo:lines").n_cells > n_auto

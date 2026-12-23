@@ -101,7 +101,7 @@ A map on a plane through the molecule, with lines of equal value.
 2. In the **Display** tab click its **Isosurface** row and untick the row to hide the surface.
 3. Click three atoms in the 3D view with Ctrl held down, then press **Through atoms** under **Slice**: the plane goes through them.
    **View onto plane** in the panel of the selected atoms turns the view to it.
-4. Tick **Contour lines**. Positive lines are solid, negative ones dashed.
+4. Tick **Contour lines**. Positive lines are solid, negative ones dotted.
 5. For a map with very large and very small values tick **logarithmic** and type the lowest line, here 0.002.
 
 Without atoms: tick **Show the plane** and choose x, y, z or **free**; with **free** drag the arrow to turn it.
