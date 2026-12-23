@@ -31,10 +31,11 @@ The screenshots, as the guide uses them (docs/user-guide/<name>.png), in the gui
 | export | The Export image window: preview on the left, a journal's column width, the Publication look |
 | dusk | DUSK after a quick-look run: convergence plot, energies, orbital levels, What next? |
 | queue | Jobs tab with one job running and two queued; the toolbar counts them |
+| assistant | MCP switched on: the command for the assistant above the view, a job it started, the button at the bottom right |
 | failure | A failed job: the red banner with Show details and What does this mean? |
 | xcw | The XCW monitor after the example's lambda scan |
 """
-import argparse, os, re, shutil, sys, tempfile, time
+import argparse, contextlib, os, re, shutil, sys, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -197,6 +198,8 @@ class Guide:
         if m.tours.tour is not None:
             m.tours.tour.close()
         m.help_dock.hide()
+        if m.mcp_btn.isChecked():
+            m.mcp_btn.click()
         m.banner.hide()
         m.side.setCurrentIndex(0)
         m.scene.set_mode("select")
@@ -441,6 +444,21 @@ def _queue(g):
     m.jobs.scrollToBottom()  # the running and the queued ones are the list's last
 
 
+def _assistant(g):
+    from nosgui import mcp
+    from nosgui.project import example_root
+    m = g.m
+    m.mcp_btn.click()
+    m.banner.text.setText(m.banner.text.text().replace(mcp.command(), r"C:\NoSpherA2-GUI\python\python.exe -m nosgui --mcp"))
+    g.hide_results()
+    wfn = example_root("epoxide", m.data_dir) / "epoxide" / "epoxide.gbw"
+    with contextlib.suppress(mcp.Refused):  # test_help's window starts no job
+        mcp.call(m, "run_task", {"task": "esp_surface", "inputs": {"wfn": str(wfn)}})
+    g.wait_jobs("the assistant's job")
+    m.show_bottom(1)
+    m.jobs.scrollToBottom()
+
+
 def _failure(g):
     m = g.m
     j = {"id": 10 ** 6, "title": "Form factors for a refinement", "status": "failed", "started": time.time() - 3,
@@ -469,7 +487,7 @@ PREPARE = {
     "look": _look,
     "ellipsoids": lambda g: _crystal(g, "ellipsoids", "cut"),
     "export": _export,
-    "dusk": _dusk, "queue": _queue, "failure": _failure, "xcw": _xcw}
+    "dusk": _dusk, "queue": _queue, "assistant": _assistant, "failure": _failure, "xcw": _xcw}
 
 
 def main(argv=None):
