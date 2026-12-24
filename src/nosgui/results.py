@@ -249,6 +249,8 @@ def _plain_topology(d):
                      nearest_atom=index.get(c.get("nearest_atom")), non_nuclear=bool(c.pop("nna", False)))
             if "atoms" in c:  # a bond point's two nearest nuclei, by label
                 c["nearest_atoms"] = [index[a] for a in c.pop("atoms")]
+            if p := c.pop("path", None):  # traced; an end at a non-nuclear attractor has no atom
+                c["bond_path"] = {**p, "atoms": [index[a] for a in p["atoms"] if a is not None]}
             cps.append(c)
     except (KeyError, TypeError, AttributeError):
         return d
@@ -271,7 +273,11 @@ def _cp_row(c, topology):
         row["bond_path"] = {"atoms": row["atoms"], "length": float(c["bond_path"]["length"])}
         if "geometric_length" in c["bond_path"]:  # the straight distance between the two atoms
             row["bond_path"]["geometric_length"] = float(c["bond_path"]["geometric_length"])
-    if c.get("nearest_atoms"):  # -topology traces no path: the two nearest atoms, not necessarily the bonded ones
+        if c["bond_path"].get("points"):  # the curve itself, from atom to atom through the bond point
+            row["bond_path"]["points"] = [[float(v) for v in p] for p in c["bond_path"]["points"]]
+        if any(gaps := c["bond_path"].get("gaps") or ()):  # an atom without its core: the path ends beside the nucleus
+            row["bond_path"]["gaps"] = [float(g) for g in gaps]
+    if c.get("nearest_atoms"):  # -topology: the two nearest atoms, not necessarily the ones the path links
         row["nearest_atoms"] = [int(a) for a in c["nearest_atoms"]]
     # whatever else the file has for the point (G, V, K, L, |grad|, ELF, ...): the 3D view's card shows it
     row["more"] = {k: v for k, v in c.items() if k not in _CP_READ and isinstance(v, (int, float, str, bool))}
@@ -285,7 +291,8 @@ _CP_READ = {"index", "signature", "kind", "xyz", "rho", "laplacian", "hessian_ei
 def read_topology_json(path) -> list[dict]:
     """Critical points of a <stem>.topology.json (or of a <stem>.basins.json) as parse_critical_points gives them, plus
     near, d_near (bohr), hessian (eigenvalues), ellipticity (bond and ring points), non_nuclear (attractors);
-    bond_path {"atoms", "length", "geometric_length" bohr} only where the path was traced, nearest_atoms for a -topology bond point;
+    bond_path {"atoms", "length", "geometric_length", "gaps", "points" (bohr)} only where the path was traced, nearest_atoms for a
+    -topology bond point;
     more: the point's other plain fields as the file has them (G, V, K, L, gradient_norm, ...)."""
     d = _read_json(path, ("nosphera2.topology", "nosphera2.basins"))
     try:

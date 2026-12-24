@@ -100,7 +100,7 @@ give the interval between two lines in the map's unit; empty means a fitting one
 lines at 1, 2, 4, 10, 20, 40, … times the lowest one, up to the highest value on the plane: the usual choice for a
 Laplacian. The number, now after **from**, is that lowest line: 0.002 gives ±0.002, 0.004, 0.008, 0.02 and so on.
 
-For critical points you choose whether nuclear points are shown.
+For critical points you choose whether nuclear points and [bond paths](help:view-critical-points) are shown.
 
 A small arrow (↺) appears beside every setting that differs from its default; click it to go back.
 
