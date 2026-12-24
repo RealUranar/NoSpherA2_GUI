@@ -601,10 +601,18 @@ def test_one_atom_has_no_vibrations(app, tmp_path):
     assert "no vibrations" in FrequenciesView(d).findChild(QtWidgets.QLabel).text()
 
 
-def test_spin_solver_lno_and_fresh_start_round_trip(app, tmp_path):
+def test_spin_solver_lno_and_fresh_start_round_trip(app, tmp_path, monkeypatch):
     p = panel(tmp_path, "casci", "cc-pvdz")
     assert p.settings()["ci_multiplicity"] == 1
     p.ci_mult.setCurrentIndex(p.ci_mult.findData(3))
+    p.ci_orb.setValue(4)
+    monkeypatch.setattr(dusk, "library_reads", lambda key: key == "ci_virtuals")
+    assert p.settings()["ci_virtuals"] == "valence"
+    k_salt = Structure(np.array([19, 1]), np.array([[0, 0, 0], [0, 0, 4.0]]), None, Path("kh.xyz"))
+    assert any("MINAO, which has no K" in x for x in dusk.validate(p.settings(), k_salt)) and not any("MINAO" in x for x in p.problems())
+    monkeypatch.setattr(dusk, "library_reads", lambda key: False)
+    assert "ci_virtuals" not in p.settings()  # an older library would stop at the key
+    monkeypatch.undo()
     p.method.set_key("tda")
     p.td_solver.setCurrentIndex(p.td_solver.findData("dense"))
     assert p.settings()["td_solver"] == "dense" and "ci_multiplicity" not in p.settings()
@@ -624,6 +632,7 @@ def test_spin_solver_lno_and_fresh_start_round_trip(app, tmp_path):
     p._changed()
     assert p.fresh.isHidden() and "guess" not in p.settings()  # correlated runs never start from old orbitals
     for keys in ({"method": "casci", "ci_active_orbitals": 4, "ci_active_electrons": 4, "ci_multiplicity": 3},
+                 {"method": "casci", "ci_active_orbitals": 4, "ci_active_electrons": 4, "ci_virtuals": "valence"},
                  {"method": "tddft", "td_solver": "davidson"}, {"method": "hf", "guess": "sad"},
                  {"method": "ccsd", "ccsd_local": True, "lno_threshold": 1e-8},
                  {"method": "ccsd", "ccsd_local": True, "lno_threshold": 3.3e-7}):  # the box cannot show it: kept as it is
@@ -749,6 +758,19 @@ def test_library_reads_names_or_refusals(tmp_path, monkeypatch):
     assert [x for x in ("task", "jk", "solvent", "solvent_model", "dispersion", "cosx_grid", "relativistic") if dusk.library_reads(x)] \
         == ["task", "jk", "solvent", "solvent_model"]
     assert dusk.env_options("pbe0") == {"jk", "solvent", "solvent_model"}
+
+
+def test_library_is_read_once_per_text_however_many_options_are_asked(tmp_path, monkeypatch):
+    lib = tmp_path / "x.dll"
+    lib.write_bytes(b"MZ ... scf.task ...")
+    monkeypatch.setattr(dusk, "LIBRARY", lib)
+    reads, real = [], Path.read_bytes
+    monkeypatch.setattr(Path, "read_bytes", lambda p: reads.append(p) or real(p))
+    keys = sorted(dusk.toml_keys())
+    assert len(keys) > 8  # more than the old cache held
+    first = [dusk.library_reads(k) for k in keys]
+    n = len(reads)
+    assert [dusk.library_reads(k) for k in keys] == first and len(reads) == n  # asked again: no new read
 
 
 @live
