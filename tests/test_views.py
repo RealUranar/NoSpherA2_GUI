@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from PySide6.QtCore import QBuffer, Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 
 from nosgui import views
 from nosgui.cube import ANGSTROM
@@ -538,3 +538,28 @@ def test_salted_distance_with_an_element_the_model_does_not_know():
     v.colour.setChecked(True)
     values, title, sequential = colours[-1]
     assert title == "Novelty" and sequential and math.isnan(values[1]) and values[0] == pytest.approx(0.2289, abs=1e-4)
+
+
+def test_pda_view_sends_the_chosen_arrangement():
+    from nosgui.results import read_pda
+    d = read_pda(DATA / "json/water.pda.json")  # Hartree-Fock water
+    v, sent, atoms = views.PdaView(d), [], []
+    v.electronsRequested.connect(sent.append)
+    v.atomsSelected.connect(atoms.append)
+    v.start()
+    assert sent[-1]["nr"] == 1 and sent[-1]["text"] == "O1-H2 2:0, O1-H3 2:0, O1 4" and sent[-1]["spot"] == 0.2
+    v.table.set_filter("no such row")
+    v.plot.clicked.emit(0, 2)  # a dot of the plot: its row, whatever the filter hid
+    assert sent[-1]["nr"] == 3
+    v.show3d.setChecked(False)
+    assert sent[-1] is None
+    v.show3d.setChecked(True)
+    assert sent[-1]["nr"] == 3
+    v.bonds.select_row(0)
+    assert atoms[-1] == [0, 1]
+    text = " ".join(x.text() for x in v.findChildren(QLabel))
+    assert "One determinant" in text and "None stands out" not in text and "reached no maximum" not in text
+    v = views.PdaView({**d, "determinants": 9, "lost": 900, "found": 1240, "arrangements": [{**d["arrangements"][0], "weight": 0.01}]})
+    text = " ".join(x.text() for x in v.findChildren(QLabel))
+    assert "One determinant" not in text and "None stands out" in text and "900 snapshots reached no maximum" in text and "The 1 most frequent of 1,240" in text
+    views.PdaView({**d, "arrangements": [], "bonds": []}).start()  # an atom, or nothing found: no row to choose

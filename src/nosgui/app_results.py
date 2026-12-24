@@ -10,9 +10,10 @@ from nosgui.runner import copy_methods
 from nosgui.workflow import command_line
 
 VIEWABLE = {"salted_distance", "nbo", "fingerprint", "tsc", "table", "log", "charges", "bond_indices", "eqc", "interaction", "frequencies",
-            "polarizability", "bond_profile", "fractal", "critical_points", "basins"}
+            "polarizability", "bond_profile", "fractal", "critical_points", "basins", "pda"}
 POINTS = ("log", "critical_points", "basins")  # outputs whose critical points the 3D view draws
 VECTORS = "Atomic dipole arrows"  # the scene key of the arrows a table asks for
+ELECTRONS = "Electrons"  # the scene key of the arrangement a PDA table asks for
 FRAMEWORK = "Energy framework"  # the scene key of the cylinders a pair-energy table asks for
 REMOVE = "Remove from this list"  # Project tree menu: the files stay on disk
 
@@ -225,6 +226,7 @@ class ResultsHost:
                            ("pointSelected", self.scene.centre_on), ("pointSelected", self.scene.mark_point),
                            ("outputRequested", self.show_output),
                            ("frameworkRequested", lambda spec, w=w: self.show_framework(spec, w)),
+                           ("electronsRequested", self.show_electrons),
                            ("vectorsRequested", lambda xyz, v, t, w=w: self.show_vectors(xyz, v, t, w)),
                            ("animateRequested", lambda v, t: self.scene._ask_animation(v, t))):
             if hasattr(w, name):  # each view has the signals it needs
@@ -245,6 +247,10 @@ class ResultsHost:
         self._results_empty()
         self._reveal(self.bottom_dock)
         self.show_bottom(2)
+        if hasattr(w, "electronsRequested"):  # closing the table takes its electrons away, not those a later table drew
+            mine = self._electrons_of = object()
+            w.destroyed.connect(lambda *_: self._electrons_of is mine and shiboken6.isValid(self.scene.undo) and self.show_electrons(None))
+            w.start()
         return w
 
     # ---- XCW: the monitor follows a running fit; a clicked step is drawn or carried on ----------------------------
@@ -363,6 +369,18 @@ class ResultsHost:
             if view is not None:
                 self._vectors_of = mine = id(view)
                 view.destroyed.connect(lambda *_: self._vectors_of == mine and self.show_vectors(None, None, ""))
+        self._show_scene()
+
+    def show_electrons(self, a):
+        """The electrons of an arrangement a PDA table has chosen, its cores left out; None removes them. Like the arrows
+        they belong to the molecule shown and to the table that drew them."""
+        if a is None:
+            return ELECTRONS in self.scene.keys() and self.scene.remove(ELECTRONS)
+        keep = [i for i, e in enumerate(a["electrons"]) if e["kind"] != "core"]
+        new = {i: k for k, i in enumerate(keep)}
+        self.scene.add_electrons(ELECTRONS, [a["electrons"][i] for i in keep], [(new[i], new[j]) for i, j in a["coupled"] if i in new and j in new],
+                                 f"Arrangement {a['nr']}: {a['percent']:.1f} %", a["spot"])
+        self.owner[ELECTRONS] = self.shown_structure()
         self._show_scene()
 
     def show_framework(self, spec, view=None):
