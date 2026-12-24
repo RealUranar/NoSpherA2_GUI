@@ -45,6 +45,7 @@ through the library.
 | `display` | yes in practice | What to draw and open after a run, in order (below). A test requires it in every definition. |
 | `structure_from` | no | For tasks whose inputs have no `"structure": true`: the input whose file is the task's structure (a CIF, an .xyz; a crystal `.job` stands for the CIF it names), or `"none"`. The panel emits `structureRequested(path or None)`; a test checks that every example names a structure. |
 | `example` | no | Bundled example; gives the "Try with example data" button (below). |
+| `olex2` | no | `"har"` or `"flint"`: Olex2 does steps of this task. Run then queues the chain of jobs of `olex2.ROUTINES[...]` in a new folder beside the input, and the task is locked until a usable Olex2 is found. Its options may have no flag: the chain reads them. |
 | `source_examples` | no | `{"dusk": {...}, "salted": {...}}`: one example per density source, same fields as `example` (see Density sources). |
 
 ### Input slot (`inputs[]`)
@@ -63,6 +64,7 @@ through the library.
 | `needs` | no | Plain-language requirement, always shown under the slot ("needs a contracted basis: .gbw, .fchk or .molden"). |
 | `help` | no | Tooltip: what the file is for. |
 | `structure` | no | `true`: the 3D view shows this file when it is set (main window listens to `inputChanged`). |
+| `made` | no | `true` with `sources`: the run makes this density itself, a file is not offered. |
 | `sources` | no | `["dusk", "salted"]` (either or both): the density this wavefunction slot gives can also be calculated now or predicted; see Density sources. One input per task. |
 
 Paths are written relative to the working folder when they are inside it, else absolute; a path with a space is quoted.

@@ -25,7 +25,8 @@ class Refused(Exception):
 
 # ---- the tools: functions of the window --------------------------------------------------------------------
 def list_tasks(w):
-    return [{k: wf[k] for k in ("id", "title", "group", "summary")} for wf in w.workflows.values()]
+    return [{k: wf[k] for k in ("id", "title", "group", "summary")} | ({"cannot_run": why} if (why := w.cannot_run(wf)) else {})
+            for wf in w.workflows.values()]
 
 
 def describe_task(w, task):
@@ -78,7 +79,7 @@ def _task(w, task):
 
 
 def _current(w, id):
-    """The queue job a run is at: a task on DUSK's density is two jobs, which share the inputs they were started with."""
+    """The queue job a run is at: a task on DUSK's density is two jobs, a refinement many, which share the inputs they were started with."""
     run = w.meta.get(id, {}).get("inputs")
     jobs = [j for j in w.queue.jobs if j["id"] == id or run is not None and w.meta.get(j["id"], {}).get("inputs") is run]
     if not jobs:
@@ -92,7 +93,7 @@ def _state(w, id):
         log = Path(j["log"]).read_text(encoding="utf-8", errors="replace").splitlines()[-25:]
     except (KeyError, TypeError, OSError):  # not started yet
         log = []
-    return {"job": id, "title": j["title"], "error": j.get("error"), "stopped": j.get("stopped"), "folder": j["cwd"],
+    return {"job": id, "title": j["title"], "error": j.get("error"), "stopped": j.get("stopped"), "note": j.get("note"), "folder": j["cwd"],
             "status": "failed" if j.get("error") and j["status"] == "done" else j["status"],  # DUSK ended without its file
             "seconds": round((j.get("ended") or time.time()) - j["started"]) if j.get("started") else 0,
             "outputs": [{k: o.get(k) for k in ("kind", "label", "path")} for o in j.get("outputs") or []], "log_end": log}

@@ -280,7 +280,7 @@ class FakeRunner(QtCore.QObject):
 
     def __init__(self, parent=None, env=None):
         super().__init__(parent)
-        self.job, self.started = None, []
+        self.job, self.started, self.env = None, [], None
         self.proc = types.SimpleNamespace(waitForFinished=lambda ms: True,  # the window waits on it when closed
                                           processEnvironment=lambda: None, setProcessEnvironment=lambda e: None)
 

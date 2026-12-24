@@ -29,7 +29,7 @@ def find_library(saved=""):
 
 
 def is_library(path):
-    """True for a file that starts like a shared library (PE, ELF, Mach-O); the worker checks the rest."""
+    """True for a file that starts like a shared library or program (PE, ELF, Mach-O); the worker checks the rest."""
     try:
         with open(path, "rb") as f:
             head = f.read(4)

@@ -9,14 +9,18 @@ All under `src/nosgui/`. "Pure" means no Qt.
 
 | Module | Owns |
 |---|---|
-| `main.py` | `Main` window: docks, toolbar, menus, banner, queueing jobs, `_job_finished`; `run()` is the entry point (`nosgui:main`, `python -m nosgui`). Mixes in the three `app_*` classes. |
+| `main.py` | `Main` window: docks, toolbar, menus, banner, queueing jobs, `_job_finished`; `run()` is the entry point (`nosgui:main`, `python -m nosgui`). Mixes in the four `app_*` classes. |
 | `app_log.py` | `LogPane`: bottom dock with the live log, progress bar, failure summary and the job list. |
 | `app_results.py` | `ResultsHost`: which result is drawn in 3D (`auto_show`, `show_output`), tables and plots in the Results tab (`open_view`), Project tree clicks and menus. |
 | `app_scene.py` | `SceneGlue`: structures and cubes read off the GUI thread, the scene kept per structure between sessions, atoms picked for a task, crystal contacts, OCC's molecule. |
+| `app_programs.py` | `Programs`: which NoSpherA2 (library or program) and which Olex2 is used, the window that lists them, and the chain of jobs of a task Olex2 does steps of. |
+| `olex2.py` | Finding and checking Olex2 installations (`survey`; revision `NEEDS` and the functions in `FILES`), and the chains `har` and `flint`: generators that yield the next job and get the finished one back. Pure, no Qt. |
+| `olex2_step.py` | Runs inside Olex2's own Python: does the one step a JSON file names and writes the answer beside it. |
+| `olex2_serve.py` | Drives a released Olex2, whose console runs no script file: its server (127.0.0.1) does the step. Ends with its job. |
 | `project.py` | Library lookup (`find_library`), `settings_for`, `job_env`, writable example copies, `Call` (function off the GUI thread), `ProjectTree`. |
 | `start.py` | Start page: one card per task, grouped. |
 | `workflow.py` | Task definitions (`workflows/*.json`) loaded and validated; `WorkflowPanel`, the four-step panel. Pure functions (`validate`, `chosen_for`, `problems_for`, `display_plan_for`) do the work; the panel keeps state. |
-| `workflows/` | One JSON file per task (26). Schema: [workflows-schema.md](workflows-schema.md). |
+| `workflows/` | One JSON file per task (28). Schema: [workflows-schema.md](workflows-schema.md). |
 | `examples/`, `presets/`, `help/` | Bundled example inputs; built-in presets per task; Markdown help pages (`help/tasks/<id>.md` adds to a generated task page). |
 | `presets.py` | Named settings per task: built-in and saved, import/export, last-used. |
 | `forms.py` | `build_argv` (argument order NoSpherA2's parser needs), shell-style splitting with `;` repeats, `FlagForm` ("All options"). Reads `flags.json`. |
@@ -70,6 +74,7 @@ The panel also offers `display_plan`, `set_job_state`, `structureRequested` and 
 | Window layout, queueing, Project tree | `main.py`, `app_*.py`, `project.py` |
 | Starting jobs, log streaming | `runner.py`, `worker.py` |
 | DUSK input | `dusk.py` |
+| What Olex2 does in a refinement or solution | `olex2.py` (the order of jobs), `olex2_step.py` (inside Olex2) |
 | Look, icons | `theme.py`, `icons/` |
 | Help, tours | `help/`, `help.py`, `tour.py` |
 | Zips | `tools/make_bundle.py`, `tools/test_bundle/` |

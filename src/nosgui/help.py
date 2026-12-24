@@ -37,6 +37,7 @@ ERRORS = [  # (pattern of NoSpherA2's or the window's failure message, anchor in
     (r"SCATTERER_IDS", "a-table-cannot-be-relabelled"),
     (r"did not converge", "the-calculation-did-not-converge"),
     (r"SALTED model does not cover", "the-salted-model-does-not-know-an-element"),
+    (r"keeps no reference features", "the-salted-model-cannot-be-checked"),
     (r"unhandled error|malformed", "an-input-file-cannot-be-read"),
     (r"has no file for basis|needs? an ECP", "dusk-has-no-ecp-for-a-heavy-atom"),
     (r"Cartesian basis functions|cannot have multiplicity|charge and multiplicity do not fit|needs a closed shell|DUSK does not|not read by the DUSK|"

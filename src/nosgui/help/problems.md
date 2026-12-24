@@ -107,6 +107,16 @@ one other (a model trained on organic molecules may know H, C, N, O and S, but n
 **Do:** use a model, or a folder of models, that covers every element of the molecule; ask whoever trained it which
 elements it knows. Otherwise calculate the density instead (*Density from › Calculate it now (DUSK)*).
 
+## The SALTED model cannot be checked
+
+**You see**, in *Check a SALTED model against my molecule*: "keeps no reference features (ENVW, folded at zeta = 1)".
+
+**Why:** the check compares your atoms with those the model was trained on. A compact model file no longer holds them. It
+predicts densities as well as before; only this check is not possible.
+
+**Do:** ask whoever trained the model for the unfolded files, or compare one prediction with a calculated density (*Density
+from › Calculate it now (DUSK)*).
+
 ## The molecule is not an .xyz file
 
 **You see**, next to Run: "mol.cif is a .cif file; “Molecule” takes .xyz." (or another extension).

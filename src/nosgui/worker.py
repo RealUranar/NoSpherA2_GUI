@@ -26,6 +26,19 @@ def environment(base=None):
     return {k: v for k, v in (os.environ if base is None else base).items() if k.upper() not in UNSAFE}
 
 
+def is_program(path):
+    """The user chose NoSpherA2's program instead of its library: it is started itself, without this worker."""
+    name = os.path.basename(path).lower()
+    return name.endswith(".exe") or os.name != "nt" and ".so" not in name and ".dylib" not in name
+
+
+def launch(lib, cwd, argv):
+    """(command line, folder to start in, what goes to its stdin) of a NoSpherA2 job with this library or program."""
+    if is_program(lib):
+        return [str(lib), *argv], str(cwd), ""
+    return command(), START_DIR, json.dumps({"dll": str(lib), "cwd": str(cwd), "argv": argv})
+
+
 def main():
     job = json.load(sys.stdin)
     if not os.path.isfile(job["dll"]):

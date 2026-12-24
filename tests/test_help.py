@@ -221,6 +221,7 @@ def test_make_guide_state_machine_offscreen(tmp_path, monkeypatch):
 
     def refuse(*a):
         raise ValueError("no jobs in this test")
+    m.find_olex2 = lambda again=False: None  # no search of the disks
     m.queue.add = refuse  # the queue and DUSK screenshots press Run: nothing may start here
     m.resize(*G.SIZE)
     m.show()
@@ -229,7 +230,7 @@ def test_make_guide_state_machine_offscreen(tmp_path, monkeypatch):
     g.scene_image = lambda: np.zeros((m.scene.height(), m.scene.width(), 3), np.uint8)
     g.thumbnails = g.preview = lambda widget: None  # the Look pop-up's and the export window's 3D pictures
     ran = []
-    g.run_example = lambda wid, options=None: ran.append(wid) or m.show_workflow(wid, example=True)
+    g.run_example = lambda wid, options=None, secs=0: ran.append(wid) or m.show_workflow(wid, example=True)
     names = [n for n, _ in G.SHOTS]
     try:
         g.capture(names)
@@ -238,7 +239,7 @@ def test_make_guide_state_machine_offscreen(tmp_path, monkeypatch):
             m.tours.tour.close()
         m.close()
     assert g.taken == names and all((tmp_path / "shots" / f"{n}.png").stat().st_size > 1000 for n in names)
-    assert {"tsc_hkl", "charges", "basins", "maps", "pda", "xcw"} == set(ran)
+    assert {"tsc_hkl", "charges", "basins", "maps", "pda", "xcw", "har"} == set(ran)
     assert not m.queue.jobs  # nothing was queued, nothing left running
 
 
