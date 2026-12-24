@@ -10,7 +10,7 @@ WATER = REPO / "tests/reading_SALTED/water_monomer.xyz"
 
 def stage(tmp, xyz="mol.xyz", **kw):
     return SRC.dusk_stage(tmp / xyz, kw.get("method", "pbe0"), kw.get("basis", "def2-svp"), kw.get("charge", 0),
-                          kw.get("mult", 1), tmp)
+                          kw.get("mult", 1), tmp, kw.get("solvent", "none"))
 
 
 def test_the_lists_offer_only_what_the_dusk_panel_offers():
@@ -19,6 +19,7 @@ def test_the_lists_offer_only_what_the_dusk_panel_offers():
     bases = {n for g, names in dusk.basis_sets() if g != dusk.AUX for n in names}  # only sets whose check ran right
     assert {v for _, v in SRC.DUSK_METHODS} <= methods and {v for _, v in SRC.DUSK_BASES} <= bases
     assert all(dusk.checked()[v]["verdict"] == "fine" for _, v in SRC.DUSK_BASES)
+    assert {v for _, v in SRC.DUSK_SOLVENTS} <= {n for n, _ in dusk.SOLVENTS} | {"none"}
 
 
 def test_stage_writes_an_input_the_reader_takes(tmp_path):
@@ -29,14 +30,16 @@ def test_stage_writes_an_input_the_reader_takes(tmp_path):
     # only keys the strict [scf] reader knows, no arrays
     keys = re.findall(r"^(\S+) = ", s["toml"], re.M)
     assert set(keys) <= {"input", "method", "basis", "df-basis", "charge", "multiplicity", "output", "spherical"}
+    wet = stage(tmp_path, solvent="water")["toml"]
+    assert wet == s["toml"] + 'solvent = "water"\nsolvent_model = "cpcm"\n'  # vacuum: the input as before, a finished SCF is reused
     away = SRC.dusk_stage(tmp_path / "far away/mol.xyz", "hf", "sto-3g", -1, 2, tmp_path)
     assert f'input = "{(tmp_path / "far away/mol.xyz").resolve().as_posix()}"' in away["toml"] and "multiplicity = 2" in away["toml"]
 
 
 def test_other_settings_never_share_a_file(tmp_path):
     names = {stage(tmp_path, **kw)["path"].name for kw in ({}, {"method": "r2scan"}, {"basis": "cc-pvdz"}, {"charge": -1},
-                                                            {"charge": 1}, {"mult": 3}, {"charge": 1, "mult": 2})}
-    assert len(names) == 7 and "mol_pbe0_def2-svp_q-1.toml" in names and "mol_pbe0_def2-svp_q1_m2.toml" in names
+                                                            {"charge": 1}, {"mult": 3}, {"charge": 1, "mult": 2}, {"solvent": "water"})}
+    assert len(names) == 8 and "mol_pbe0_def2-svp_q-1.toml" in names and "mol_pbe0_def2-svp_q1_m2.toml" in names
     assert SRC.dusk_name("a b.xyz", "hf", "6-31g*", 0, 1) == "a_b_hf_6-31g_"  # file-name-safe
     assert all(stage(tmp_path, **kw)["wfn"].name == stage(tmp_path, **kw)["path"].stem + ".owf.fchk" for kw in ({}, {"mult": 3}))
 
@@ -105,3 +108,19 @@ def test_every_offered_method_and_basis_runs(method, basis, tmp_path):
     scf = parse_scf(read_log(tmp_path / "NoSpherA2_OCC.log"))
     assert scf["converged"] and scf["toml"] == s["path"].name
     assert -77 < scf["energy"] < -75, scf["energy"]  # water: -76.0 to -76.4 Eh, -75.2 with STO-3G
+
+
+@pytest.mark.skipif(not DLL.exists() or not WATER.exists(), reason=f"no DLL at {DLL} or no {WATER}")
+def test_every_offered_solvent_lowers_the_energy_with_its_polarity(tmp_path):
+    from nosgui import dusk
+    shutil.copy(WATER, tmp_path / "mol.xyz")
+    e = {}
+    for _, solvent in SRC.DUSK_SOLVENTS:
+        s = stage(tmp_path, method="hf", solvent=solvent)
+        SRC.write_stage(s)
+        r = run_worker(tmp_path, [*s["argv"], "-out", "NoSpherA2.log"])
+        assert r.returncode == 0 and s["wfn"].is_file(), (solvent, r.stdout + r.stderr)
+        e[solvent] = parse_scf(read_log(tmp_path / "NoSpherA2_OCC.log"))["energy"]
+    eps = {"none": 1, **dict(dusk.SOLVENTS)}
+    assert sorted(e, key=e.get) == sorted(e, key=eps.get, reverse=True)
+    assert 0.005 < e["none"] - e["water"] < 0.02  # about 7 kcal/mol for water in water

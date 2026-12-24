@@ -267,7 +267,7 @@ def har(o, olex2, folder, table):
         xyz.write_text(text, encoding="utf-8", newline="\n")
         density = xyz
         if o["source"] == "dusk":
-            stage = SRC.dusk_stage(xyz, o["dusk_method"], o["dusk_basis"], o["dusk_charge"], o["dusk_mult"], folder)
+            stage = SRC.dusk_stage(xyz, o["dusk_method"], o["dusk_basis"], o["dusk_charge"], o["dusk_mult"], folder, o["dusk_solvent"])
             SRC.write_stage(stage)
             job = yield {"title": f"Cycle {n}: calculating the wavefunction (DUSK)…", "argv": stage["argv"]}
             density = Path(stage["wfn"])

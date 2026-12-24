@@ -16,14 +16,20 @@ choice in it works with a file that has orbitals.
 
 ## Calculate it now (DUSK)
 
-You give the **Molecule** (an `.xyz` file) and, under it, the **Method**, the **Basis set**, the **Charge** and the
-**Multiplicity**. Run then does two things in a row: DUSK, NoSpherA2's own quantum chemistry, calculates the
+You give the **Molecule** (an `.xyz` file) and, under it, the **Method**, the **Basis set**, the **Charge**, the
+**Multiplicity** and the **Surroundings**. Run then does two things in a row: DUSK, NoSpherA2's own quantum chemistry, calculates the
 wavefunction (step 3 says *Calculating the wavefunction (DUSK)…*), and the task runs on it. To you it is one run:
 one Cancel stops both, and if the calculation fails the task does not start and the failure is shown as the run's.
 
 **Choose it when** you have only the geometry and want a result now, without ORCA or Gaussian. r²SCAN with def2-SVP
 (the default) is a good start; def2-TZVP for results you report. For a refinement the molecule must sit exactly where
 the CIF puts it, hydrogens included.
+
+**Surroundings.** A molecule in a crystal is polarised by its neighbours; a calculation in vacuum knows nothing of them.
+A solvent here is not made of molecules: it is a medium around the molecule (C-PCM) that answers to its charges, *Water*
+the most, *Toluene* hardly. In a benchmark of Hirshfeld atom refinement on amino acids, 2,496 refinements each, a solvent
+model improved almost all structures (Brüx, Meurer & Kleemiss, *Struct. Dyn.* **12** (2025) 054101). Try it for polar
+molecules and zwitterions; it takes about half as long again.
 
 The **Molecule** slot has a **From 3D view** button while the 3D view shows a structure. It takes the molecule in the
 view: an `.xyz` file shown whole is used as it is; otherwise (selected atoms, or a crystal, whose whole molecule is
@@ -46,14 +52,14 @@ view), or drop one on the panel: it is then used as it is, and the CIF does not 
 
 **What it writes**, in the molecule's folder (the working folder), named after the molecule and the settings, so that
 runs with other settings never share a file: `<molecule>_<method>_<basis>`, with `_q<charge>` when the charge is not 0
-and `_m<multiplicity>` when the multiplicity is not 1 (`alanine_r2scan_def2-svp`, `water_hf_sto-3g_q1_m2`):
+`_m<multiplicity>` when the multiplicity is not 1 and `_<solvent>` when there is one (`alanine_r2scan_def2-svp`, `water_hf_sto-3g_q1_m2`):
 
 - `<molecule>_<method>_<basis>.owf.fchk`: the wavefunction. Step 4 lists it with the number of SCF iterations and the
   energy. It is an ordinary wavefunction file: choose it under *A wavefunction file* in any other task.
 - `<molecule>_<method>_<basis>.toml`: DUSK's input, written by this window.
 
-**It is reused.** Press Run again with the same molecule and the same method, basis set, charge and multiplicity,
-and the calculation is not repeated: step 4 says *Using the wavefunction calculated before*. Edit the `.xyz` (or put
+**It is reused.** Press Run again with the same molecule and the same method, basis set, charge, multiplicity
+and surroundings, and the calculation is not repeated: step 4 says *Using the wavefunction calculated before*. Edit the `.xyz` (or put
 another molecule under its name), and it is calculated again, overwriting that `.owf.fchk`; other settings write files
 of their own. A task waits for its own calculation and runs right after it, even when another Run came in between.
 
@@ -69,7 +75,7 @@ power of the molecule's size: twice the atoms, about eight times the time.
 the window offers (here and in the [DUSK panel](help:dusk)) passed a check with this NoSpherA2 version: a set that
 stopped with an error or gave a wrong energy in it is not offered. Correlated
 methods (MP2, coupled cluster), CI, excited states, other basis sets and the finer settings are in the
-[DUSK panel](help:dusk): calculate there, then give its `.owf.fchk` as a file. DUSK computes the isolated molecule,
+[DUSK panel](help:dusk): calculate there, then give its `.owf.fchk` as a file. DUSK computes one molecule by itself,
 not the crystal around it. Elements beyond krypton need def2-SVP or def2-TZVP (see
 [DUSK has no ECP for a heavy atom](help:problems#dusk-has-no-ecp-for-a-heavy-atom)).
 
