@@ -619,6 +619,76 @@ class IboView(QWidget):
         self.show_cube.setEnabled(bool(self.chosen))
 
 
+class PdaView(QWidget):
+    """The electron arrangements of a -pda run (results.read_pda). The selected one is drawn in the 3D view."""
+    atomsSelected = Signal(list)
+    electronsRequested = Signal(object)  # an arrangement with "spot" (bohr); None removes the electrons
+
+    def __init__(self, d, parent=None):
+        super().__init__(parent)
+        self.d = d
+        arr = [{**a, "nr": k + 1, "percent": 100 * a["weight"], "pm": 100 * a["error"]} for k, a in enumerate(d["arrangements"])]
+        self.table = DataTable(arr, [
+            ("nr", "No.", "d", "", "Number of the arrangement, most frequent first."),
+            ("percent", "Weight", ".1f", "%", "Share of the snapshots of all electrons that belong to this arrangement."),
+            ("text", "Electrons", "", "", "A-B n:m has n electrons between the atoms nearer to A and m nearer to B; an atom alone, its electrons that are not "
+                                          "between two atoms (lone pairs). Core electrons are left out."),
+            ("pm", "±", ".1f", "%", "Statistical uncertainty of the weight (one standard deviation): more snapshots make it smaller."),
+            ("height", "Below the highest", ".2f", "", "ln|Ψ|² of the highest maximum minus this one's: 0 is the single most likely arrangement, "
+                                                       "2.3 is ten times less likely at its peak. A lower but wider maximum can still hold more snapshots.")])
+        self.bonds = DataTable([{**b, "split": f"{b['first']} : {b['second']}", "percent": 100 * b["weight"],
+                                 "kind": "even" if b["first"] == b["second"] else "none" if not b["first"] + b["second"] else "shifted"} for b in d["bonds"]], [
+            ("bond", "Bond", "", "", "The two atoms."),
+            ("split", "Electrons at each", "", "", "Electrons between the two atoms, nearer to the first : nearer to the second."),
+            ("percent", "Weight", ".1f", "%", "How often the electrons of this bond are found like that, over all arrangements."),
+            ("kind", "", "", "", "even: as many electrons at either atom (covalent); shifted: more at one of them (ionic).")])
+        self.bonds.set_bars("percent", False)
+        self.plot = p = Plot("Weight / %", "ln|Ψ|² below the highest maximum")
+        p.line([a["percent"] for a in arr], [a["height"] for a in arr], join=False, tips=[f"{a['nr']}: {a['percent']:.1f} %, {a['text']}" for a in arr])
+        p.clicked.connect(lambda _, i: self._show_nr(i + 1))
+        self.show3d = QCheckBox("Show the electrons in 3D", checked=True)
+        self.show3d.setToolTip("Red: a spin-up (α) electron, blue: spin-down (β), violet: one of each on the same spot. A line joins two electrons on "
+                               "different spots whose spins are always opposite: a shared, covalent pair. Core electrons are not drawn.")
+        self.show3d.toggled.connect(lambda *_: self._draw())
+        self.table.rowsSelected.connect(lambda *_: self._draw())
+        self.bonds.rowsSelected.connect(lambda rows: self.atomsSelected.emit(sorted({i for r in rows for i in r["atoms"]})))
+        n = f"The {len(arr)} most frequent of {d['found']:,}" if d["found"] > len(arr) else f"{len(arr)}"
+        text = f"{n} arrangements ({d['samples']:,} snapshots)."
+        if arr and arr[0]["weight"] < 0.05:
+            text += " <b>None stands out</b>, as usual for this many bonds: see the Bonds tab."
+        if d["determinants"] == 1:
+            text += " <b>One determinant</b> (HF or DFT): ionic arrangements weigh too much."
+        if d["lost"] > 0.05 * max(d["samples"], 1):
+            text += f" <b>{d['lost']:,} snapshots reached no maximum</b> and are not counted."
+        self.tabs = QTabWidget()
+        self.tabs.addTab(_column(self.table, margins=0), "Arrangements")
+        self.tabs.addTab(_column(self.bonds, margins=0), "Bonds")
+        self.tabs.addTab(_plot_panel(p, "Each dot is an arrangement: far right means frequent, low means high probability at its peak. Click one to see it in 3D.",
+                                     "arrangements"), "Plot")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        note = _note(text)
+        note.setToolTip("Select an arrangement to see it in 3D. With one determinant the places of the electrons are meaningful but not the ionic "
+                        "weights: a CASCI or CASSCF of the bonding orbitals corrects them.")
+        lay.addWidget(note)
+        lay.addWidget(self.show3d, 0, Qt.AlignLeft)
+        lay.addWidget(self.tabs, 1)
+
+    def start(self):
+        """The most frequent arrangement chosen, once the host listens."""
+        if self.d["arrangements"]:
+            self.table.select_row(0)
+
+    def _show_nr(self, nr):
+        self.table.set_filter("")
+        self.table.filter.clear()
+        self.table.select_row(next(i for i, r in enumerate(self.table.visible_rows()) if r["nr"] == nr))
+
+    def _draw(self):
+        rows = self.table.selected() if self.show3d.isChecked() else []
+        self.electronsRequested.emit({**rows[0], "spot": self.d["d_sim"]} if rows else None)
+
+
 def _present(rows, cols):
     """The columns at least one row has a value for: a table from the log has fewer than one from the JSON."""
     return [c for c in cols if any(_value(r.get(c[0])) is not None for r in rows)]
@@ -2187,6 +2257,9 @@ def view_for(output: dict) -> QWidget | None:
         return BondIndicesView(parse_rgbi(read_log(path)))
     if kind == "eqc":
         return EqcView(parse_eqc(read_log(path)))
+    if kind == "pda":
+        from .results import read_pda
+        return PdaView(read_pda(path))
     if kind == "scf":  # NoSpherA2_OCC.log: the iterations of a DUSK SCF
         from nosgui.dusk import ConvergencePlot, parse_scf_log
         r, w = parse_scf_log(read_log(path)), ConvergencePlot()

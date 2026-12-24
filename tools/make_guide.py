@@ -24,8 +24,10 @@ The screenshots, as the guide uses them (docs/user-guide/<name>.png), in the gui
 | first-task | Form factors for a refinement after Try example and Run, with numbered marks on the parts of the window |
 | results | Atomic charges of the example: the table under Results, atoms coloured by charge, dipole arrows |
 | critical-points | Critical points of the epoxide, one bond point clicked: its card in the view, the table below |
+| electrons | Electron arrangements of water from a CASCI: the most frequent one in 3D, the table below |
 | density | Density of the copper complex, see-through; Display with its row chosen and the controls under it |
 | deformation | Deformation density of the copper complex, both signs, at the isovalue and opacity the step sets |
+| slice | Laplacian of the epoxide on a plane with logarithmic contour lines, the Slice section beside it |
 | look | The Look pop-up over that scene: the scene in every look |
 | ellipsoids | The same crystal as 50 % displacement ellipsoids with an octant cut out |
 | export | The Export image window: preview on the left, a journal's column width, the Publication look |
@@ -349,6 +351,13 @@ def _critical(g):
             break
 
 
+def _electrons(g):
+    _view("pda")(g)
+    s = g.m.scene
+    s.view_along("z")  # the molecule's plane, turned until both lone pairs are apart
+    s.rotate(35, 25)
+
+
 def _surface(kind, **look):
     """The copper complex of the first task with one map of it, started as that task's What next? starts it (its
     wavefunction carried over) with density and deformation density ticked; Display with the map's row chosen."""
@@ -379,6 +388,36 @@ def _surface(kind, **look):
 
 
 DEFORMATION = dict(iso=0.015, opacity=0.7)  # as the guide's step sets them: the lobes apart, the molecule seen through
+
+
+def _slice(g):
+    from PySide6 import QtWidgets
+    m, s = g.m, g.m.scene
+    g.run_example("maps", {"maps": ["lap"], "res": 0.1})
+    p = m.show_workflow("maps")
+    g.hide_results()
+    for o in p.outputs:
+        if not str(o["path"]).endswith("_lap.cube"):
+            continue
+        m.display(o)
+        g.settle(1)
+        k = m.key(o)
+        s.select(k)
+        s.edit(k, visible=False)  # the isosurface; the plane has its own row
+        g.structure_ready()
+        s.set_style("wireframe")
+        s.select_atoms([i for i, z in enumerate(s.structure.z) if z > 1])  # the ring
+        s.slice_through_atoms()
+        s._edit(k, contours=True, clog=True, interval=0.002)
+        s.view_along(s.objs[k]["normal"])
+        s.select_none()
+    m.side.setCurrentIndex(1)
+    g.settle(1)
+    w = s.c_log
+    while w is not None and not isinstance(w, QtWidgets.QScrollArea):
+        w = w.parentWidget()
+    if w is not None:
+        w.ensureWidgetVisible(s.c_log)
 
 
 def _look(g):
@@ -519,8 +558,10 @@ PREPARE = {
     "first-task": _first_task,
     "results": _view("charges", boxes=("Colour atoms", "Show dipole arrows")),
     "critical-points": _critical,
+    "electrons": _electrons,
     "density": _surface("rho", opacity=0.6),
     "deformation": _surface("def", **DEFORMATION),
+    "slice": _slice,
     "look": _look,
     "ellipsoids": lambda g: _crystal(g, "ellipsoids", "cut"),
     "export": _export,

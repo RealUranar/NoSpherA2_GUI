@@ -747,13 +747,27 @@ class Tools:
             self._clip_widget.Off()
             self.pl.widgets.plane_widgets.remove(self._clip_widget)
             self._clip_widget = None
+            self.pl.renderer.SetUseDepthPeeling(True)  # taken away while held: see _light_drag
         if on and self.pl.iren is not None:
             self._clip_widget = self.pl.add_plane_widget(
                 lambda n, p: self.set_clip_plane(n, p), normal=self.clip["normal"], origin=self.clip["origin"],
                 bounds=self.pl.bounds, interaction_event="always", outline_opacity=0.1, color=self.theme["select"],
                 test_callback=False)
+            self._light_drag(self._clip_widget)
         self._reclip()
         self._check_actions()
+
+    def _light_drag(self, widget, dropped=lambda: None):
+        """While the handle of a plane is held, see-through surfaces are drawn without sorting them by depth: that takes
+        most of a frame (108 of 124 ms with a million triangles). Then all is drawn in full."""
+        r = self.pl.renderer
+
+        def full(*_):
+            r.SetUseDepthPeeling(True)  # looks.apply_render has it on always
+            dropped()
+            self.pl.render()
+        widget.AddObserver("StartInteractionEvent", lambda *_: r.SetUseDepthPeeling(False))
+        widget.AddObserver("EndInteractionEvent", full)
 
     def set_clip_plane(self, normal, origin):
         self.clip = dict(normal=[float(x) for x in normal], origin=[float(x) for x in origin])

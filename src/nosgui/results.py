@@ -208,7 +208,7 @@ def parse_critical_points(log: str) -> list[dict]:
     return cps
 
 
-FORMATS = {"nosphera2.topology": 1, "nosphera2.basins": 1}  # format name -> the major version this GUI reads
+FORMATS = {"nosphera2.topology": 1, "nosphera2.basins": 1, "nosphera2.pda": 1}  # format name -> the major version this GUI reads
 
 
 def _read_json(path, formats) -> dict:
@@ -292,6 +292,24 @@ def read_topology_json(path) -> list[dict]:
         return [_cp_row(c, d["format"] == "nosphera2.topology") for c in d.get("critical_points") or []]
     except (KeyError, TypeError, ValueError, IndexError):
         raise ValueError(f"{Path(path).name} has a critical point without kind, position, density or Laplacian.") from None
+
+
+def read_pda(path) -> dict:
+    """A <stem>.pda.json (-pda): {"determinants", "samples", "lost", "found" (arrangements, listed or not), "d_sim" bohr,
+    "arrangements": [{"weight", "error",
+    "height" (-ln|Psi|^2 above the highest maximum), "text", "electrons": [{"spin", "xyz" bohr, "kind", "atom"}],
+    "coupled": [(i, j)]}] by weight, "bonds": [{"bond", "atoms", "first", "second", "weight"}]}."""
+    d = _read_json(path, ("nosphera2.pda",))
+    try:
+        return {**{k: int(d[k]) for k in ("determinants", "samples", "lost", "found")}, "d_sim": float(d["d_sim_bohr"]),
+                "arrangements": [{"weight": float(a["weight"]), "error": float(a["error"]), "height": float(a["minus_ln_p"]), "text": a["text"],
+                                  "electrons": [{"spin": int(e["spin"]), "xyz": [float(x) for x in e["bohr"]], "kind": e["kind"], "atom": int(e["atom"])}
+                                                for e in a["electrons"]],
+                                  "coupled": [(int(i), int(j)) for i, j in a["coupled"]]} for a in d["arrangements"]],
+                "bonds": [{"bond": b["bond"], "atoms": [int(i) for i in b["atoms"]], "first": int(s["first"]), "second": int(s["second"]),
+                           "weight": float(s["weight"])} for b in d["bonds"] for s in b["split"]]}
+    except (KeyError, TypeError, ValueError):
+        raise ValueError(f"{Path(path).name} lacks part of an electron arrangement (it may have been cut short).") from None
 
 
 def json_labels(path) -> dict[int, str]:
@@ -952,6 +970,8 @@ def _classify(p: Path) -> tuple[str, str]:
         return "critical_points", "Critical points"
     if name.endswith(".basins.json"):
         return "basins", "Atomic and ELI-D basins"
+    if name.endswith(".pda.json"):
+        return "pda", "Electron arrangements (PDA)"
     if name.endswith(".pairs.json"):  # the pair JSON of a table that is itself called .json
         return _NAMED["interaction_energies.json"]
     if name.endswith("_salted_distance.json"):

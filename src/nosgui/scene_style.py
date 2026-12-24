@@ -28,6 +28,7 @@ THEME = dict(
     cp_chip="#20242c",  # the critical-point legend and card in both backgrounds: the colours on it stay readable
     halo="#ffc400", select="#1d8bff",
     annotation="#e8590c",  # measurements: readable on light and dark backgrounds
+    electron={"alpha": "#e5402f", "beta": "#2f6fe0", "both": "#8a3ffc"},  # electrons of an arrangement: spin up, down, one of each
     arrow="#ff8c00", plane="#ffb000",  # vector arrows; the slice plane's handle
     hbond="#1c7ed6", contact="#e64980",
     ring="#262626",  # principal ellipses of the ellipsoids
@@ -50,7 +51,7 @@ THEME = dict(
 
 
 # A layer: one way an object's data is drawn (an isosurface, the slice plane, a surface mesh); an object has a list of
-# them. None stands for "as the theme has it" (opacity, colours, cmap) or "automatic" (clim, smooth, origin, slim, slog).
+# them. None stands for "as the theme has it" (opacity, colours, cmap) or "automatic" (clim, smooth, origin, slim, slog, clog).
 _BASE = dict(id=0, type="iso", name="", visible=True, cmap=None, reversed=False)
 LAYER = _BASE | dict(opacity=None, style="solid",  # style: solid, mesh, dots
                      iso=0.05, pm=False, colours={"+": None, "-": None},  # pm: the negative lobe too
@@ -60,6 +61,8 @@ LAYER = _BASE | dict(opacity=None, style="solid",  # style: solid, mesh, dots
                      material=None, outline=None,  # looks.MATERIALS name; outline True / False; None: as the look has it
                      centre=None)  # the value the colour scale's middle colour is pinned to (d_norm: 0)
 SLICE = _BASE | dict(type="slice", axis="z", normal=(0.0, 0.0, 1.0), origin=None, contours=True, interval=None,
+                     clog=None,  # contour lines at interval times 1, 2, 4, 10, 20, ...; None: on a log-coloured map without an interval
+                     handle=True,  # the arrow and frame that turn and move the plane
                      slim=None, slog=None)  # colour range and log scale
 ATOM = ("style", "colour", "scale", "hidden", "label")  # what single atoms can be given (SceneView.set_atoms)
 NAMES = {"iso": "Isosurface", "slice": "Slice", "surf": "Surface"}
