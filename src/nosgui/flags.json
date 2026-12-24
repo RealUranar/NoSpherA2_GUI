@@ -1762,6 +1762,42 @@
   "sets_grid": false
  },
  {
+  "flag": "-pda",
+  "aliases": [],
+  "syntax": "[wfn]",
+  "nargs": "0-1",
+  "default": "",
+  "desc": "Analyse `<wfn>` or `-wfn`: HF or DFT orbitals (one determinant), or the natural orbitals of a CI with its determinants beside them: `<stem>.ci_dets` of `-occ` with `casci`/`fci`, or ORCA's `PrintWF det` output as `<stem>.out`. At most 200 electrons.",
+  "section": "7. Bonding analysis",
+  "one_shot": false,
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-pda_samples",
+  "aliases": [],
+  "syntax": "<n>",
+  "nargs": "1",
+  "default": "`10000`",
+  "desc": "Snapshots of |Ψ|². The error of a weight falls with the square root.",
+  "section": "7. Bonding analysis",
+  "one_shot": false,
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
+  "flag": "-pda_dsim",
+  "aliases": [],
+  "syntax": "<bohr>",
+  "nargs": "1",
+  "default": "`0.2`",
+  "desc": "Maxima whose electrons can be matched with no pair further apart than this count as one arrangement.",
+  "section": "7. Bonding analysis",
+  "one_shot": false,
+  "nbo_sub": false,
+  "sets_grid": false
+ },
+ {
   "flag": "-eqc",
   "aliases": [],
   "syntax": "[gbw]",

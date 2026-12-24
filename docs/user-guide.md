@@ -65,6 +65,16 @@ Critical points are drawn in the 3D view and listed in a table.
 
 ![A bond critical point and its card](user-guide/critical-points.png)
 
+### Where the electrons sit
+
+The most likely arrangements of all electrons at once: the Lewis structures inside a wavefunction.
+
+1. **Home**, then **Try example** on **Where the electrons sit (probability density analysis)**, then **Run**.
+2. Click a row of the table: its electrons appear in the 3D view, spin-up red, spin-down blue, one of each on one spot violet.
+3. The **Bonds** tab adds up how often each bond is shared evenly (1 : 1) or not (2 : 0).
+
+![The most frequent electron arrangement of water](user-guide/electrons.png)
+
 ## 5 The 3D view
 
 ### What is in the view
@@ -92,6 +102,22 @@ Change how big a surface is and which colours it has.
 6. Set **Opacity** to 70 %.
 
 ![The deformation density, both signs](user-guide/deformation.png)
+
+### A plane with contour lines
+
+A map on a plane through the molecule, with lines of equal value.
+
+1. **Home**, then **Try example** on **Maps of the density and related fields**. Under **Which maps** tick only **Laplacian of the density**, then **Run**.
+2. In the **Display** tab click its **Isosurface** row and untick the row to hide the surface.
+3. Click three atoms in the 3D view with Ctrl held down, then press **Through atoms** under **Slice**: the plane goes through them.
+   **View onto plane** in the panel of the selected atoms turns the view to it.
+4. Tick **Contour lines**. Positive lines are solid, negative ones dotted.
+5. For a map with very large and very small values tick **logarithmic** and type the lowest line, here 0.002.
+
+Without atoms: tick **Show the plane** and choose x, y, z or **free**; with **free** drag the arrow to turn it.
+Untick **Handle** to hide the arrow; the plane then stays where it is.
+
+![The Laplacian on a plane with logarithmic contour lines](user-guide/slice.png)
 
 ### Looks
 
