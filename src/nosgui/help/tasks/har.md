@@ -35,6 +35,12 @@ as Olex2 does by default. So wR2 is not comparable with the CIF's number for num
 The R1 it starts from is that of the CIF's model with ordinary, spherical atoms. A HAR usually lowers it and
 flattens the residual density at the bonds.
 
+## Is the refinement sound?
+
+**What to look at** opens by itself under **Results** when the run ends (later: **Show** beside `<name>_har.log`). It sets
+the refined model beside the one you started from, with the atoms that stand out:
+[Is a refinement sound?](help:view-refinement) explains every line.
+
 ## Common problems
 
 - **NOT converged**: the atoms still moved after the largest number of rounds. Raise that number (advanced), or look
