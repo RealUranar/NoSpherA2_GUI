@@ -617,6 +617,8 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
                                            "options": {}})
         if wid not in self.workflows:
             return p
+        if values and "dusk_solvent" in p.opts:  # a job from before there was this choice ran in vacuum
+            values = {"dusk_solvent": "none", **values}
         notes = p.set_values(values or {})
         if gone:
             notes = [f"Files of that job that are gone: {', '.join(Path(x).name for x in gone)}; choose them again.", *notes]

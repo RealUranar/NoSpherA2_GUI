@@ -243,7 +243,7 @@ def test_a_form_factor_task_takes_its_molecule_from_the_cif(wid, tmp_path):
     assert p.cif_mode() and p.problems() == [] and p.slots["xyz"].isHidden() and not p.mol_cif.isHidden()
     assert p.mol_line.text() == "Molecule: from epoxide.cif (7 atoms), rebuilt on every Run."
     assert not (tmp_path / "epoxide_from_cif.xyz").exists()  # written on Run, not while the panel is filled in
-    assert p.argv()[:2] == ["-wfn", "epoxide_from_cif_r2scan_def2-svp.owf.fchk"]
+    assert p.argv()[:2] == ["-wfn", "epoxide_from_cif_r2scan_def2-svp_water.owf.fchk"]  # refinements: in water by default
     p.run_btn.click()
     assert [x for a in xyz_atoms(tmp_path / "epoxide_from_cif.xyz") for x in a[1:]] == \
         pytest.approx([x for a in xyz_atoms(W.EXAMPLES / "epoxide_xyz/epoxide.xyz") for x in a[1:]], abs=2e-3)
@@ -251,16 +251,26 @@ def test_a_form_factor_task_takes_its_molecule_from_the_cif(wid, tmp_path):
     assert not p.cif_mode() and p.mol_cif.isHidden() and p.mol_line.isHidden()
 
 
+def test_refinements_start_with_embis_in_water_and_the_other_tasks_in_vacuum():
+    first = {w: {o["key"]: W.default(o) for o in d.get("options", [])} for w, d in DEFS.items()}
+    assert {o["dusk_solvent"] for w, o in first.items() if "dusk_solvent" in o and DEFS[w]["group"] == "Refinement"} == {"water"}
+    assert {o["dusk_solvent"] for w, o in first.items() if "dusk_solvent" in o and DEFS[w]["group"] != "Refinement"} == {"none"}
+    assert {w for w, o in first.items() if o.get("partition") == "embis"} == {"har", "har_compare", "tsc_hkl", "tsc_dmin", "tsc_disorder"}
+    # NoSpherA2's own default is Hirshfeld: the command has to say EMBIS although the option is untouched
+    assert all("-embis" in W.chosen_for(DEFS[w], {**o, "wfn": "x.fchk"}) for w, o in first.items() if o.get("partition") == "embis")
+    assert first["har_compare"]["solvents"] == ["none"]  # what is compared differs from the first refinement
+
+
 def test_every_run_rebuilds_the_molecule_from_the_cif(tmp_path):
     p = har_panel(tmp_path)
     jobs = []
     p.runRequested.connect(jobs.append)
     p.run_btn.click()
-    xyz, toml = tmp_path / "epoxide_from_cif.xyz", tmp_path / "epoxide_from_cif_r2scan_def2-svp.toml"
+    xyz, toml = tmp_path / "epoxide_from_cif.xyz", tmp_path / "epoxide_from_cif_r2scan_def2-svp_water.toml"
     first = xyz_atoms(xyz)
     assert jobs[0]["before"][0]["argv"] == ["-occ", toml.name] and toml.read_text().startswith(SRC.MARK)
     time.sleep(0.05)
-    (tmp_path / "epoxide_from_cif_r2scan_def2-svp.owf.fchk").write_text("made")
+    (tmp_path / "epoxide_from_cif_r2scan_def2-svp_water.owf.fchk").write_text("made")
     p.show_results([], True, "Took 1 s.")
     p.run_btn.click()  # the CIF did not change: the molecule is not rewritten and the wavefunction is reused
     assert jobs[1]["before"] == [] and p.reused
@@ -433,7 +443,8 @@ def test_source_example_runs_and_shows_its_results(wid, src, tmp_path):
     from nosgui.views import view_for  # every table opens as it does for a wavefunction file
     assert all(view_for(e["output"]) is not None for e in plan if e["as"] == "table" and e["path"].endswith(("_log", ".json", ".xyzq")))
     if src == "dusk":
-        assert "Wavefunction calculated with DUSK (r2SCAN/def2-SVP): converged in" in \
+        water = " in water" * (d["group"] == "Refinement")
+        assert f"Wavefunction calculated with DUSK (r2SCAN/def2-SVP{water}): converged in" in \
             p.findChildren(QtWidgets.QLabel, "outputLabel")[0].text()
     for x, carry in p.offered:  # every suggestion leads to a task that only lacks what its button says
         q = W.WorkflowPanel(DEFS[carry["target"]])

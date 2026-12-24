@@ -22,10 +22,10 @@
     {"key": "dmin", "label": "Resolution limit (d_min)", "type": "float", "flag": "-dmin", "default": 0.8, "emit_default": true,
      "min": 0.05, "max": 10.0, "step": 0.05, "decimals": 2, "unit": "Å",
      "help": "The table holds every reflection with a d-spacing down to this value. Use the resolution of your data or a little finer (0.8 Å for most Mo data sets, about 0.5 Å for high-resolution charge-density data). Smaller values make the table grow with the cube of 1/d_min: 0.4 Å has eight times the reflections of 0.8 Å."},
-    {"key": "partition", "label": "Partitioning", "type": "choice", "default": "hirshfeld",
-     "help": "How the molecule's density is shared out among the atoms. Hirshfeld is the partition of Hirshfeld atom refinement (HAR) and what most papers use; change it only to compare schemes.",
+    {"key": "partition", "label": "Partitioning", "type": "choice", "default": "embis", "emit_default": true,
+     "help": "How the molecule's density is shared out among the atoms. EMBIS is the default, as in Olex2; Hirshfeld is what Hirshfeld atom refinement (HAR) is named after. Do not mix schemes when you compare structures.",
      "choices": [
-       {"value": "hirshfeld", "label": "Hirshfeld (standard)", "help": "Each atom gets the share its free, spherical atom would have at that point."},
+       {"value": "hirshfeld", "label": "Hirshfeld", "help": "Each atom gets the share its free, spherical atom would have at that point."},
        {"value": "becke", "label": "Becke", "flags": {"-becke": ""}, "help": "Smooth cell-like division; fast, less physical."},
        {"value": "tfvc", "label": "TFVC (smooth QTAIM-like cells)", "flags": {"-tfvc": ""}, "help": "Topological fuzzy Voronoi cells: close to the QTAIM atoms, but smooth."},
        {"value": "mbis", "label": "MBIS (atoms adapt to the molecule)", "flags": {"-mbis": ""}, "help": "Minimal basis iterative stockholder: the atoms adapt to the molecule."},

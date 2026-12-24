@@ -85,7 +85,7 @@ def test_example_run_fills_project_scene_and_panel(make, wid):
     said = QtWidgets.QApplication.clipboard().text()
     assert said.endswith(".") and "library SHA-256" in said
     if wid == "tsc_hkl":
-        assert said.startswith("Aspherical form factors were computed with NoSpherA2") and "Hirshfeld partition" in said
+        assert said.startswith("Aspherical form factors were computed with NoSpherA2") and "EMBIS partition" in said
     if wid == "maps":
         assert wait(lambda: any(k.endswith("epoxide_rho.cube") for k in w.scene.keys()), 30000)  # big cubes: read in a thread
         assert w.centre.currentWidget() is w.scene
@@ -916,6 +916,12 @@ def test_reopened_job_keeps_folders_and_names_the_files_that_are_gone(make, tmp_
                                      "cif": str(tmp_path / "gone.cif")}, {"source": "folder"})
     assert p.files["model_dir"] == str(tmp_path / "model") and p.files["wfn"] and not p.files["cif"]
     assert "gone.cif" in w.task_banner.text.text() and p.values["source"] == "folder"
+
+
+def test_an_old_job_reopens_in_vacuum(make):
+    w = make()  # recorded before there were surroundings to choose: it ran in vacuum, whatever the default is now
+    assert w.reopen_task("tsc_hkl", {}, {"source": "dusk", "partition": "hirshfeld"}).values["dusk_solvent"] == "none"
+    assert w.reopen_task("tsc_hkl", {}, {"source": "dusk", "dusk_solvent": "water"}).values["dusk_solvent"] == "water"
 
 
 def test_a_structure_the_user_opens_stays_although_a_task_showed_it_first(make, tmp_path):
