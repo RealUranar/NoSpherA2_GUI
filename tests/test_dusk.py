@@ -760,6 +760,19 @@ def test_library_reads_names_or_refusals(tmp_path, monkeypatch):
     assert dusk.env_options("pbe0") == {"jk", "solvent", "solvent_model"}
 
 
+def test_library_is_read_once_per_text_however_many_options_are_asked(tmp_path, monkeypatch):
+    lib = tmp_path / "x.dll"
+    lib.write_bytes(b"MZ ... scf.task ...")
+    monkeypatch.setattr(dusk, "LIBRARY", lib)
+    reads, real = [], Path.read_bytes
+    monkeypatch.setattr(Path, "read_bytes", lambda p: reads.append(p) or real(p))
+    keys = sorted(dusk.toml_keys())
+    assert len(keys) > 8  # more than the old cache held
+    first = [dusk.library_reads(k) for k in keys]
+    n = len(reads)
+    assert [dusk.library_reads(k) for k in keys] == first and len(reads) == n  # asked again: no new read
+
+
 @live
 def test_the_installed_library_reads_every_option(monkeypatch):
     monkeypatch.setattr(dusk, "LIBRARY", DLL)

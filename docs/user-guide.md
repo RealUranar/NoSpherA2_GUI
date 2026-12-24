@@ -117,6 +117,7 @@ A map on a plane through the molecule, with lines of equal value.
 5. For a map with very large and very small values tick **logarithmic** and type the lowest line, here 0.002.
 
 Without atoms: tick **Show the plane** and choose x, y, z or **free**; with **free** drag the arrow to turn it.
+Untick **Handle** to hide the arrow; the plane then stays where it is.
 
 ![The Laplacian on a plane with logarithmic contour lines](user-guide/slice.png)
 

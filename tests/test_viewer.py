@@ -374,6 +374,39 @@ def test_slice_through_the_selected_atoms(w, tmp_path):
     assert not w.objs["mo"]["slice"]
 
 
+def test_the_handle_of_the_slice_can_be_hidden(w, tmp_path, monkeypatch):
+    made = []
+
+    class Handle:  # offscreen there is no interactor to give a real one
+        def __getattr__(self, name):
+            return lambda *a: Handle()
+
+    def plane_widget(*a, **k):
+        made.append(k["normal"])
+        w.pl.widgets.plane_widgets.append(h := Handle())
+        return h
+    monkeypatch.setattr(w.pl, "iren", object(), raising=False)
+    monkeypatch.setattr(w.pl, "add_plane_widget", plane_widget)
+    w.set_structure(water())
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", gauss()))
+    w.select_atoms([0, 1, 2])
+    w.slice_through_atoms()
+    o = w.objs["mo"]
+    normal = o["normal"]
+    assert w.c_handle.isChecked() and o["widget"] is not None and len(made) == 1
+    w.c_handle.setChecked(False)
+    assert o["widget"] is None and "mo:slice" in names(w) and o["normal"] == normal  # the plane stays, where it was
+    w._edit("mo", interval=0.01)
+    w.slice_through_atoms()  # placed again: still hidden
+    assert o["widget"] is None and len(made) == 1
+    state = w.state()
+    assert [l["handle"] for d in state["objects"] for l in d["layers"] if l["type"] == "slice"] == [False]
+    w.undo.undo()
+    w.c_handle.setChecked(True)
+    assert o["widget"] is not None and made[-1] == normal
+    monkeypatch.undo()  # the real interactor for closing
+
+
 def test_slice_contours_dotted_negative_and_interval(w, tmp_path):
     v = gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0))
     w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * v))

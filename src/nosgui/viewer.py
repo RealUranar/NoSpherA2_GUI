@@ -986,7 +986,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                 self._draw_layer(key, o, l)
                 continue
             self._draw_slice(key)
-            if o["widget"] is None and self.pl.iren is not None:
+            if l["handle"] and o["widget"] is None and self.pl.iren is not None:
                 free = l["axis"] == "free"
                 o["widget"] = self.pl.add_plane_widget(
                     lambda n, p, key=key: self._drag(key, n, p), normal=l["normal"], origin=l["origin"],
@@ -1370,13 +1370,16 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.c_log = QtWidgets.QCheckBox("logarithmic")
         self.c_log.setToolTip("Lines at 1, 2, 4, 10, 20, 40, … times the lowest one instead of equal steps:\n"
                               "for maps that span orders of magnitude, such as a Laplacian")
+        self.c_handle = QtWidgets.QCheckBox("Handle")
+        self.c_handle.setToolTip("The arrow and frame that turn and move the plane.\nOff: they are hidden and the plane stays where it is.")
         # the form's labels are not buddies (the rows are layouts): screen readers get these names instead
         for w, name in ((self.c_iso, "Isovalue"), (self.c_iso_box, "Isovalue"), (self.c_opacity, "Opacity"),
                         (self.c_cb, "Colour by"), (self.c_slice, "Show the slice plane"), (self.c_axis, "Slice axis"),
-                        (self.c_interval, "Contour interval"), (self.c_log, "Logarithmic contour lines")):
+                        (self.c_interval, "Contour interval"), (self.c_log, "Logarithmic contour lines"),
+                        (self.c_handle, "Show the slice plane's handle")):
             w.setAccessibleName(name)
         sl = QtWidgets.QHBoxLayout()
-        for w in (self.c_slice, self.c_axis, self.c_contours, self.c_every, self.c_interval, self.c_log):
+        for w in (self.c_slice, self.c_axis, self.c_handle, self.c_contours, self.c_every, self.c_interval, self.c_log):
             sl.addWidget(w)
         f.addRow(self.c_title)
         for label, w in (("Isovalue", iso), ("±", self.c_pm), ("Opacity", self.c_opacity), ("Colour by", self.c_cb),
@@ -1394,6 +1397,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.c_axis.currentTextChanged.connect(lambda a: self._edit(self.sel, axis=a))
         self.c_contours.toggled.connect(lambda on: self._edit(self.sel, contours=on))
         self.c_log.toggled.connect(lambda on: self._edit(self.sel, clog=on))
+        self.c_handle.toggled.connect(lambda on: self._edit(self.sel, handle=on))
         self.c_nuclear.toggled.connect(lambda on: self._edit(self.sel, nuclear=on))
         self.c_paths.toggled.connect(lambda on: self._edit(self.sel, paths=on))
         self.c_interval.editingFinished.connect(
@@ -1625,7 +1629,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.controls.setEnabled(o is not None)
         cube = o is not None and o["kind"] == "cube"
         ws = (self.c_iso, self.c_iso_box, self.c_pm, self.c_cb, self.c_slice, self.c_axis, self.c_contours, self.c_interval,
-              self.c_log)
+              self.c_log, self.c_handle)
         for w in ws:
             w.setEnabled(cube)
         coloured = o is not None and o["kind"] == "surface" and (o["has_values"] or "rgb" in o["mesh"].point_data)
@@ -1665,6 +1669,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             self.c_interval.setText(f"{o['interval']:g}" if o["interval"] else "")
             log = clog(o, l) if (l := o.layer(field="axis")) else False
             self.c_log.setChecked(log)
+            self.c_handle.setChecked(o["handle"])
             self.c_every.setText("from" if log else "every")
         for w in ws:
             w.blockSignals(False)

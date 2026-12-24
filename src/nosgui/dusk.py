@@ -48,7 +48,7 @@ def broken(name, corr=False) -> str | None:
 LIBRARY = None  # the NoSpherA2 library the app runs (main.set_library); None: the development build
 
 
-@functools.lru_cache(maxsize=8)
+@functools.cache  # every answer kept: a bounded cache re-read the 86 MB file on each edit of the panel (4 s)
 def _library_has(path, stamp, text):
     try:
         return text in Path(path).read_bytes()
