@@ -145,13 +145,15 @@ def methods_sentence(rec):
     lib = [x for x in (rec.get("library_build"), rec.get("library_sha256") and f"library SHA-256 {rec['library_sha256'][:16]}") if x]
     nos = f"NoSpherA2 ({', '.join(lib)})" if lib else "NoSpherA2"
     from nosgui.dusk import method_name
+    solvent = f" in implicit {opts['dusk_solvent']} (C-PCM)" if opts.get("dusk_solvent", "none") != "none" else ""
     if rec.get("olex2"):
         if task.get("id") == "flint":
             return f"The structure was solved with FLINT in Olex2 ({rec['olex2']})."
-        density = f"{method_name(opts['dusk_method'])}/{opts['dusk_basis']} wavefunctions computed with DUSK" \
+        density = f"{method_name(opts['dusk_method'])}/{opts['dusk_basis']} wavefunctions computed with DUSK{solvent}" \
             if opts.get("source") == "dusk" else "densities predicted by a SALTED model"
         h = {"riding": "riding at neutron distances", "distance": "riding with refined distances", "free": "refined freely"}
-        return (f"A Hirshfeld atom refinement was carried out with Olex2 ({rec['olex2']}) on form factors computed with NoSpherA2 from "
+        what = "Hirshfeld atom refinements that differ in one setting at a time were" if task.get("id") == "har_compare" else "A Hirshfeld atom refinement was"
+        return (f"{what} carried out with Olex2 ({rec['olex2']}) on form factors computed with NoSpherA2 from "
                 f"{density}, {opts.get('partition', '').capitalize() if opts.get('partition') in ('hirshfeld', 'becke') else opts.get('partition', '').upper()} "
                 f"partition, integration accuracy {opts.get('acc')}; hydrogen atoms were {h.get(opts.get('h_pos'))}.")
     if (toml := rec.get("dusk_toml")) is not None:
@@ -161,7 +163,7 @@ def methods_sentence(rec):
     table = makes_table(argv)
     parts = []
     if opts.get("source") == "dusk" and opts.get("dusk_method") and opts.get("dusk_basis"):
-        parts.append(f"from a {method_name(opts['dusk_method'])}/{opts['dusk_basis']} wavefunction computed with DUSK")
+        parts.append(f"from a {method_name(opts['dusk_method'])}/{opts['dusk_basis']} wavefunction computed with DUSK{solvent}")
     elif w := arg("-wfn"):
         parts.append(f"from the wavefunction {Path(w).name}")
     if part := next((v for f, v in PARTITIONS.items() if f in argv), None):

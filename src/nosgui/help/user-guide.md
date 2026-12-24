@@ -187,7 +187,8 @@ Two tasks need nothing but a CIF, and Olex2 on this computer. The line at the bo
 ### Refine with aspherical form factors (HAR)
 
 1. **Home**, then **Try example** on **Refine with aspherical form factors (HAR)**; for your own structure choose its CIF.
-2. Under **Settings** choose how the hydrogen atoms are treated; the default suits any data.
+2. Under **Settings** choose how the hydrogen atoms are treated; the default suits any data. For a polar molecule try
+   **Water** under **Surroundings** in step 1.
 3. Click **Run**. Each round is a wavefunction, its form factors and a refinement; the rounds end when the atoms stay.
 4. Read step 4: *Converged after … cycles*, with R1 before and after.
 5. Go through **What to look at** under **Results**: the refined model beside the one you started from. Click a line to read
@@ -197,6 +198,15 @@ Two tasks need nothing but a CIF, and Olex2 on this computer. The line at the bo
 ![A finished refinement](user-guide/har.png)
 
 ![What to look at, before and after the refinement](user-guide/har-check.png)
+
+### Compare settings on one structure
+
+1. **Home**, then **Try example** on **Compare HAR settings on one structure**.
+2. Step 1 sets the first refinement. Under **Settings** tick what to try instead: other methods, basis sets, surroundings or
+   partitionings. Each tick is one more complete refinement with only that changed.
+3. Click **Run**, and read the table under **Results**: a line for each, the first one on top.
+
+![One structure refined with different settings](user-guide/har-compare.png)
 
 **Solve a crystal structure (FLINT)** works the same way: cell, composition and reflections are read from the CIF,
 and a new structure comes out.

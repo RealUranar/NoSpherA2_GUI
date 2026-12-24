@@ -749,6 +749,7 @@ SHOWN = {
     "flint": (None, []),
     "fukui": ("epoxide_fukui_plus.cube", ["epoxide_fukui.dat"]),
     "har": (None, ["epoxide_har.log"]),
+    "har_compare": (None, ["epoxide_compare.log"]),
     "hirshfeld_surface": ("Hirshfeld_surface_norm.obj", ["Hirshfeld_surface.dat"]),
     "ibo": ("epoxide_IBO_10.cube", ["NoSpherA2_cube.log"]),
     "interaction_energy": (None, ["interaction_energies.txt"]),

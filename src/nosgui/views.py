@@ -3,6 +3,7 @@
 Common signals: atomsSelected(list) 0-based atoms to highlight, pointSelected(object) xyz in bohr to centre on,
 colourAtomsRequested(object, str[, bool]) per-atom values (None restores element colours), their title and whether the scale runs from 0."""
 import csv
+import json
 import math
 import re
 from collections import Counter
@@ -2178,6 +2179,26 @@ class RefinementView(ResultTabs):
         self.atomsSelected.emit(sorted({a for r in rows for a in r["_atoms"]}))
 
 
+class CompareView(QWidget):
+    """HAR of one structure with one setting changed at a time (olex2.compare): a line for each."""
+    def __init__(self, rows, parent=None):
+        super().__init__(parent)
+        for r in rows:
+            r |= {k: 100 * r[k] for k in ("r1", "wr2") if k in r}
+        self.table = DataTable(rows, [
+            ("setting", "Setting", "", "", "The first line is the refinement of step 1; each other line changes this one setting."),
+            ("r1", "R1", ".2f", "%", "Of the reflections above 2σ."), ("wr2", "wR2", ".2f", "%", "Of all reflections, with the same weights in every line."),
+            ("peak", "Peak", ".2f", "e/Å³", "Highest residual density."), ("hole", "Hole", ".2f", "e/Å³", "Lowest residual density."),
+            ("xh", "X–H off", ".3f", "Å", "Mean of the refined X–H distances minus those of neutron diffraction: 0 is best. Empty when hydrogen atoms ride."),
+            ("xh_ci", "±", ".3f", "Å", "95 % interval of that mean, from the spread of the distances."), ("xh_n", "X–H", "d", "", "How many distances were refined."),
+            ("rounds", "Rounds", "d", "", "Until the atoms stayed."), ("note", "", "", "", "")], filter_box=False)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.addWidget(self.table, 1)
+        lay.addWidget(_note("A lower wR2 means a better fit to these data, not a better density in general: look for settings that agree. "
+                            "The files of every setting are in the Project list."))
+
+
 def log_labels(log, basins=None):
     """0-based atom -> "C2" from the QTAIM basin labels (counted from 0) or the -topology table (counted from 1)."""
     if basins and basins.get("qtaim"):
@@ -2281,6 +2302,8 @@ def view_for(output: dict) -> QWidget | None:
             w.add(CriticalPointsView(cps, labels), "Critical points")
         w.add(BasinsView(read_basins_json(path), labels), "Basins")
         return w
+    if kind == "log" and path.name.endswith("_compare.log") and (data := path.with_suffix(".json")).is_file():
+        return CompareView(json.loads(data.read_text(encoding="utf-8")))
     if kind == "log" and path.name.endswith("_har.log") and (cif := path.with_suffix(".cif")).is_file():
         return RefinementView(path, cif, path.with_name("source.cif"))
     if kind == "log":
