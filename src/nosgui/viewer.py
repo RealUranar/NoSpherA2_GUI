@@ -167,6 +167,17 @@ def nice(x):
     return max(m * e for m in (1, 2, 5) if m * e <= x * (1 + 1e-9))
 
 
+def log_levels(first, top):
+    """first times 1, 2, 4, 10, 20, 40, ... up to top: the 2, 4, 8 x 10^n lines of Laplacian maps."""
+    v = first * np.outer(10.0 ** np.arange(30), (1, 2, 4)).ravel()
+    return v[v <= top * (1 + 1e-9)]
+
+
+def clog(o, l):
+    """Whether slice layer l of object o has logarithmic contour lines."""
+    return (o["slog0"] if l["slog"] is None else l["slog"]) and not l["interval"] if l["clog"] is None else l["clog"]
+
+
 def _cell_box(cell):
     corners = np.array([i * cell[0] + j * cell[1] + k * cell[2] for i in (0, 1) for j in (0, 1) for k in (0, 1)])
     edges = [(p, p | b) for p in range(8) for b in (1, 2, 4) if not p & b]
@@ -221,6 +232,18 @@ def load_grids(path):
     g.field_data["h"] = [np.linalg.norm(c.axes, axis=1).max()]
     fine.field_data["h"] = [np.linalg.norm(c.axes, axis=1).max() / f]
     return c, g, fine
+
+
+def thin(g, box, n=48):
+    """Grid g cut to `box` along its own axes and with at most ~n points along each: quick to slice."""
+    p, b = g.points, np.reshape(box, (3, 2))
+    inside = ((p >= b[:, 0]) & (p <= b[:, 1])).all(1).reshape(g.dimensions, order="F")
+    voi = []
+    for ax, size in enumerate(g.dimensions):
+        i = np.flatnonzero(inside.any(axis=tuple({0, 1, 2} - {ax})))
+        voi += [i[0], i[-1]] if len(i) > 1 else [0, size - 1]
+    rate = [max(1, -(-(hi - lo) // n)) for lo, hi in zip(voi[::2], voi[1::2])]
+    return g.extract_subset(voi, rate, boundary=True)
 
 
 def stamp(path):
@@ -381,8 +404,8 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.pl.render()
 
     def _cp_on(self):
-        """Critical points are shown: the molecule turns into thin sticks with see-through atoms so none hides."""
-        return any(o["kind"] == "points" and o["visible"] for o in self.objs.values())
+        """Critical points or electrons are shown: the molecule turns into thin sticks with see-through atoms so none hides."""
+        return any(o["kind"] in ("points", "electrons") and o["visible"] for o in self.objs.values())
 
     def _opacity(self, l):
         """A layer's opacity; see-through while critical points are shown, so the points inside stay visible."""
@@ -664,6 +687,30 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         big = float(np.linalg.norm(v, axis=1).max()) if len(v) else 0.0
         self._new(key, fit=False, kind="vectors", xyz=xyz, vec=v, title=title, scale=ARROW / big if big else 1.0, opacity=1.0)
 
+    def add_electrons(self, key, electrons, coupled=(), title="", spot=0.2):
+        """An arrangement of electrons ({"spin", "xyz" bohr}): α and β ones closer than `spot` bohr become one marker, a
+        line joins the markers of the pairs (i, j) in `coupled`. The molecule turns thin and see-through around them."""
+        xyz = np.array([e["xyz"] for e in electrons], float).reshape(-1, 3)
+        mark, at, kinds = {}, [], []
+        beta = [i for i, e in enumerate(electrons) if e["spin"] < 0]
+        for i, e in enumerate(electrons):
+            if e["spin"] > 0:
+                j = min(beta, key=lambda j: np.linalg.norm(xyz[i] - xyz[j]), default=None)
+                both = j is not None and np.linalg.norm(xyz[i] - xyz[j]) < spot
+                mark[i] = len(at)
+                if both:
+                    beta.remove(j)
+                    mark[j] = len(at)
+                at.append((xyz[i] + xyz[j]) / 2 if both else xyz[i])
+                kinds.append("both" if both else "alpha")
+        for j in beta:
+            mark[j] = len(at)
+            at.append(xyz[j])
+            kinds.append("beta")
+        pairs = sorted({tuple(sorted((mark[i], mark[j]))) for i, j in coupled if i in mark and j in mark and mark[i] != mark[j]})
+        self._new(key, fit=False, kind="electrons", xyz=np.array(at, float).reshape(-1, 3), kinds=kinds, pairs=np.array(pairs, int).reshape(-1, 2),
+                  title=title, opacity=0.85)
+
     def add_points(self, key, xyz_bohr, kinds, labels=None, nuclear=False, path=None, cps=None):
         """Critical points (from the log at `path`); nuclear ones (on the atoms) only when asked for. cps: one row per
         point (read_topology_json), shown on the card a click on the point opens."""
@@ -759,7 +806,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             self._cp_pick = None
         if release:
             self._release()
-        if o["kind"] == "points":
+        if o["kind"] in ("points", "electrons"):
             self._cp_follow()  # back to the chosen style
             for k, x in self.objs.items():  # the legend is one for all: the points still shown bring theirs back
                 if x["kind"] == "points" and x["visible"]:
@@ -805,6 +852,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                 o["widget"].Off()
                 self.pl.widgets.plane_widgets.remove(o["widget"])
                 o["widget"] = None
+            self.pl.renderer.SetUseDepthPeeling(True)  # taken away while held: see _light_drag
         if parts is None and o.get("kind") == "points":
             self.pl.remove_legend(render=False)
 
@@ -837,11 +885,13 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             self._draw_layers(key, o)
         elif o["kind"] == "vectors":
             self._draw_vectors(key, o)
+        elif o["kind"] == "electrons":
+            self._draw_electrons(key, o)
         elif o["kind"] == "framework":
             self._draw_framework(key, o)
         else:
             self._draw_points(key, o)
-        if o["kind"] == "points":
+        if o["kind"] in ("points", "electrons"):
             self._cp_follow()
 
     def _draw_vectors(self, key, o):
@@ -855,6 +905,23 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         o["actors"].add(f"{key}:legend")
         self.pl.add_text(f"{name or 'Arrows'}: longest {big:.3g} {unit}".strip(), position="lower_left",
                          font_size=self._pt(10), color=self._fg(), name=f"{key}:legend")
+
+    def _draw_electrons(self, key, o):
+        r = CP_SIZE * CP_THIN * self.bond_scale  # wider than the thin atoms: an electron on a proton stays visible
+        m = pv.PolyData(o["xyz"])
+        m["rgb"] = np.array([pv.Color(self.theme["electron"][k]).int_rgb for k in o["kinds"]], np.uint8).reshape(-1, 3)
+        ball = pv.Sphere(radius=r, theta_resolution=20, phi_resolution=20)
+        self._mesh(key, "electrons", m.glyph(orient=False, scale=False, geom=ball), scalars="rgb", rgb=True, opacity=o["opacity"],
+                   pickable=False, **self._material())
+        if len(o["pairs"]):
+            n = len(o["pairs"])
+            seg = pv.PolyData(o["xyz"][o["pairs"]].reshape(-1, 3), lines=np.column_stack([np.full(n, 2), 2 * np.arange(n), 2 * np.arange(n) + 1]).ravel())
+            self._mesh(key, "pairs", seg.tube(radius=0.2 * r, n_sides=12), color=self._fg(), pickable=False, **self._material())
+        o["actors"].add(f"{key}:legend")
+        names = {"alpha": "red: α electron", "beta": "blue: β electron", "both": "violet: one α and one β"}
+        text = ", ".join(v for k, v in names.items() if k in o["kinds"]) + ("; line: always opposite spins" if len(o["pairs"]) else "")
+        self.pl.add_text(f"{o['title']}\n{text}".strip(), position="lower_left", font_size=self._pt(10), color=self._fg(),
+                         font_file=self.theme["font"] or None, name=f"{key}:legend")  # VTK's own font has no α
 
     def _draw_points(self, key, o):
         keep = np.array([k != "nuclear" or o["nuclear"] for k in o["kinds"]], bool)
@@ -899,12 +966,15 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                 self._draw_layer(key, o, l)
                 continue
             self._draw_slice(key)
-            if o["widget"] is None and self.pl.iren is not None:
+            if l["handle"] and o["widget"] is None and self.pl.iren is not None:
                 free = l["axis"] == "free"
                 o["widget"] = self.pl.add_plane_widget(
                     lambda n, p, key=key: self._drag(key, n, p), normal=l["normal"], origin=l["origin"],
                     bounds=o["box"], factor=1.0, assign_to_axis=None if free else l["axis"], normal_rotation=free,
                     interaction_event="always", outline_opacity=0.15, color=self.theme["plane"], test_callback=False)
+                self._light_drag(o["widget"], lambda key=key: self._draw_slice(key))
+                for p in (o["widget"].GetPlaneProperty(), o["widget"].GetSelectedPlaneProperty()):
+                    p.SetOpacity(0)  # drawn during a drag, right on top of the map
 
     def _redraw_layer(self, key, o, l):
         """Layer l alone drawn again: the object's other layers keep their actors (no second contouring)."""
@@ -1041,9 +1111,25 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             self._bar(f"{key}:+{sfx}", a, preset(by)[2])
 
     def _drag(self, key, normal, origin):
-        l = self.objs[key].layer(field="axis")
+        """The plane while its handle is dragged: a thinned-out cube is cut and handed to the actor already shown; no
+        contour lines, no new actors. _light_drag draws it in full afterwards."""
+        o = self.objs[key]
+        l = o.layer(field="axis")
         l["normal"], l["origin"] = tuple(normal), tuple(origin)
-        self._draw_slice(key)
+        a = self.pl.actors.get(f"{key}:slice")
+        if a is None:  # the plane was outside the data
+            return self._draw_slice(key)
+        if "thin" not in o:
+            o["thin"] = thin(o["fine"], o["box"])
+        s = o["thin"].slice(normal=normal, origin=origin)
+        a.SetVisibility(s.n_points > 0)
+        if s.n_points:
+            if o["slog0"] if l["slog"] is None else l["slog"]:
+                s["values"] = np.maximum(s["values"], (l["slim"] or o["slim0"])[0])
+            s.set_active_scalars("values")
+            a.mapper.dataset = s
+        if lines := self.pl.actors.get(f"{key}:lines"):
+            lines.SetVisibility(False)
 
     def _draw_slice(self, key):
         o = self.objs[key]
@@ -1067,17 +1153,17 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                        opacity=alpha.tolist())
         self._bar(f"{key}:slice", a, o["title"])
         if l["contours"]:
-            d = l["interval"]
-            if slog:
-                levels = np.geomspace(lo, hi, 9) if not d else np.arange(d, hi, d)
+            d, low = l["interval"], lo if slog else 0.0  # a log-coloured map is cut off at lo
+            if clog(o, l):  # up to the map's own highest value: a Laplacian rises far above the colour range at a nucleus
+                pos = log_levels(d or 2 * 10.0 ** np.floor(np.log10(low or hi / 1000)), np.nanmax(np.abs(s["values"])))
             else:
                 d = d or nice(hi / 7)
                 pos = np.arange(d, hi + 1e-12, d)
-                levels = np.r_[-pos[::-1], pos]
-            c = s.contour(list(levels[:200]), scalars="values")
-            if c.n_lines:  # crystallographic convention: positive solid, negative dashed
+            pos = pos[pos > low * (1 + 1e-6)][:100]
+            c = s.contour(list(pos if slog else np.r_[-pos[::-1], pos]), scalars="values") if len(pos) else None
+            if c is not None and c.n_lines:  # crystallographic convention: positive solid, negative dotted (short enough to follow a tight curve)
                 s = c.strip(join=True)
-                seg = [segments(s.points[ids], 0.15 * ANGSTROM if s["values"][ids[0]] < 0 else None)
+                seg = [segments(s.points[ids], 0.03 * ANGSTROM if s["values"][ids[0]] < 0 else None)
                        for ids in polylines(s)]
                 self._mesh(key, "lines", lines_mesh(np.concatenate(seg)), color=self.theme["contour"],
                            line_width=self.theme["contour_width"] * self._px, pickable=False, lighting=False)
@@ -1215,7 +1301,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.pl.set_background(bottom, top=top)
         self._draw_structure()
         for k, o in self.objs.items():
-            if o["kind"] in ("points", "vectors", "framework"):  # their labels take the background's text colour
+            if o["kind"] in ("points", "vectors", "framework", "electrons"):  # their labels take the background's text colour
                 self._draw(k)
         self._style_bars()
         self.pl.render()
@@ -1255,14 +1341,22 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.c_contours = QtWidgets.QCheckBox("Contour lines")
         self.c_interval = QtWidgets.QLineEdit(maximumWidth=70, placeholderText="auto")
         self.c_interval.setValidator(v)
-        self.c_interval.setToolTip("Fixed contour interval; empty: automatic. Negative contours are dashed.")
+        self.c_interval.setToolTip("Interval between two contour lines; empty: automatic. Negative contours are dotted.\n"
+                                   "Logarithmic: the lowest line, 0.002 gives ±0.002, 0.004, 0.008, 0.02, …")
+        self.c_every = QtWidgets.QLabel("every")
+        self.c_log = QtWidgets.QCheckBox("logarithmic")
+        self.c_log.setToolTip("Lines at 1, 2, 4, 10, 20, 40, … times the lowest one instead of equal steps:\n"
+                              "for maps that span orders of magnitude, such as a Laplacian")
+        self.c_handle = QtWidgets.QCheckBox("Handle")
+        self.c_handle.setToolTip("The arrow and frame that turn and move the plane.\nOff: they are hidden and the plane stays where it is.")
         # the form's labels are not buddies (the rows are layouts): screen readers get these names instead
         for w, name in ((self.c_iso, "Isovalue"), (self.c_iso_box, "Isovalue"), (self.c_opacity, "Opacity"),
                         (self.c_cb, "Colour by"), (self.c_slice, "Show the slice plane"), (self.c_axis, "Slice axis"),
-                        (self.c_interval, "Contour interval")):
+                        (self.c_interval, "Contour interval"), (self.c_log, "Logarithmic contour lines"),
+                        (self.c_handle, "Show the slice plane's handle")):
             w.setAccessibleName(name)
         sl = QtWidgets.QHBoxLayout()
-        for w in (self.c_slice, self.c_axis, self.c_contours, self.c_interval):
+        for w in (self.c_slice, self.c_axis, self.c_handle, self.c_contours, self.c_every, self.c_interval, self.c_log):
             sl.addWidget(w)
         f.addRow(self.c_title)
         for label, w in (("Isovalue", iso), ("±", self.c_pm), ("Opacity", self.c_opacity), ("Colour by", self.c_cb),
@@ -1279,6 +1373,8 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.c_slice.toggled.connect(lambda on: self._edit(self.sel, slice=on))
         self.c_axis.currentTextChanged.connect(lambda a: self._edit(self.sel, axis=a))
         self.c_contours.toggled.connect(lambda on: self._edit(self.sel, contours=on))
+        self.c_log.toggled.connect(lambda on: self._edit(self.sel, clog=on))
+        self.c_handle.toggled.connect(lambda on: self._edit(self.sel, handle=on))
         self.c_nuclear.toggled.connect(lambda on: self._edit(self.sel, nuclear=on))
         self.c_interval.editingFinished.connect(
             lambda: self._typed(interval=float(self.c_interval.text()) if self.c_interval.text() else None))
@@ -1321,6 +1417,15 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.objs[key]["active"] = id
         self._sync()
         self.layersChanged.emit(key)
+
+    def slice_through_atoms(self):
+        """The slice of the map in hand, laid through the selected atoms (their best plane when there are more than three)."""
+        x = np.asarray(self.structure.xyz, float)[self.selected] if self.structure is not None else np.zeros((0, 3))
+        spread, v = np.linalg.svd(x - x.mean(axis=0))[1:] if len(x) > 2 else (np.zeros(3), None)
+        if spread[1] < 1e-3:
+            self.notice.emit("info", "Select three or more atoms that are not on one line, then press Through atoms again.")
+            return
+        self.edit(self.sel, slice=True, axis="free", normal=tuple(map(float, v[2])), origin=tuple(map(float, x.mean(axis=0))))
 
     def _slice_layer(self, o):
         """The cube's slice layer (one at most: the plane's handle is the object's), made hidden when there is none."""
@@ -1484,7 +1589,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                 self._draw(key)
             for i, fields in () if whole else hit.items():
                 l = o.layer(i)
-                if l["type"] == "slice" and fields <= {"contours", "interval"}:
+                if l["type"] == "slice" and fields <= {"contours", "interval", "clog"}:
                     if l["visible"] and o["visible"]:
                         self._draw_slice(key)
                 elif l["type"] == "slice" or not (fields <= RESTYLE and self._restyle(key, o, l, fields)):
@@ -1499,7 +1604,8 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         o = self.objs.get(self.sel)
         self.controls.setEnabled(o is not None)
         cube = o is not None and o["kind"] == "cube"
-        ws = (self.c_iso, self.c_iso_box, self.c_pm, self.c_cb, self.c_slice, self.c_axis, self.c_contours, self.c_interval)
+        ws = (self.c_iso, self.c_iso_box, self.c_pm, self.c_cb, self.c_slice, self.c_axis, self.c_contours, self.c_interval,
+              self.c_log, self.c_handle)
         for w in ws:
             w.setEnabled(cube)
         coloured = o is not None and o["kind"] == "surface" and (o["has_values"] or "rgb" in o["mesh"].point_data)
@@ -1534,6 +1640,10 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             self.c_axis.setCurrentText(o["axis"])
             self.c_contours.setChecked(o["contours"])
             self.c_interval.setText(f"{o['interval']:g}" if o["interval"] else "")
+            log = clog(o, l) if (l := o.layer(field="axis")) else False
+            self.c_log.setChecked(log)
+            self.c_handle.setChecked(o["handle"])
+            self.c_every.setText("from" if log else "every")
         for w in ws:
             w.blockSignals(False)
 

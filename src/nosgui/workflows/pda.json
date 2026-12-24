@@ -1,0 +1,47 @@
+{
+  "id": "pda",
+  "title": "Where the electrons sit (probability density analysis)",
+  "summary": "The most likely arrangements of all electrons at once, drawn in 3D: Lewis structures from |Ψ|², with how often each bond is covalent or ionic.",
+  "when": "Use this to see a wavefunction as electrons instead of orbitals. NoSpherA2 takes many snapshots of all electrons from |Ψ|², moves each one uphill to the most likely arrangement near it, and counts how often every arrangement occurs (the probability density analysis of Lüchow and co-workers). Bond pairs, lone pairs and their ionic alternatives appear by themselves, without choosing orbitals or basins. From Hartree-Fock or DFT orbitals the positions are meaningful but the ionic arrangements weigh too much; from a CASCI or CASSCF the weights are meaningful too. A small molecule takes a minute.",
+  "group": "Analysis",
+  "order": 41,
+  "icon": "orbital",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk"], "flag": "-wfn", "required": true, "structure": true,
+     "ext": [".gbw", ".molden", ".wfn", ".wfx", ".fchk"],
+     "missing": "Choose a wavefunction file first.",
+     "needs": "Any wavefunction with orbitals and at most 200 electrons. Natural orbitals of a CASCI or CASSCF also need the determinants beside the file: the .ci_dets that DUSK writes with its .molden, or the ORCA output (.out) of a run with PrintWF det.",
+     "help": "The calculation to analyse. The result is written next to it."}
+  ],
+  "options": [
+    {"key": "samples", "label": "Snapshots", "type": "choice", "default": "10000", "emit_default": true,
+     "help": "How many snapshots of the electrons are taken. Four times as many halve the uncertainty of the weights, and take four times as long.",
+     "choices": [
+       {"value": "2000", "label": "2,000 (quick look, about ± 1 %)", "flags": {"-pda_samples": "2000"}},
+       {"value": "10000", "label": "10,000 (normal, about ± 0.5 %)", "flags": {"-pda_samples": "10000"}},
+       {"value": "50000", "label": "50,000 (for numbers you publish, about ± 0.2 %)", "flags": {"-pda_samples": "50000"}}
+     ]},
+    {"key": "dsim", "label": "Same arrangement within", "type": "float", "flag": "-pda_dsim", "default": 0.2, "min": 0.02, "max": 1.0, "step": 0.05, "unit": "bohr", "advanced": true,
+     "help": "Two maxima count as one arrangement when every electron of one has an electron of the other within this distance. A larger value merges more, a smaller one splits."}
+  ],
+  "fixed": {"-pda": ""},
+  "outputs": [
+    {"key": "pda", "pattern": "{wfn.stem}.pda.json", "kind": "table", "label": "Electron arrangements with their weights, and the electrons of each bond"}
+  ],
+  "display": [
+    {"output": "pda", "as": "table"}
+  ],
+  "next": [
+    {"text": "Compare with intrinsic bond orbitals", "workflow": "ibo", "carry": {"wfn": "wfn"}},
+    {"text": "Compare with natural bond orbitals and resonance", "workflow": "nbo", "carry": {"wfn": "wfn"}}
+  ],
+  "source_examples": {
+    "dusk": {"folder": "epoxide_xyz", "inputs": {"xyz": "epoxide.xyz"}, "options": {"samples": "2000"}, "verified": "DUSK r2SCAN/def2-SVP of epoxide, then this task; tests/test_workflow_sources.py runs both steps through the library and checks every declared output and what is drawn."}
+  },
+  "example": {
+    "folder": "water_casci",
+    "inputs": {"wfn": "water_casci.molden"},
+    "options": {"samples": "2000"},
+    "verified": "NoSpherA2's own tests (tests/src/PdaTests.cpp) check the method on H2, where Hartree-Fock has to give 50 % covalent and 2 x 25 % ionic, and on water; the example is DUSK's CASCI(8,6)/cc-pVDZ of water with valence orbitals and runs through the library in tests/test_workflow.py."
+  }
+}

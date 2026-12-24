@@ -26,7 +26,7 @@ Back to the [front page](../README.md). How to do each thing step by step: the [
 
 ## Tasks
 
-28 tasks, each with the same four steps: Inputs, Settings, Run, Results.
+29 tasks, each with the same four steps: Inputs, Settings, Run, Results.
 
 | Task | Group |
 |---|---|
@@ -50,6 +50,7 @@ Back to the [front page](../README.md). How to do each thing step by step: the [
 | Atomic charges and populations | Analysis |
 | Bond indices (Roby-Gould) | Analysis |
 | Intrinsic bond orbitals (IBO) | Analysis |
+| Where the electrons sit (probability density analysis) | Analysis |
 | Bond energy: covalent and electrostatic parts (EQC) | Analysis |
 | Interaction energies between molecules | Analysis |
 | More analyses: atomic dipoles, Laplacian along bonds | Analysis |

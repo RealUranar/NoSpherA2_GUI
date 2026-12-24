@@ -373,6 +373,7 @@ SHOWN = {
     ("nbo", "dusk"): (None, ["alanine_r2scan_def2-svp.owf.native.nbo.json"]),
     ("nci", "dusk"): ("alanine_r2scan_def2-svp.owf_rdg.cube", []),
     ("nci", "salted"): ("alanine_rdg.cube", []),
+    ("pda", "dusk"): (None, ["epoxide_r2scan_def2-svp.owf.pda.json"]),
     ("properties", "dusk"): (None, ["NoSpherA2.log"]),
     ("rgbi", "dusk"): (None, ["alanine_r2scan_def2-svp.owf.rgbi_log"]),
     ("tsc_dmin", "dusk"): (None, ["experimental.tscb"]),
