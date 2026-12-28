@@ -233,6 +233,23 @@ def test_fresh_logs_still_parse(tmp_path):
     assert kinds["eli.log"] == kinds["epoxide.eli_log"] == "log"
 
 
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+@pytest.mark.parametrize("flag", ["-topology", "-qtaim"])
+def test_both_analyses_hand_over_the_bond_paths(tmp_path, flag):
+    (tmp_path / "in put").mkdir()
+    shutil.copy(REPO / "tests/epoxide_gbw/epoxide.gbw", tmp_path / "in put")
+    r = run_worker(tmp_path, [flag, str(tmp_path / "in put/epoxide.gbw"), *(["0.2", "2.0"] if flag == "-qtaim" else []), "-out", "NoSpherA2.log"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    written = tmp_path / "in put/epoxide.topology.json"
+    if not written.exists() or '"path"' not in written.read_text():
+        pytest.skip("this NoSpherA2 does not write bond paths yet")
+    outputs = classify_outputs([tmp_path, tmp_path / "in put"], 0)
+    assert sum(o["kind"] == "critical_points" for o in outputs) == 1
+    cps, src = critical_points_for(outputs)
+    bonds = [c for c in cps if c["kind"] == "bond"]
+    assert src == written and len(bonds) == 7 and all(len(c["bond_path"]["points"]) > 10 for c in bonds)
+
+
 def test_classify_is_public():
     from nosgui import results
     assert results.classify("x/epoxide_rho.cube") == {"kind": "cube", "path": Path("x/epoxide_rho.cube"),

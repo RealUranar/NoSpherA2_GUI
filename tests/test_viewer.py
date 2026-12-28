@@ -1695,3 +1695,61 @@ def test_electrons_of_an_arrangement(w):
     assert not {"e:electrons", "e:pairs", "e:legend"} & names(w) and w.atom_r.max() > thin
     w.add_electrons("e", el[:2], [], "", spot=0.2)
     assert w.objs["e"]["kinds"] == ["alpha", "alpha"] and "e:pairs" not in names(w)
+
+
+def test_bond_paths_are_drawn_from_atom_to_atom(w, tmp_path):
+    """data/json/epoxide_paths.topology.json: -topology epoxide.gbw of the NoSpherA2 that writes the traced curves."""
+    import json
+    from pathlib import Path
+    from nosgui.results import read_topology_json
+    from nosgui.viewer import cp_card
+    from nosgui.views import CriticalPointsView
+    f = Path(__file__).parent / "data/json/epoxide_paths.topology.json"
+    cps, atoms = read_topology_json(f), json.loads(f.read_text())["atoms"]
+    xyz = np.array([a["position"] for a in atoms])
+    bonds = [c for c in cps if c["kind"] == "bond"]
+    assert len(bonds) == 7
+    for c in bonds:
+        p = np.array(c["bond_path"]["points"])
+        assert np.allclose(p[[0, -1]], xyz[c["atoms"]]) and np.linalg.norm(p - c["xyz"], axis=1).min() < 1e-9
+        assert np.linalg.norm(np.diff(p, axis=0), axis=1).sum() == pytest.approx(c["bond_path"]["length"], abs=1e-2)
+    w.set_structure(Structure(np.array([a["Z"] for a in atoms]), xyz))
+    solid = w.pl.actors["bonds"].prop.opacity
+    add = lambda cps: w.add_points("cp", [c["xyz"] for c in cps], [c["kind"] for c in cps], cps=cps)
+    add(cps)
+    seen = lambda: w.pl.actors["bonds"].prop.opacity < solid
+    assert "cp:paths" in names(w) and seen() and w.c_paths.isEnabled() and w.c_paths.isChecked()
+    assert w.pl.actors["cp:paths"].prop.color == pv.Color("black")
+    ends = ds(w, "cp:paths").points
+    assert all(np.linalg.norm(ends - x, axis=1).min() < 0.1 for x in xyz)
+    w.pick_point("cp", cps.index(bonds[0]))
+    text = w.pl.actors["cp:card"].GetText(3)
+    assert "|" not in text and "∣V∣/G 2.3691" in text  # a plain | would split the card into columns
+    w.pick_point()
+    w.set_background("dark")
+    assert sum(w.pl.actors["cp:paths"].prop.color.int_rgb) > 384
+    w.set_background("light")
+    w.c_paths.setChecked(False)
+    assert "cp:paths" not in names(w) and not seen() and "cp:pts" in names(w)
+    state = json.loads(json.dumps(w.state()))
+    w.c_paths.setChecked(True)
+    assert "cp:paths" in names(w) and seen()
+    w.restore(state)
+    assert not w.objs["cp"]["paths"] and "cp:paths" not in names(w)
+    w.remove("cp")
+    assert not seen()
+    old = [{**c, "bond_path": {k: v for k, v in c["bond_path"].items() if k != "points"}} if "bond_path" in c else c for c in cps]
+    add(old)  # a file of an earlier NoSpherA2: the points alone, solid sticks
+    assert "cp:paths" not in names(w) and not seen() and not w.c_paths.isEnabled() and not w.c_paths.isChecked()
+    # an atom with a core potential keeps its name, a non-nuclear attractor has none
+    raw = json.loads(f.read_text())
+    a, b = [c for c in raw["critical_points"] if "path" in c][:2]
+    a["path"]["gaps"], b["path"]["atoms"] = [0.7716, 0.0], [None, "C5"]
+    b["path"]["gaps"] = [1.2, 0.0]
+    (tmp_path / "x.topology.json").write_text(json.dumps(raw))
+    x = [c for c in read_topology_json(tmp_path / "x.topology.json") if c["kind"] == "bond"]
+    assert "The path ends 0.408 Å from #1: no density maximum" in cp_card(x[0]) and "Bonded atoms #1–#2" in cp_card(x[0])
+    assert x[1]["atoms"] == [4] and "ends at a non-nuclear attractor" in cp_card(x[1]) and "The path ends" not in cp_card(x[1])
+    assert "The path ends" not in cp_card(bonds[0])
+    add(x)
+    assert "cp:paths" in names(w) and "C5" in [r["atoms_t"] for r in CriticalPointsView(x, {4: "C5"}).table.visible_rows()]

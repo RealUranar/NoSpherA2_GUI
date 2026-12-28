@@ -78,7 +78,8 @@ def test_example_run_fills_project_scene_and_panel(make, wid):
     assert j["status"] == "done", w.log.toPlainText()[-2000:]
     node = w.tree.jobs[j["id"]]
     names = {node.child(i).toolTip(0).split("\n")[-1] for i in range(node.childCount())}
-    assert {str(o["path"]) for o in j["outputs"]} <= names
+    assert {str(o["path"]) for o in j["outputs"] if o["kind"] != "critical_points"} <= names
+    assert not any(n.endswith(".topology.json") for n in names)  # its points are the row of the run log, not two rows
     assert p.result_box is not None and p.ran
     assert json.loads(j["record"].read_text(encoding="utf-8"))["task"]["id"] == wid
     p.findChild(QtWidgets.QPushButton, "methodsButton").click()

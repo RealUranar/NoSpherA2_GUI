@@ -29,6 +29,11 @@ def points_of(o):
 class ResultsHost:
     """Mixin of main.Main: outputs to scene objects (keys), result tables, the tree's double-click and menu."""
 
+    def points_once(self, outs):
+        """The outputs without the critical-points JSON when the task's own row for its log already shows those points."""
+        logged = any(points_of(o) for o in outs if o["kind"] == "log" and o.get("declared"))
+        return [o for o in outs if not logged or o["kind"] != "critical_points"]
+
     def can_show(self, o):
         """True for what the 3D view draws: cubes, surfaces, logs and results JSON with critical points."""
         if o["kind"] in ("cube", "surface"):

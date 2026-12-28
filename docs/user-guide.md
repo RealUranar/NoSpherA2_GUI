@@ -57,13 +57,15 @@ Tables and plots open under **Results**.
 
 ### Points in the 3D view
 
-Critical points are drawn in the 3D view and listed in a table.
+Critical points are drawn in the 3D view and listed in a table. Black lines are the bond paths, from each bond
+critical point to the two atoms it links.
 
 1. **Home**, then **Try example** on **Critical points and basins (QTAIM, ELI-D)**, then **Run**.
 2. Click a point in the 3D view: a card shows its values.
 3. Set **Show** to **bond** to list only the bond points.
+4. **bond paths** under **Display** hides or shows the black lines.
 
-![A bond critical point and its card](user-guide/critical-points.png)
+![Critical points, bond paths and the card of a bond point](user-guide/critical-points.png)
 
 ### Where the electrons sit
 

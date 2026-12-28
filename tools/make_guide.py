@@ -23,7 +23,7 @@ The screenshots, as the guide uses them (docs/user-guide/<name>.png), in the gui
 | open | A CIF (the copper complex of the first task's example) as it opens: complete molecules in the cell |
 | first-task | Form factors for a refinement after Try example and Run, with numbered marks on the parts of the window |
 | results | Atomic charges of the example: the table under Results, atoms coloured by charge, dipole arrows |
-| critical-points | Critical points of the epoxide, one bond point clicked: its card in the view, the table below |
+| critical-points | Critical points and bond paths of the epoxide, one bond point clicked: its card in the view, the table below |
 | electrons | Electron arrangements of water from a CASCI: the most frequent one in 3D, the table below |
 | density | Density of the copper complex, see-through; Display with its row chosen and the controls under it |
 | deformation | Deformation density of the copper complex, both signs, at the isovalue and opacity the step sets |
@@ -336,15 +336,23 @@ def _view(wid, segment=None, options=None, boxes=(), bottom=380):
 
 
 def _critical(g):
+    import numpy as np
     from PySide6 import QtWidgets
-    _view("basins", "Critical points")(g)
+    _view("basins", "Critical points", bottom=260)(g)
     s = g.m.scene
     for c in g.page().findChildren(QtWidgets.QComboBox) if g.page() is not None else ():
         if c.findText("bond") >= 0:
             c.setCurrentText("bond")  # Show: the table's rows of the kind that is clicked next
-    for k, o in s.objs.items():  # a click on the first bond critical point: its card
-        if "bond" in (kinds := list(dict.get(o, "kinds", ()))):
-            s.pick_point(k, kinds.index("bond"))
+    x = np.asarray(s.structure.xyz)[[0, 1, 4]]  # the three-membered ring face on: its bond paths bend outwards
+    s.view_along(np.cross(x[1] - x[0], x[2] - x[0]))
+    c = s.pl.camera  # the molecule down and to the left: the card fills the upper right corner
+    up = np.array(c.up)
+    shift = 1.1 * up + 1.4 * np.cross(c.direction, up)
+    c.position, c.focal_point = tuple(np.add(c.position, shift)), tuple(np.add(c.focal_point, shift))
+    bend = lambda c: p["length"] - p["geometric_length"] if (p := c.get("bond_path")) else -1
+    for k, o in s.objs.items():  # a click on the bond critical point of the most bent path: its card
+        if cps := dict.get(o, "cps"):
+            s.pick_point(k, max(range(len(cps)), key=lambda i: bend(cps[i])))
             break
 
 
