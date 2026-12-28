@@ -83,9 +83,10 @@ def test_methods_and_basis_sets_are_grouped():
     assert fam["b97m-v"] == "meta-GGA" and "pbeh" not in fam and "svwn" not in fam  # aliases of pbe0 and lda
     assert {"mp2", "ccsd(t)", "casci", "tddft", "hf"} <= set(fam)
     b = dict(dusk.basis_sets())
+    assert "6-31g(d,p)" in b["Pople"] and b[dusk.X2C] == ["x2c-svpall", "x2c-tzvpall", "x2c-tzvppall"]
     assert "def2-svp" in b["def2 (Karlsruhe)"] and "def2-universal-jkfit" in b[dusk.AUX] and b["Minimal"] == ["sto-3g"]
     every = sum(b.values(), [])
-    assert not any(n in every for n in ("6-31g(d,p)", "x2c-svpall", "minao", "admm-1", "cc-pvdz-f12-optri"))
+    assert not any(n in every for n in ("ptb-vdzp", "jorge-dzp-dkh", "minao", "admm-1", "cc-pvdz-f12-optri"))
     assert [dusk.kind(m) for m in ("uhf", "df-ccsd", "pbe", "cis", "fci")] == ["hf", "correlated", "dft", "td", "ci"]
 
 
@@ -102,7 +103,10 @@ def test_validate_in_plain_words():
     assert any("Local CCSD" in p for p in dusk.validate({**ok, "method": "ccsd(t)", "ccsd_local": True}, water()))
     assert any("Cartesian" in p for p in dusk.validate({**ok, "spherical": False}, water()))
     assert any("no basis set 'def2-xyz'" in p for p in dusk.validate({**ok, "basis": "def2-xyz"}, water()))
-    assert "6-31g(d,p) stops with an error with this NoSpherA2 version; choose another basis set." in dusk.validate({**ok, "basis": "6-31g(d,p)"}, water())
+    assert dusk.validate({**ok, "basis": "6-31g(d,p)"}, water()) == []
+    assert "ptb-vdzp stops with an error with this NoSpherA2 version; choose another basis set." in dusk.validate({**ok, "basis": "ptb-vdzp"}, water())
+    assert any("made for X2C" in p for p in dusk.validate({**ok, "basis": "x2c-svpall"}, water()))
+    assert dusk.validate({**ok, "basis": "x2c-svpall", "relativistic": "x2c"}, water()) == []
     assert "jorge-dzp-dkh gives a wrong energy with this NoSpherA2 version; choose another basis set." in dusk.validate({**ok, "basis": "jorge-dzp-dkh"}, water())
     xe = Structure(np.array([54]), np.zeros((1, 3)))
     assert any("sto-3g has no functions for Rn" in p for p in dusk.validate({**ok, "basis": "sto-3g"}, Structure(np.array([86]), np.zeros((1, 3)))))

@@ -193,7 +193,8 @@ def methods() -> list[tuple[str, list[dict]]]:
 
 
 AUX = "Auxiliary (density fitting)"
-BASIS_ORDER = ["Minimal", "Pople", "def2 (Karlsruhe)", "Correlation-consistent (Dunning)", "Other", AUX]
+X2C = "x2c (Karlsruhe, all-electron, for X2C)"
+BASIS_ORDER = ["Minimal", "Pople", "def2 (Karlsruhe)", X2C, "Correlation-consistent (Dunning)", "Other", AUX]
 
 
 def _basis_group(n):
@@ -207,6 +208,8 @@ def _basis_group(n):
         return "Pople"
     if n.startswith("def2"):
         return "def2 (Karlsruhe)"
+    if n.startswith("x2c"):
+        return X2C
     if n.startswith("cc-pv"):
         return "Correlation-consistent (Dunning)"
     if n.startswith(("jorge-", "ptb-")):
@@ -409,6 +412,9 @@ def _validate_env(settings, m, k, task, basis, zs) -> list[str]:
     rel = str(settings.get("relativistic", "none")).lower()
     if rel not in ("none", "x2c"):
         out.append("DUSK knows relativistic = none or x2c.")
+    elif rel == "none" and basis.startswith("x2c-"):
+        out.append(f"{basis} is made for X2C and gives a wrong energy without it: tick “Scalar-relativistic X2C”, or choose another "
+                   "basis set.")
     elif rel == "x2c":
         if freq_analytic:
             out.append("Frequencies with X2C go by finite differences: freq_method must be fd or auto, not analytic.")

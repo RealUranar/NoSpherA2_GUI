@@ -1,6 +1,6 @@
 {
- "nosphera2": "4b2759f5",
- "rule": "Molecules: water and H2S (all-electron), HI for the sets with an ECP. A set is \"wrong\" when on some molecule its energy\n- is above the STO-3G energy of that molecule, or\n- is more than 0.15 Eh above the lowest energy of the sets with at most as many basis functions (a larger set must not be\n  much worse than a smaller one; honest small sets such as 3-21G and STO-3G are measured against smaller ones only), or\n- is more than 0.02 Eh below the lowest energy of the sets with more basis functions (HF is variational in the basis).\nThe size is that of the set NoSpherA2 really used (\"resolved to ...\" in NoSpherA2.log); such a resolved name is no\nreference for the others. A run stopped after 300 s fails. Fitting sets run as df-basis of HF/def2-SVP and are\n\"wrong\" when their energy is more than 0.01 Eh from the exact-integral one; each also runs as df-basis of\nRI-MP2/def2-SVP (\"corr\": the verdict for RI-MP2, DF-CCSD and double hybrids) and is \"wrong\" there when the MP2\ncorrelation energy is more than 0.001 Eh from the exact-integral MP2 one.\nAlso checked, for the record only (the panel does not offer them): names a user may type that NoSpherA2 resolves\notherwise (DUSK's .gbs files that are not in the library), and the x2c sets.",
+ "nosphera2": "64d1b92f",
+ "rule": "Molecules: water and H2S (all-electron), HI for the sets with an ECP. The x2c sets are contracted for the X2C\nHamiltonian: they run with it, on water and H2S (DUSK stops on them beyond Kr), and are judged against the X2C runs of\neach other and of X2C_REF only. A set is \"wrong\" when on some molecule its energy\n- is above the STO-3G energy of that molecule, or\n- is more than 0.15 Eh above the lowest energy of the sets with at most as many basis functions (a larger set must not be\n  much worse than a smaller one; honest small sets such as 3-21G and STO-3G are measured against smaller ones only), or\n- is more than 0.02 Eh below the lowest energy of the sets with more basis functions (HF is variational in the basis).\nThe size is that of the set NoSpherA2 really used (\"resolved to ...\" in NoSpherA2.log); such a resolved name is no\nreference for the others. A run stopped after 300 s fails. Fitting sets run as df-basis of HF/def2-SVP and are\n\"wrong\" when their energy is more than 0.01 Eh from the exact-integral one; each also runs as df-basis of\nRI-MP2/def2-SVP (\"corr\": the verdict for RI-MP2, DF-CCSD and double hybrids) and is \"wrong\" there when the MP2\ncorrelation energy is more than 0.001 Eh from the exact-integral MP2 one.\nAlso checked, for the record only (the panel does not offer them): names a user may type that NoSpherA2 resolves\notherwise (DUSK's .gbs files that are not in the library).",
  "sets": {
   "sto-3g": {
    "verdict": "fine",
@@ -13,7 +13,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.4,
+     "seconds": 0.9,
      "n": 7
     },
     "H2S": {
@@ -22,7 +22,25 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3,
+     "seconds": 0.9,
+     "n": 11
+    },
+    "water X2C": {
+     "code": 0,
+     "energy": -75.0023382481,
+     "corr": null,
+     "message": null,
+     "used": null,
+     "seconds": 0.9,
+     "n": 7
+    },
+    "H2S X2C": {
+     "code": 0,
+     "energy": -395.1457236333,
+     "corr": null,
+     "message": null,
+     "used": null,
+     "seconds": 0.9,
      "n": 11
     }
    }
@@ -38,7 +56,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.5,
+     "seconds": 0.4,
      "n": 13
     },
     "H2S": {
@@ -47,49 +65,49 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3,
+     "seconds": 0.5,
      "n": 17
     }
    }
   },
   "6-311++g(2d,2p)": {
-   "verdict": "fails",
-   "reason": "water: orthogonalizer: no overlap eigenvalue above the threshold",
+   "verdict": "fine",
+   "reason": "",
    "offered": true,
    "runs": {
     "water": {
-     "code": 4294967295,
-     "energy": null,
-     "corr": null,
-     "message": "orthogonalizer: no overlap eigenvalue above the threshold",
-     "used": null,
-     "seconds": 0.2,
-     "n": 35
-    },
-    "H2S": {
      "code": 0,
-     "energy": -398.7049417262,
+     "energy": -76.0561133376,
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.5,
-     "n": 52
+     "seconds": 2.2,
+     "n": 47
+    },
+    "H2S": {
+     "code": 0,
+     "energy": -398.705474126,
+     "corr": null,
+     "message": null,
+     "used": null,
+     "seconds": 2.5,
+     "n": 55
     }
    }
   },
   "6-311g(d,p)": {
-   "verdict": "fails",
-   "reason": "water: orthogonalizer: no overlap eigenvalue above the threshold",
+   "verdict": "fine",
+   "reason": "",
    "offered": true,
    "runs": {
     "water": {
-     "code": 4294967295,
-     "energy": null,
+     "code": 0,
+     "energy": -76.0464087449,
      "corr": null,
-     "message": "orthogonalizer: no overlap eigenvalue above the threshold",
+     "message": null,
      "used": null,
-     "seconds": 0.3,
-     "n": 21
+     "seconds": 0.4,
+     "n": 30
     },
     "H2S": {
      "code": 0,
@@ -97,33 +115,33 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.4,
+     "seconds": 1.0,
      "n": 38
     }
    }
   },
   "6-31g(d,p)": {
-   "verdict": "fails",
-   "reason": "water: orthogonalizer: no overlap eigenvalue above the threshold; H2S: orthogonalizer: no overlap eigenvalue above the threshold",
+   "verdict": "fine",
+   "reason": "",
    "offered": true,
    "runs": {
     "water": {
-     "code": 4294967295,
-     "energy": null,
+     "code": 0,
+     "energy": -76.022611061,
      "corr": null,
-     "message": "orthogonalizer: no overlap eigenvalue above the threshold",
+     "message": null,
      "used": null,
-     "seconds": 0.2,
-     "n": 18
+     "seconds": 0.9,
+     "n": 24
     },
     "H2S": {
-     "code": 4294967295,
-     "energy": null,
+     "code": 0,
+     "energy": -398.673353159,
      "corr": null,
-     "message": "orthogonalizer: no overlap eigenvalue above the threshold",
+     "message": null,
      "used": null,
-     "seconds": 0.2,
-     "n": 19
+     "seconds": 0.6,
+     "n": 28
     }
    }
   },
@@ -138,7 +156,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3,
+     "seconds": 0.6,
      "n": 24
     },
     "H2S": {
@@ -147,7 +165,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3,
+     "seconds": 0.5,
      "n": 28
     },
     "HI": {
@@ -156,8 +174,26 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.5,
+     "seconds": 0.6,
      "n": 31
+    },
+    "water X2C": {
+     "code": 0,
+     "energy": -76.0095667147,
+     "corr": null,
+     "message": null,
+     "used": null,
+     "seconds": 0.6,
+     "n": 24
+    },
+    "H2S X2C": {
+     "code": 0,
+     "energy": -399.5313349922,
+     "corr": null,
+     "message": null,
+     "used": null,
+     "seconds": 0.9,
+     "n": 28
     }
    }
   },
@@ -172,7 +208,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.6,
+     "seconds": 2.2,
      "n": 43
     },
     "H2S": {
@@ -181,7 +217,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.6,
+     "seconds": 2.2,
      "n": 49
     },
     "HI": {
@@ -190,7 +226,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.8,
+     "seconds": 2.7,
      "n": 56
     }
    }
@@ -206,7 +242,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.2,
+     "seconds": 2.0,
      "n": 58
     },
     "H2S": {
@@ -215,7 +251,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.2,
+     "seconds": 1.5,
      "n": 64
     }
    }
@@ -231,7 +267,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3,
+     "seconds": 1.2,
      "n": 59
     },
     "H2S": {
@@ -240,7 +276,25 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.6,
+     "seconds": 1.2,
+     "n": 70
+    },
+    "water X2C": {
+     "code": 0,
+     "energy": -76.1116097993,
+     "corr": null,
+     "message": null,
+     "used": null,
+     "seconds": 1.3,
+     "n": 59
+    },
+    "H2S X2C": {
+     "code": 0,
+     "energy": -399.6718557034,
+     "corr": null,
+     "message": null,
+     "used": null,
+     "seconds": 2.0,
      "n": 70
     }
    }
@@ -256,7 +310,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.5,
+     "seconds": 1.9,
      "n": 74
     },
     "H2S": {
@@ -265,8 +319,83 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.8,
+     "seconds": 2.0,
      "n": 85
+    }
+   }
+  },
+  "x2c-svpall": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water X2C": {
+     "code": 0,
+     "energy": -76.0120654574,
+     "corr": null,
+     "message": null,
+     "used": null,
+     "seconds": 1.0,
+     "n": 24
+    },
+    "H2S X2C": {
+     "code": 0,
+     "energy": -399.6350057284,
+     "corr": null,
+     "message": null,
+     "used": null,
+     "seconds": 0.6,
+     "n": 28
+    }
+   }
+  },
+  "x2c-tzvpall": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water X2C": {
+     "code": 0,
+     "energy": -76.1107609943,
+     "corr": null,
+     "message": null,
+     "used": null,
+     "seconds": 1.0,
+     "n": 43
+    },
+    "H2S X2C": {
+     "code": 0,
+     "energy": -399.7883814151,
+     "corr": null,
+     "message": null,
+     "used": null,
+     "seconds": 1.2,
+     "n": 49
+    }
+   }
+  },
+  "x2c-tzvppall": {
+   "verdict": "fine",
+   "reason": "",
+   "offered": true,
+   "runs": {
+    "water X2C": {
+     "code": 0,
+     "energy": -76.1142429145,
+     "corr": null,
+     "message": null,
+     "used": null,
+     "seconds": 1.0,
+     "n": 59
+    },
+    "H2S X2C": {
+     "code": 0,
+     "energy": -399.7895064421,
+     "corr": null,
+     "message": null,
+     "used": null,
+     "seconds": 2.3,
+     "n": 70
     }
    }
   },
@@ -290,7 +419,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.4,
+     "seconds": 1.5,
      "n": 28
     }
    }
@@ -306,7 +435,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 1.0,
+     "seconds": 3.2,
      "n": 115
     },
     "H2S": {
@@ -315,7 +444,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 1.8,
+     "seconds": 4.7,
      "n": 119
     }
    }
@@ -331,7 +460,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.5,
+     "seconds": 1.6,
      "n": 58
     },
     "H2S": {
@@ -340,7 +469,25 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.8,
+     "seconds": 2.2,
+     "n": 62
+    },
+    "water X2C": {
+     "code": 0,
+     "energy": -76.1060444645,
+     "corr": null,
+     "message": null,
+     "used": null,
+     "seconds": 2.0,
+     "n": 58
+    },
+    "H2S X2C": {
+     "code": 0,
+     "energy": -399.672646938,
+     "corr": null,
+     "message": null,
+     "used": null,
+     "seconds": 2.1,
      "n": 62
     }
    }
@@ -356,7 +503,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3,
+     "seconds": 0.8,
      "n": 25
     },
     "H2S": {
@@ -365,7 +512,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.4,
+     "seconds": 0.5,
      "n": 34
     }
    }
@@ -381,7 +528,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3,
+     "seconds": 0.6,
      "n": 25
     },
     "H2S": {
@@ -390,7 +537,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.4,
+     "seconds": 0.6,
      "n": 34
     }
    }
@@ -406,7 +553,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.6,
+     "seconds": 1.1,
      "n": 59
     },
     "H2S": {
@@ -415,7 +562,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.7,
+     "seconds": 1.4,
      "n": 68
     }
    }
@@ -431,7 +578,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.5,
+     "seconds": 1.3,
      "n": 59
     },
     "H2S": {
@@ -440,7 +587,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.6,
+     "seconds": 1.7,
      "n": 68
     }
    }
@@ -456,7 +603,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3,
+     "seconds": 0.6,
      "n": 23
     },
     "H2S": {
@@ -465,183 +612,108 @@
      "corr": null,
      "message": "SAD: basis too small for the atomic configuration",
      "used": null,
-     "seconds": 0.2,
+     "seconds": 0.5,
      "n": 23
     }
    }
   },
   "def2-svpd": {
-   "verdict": "wrong",
-   "reason": "water: E = -72.899941, above STO-3G (-74.963023)",
+   "verdict": "fine",
+   "reason": "",
    "offered": false,
    "runs": {
     "water": {
      "code": 0,
-     "energy": -72.8999412825,
+     "energy": -75.9742216244,
      "corr": null,
      "message": null,
-     "used": "def2-svpd-rifit",
-     "seconds": 1.2,
-     "n": 110
+     "used": null,
+     "seconds": 0.7,
+     "n": null
     },
     "H2S": {
      "code": 0,
-     "energy": -328.6954877598,
+     "energy": -398.5746083585,
      "corr": null,
      "message": null,
-     "used": "def2-svpd-rifit",
-     "seconds": 1.7,
-     "n": 124
+     "used": null,
+     "seconds": 2.3,
+     "n": null
     }
    }
   },
   "def2-qzvppd": {
-   "verdict": "wrong",
-   "reason": "water: E = -75.871773, 0.193 Eh above a set with at most as many functions",
+   "verdict": "fine",
+   "reason": "",
    "offered": false,
    "runs": {
     "water": {
      "code": 0,
-     "energy": -75.8717732043,
+     "energy": -76.0670518025,
      "corr": null,
      "message": null,
-     "used": "def2-qzvppd-rifit",
-     "seconds": 7.9,
-     "n": 287
+     "used": null,
+     "seconds": 3.9,
+     "n": null
     },
     "H2S": {
      "code": 0,
-     "energy": -397.0091871063,
+     "energy": -398.7195066915,
      "corr": null,
      "message": null,
-     "used": "def2-qzvppd-rifit",
-     "seconds": 13.1,
-     "n": 313
+     "used": null,
+     "seconds": 5.8,
+     "n": null
     }
    }
   },
   "aug-cc-pvtz": {
-   "verdict": "fails",
-   "reason": "water: Basis set aug-cc-pvtz is ambiguous in BasisSetLibrary, candidates are: aug-cc-pvtz-optri, aug-cc-pvtz-pp-optri, aug-cc-pvtz-pp-rifit, aug-cc-pvtz-rifit. Please give the full name!; H2S: Basis set aug-cc-pvtz is ambiguous in BasisSetLibrary, candidates are: aug-cc-pvtz-optri, aug-cc-pvtz-pp-optri, aug-cc-pvtz-pp-rifit, aug-cc-pvtz-rifit. Please give the full name!",
+   "verdict": "fine",
+   "reason": "",
    "offered": false,
    "runs": {
     "water": {
-     "code": 4294967295,
-     "energy": null,
+     "code": 0,
+     "energy": -76.0605728782,
      "corr": null,
-     "message": "Basis set aug-cc-pvtz is ambiguous in BasisSetLibrary, candidates are: aug-cc-pvtz-optri, aug-cc-pvtz-pp-optri, aug-cc-pvtz-pp-rifit, aug-cc-pvtz-rifit. Please give the full name!",
+     "message": null,
      "used": null,
-     "seconds": 0.3,
+     "seconds": 2.8,
      "n": null
     },
     "H2S": {
-     "code": 4294967295,
-     "energy": null,
+     "code": 0,
+     "energy": -398.7137384076,
      "corr": null,
-     "message": "Basis set aug-cc-pvtz is ambiguous in BasisSetLibrary, candidates are: aug-cc-pvtz-optri, aug-cc-pvtz-pp-optri, aug-cc-pvtz-pp-rifit, aug-cc-pvtz-rifit. Please give the full name!",
+     "message": null,
      "used": null,
-     "seconds": 0.2,
+     "seconds": 3.7,
      "n": null
     }
    }
   },
   "cc-pv6z": {
    "verdict": "fails",
-   "reason": "water: still running after 300 s, stopped; H2S: still running after 300 s, stopped",
+   "reason": "H2S: basis \"cc-pv6z\" has no functions for S",
    "offered": false,
    "runs": {
     "water": {
-     "code": null,
-     "energy": null,
+     "code": 0,
+     "energy": -76.0673631733,
      "corr": null,
-     "message": "still running after 300 s, stopped",
-     "used": "cc-pv6z-rifit",
-     "seconds": 305.3,
-     "n": 563
-    },
-    "H2S": {
-     "code": null,
-     "energy": null,
-     "corr": null,
-     "message": "still running after 300 s, stopped",
-     "used": "cc-pv6z-rifit",
-     "seconds": 309.8,
-     "n": 622
-    }
-   }
-  },
-  "x2c-svpall": {
-   "verdict": "fails",
-   "reason": "water: SAD: basis too small for the atomic configuration; H2S: SAD: basis too small for the atomic configuration",
-   "offered": false,
-   "runs": {
-    "water": {
-     "code": 4294967295,
-     "energy": null,
-     "corr": null,
-     "message": "SAD: basis too small for the atomic configuration",
+     "message": null,
      "used": null,
-     "seconds": 0.2,
-     "n": 17
+     "seconds": 58.9,
+     "n": null
     },
     "H2S": {
      "code": 4294967295,
      "energy": null,
      "corr": null,
-     "message": "SAD: basis too small for the atomic configuration",
-     "used": null,
-     "seconds": 0.2,
-     "n": 17
-    }
-   }
-  },
-  "x2c-tzvpall": {
-   "verdict": "fails",
-   "reason": "water: SAD: basis too small for the atomic configuration; H2S: SAD: basis too small for the atomic configuration",
-   "offered": false,
-   "runs": {
-    "water": {
-     "code": 4294967295,
-     "energy": null,
-     "corr": null,
-     "message": "SAD: basis too small for the atomic configuration",
-     "used": null,
-     "seconds": 0.2,
-     "n": 24
-    },
-    "H2S": {
-     "code": 4294967295,
-     "energy": null,
-     "corr": null,
-     "message": "SAD: basis too small for the atomic configuration",
-     "used": null,
-     "seconds": 0.2,
-     "n": 24
-    }
-   }
-  },
-  "x2c-tzvppall": {
-   "verdict": "fails",
-   "reason": "water: SAD: basis too small for the atomic configuration; H2S: SAD: basis too small for the atomic configuration",
-   "offered": false,
-   "runs": {
-    "water": {
-     "code": 4294967295,
-     "energy": null,
-     "corr": null,
-     "message": "SAD: basis too small for the atomic configuration",
+     "message": "basis \"cc-pv6z\" has no functions for S",
      "used": null,
      "seconds": 0.3,
-     "n": 34
-    },
-    "H2S": {
-     "code": 4294967295,
-     "energy": null,
-     "corr": null,
-     "message": "SAD: basis too small for the atomic configuration",
-     "used": null,
-     "seconds": 0.3,
-     "n": 34
+     "n": null
     }
    }
   },
@@ -667,7 +739,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3
+     "seconds": 0.6
     },
     "H2S": {
      "code": 0,
@@ -675,7 +747,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3
+     "seconds": 0.4
     }
    },
    "corr": {
@@ -688,7 +760,7 @@
       "corr": -0.2011379619,
       "message": null,
       "used": null,
-      "seconds": 0.3
+      "seconds": 0.7
      },
      "H2S": {
       "code": 0,
@@ -696,7 +768,7 @@
       "corr": -0.1425050282,
       "message": null,
       "used": null,
-      "seconds": 0.3
+      "seconds": 0.5
      }
     }
    }
@@ -720,7 +792,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3
+     "seconds": 0.4
     }
    },
    "corr": {
@@ -733,7 +805,7 @@
       "corr": -0.2011383189,
       "message": null,
       "used": null,
-      "seconds": 0.4
+      "seconds": 0.5
      },
      "H2S": {
       "code": 0,
@@ -741,7 +813,7 @@
       "corr": -0.1425051586,
       "message": null,
       "used": null,
-      "seconds": 0.5
+      "seconds": 0.6
      }
     }
    }
@@ -789,7 +861,7 @@
       "corr": -0.2011338494,
       "message": null,
       "used": null,
-      "seconds": 0.3
+      "seconds": 0.6
      },
      "H2S": {
       "code": 0,
@@ -797,7 +869,7 @@
       "corr": -0.1425033548,
       "message": null,
       "used": null,
-      "seconds": 0.3
+      "seconds": 0.6
      }
     }
    }
@@ -824,7 +896,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3
+     "seconds": 0.4
     },
     "H2S": {
      "code": 0,
@@ -832,7 +904,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3
+     "seconds": 0.6
     }
    },
    "corr": {
@@ -853,7 +925,7 @@
       "corr": -0.1425038932,
       "message": null,
       "used": null,
-      "seconds": 0.3
+      "seconds": 1.6
      }
     }
    }
@@ -880,7 +952,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.2
+     "seconds": 0.5
     },
     "H2S": {
      "code": 0,
@@ -888,7 +960,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3
+     "seconds": 0.7
     }
    },
    "corr": {
@@ -901,7 +973,7 @@
       "corr": -0.2011297717,
       "message": null,
       "used": null,
-      "seconds": 0.3
+      "seconds": 1.2
      },
      "H2S": {
       "code": 0,
@@ -909,7 +981,7 @@
       "corr": -0.1424958396,
       "message": null,
       "used": null,
-      "seconds": 0.3
+      "seconds": 0.5
      }
     }
    }
@@ -1046,7 +1118,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3
+     "seconds": 0.4
     },
     "H2S": {
      "code": 0,
@@ -1054,7 +1126,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3
+     "seconds": 0.5
     }
    },
    "corr": {
@@ -1067,7 +1139,7 @@
       "corr": -0.2011140345,
       "message": null,
       "used": null,
-      "seconds": 0.3
+      "seconds": 0.6
      },
      "H2S": {
       "code": 0,
@@ -1075,7 +1147,7 @@
       "corr": -0.1424959511,
       "message": null,
       "used": null,
-      "seconds": 0.4
+      "seconds": 0.5
      }
     }
    }
@@ -1102,7 +1174,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3
+     "seconds": 0.7
     },
     "H2S": {
      "code": 0,
@@ -1110,7 +1182,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3
+     "seconds": 0.9
     }
    },
    "corr": {
@@ -1123,7 +1195,7 @@
       "corr": -0.2011377407,
       "message": null,
       "used": null,
-      "seconds": 0.3
+      "seconds": 1.0
      },
      "H2S": {
       "code": 0,
@@ -1131,7 +1203,7 @@
       "corr": -0.1425047473,
       "message": null,
       "used": null,
-      "seconds": 0.3
+      "seconds": 1.1
      }
     }
    }
@@ -1147,7 +1219,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3
+     "seconds": 0.8
     },
     "H2S": {
      "code": 0,
@@ -1155,7 +1227,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3
+     "seconds": 0.4
     }
    },
    "corr": {
@@ -1168,7 +1240,7 @@
       "corr": -0.2011381983,
       "message": null,
       "used": null,
-      "seconds": 0.4
+      "seconds": 0.8
      },
      "H2S": {
       "code": 0,
@@ -1176,7 +1248,7 @@
       "corr": -0.1425050017,
       "message": null,
       "used": null,
-      "seconds": 0.3
+      "seconds": 0.7
      }
     }
    }
@@ -1203,7 +1275,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.2
+     "seconds": 0.4
     },
     "H2S": {
      "code": 0,
@@ -1211,7 +1283,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.2
+     "seconds": 0.3
     }
    },
    "corr": {
@@ -1232,7 +1304,7 @@
       "corr": -0.1424884892,
       "message": null,
       "used": null,
-      "seconds": 0.3
+      "seconds": 0.9
      }
     }
    }
@@ -1256,7 +1328,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.2
+     "seconds": 0.3
     }
    },
    "corr": {
@@ -1269,7 +1341,7 @@
       "corr": -0.2011029882,
       "message": null,
       "used": null,
-      "seconds": 0.4
+      "seconds": 0.5
      },
      "H2S": {
       "code": 0,
@@ -1277,7 +1349,7 @@
       "corr": -0.1424920626,
       "message": null,
       "used": null,
-      "seconds": 0.4
+      "seconds": 1.6
      }
     }
    }
@@ -1312,7 +1384,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3
+     "seconds": 0.7
     }
    },
    "corr": {
@@ -1325,7 +1397,7 @@
       "corr": -0.2011309106,
       "message": null,
       "used": null,
-      "seconds": 0.3
+      "seconds": 1.4
      },
      "H2S": {
       "code": 0,
@@ -1333,7 +1405,7 @@
       "corr": -0.142502117,
       "message": null,
       "used": null,
-      "seconds": 0.3
+      "seconds": 1.4
      }
     }
    }
@@ -1349,7 +1421,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.2
+     "seconds": 0.4
     },
     "H2S": {
      "code": 0,
@@ -1357,7 +1429,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3
+     "seconds": 0.4
     }
    },
    "corr": {
@@ -1370,7 +1442,7 @@
       "corr": -0.2010970792,
       "message": null,
       "used": null,
-      "seconds": 0.3
+      "seconds": 0.7
      },
      "H2S": {
       "code": 0,
@@ -1378,7 +1450,7 @@
       "corr": -0.1424802902,
       "message": null,
       "used": null,
-      "seconds": 0.3
+      "seconds": 1.9
      }
     }
    }
@@ -1405,7 +1477,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.2
+     "seconds": 0.5
     },
     "H2S": {
      "code": 0,
@@ -1413,7 +1485,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3
+     "seconds": 0.5
     }
    },
    "corr": {
@@ -1426,7 +1498,7 @@
       "corr": -0.2011191356,
       "message": null,
       "used": null,
-      "seconds": 0.3
+      "seconds": 1.7
      },
      "H2S": {
       "code": 0,
@@ -1434,7 +1506,7 @@
       "corr": -0.1424763787,
       "message": null,
       "used": null,
-      "seconds": 0.2
+      "seconds": 2.7
      }
     }
    }
@@ -1538,7 +1610,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.2
+     "seconds": 0.4
     },
     "H2S": {
      "code": 0,
@@ -1546,7 +1618,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.2
+     "seconds": 0.3
     }
    },
    "corr": {
@@ -1559,7 +1631,7 @@
       "corr": -0.2057254565,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 1.2
      },
      "H2S": {
       "code": 0,
@@ -1567,7 +1639,7 @@
       "corr": -0.1416433546,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 2.1
      }
     }
    }
@@ -1583,7 +1655,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.2
+     "seconds": 0.5
     },
     "H2S": {
      "code": 0,
@@ -1591,7 +1663,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 2.4
     }
    },
    "corr": {
@@ -1604,7 +1676,7 @@
       "corr": -0.2011369297,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 2.9
      },
      "H2S": {
       "code": 0,
@@ -1612,7 +1684,7 @@
       "corr": -0.1425022509,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 2.4
      }
     }
    }
@@ -1628,7 +1700,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.3
     },
     "H2S": {
      "code": 0,
@@ -1636,7 +1708,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.4
     }
    },
    "corr": {
@@ -1649,7 +1721,7 @@
       "corr": -0.2011369297,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 1.4
      },
      "H2S": {
       "code": 0,
@@ -1657,7 +1729,7 @@
       "corr": -0.1425022509,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 1.6
      }
     }
    }
@@ -1673,7 +1745,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.3
     },
     "H2S": {
      "code": 0,
@@ -1681,7 +1753,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.4
     }
    },
    "corr": {
@@ -1694,7 +1766,7 @@
       "corr": -0.2011373902,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 1.4
      },
      "H2S": {
       "code": 0,
@@ -1702,7 +1774,7 @@
       "corr": -0.1425035476,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 1.4
      }
     }
    }
@@ -1718,7 +1790,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.3
     },
     "H2S": {
      "code": 0,
@@ -1726,7 +1798,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.3
     }
    },
    "corr": {
@@ -1739,7 +1811,7 @@
       "corr": -0.2011624602,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 0.9
      },
      "H2S": {
       "code": 0,
@@ -1747,7 +1819,7 @@
       "corr": -0.1423876272,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 1.9
      }
     }
    }
@@ -1763,7 +1835,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.3
     },
     "H2S": {
      "code": 0,
@@ -1771,7 +1843,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.4
     }
    },
    "corr": {
@@ -1784,7 +1856,7 @@
       "corr": -0.2010542131,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 1.6
      },
      "H2S": {
       "code": 0,
@@ -1792,7 +1864,7 @@
       "corr": -0.1424280604,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 1.6
      }
     }
    }
@@ -1808,7 +1880,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.4
     },
     "H2S": {
      "code": 0,
@@ -1816,7 +1888,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.4
     }
    },
    "corr": {
@@ -1829,7 +1901,7 @@
       "corr": -0.2010542131,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 1.1
      },
      "H2S": {
       "code": 0,
@@ -1837,7 +1909,7 @@
       "corr": -0.1424280604,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 2.6
      }
     }
    }
@@ -1853,7 +1925,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.4
     },
     "H2S": {
      "code": 0,
@@ -1861,7 +1933,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.4
     }
    },
    "corr": {
@@ -1874,7 +1946,7 @@
       "corr": -0.2011105872,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 2.6
      },
      "H2S": {
       "code": 0,
@@ -1882,7 +1954,7 @@
       "corr": -0.1424709394,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 2.1
      }
     }
    }
@@ -1898,7 +1970,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.3
     },
     "H2S": {
      "code": 0,
@@ -1906,7 +1978,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.3
     }
    },
    "corr": {
@@ -1919,7 +1991,7 @@
       "corr": -0.2010732426,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 0.7
      },
      "H2S": {
       "code": 0,
@@ -1927,7 +1999,7 @@
       "corr": -0.1424566936,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 1.0
      }
     }
    }
@@ -1943,7 +2015,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.3
     },
     "H2S": {
      "code": 0,
@@ -1951,7 +2023,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.3
     }
    },
    "corr": {
@@ -1964,7 +2036,7 @@
       "corr": -0.201111117,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 0.9
      },
      "H2S": {
       "code": 0,
@@ -1972,7 +2044,7 @@
       "corr": -0.1424762902,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 3.1
      }
     }
    }
@@ -1988,7 +2060,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.3
     },
     "H2S": {
      "code": 0,
@@ -1996,7 +2068,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.4
     }
    },
    "corr": {
@@ -2009,7 +2081,7 @@
       "corr": -0.2010847001,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 1.6
      },
      "H2S": {
       "code": 0,
@@ -2017,7 +2089,7 @@
       "corr": -0.142483069,
       "message": null,
       "used": null,
-      "seconds": 0.2
+      "seconds": 3.2
      }
     }
    }
@@ -2033,7 +2105,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.3
     },
     "H2S": {
      "code": 0,
@@ -2041,7 +2113,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.2
+     "seconds": 0.3
     }
    },
    "corr": {
@@ -2054,7 +2126,7 @@
       "corr": -0.2011152619,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 1.6
      },
      "H2S": {
       "code": 0,
@@ -2062,7 +2134,7 @@
       "corr": -0.1424909885,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 3.5
      }
     }
    }
@@ -2078,7 +2150,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.5
     },
     "H2S": {
      "code": 0,
@@ -2086,7 +2158,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.4
     }
    },
    "corr": {
@@ -2099,7 +2171,7 @@
       "corr": -0.2013399837,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 1.2
      },
      "H2S": {
       "code": 0,
@@ -2107,7 +2179,7 @@
       "corr": -0.1416269258,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 0.9
      }
     }
    }
@@ -2123,7 +2195,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.4
     },
     "H2S": {
      "code": 0,
@@ -2131,7 +2203,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.4
     }
    },
    "corr": {
@@ -2144,7 +2216,7 @@
       "corr": -0.2011624602,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 1.3
      },
      "H2S": {
       "code": 0,
@@ -2152,187 +2224,187 @@
       "corr": -0.1423876272,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 2.2
      }
     }
    }
   },
   "dgauss-a1-dftjfit": {
    "verdict": "wrong",
-   "reason": "water: +0.6444 Eh from exact integrals; H2S: +3.4948 Eh from exact integrals",
+   "reason": "water: +0.0161 Eh from exact integrals; H2S: +0.3231 Eh from exact integrals",
    "offered": true,
    "runs": {
     "water": {
      "code": 0,
-     "energy": -75.3165381866,
+     "energy": -75.9449147983,
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 1.6
     },
     "H2S": {
      "code": 0,
-     "energy": -395.0721844551,
+     "energy": -398.2438816123,
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.4
     }
    },
    "corr": {
     "verdict": "wrong",
-    "reason": "water: +0.04589 Eh in the MP2 correlation energy; H2S: +0.05777 Eh in the MP2 correlation energy",
+    "reason": "water: -0.00766 Eh in the MP2 correlation energy; H2S: -0.00160 Eh in the MP2 correlation energy",
     "runs": {
      "water": {
       "code": 0,
       "energy": -75.9609839871,
-      "corr": -0.155253324,
+      "corr": -0.2087993498,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 2.1
      },
      "H2S": {
       "code": 0,
       "energy": -398.5669943114,
-      "corr": -0.0847369577,
+      "corr": -0.1441044709,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 2.0
      }
     }
    }
   },
   "dgauss-a1-dftxfit": {
    "verdict": "wrong",
-   "reason": "water: +0.6451 Eh from exact integrals; H2S: +3.9667 Eh from exact integrals",
+   "reason": "water: +0.0793 Eh from exact integrals; H2S: +1.2652 Eh from exact integrals",
    "offered": true,
    "runs": {
     "water": {
      "code": 0,
-     "energy": -75.3158649807,
+     "energy": -75.8817165854,
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.3
     },
     "H2S": {
      "code": 0,
-     "energy": -394.6002513104,
+     "energy": -397.3017485569,
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.6
     }
    },
    "corr": {
     "verdict": "wrong",
-    "reason": "water: +0.04674 Eh in the MP2 correlation energy; H2S: +0.05994 Eh in the MP2 correlation energy",
+    "reason": "water: -0.00322 Eh in the MP2 correlation energy; H2S: +0.00282 Eh in the MP2 correlation energy",
     "runs": {
      "water": {
       "code": 0,
       "energy": -75.9609839871,
-      "corr": -0.154401499,
+      "corr": -0.2043618358,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 2.0
      },
      "H2S": {
       "code": 0,
       "energy": -398.5669943114,
-      "corr": -0.0825646626,
+      "corr": -0.1396837362,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 3.8
      }
     }
    }
   },
   "dgauss-a2-dftjfit": {
    "verdict": "wrong",
-   "reason": "water: +0.5412 Eh from exact integrals; H2S: +3.4572 Eh from exact integrals",
+   "reason": "H2S: +0.3333 Eh from exact integrals",
    "offered": true,
    "runs": {
     "water": {
      "code": 0,
-     "energy": -75.4198242485,
+     "energy": -75.9592960068,
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 2.4
     },
     "H2S": {
      "code": 0,
-     "energy": -395.1098183265,
+     "energy": -398.2337113241,
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.4
     }
    },
    "corr": {
     "verdict": "wrong",
-    "reason": "water: +0.04424 Eh in the MP2 correlation energy; H2S: +0.05727 Eh in the MP2 correlation energy",
+    "reason": "water: -0.00395 Eh in the MP2 correlation energy; H2S: -0.00405 Eh in the MP2 correlation energy",
     "runs": {
      "water": {
       "code": 0,
       "energy": -75.9609839871,
-      "corr": -0.1568945095,
+      "corr": -0.2050876826,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 2.8
      },
      "H2S": {
       "code": 0,
       "energy": -398.5669943114,
-      "corr": -0.0852343323,
+      "corr": -0.1465566516,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 0.8
      }
     }
    }
   },
   "dgauss-a2-dftxfit": {
    "verdict": "wrong",
-   "reason": "water: +0.4829 Eh from exact integrals; H2S: +3.8245 Eh from exact integrals",
+   "reason": "water: +0.0294 Eh from exact integrals; H2S: +1.2593 Eh from exact integrals",
    "offered": true,
    "runs": {
     "water": {
      "code": 0,
-     "energy": -75.4781143245,
+     "energy": -75.9316189433,
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.3
     },
     "H2S": {
      "code": 0,
-     "energy": -394.7425357206,
+     "energy": -397.3076829021,
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.1
+     "seconds": 0.4
     }
    },
    "corr": {
     "verdict": "wrong",
-    "reason": "water: +0.03851 Eh in the MP2 correlation energy; H2S: +0.05344 Eh in the MP2 correlation energy",
+    "reason": "water: -0.00544 Eh in the MP2 correlation energy; H2S: +0.00334 Eh in the MP2 correlation energy",
     "runs": {
      "water": {
       "code": 0,
       "energy": -75.9609839871,
-      "corr": -0.1626235302,
+      "corr": -0.2065789129,
       "message": null,
       "used": null,
-      "seconds": 0.1
+      "seconds": 0.8
      },
      "H2S": {
       "code": 0,
       "energy": -398.5669943114,
-      "corr": -0.0890635827,
+      "corr": -0.1391652159,
       "message": null,
       "used": null,
-      "seconds": 0.2
+      "seconds": 0.9
      }
     }
    }
@@ -2392,7 +2464,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.2
+     "seconds": 0.4
     },
     "H2S": {
      "code": 0,
@@ -2400,7 +2472,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.3
+     "seconds": 0.4
     }
    },
    "corr": {
@@ -2413,7 +2485,7 @@
       "corr": -0.200804862,
       "message": null,
       "used": null,
-      "seconds": 0.2
+      "seconds": 0.8
      },
      "H2S": {
       "code": 0,
@@ -2421,7 +2493,7 @@
       "corr": -0.1417980283,
       "message": null,
       "used": null,
-      "seconds": 0.3
+      "seconds": 1.5
      }
     }
    }
@@ -2437,7 +2509,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.2
+     "seconds": 0.4
     },
     "H2S": {
      "code": 0,
@@ -2445,7 +2517,7 @@
      "corr": null,
      "message": null,
      "used": null,
-     "seconds": 0.2
+     "seconds": 2.5
     }
    },
    "corr": {
@@ -2458,7 +2530,7 @@
       "corr": -0.200804862,
       "message": null,
       "used": null,
-      "seconds": 0.2
+      "seconds": 2.0
      },
      "H2S": {
       "code": 0,
@@ -2466,7 +2538,7 @@
       "corr": -0.1417980283,
       "message": null,
       "used": null,
-      "seconds": 0.2
+      "seconds": 1.3
      }
     }
    }
