@@ -215,7 +215,8 @@ class SceneGlue:
         else:
             from nosgui.scene_io import read_obj
             fn = lambda: (read_obj(path), *surface_values(o))
-        self._calls.append(Call(fn, lambda r, e: self._loaded(o, r, e), self))
+        n = self.switched
+        self._calls.append(Call(fn, lambda r, e: n == self.switched and self._loaded(o, r, e), self))
 
     def _loaded(self, o, r, e):
         self.banner.clear("loading")

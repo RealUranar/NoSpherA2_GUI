@@ -2,13 +2,14 @@
 the project tree on the left, log / jobs / result tables at the bottom.
 
 The bottom dock is app_log.LogPane, showing results app_results.ResultsHost, the glue around the 3D scene
-app_scene.SceneGlue; all three are mixins of Main."""
+app_scene.SceneGlue, the project folder app_project.ProjectFolder; all four are mixins of Main."""
 import functools, json, os, sys, time
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui import theme, tour
 from nosgui.app_log import LogPane
+from nosgui.app_project import ProjectFolder
 from nosgui.app_results import VIEWABLE, ResultsHost
 from nosgui.app_scene import SceneGlue
 from nosgui.forms import SCHEMA, FlagForm, build_argv
@@ -27,7 +28,7 @@ DUSK_CARD = {"id": "dusk", "title": "Run a quantum-chemical calculation (DUSK)",
             "icon": "wavefunction", "inputs": [],
             "summary": "Compute a wavefunction for a molecule with DUSK, NoSpherA2's own quantum chemistry; the other tasks "
                        "take it from there."}
-SHORTCUTS = [("Ctrl+O", "Open a file"), ("Alt+Home", "Back to all tasks"), ("Ctrl+E", "All options (expert page)"),
+SHORTCUTS = [("Ctrl+O", "Open a file"), ("Ctrl+Shift+O", "Work in another folder"), ("Alt+Home", "Back to all tasks"), ("Ctrl+E", "All options (expert page)"),
              ("Ctrl+Enter", "Run the task shown"), ("Alt+R / Alt+C", "Run / cancel (in the panel)"),
              ("Ctrl+1 / Ctrl+2 / Ctrl+3", "Task, Display, Help"), ("Esc", "Stop picking atoms; end a tour"),
              ("Ctrl+Alt+S", "Export an image of the 3D view"),
@@ -126,7 +127,7 @@ def needs_scene(f):
     return g
 
 
-class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
+class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow):
     dusk_job = None  # the DUSK page's own job (its Run is Cancel while that waits or runs)
     structureLoaded = QtCore.Signal(str)
 
@@ -387,6 +388,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         A = self._act
         self.a_home = A("Home", self.go_home, "home", "Alt+Home", "All tasks")
         self.a_open = A("Open file…", self.open_dialog, "open", QtGui.QKeySequence.Open, "Open a structure, cube or result file")
+        self._folder_actions()
         self.a_expert = A("All options (expert)", self.show_expert, "settings", "Ctrl+E")
         self.a_lib = A("Locate NoSpherA2 library…", self._pick_library)
         self.a_bg = A("Dark 3D background", lambda on: self.when_scene(lambda: self.scene.set_background(
@@ -429,6 +431,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         tb.setIconSize(QtCore.QSize(18, 18))
         tb.addAction(self.a_home)
         tb.addAction(self.a_open)
+        tb.addWidget(self.folder_btn)
         tb.addSeparator()
         tb.addAction(self.a_style)
         tb.widgetForAction(self.a_style).setPopupMode(QtWidgets.QToolButton.InstantPopup)
@@ -449,6 +452,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         m = self.file_menu = self.menuBar().addMenu("&File")
         m.addAction(self.a_open)
         self.recent_menu = m.addMenu("Open &recent")
+        m.addMenu(self.folder_menu)
         m.addSeparator()
         m.addAction(self.a_lib)
         m.addSeparator()
@@ -579,17 +583,19 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
     def _remember(self, key, entry):
         same = lambda r: r["path"] == entry["path"] and r.get("workflow") == entry.get("workflow")
         items = [entry] + [r for r in self._load(key) if not same(r)]
-        self.settings.setValue(key, json.dumps(items[:10]))
+        self.settings.setValue(key, json.dumps(items[:40]))  # the start page shows those of the folder worked in
         self.start.set_recent(self._recent())
         self._fill_recent_menu()
 
     def _recent(self):
         both = self._load("recent_jobs") + self._load("recent_files")
+        if self.project:
+            both = [r for r in both if Path(self.project) in Path(r["path"]).parents]
         return sorted(both, key=lambda r: -r["time"])[:8]
 
     def _fill_recent_menu(self):
         self.recent_menu.clear()
-        files = self._load("recent_files")
+        files = self._load("recent_files")[:10]
         for r in files:
             self.recent_menu.addAction(Path(r["path"]).name, lambda p=r["path"]: self.open_path(p)).setToolTip(r["path"])
         self.recent_menu.setEnabled(bool(files))
@@ -617,8 +623,10 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         return p
 
     def _session_start(self):
-        last = self.settings.value("last_structure", "")
-        if self.a_restore.isChecked() and last and Path(last).is_file():
+        last, folder = self.settings.value("last_structure", ""), self.settings.value("project", "")
+        if self.a_restore.isChecked() and folder and Path(folder).is_dir():
+            self.open_folder(folder, last)
+        elif self.a_restore.isChecked() and last and Path(last).is_file():
             self.open_path(last, remember=False)
 
     def confirm_quit(self):
@@ -634,6 +642,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             e.ignore()
             return
         self.when_scene(self.save_scene)  # (before the 3D view there is nothing to save; queued, never run)
+        self.when_scene(self._keep_folder)
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("state", self.saveState(1))
         if self.project_dock.isVisible():
@@ -822,6 +831,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
 
     def _make_panel(self, wf):
         p = self.panels[wf["id"]] = Panel(wf)
+        p.home = self.project or ""
         self.pages.addWidget(p)
         if back := p.findChild(QtWidgets.QToolButton, "backButton"):
             back.hide()  # the breadcrumb above does it
@@ -965,6 +975,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self.queue.cancel(j["id"])
 
     def _follow_up(self, j, then):
+        project = self.meta[j["id"]].get("project")
         if j["status"] != "done":
             return self.statusBar().showMessage(f"{j['title']} did not finish: the jobs on its wavefunction were not "
                                                 "started.", 15000)
@@ -975,17 +986,18 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                                    "not started (they would have used an earlier run's file).", "warning", tag="job")
         structure = self.meta[j["id"]].get("structure")  # the geometry the wavefunction is for (an optimised one)
         if j.get("beside"):  # beside the queue too, but one after another: the first, then the rest from its end
-            return self._then_beside(then, structure)
+            return self._then_beside(then, structure, project)
         for x in reversed(then):  # each ahead of what waits, so they run next and in their order
             if id := self._queue(x["cwd"], x["argv"], x["title"], first=True):
-                self.meta[id].update({"dusk": True, "workflow": "dusk", "part": x["title"], "inputs": {}, "structure": structure})
+                self.meta[id].update({"dusk": True, "workflow": "dusk", "part": x["title"], "inputs": {}, "structure": structure,
+                                      "project": project})
 
-    def _then_beside(self, then, structure):
+    def _then_beside(self, then, structure, project):
         """part: maps and bonding analysis are different jobs to replace_earlier, not reruns of one another."""
         x, *rest = then
         if id := self._queue(x["cwd"], x["argv"], x["title"], first=True, now=True):
             self.meta[id].update({"dusk": True, "workflow": "dusk", "part": x["title"], "inputs": {}, "structure": structure,
-                                  "then_beside": rest})
+                                  "project": project, "then_beside": rest})
 
     def _poll_dusk(self):
         if self.dusk is not None and any(j["argv"][:1] == ["-occ"] for j in self.queue.running_jobs()):
@@ -998,7 +1010,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             return None
         try:
             id = self.queue.add(self.dll, cwd, argv, title, first, now, stage)
-            self.meta[id] = {"structure": self.shown_structure()}  # what its results belong to (see display)
+            self.meta[id] = {"structure": self.shown_structure(), "project": self.project}  # what its results belong to (see display)
             if now and next(j for j in self.queue.jobs if j["id"] == id)["status"] == "queued" and self.queue.busy_folder(cwd, argv):
                 self.banner.say(f"{title} waits in the queue instead of starting now: a running job works in the same folder "
                                 f"({Path(cwd).name}), and the two would write over each other's log and files.", "info", tag="job")
@@ -1009,12 +1021,14 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
     def _run_panel(self, p, job):
         """A task's job; one with "before" (DUSK's SCF) runs that first and the task once it ended well (_job_finished),
         next, ahead of whatever else waits (a later Run must not come between them), recorded as the panel was at Run."""
-        self.panel_jobs.pop(p.wf["id"], None)  # its earlier job no longer speaks for the panel (_sync_panels)
+        shown = self.panels.get(p.wf["id"]) is p  # not put aside with another folder (app_project)
+        if shown:
+            self.panel_jobs.pop(p.wf["id"], None)  # its earlier job no longer speaks for the panel (_sync_panels)
         if not (snap := job.get("snap")):
             # the results belong to the structure file the job reads, not to whatever the view shows (or is reading);
             # one made from the view (Hirshfeld inputs) belongs to the view's crystal
             src = p.structure()
-            snap = {"inputs": dict(p.files), "values": p.values(),
+            snap = {"inputs": dict(p.files), "values": p.values(), "project": self.project,
                     "structure": str(Path(src).resolve()) if src and src not in self._made else self.shown_structure()}
         first, *later = job.get("before") or [None]
         if first:
@@ -1023,7 +1037,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             id = self._queue(job["cwd"], job["argv"], job["title"], "snap" in job, job.get("now", False), job.get("stage", ()))
         if not id:
             return p.set_job_state("idle")  # not queued (no library, a bad folder): the banner says why
-        self.panel_jobs[p.wf["id"]] = id
+        if shown:
+            self.panel_jobs[p.wf["id"]] = id
         if self.scene.structure is None and not self.reading:  # the CIF's molecule exists only from this Run on
             self._panel_structure(p, p.structure())
         self.meta[id].update({"panel": p, "workflow": p.wf["id"], **snap})
@@ -1122,6 +1137,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self.elapsed.setText(duration(secs))
         outs, meta = j["outputs"], self.meta.get(j["id"], {})
         p, task = meta.get("panel"), meta.get("then_task")  # task: DUSK's SCF ran first, the task's job comes next
+        here = self._here(meta)  # else the window has moved on to another folder: nothing of it is drawn
         made = task and meta.get("makes") and Path(meta["makes"])
         if ok and made and not (made.is_file() and made.stat().st_mtime >= j["started"] - 1):  # 1 s: coarse clocks
             ok, j["error"] = False, f"DUSK finished but wrote no new {made.name}, so the task did not run."
@@ -1130,7 +1146,7 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
         if ok and meta.get("dusk") and (opt := next((o for o in outs if o["kind"] == "structure"), None)):
             # an optimisation: its files and the jobs on its wavefunction are for <stem>.opt.xyz, not for the input shown
             was, meta["structure"] = meta.get("structure"), str(Path(opt["path"]).resolve())
-            if self.shown_structure() == was:  # the view still shows what Run started from (an earlier .opt.xyz: rewritten)
+            if here and self.shown_structure() == was:  # the view still shows what Run started from (an earlier .opt.xyz: rewritten)
                 self.load_structure(opt["path"])
         cif =next((v for v in meta.get("inputs", {}).values() if v and str(v).lower().endswith(".cif")), None)
         for o in outs:
@@ -1143,7 +1159,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                 o["declared"] = decl["label"]  # the task's own words for it, in the Project tree as in step 4
         outs = self.points_once(outs)
         self.xcw_groups(j, outs)
-        self.tree.set_outputs(j, outs, self.can_show)
+        if here:
+            self.tree.set_outputs(j, outs, self.can_show)
         beside = j.get("beside")  # the Log tab's label belongs to the queue's job; this one's log is its own file
         say = (lambda t: self.statusBar().showMessage(t, 15000)) if beside else self.step.setText
         if ok:
@@ -1163,26 +1180,26 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
                             page and ("What does this mean?", lambda: self.show_help(*page.split("#"))))
         if j["status"] != "cancelled" and not (task and ok):  # cancelled: the user was there; after DUSK's SCF the task follows
             self.notify(j["title"], job_note(j["status"], ok, secs))
-        if meta.get("dusk") and self.dusk is not None and not (self.dusk.started and j["started"] < self.dusk.started - 1):
+        if here and meta.get("dusk") and self.dusk is not None and not (self.dusk.started and j["started"] < self.dusk.started - 1):
             self.dusk.show_results(j)  # not a run the panel has since been started again over
         if p is not None and not (task and ok):
             p.record = j.get("record")
             p.show_results(outs, ok, msg if not task or msg == "Cancelled." else f"{meta['step'].rstrip('…')} failed: {msg}")
         if ok:
             self.replace_earlier(j, outs)
-            if not task:
+            if not task and here:
                 self.show_plan(p.display_plan(outs)) if p is not None else self.auto_show(outs)
         if task and ok and p is not None:
             if meta.get("keep"):
                 task = {**task, "carried": [*task.get("carried", []), *outs]}
             self._run_panel(p, task)
-            if (nxt := self.panel_jobs.get(p.wf["id"])) in self.meta:
+            if here and (nxt := self.panel_jobs.get(p.wf["id"])) in self.meta:
                 self.meta[nxt]["since"] = meta.get("since") or j["started"]  # one run to the user: its time counts from the first step
         if meta.get("then"):
             self._follow_up(j, meta["then"])
         if meta.get("then_beside"):
             if j["status"] == "done":
-                self._then_beside(meta["then_beside"], meta.get("structure"))
+                self._then_beside(meta["then_beside"], meta.get("structure"), meta.get("project"))
             else:
                 self.statusBar().showMessage(f"{j['title']} did not finish: the jobs after it were not started.", 15000)
         if meta.get("workflow") and not task:
@@ -1190,6 +1207,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
             self._remember("recent_jobs", {"title": j["title"], "path": first, "time": time.time(),
                                            "workflow": meta["workflow"], "inputs": meta["inputs"],
                                            "values": meta.get("values", {})})
+        if not here:
+            self._finished_elsewhere(j, meta, bool(task and ok))
 
     def notify(self, title, text):
         """A system notification while the window is in the background; the taskbar entry flashes where there is no
@@ -1225,6 +1244,8 @@ class Main(LogPane, ResultsHost, SceneGlue, QtWidgets.QMainWindow):
     def open_path(self, path, remember=True):
         """Shows a file by its kind: a structure, a cube or surface in 3D, a result as its table or plot."""
         p = Path(path)
+        if p.is_dir():  # dropped on the window
+            return self.open_folder(p)
         if not p.is_file():
             return self.banner.say(f"The file {p} is not there.", "error")
         self.settings.setValue("last_dir", str(p.parent))

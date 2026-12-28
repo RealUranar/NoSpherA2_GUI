@@ -32,6 +32,19 @@ The structure on screen, the files the current task uses, and one entry per job 
 - **Right-click a file**: *Show in folder*, *Remove from view*, *Open table or text*; a file under **Opened files**
   also has *Remove from this list*.
 
+## One folder at a time
+
+The **folder button** in the toolbar (also **File › Folder**) opens a folder to work in and lists the last ones. The
+window then shows that folder alone: its files under **Files in the folder**, the structure and view you left there
+(the first time: its only structure, or its only CIF), its jobs of this session, and tasks with empty inputs. File
+dialogs start there, and **Recent** on the start page shows only what belongs to it.
+
+- A job of another folder keeps running, and **Jobs** still lists it. When it has finished, a message offers to open
+  its folder; nothing of it is drawn over what you look at now.
+- Files a run made in an earlier session are listed with the other files. To run one again with its settings, use
+  **Recent** on the start page.
+- At most 200 files are listed; **Open file…** reaches the rest. Files in subfolders are not listed.
+
 ## Results belong to their structure
 
 A result is drawn over the structure it was computed for. Open another structure and the results of the first

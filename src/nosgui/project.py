@@ -109,7 +109,7 @@ class ProjectTree(QtWidgets.QTreeWidget):
         self.setAccessibleName("Project")
         self.structure = self._top("Structure", "molecule")
         self.inputs = self._top("Inputs", "folder")
-        self.opened = None
+        self.opened = self.folder = None
         self.jobs = {}
         self.set_structure(None)
         self.set_inputs({})
@@ -182,6 +182,40 @@ class ProjectTree(QtWidgets.QTreeWidget):
         """Nodes of jobs taken out of the queue before they ran (ids: the jobs still in it)."""
         for i in [i for i, it in self.jobs.items() if i not in ids and it.text(1) == "queued"]:
             self.takeTopLevelItem(self.indexOfTopLevelItem(self.jobs.pop(i)))
+
+    def set_folder(self, files, more, folder):
+        """The files of the project folder under one node, but those listed already: a map or surface with its tick, any
+        other opens by a double-click; more: how many are left out."""
+        if self.folder is not None:
+            self.invisibleRootItem().removeChild(self.folder)
+        self.folder = self._top("Files in the folder", "folder")
+        self.folder.setToolTip(0, str(folder))
+        self.blockSignals(True)
+        for o in files:
+            if self.items_for(o["path"]):
+                continue
+            if o["kind"] in ("cube", "surface"):
+                self._output(self.folder, o, True)
+                continue
+            it = QtWidgets.QTreeWidgetItem(self.folder, [Path(o["path"]).name])
+            it.setToolTip(0, f"{o['label']}\n{o['path']}\nDouble-click to open")
+            it.setData(0, ROLE, ("file", str(o["path"])))
+            self._icon(it, KIND_ICON.get(o["kind"], "file"))
+        if more:
+            it = QtWidgets.QTreeWidgetItem(self.folder, [f"and {more} more: use Open file…"])
+            it.setFlags(QtCore.Qt.ItemIsEnabled)
+        self.blockSignals(False)
+        if not self.folder.childCount():
+            self._hint(self.folder, "No other files the window can open" if files else "No file the window can open yet")
+
+    def forget(self, keep):
+        """Another project folder: its jobs (but the ids to keep), opened files and file list leave the tree."""
+        for i in [i for i in self.jobs if i not in keep]:
+            self.remove_node(self.jobs[i])
+        for it in (self.opened, self.folder):
+            if it is not None:
+                self.invisibleRootItem().removeChild(it)
+        self.opened = self.folder = None
 
     def remove_node(self, it):
         """Takes a job's node or an opened file out of the list; returns the outputs that were under it."""

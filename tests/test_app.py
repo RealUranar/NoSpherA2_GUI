@@ -1190,3 +1190,108 @@ def test_pda_draws_the_most_frequent_arrangement_and_takes_it_away_again(make):
     w.results.removeTab(0, delete=True)
     QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
     assert wait(lambda: ELECTRONS not in w.scene.keys(), 10000)
+
+
+# ---- project folder (app_project) ----------------------------------------------------------------------------------
+XYZ = "3\nwater\nO 0 0 0.1173\nH 0 0.7572 -0.4692\nH 0 -0.7572 -0.4692\n"
+
+
+def _folders(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    for d, name in ((a, "one.xyz"), (b, "two.xyz")):
+        d.mkdir()
+        (d / name).write_text(XYZ)
+    r = np.linalg.norm(np.stack(np.meshgrid(*[np.linspace(-3, 3, 13)] * 3, indexing="ij")), axis=0)
+    (a / "map.cube").write_text("t\nt\n3 -3 -3 -3\n13 0.5 0 0\n13 0 0.5 0\n13 0 0 0.5\n8 8 0 0 0.22\n1 1 0 1.43 -0.89\n1 1 0 -1.43 -0.89\n"
+                                + "\n".join(f"{v:.5e}" for v in np.exp(-r).ravel()) + "\n")
+    (b / "notes.txt").write_text("no file the window opens")
+    return a, b
+
+
+def _rows(w):
+    return [w.tree.folder.child(i).text(0) for i in range(w.tree.folder.childCount())]
+
+
+def test_a_folder_is_opened_left_and_found_again(make, tmp_path):
+    w = make()
+    a, b = _folders(tmp_path)
+    w.open_folder(a)
+    assert _rows(w)[0] == "one.xyz" and len(_rows(w)) == 2 and w.folder_btn.text() == "a" and "a" in w.windowTitle()
+    assert wait(lambda: w.shown_structure() == str(a / "one.xyz"), 30000)  # its only structure
+    w.show_workflow("maps").set_input("wfn", str(a / "one.xyz"))
+    w.tree.folder.child(1).setCheckState(0, QtCore.Qt.Checked)
+    assert wait(lambda: len(w.scene.keys()) == 1, 30000)
+    w.open_path(b)  # as dropped on the window
+    assert not w.scene.keys() and not w.panels and w.pages.currentWidget() is w.start and _rows(w) == ["two.xyz"]
+    assert wait(lambda: w.shown_structure() == str(b / "two.xyz"), 30000)
+    assert w.show_workflow("maps").home == str(b) and not any(w.current_panel().files.values())
+    w._fill_folder_menu()
+    acts = [x for x in w.folder_menu.actions() if x.toolTip() == str(a)]
+    assert len(acts) == 1 and not acts[0].isChecked()
+    acts[0].trigger()
+    assert wait(lambda: w.shown_structure() == str(a / "one.xyz") and len(w.scene.keys()) == 1, 30000)  # the scene comes back
+    w.close()
+    w = make()
+    assert wait(lambda: w.shown_structure() == str(a / "one.xyz"), 30000) and w.project == str(a)
+
+
+def test_a_folder_with_several_structures_or_none_opens_none(make, tmp_path):
+    w = make()
+    a, b = _folders(tmp_path)
+    (a / "other.xyz").write_text(XYZ)
+    w.open_folder(a)
+    assert w.reading is None and w.scene.structure is None
+    (tmp_path / "empty").mkdir()
+    w.open_folder(tmp_path / "empty")
+    assert "No file" in _rows(w)[0]
+    assert w.open_folder(tmp_path / "gone") is None and w.project == str(tmp_path / "empty")
+    from nosgui.app_project import LISTED
+    for i in range(LISTED + 3):
+        (b / f"NA2_{i:07d}.wfn").write_text("")
+    w.open_folder(b)
+    assert len(_rows(w)) == LISTED + 1 and "4 more" in _rows(w)[-1]
+
+
+def _job(w, folder, id, status, **meta):
+    j = {"id": id, "title": f"Job {id}", "cwd": str(folder), "argv": ["-wfn", "x"], "dll": "", "status": status, "outputs": [], "started": 1.0,
+         "ended": None, "log": None, "code": 0}
+    w.queue.jobs.append(j)
+    w.meta[id] = {"structure": None, "project": w.project, **meta}
+    return j
+
+
+def test_a_running_job_goes_on_while_another_folder_is_open(make, tmp_path):
+    w = make()
+    a, b = _folders(tmp_path)
+    w.open_folder(a)
+    p = w.show_workflow("maps")
+    old, run = _job(w, a, 1, "done"), _job(w, a, 2, "running", panel=p, workflow="maps", inputs={}, values={})
+    w.panel_jobs["maps"] = 2
+    w.queue.changed.emit()
+    assert set(w.tree.jobs) == {1, 2} and p.job == "running"
+    w.open_folder(b)
+    assert set(w.tree.jobs) == {2} and w.show_workflow("maps") is not p  # its Run is free for this folder
+    w.open_folder(a)
+    assert w.show_workflow("maps") is p and p.job == "running" and set(w.tree.jobs) == {1, 2}  # its page is back
+    w.open_folder(b)
+    shutil.copyfile(a / "map.cube", a / "new.cube")
+    run.update(status="done", ended=2.0, outputs=[{"kind": "cube", "path": a / "new.cube", "label": "New"}])
+    w._job_finished(run)
+    w.queue.changed.emit()
+    assert not w.scene.keys() and not w.tree.jobs and "finished in the folder a" in w.banner.text.text()
+    w.banner.button.click()
+    assert w.project == str(a) and set(w.tree.jobs) == {1, 2}
+    assert w.tree.items_for(a / "new.cube") and "new.cube" not in _rows(w)  # listed once, under its job
+
+
+def test_work_before_the_first_folder_belongs_to_the_structures_folder(make, tmp_path):
+    w = make()
+    a, b = _folders(tmp_path)
+    w.open_path(a / "one.xyz")
+    assert wait(lambda: w.shown_structure() == str(a / "one.xyz"), 30000)
+    _job(w, a, 1, "done")
+    w.open_folder(b)
+    assert not w.tree.jobs
+    assert str(a) in [r["path"] for r in w._load("recent_folders")]
+    w.open_folder(a)
+    assert set(w.tree.jobs) == {1}

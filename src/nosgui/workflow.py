@@ -1055,7 +1055,7 @@ class Slot(QtWidgets.QFrame):
         self.style().polish(self)
 
     def _browse(self):
-        start = self.panel.files.get(self.spec["key"]) or str(self.panel.cwd() or "")
+        start = self.panel.files.get(self.spec["key"]) or str(self.panel.cwd() or self.panel.home)
         if self.folder and self.spec.get("ext"):  # a folder, or one file of these extensions
             exts = " ".join(f"*{e}" for e in self.spec["ext"])
             menu = QtWidgets.QMenu(self)
@@ -1133,6 +1133,7 @@ class WorkflowPanel(QtWidgets.QWidget):
     cancelRequested = QtCore.Signal()         # "Cancel" while this panel's job is queued or running
     structureRequested = QtCore.Signal(object)  # the task's structure file, or None (see structure())
     backRequested = QtCore.Signal()
+    home = ""  # where file dialogs start before the task has a file (the host: its project folder)
     record = None  # the run record of the job step 4 shows (the host sets it before show_results)
     showRequested = QtCore.Signal(dict)
     adjustRequested = QtCore.Signal(dict)     # an output drawn in 3D whose isovalue, colours, opacity the user wants
@@ -1488,7 +1489,7 @@ class WorkflowPanel(QtWidgets.QWidget):
             b.setAccessibleName(f"Browse for {acc}")
             exts = " ".join(f"*{e}" for e in o.get("ext", []))
             b.clicked.connect(lambda: (p := QtWidgets.QFileDialog.getOpenFileName(
-                self, acc, str(self.cwd() or ""), f"{acc} ({exts or '*'});;All files (*)")[0]) and w.setText(p))
+                self, acc, str(self.cwd() or self.home), f"{acc} ({exts or '*'});;All files (*)")[0]) and w.setText(p))
             row.addWidget(b)
         if t == "atoms":
             row.addWidget(self._pick_button(acc, key))
@@ -1553,7 +1554,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         def browse(r, n):
             if cols[n].get("type") == "file":
                 exts = " ".join(f"*{e}" for e in cols[n].get("ext", []))
-                p, _ = QtWidgets.QFileDialog.getOpenFileName(self, cols[n]["label"], str(self.cwd() or ""), f"Files ({exts or '*'})")
+                p, _ = QtWidgets.QFileDialog.getOpenFileName(self, cols[n]["label"], str(self.cwd() or self.home), f"Files ({exts or '*'})")
                 if p:
                     table.setItem(r, n, file_item(p))
 
@@ -2411,7 +2412,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.pickRequested.emit(key)
 
     def _pick_folder(self):
-        path = QtWidgets.QFileDialog.getExistingDirectory(self, "Working folder", str(self.cwd() or ""))
+        path = QtWidgets.QFileDialog.getExistingDirectory(self, "Working folder", str(self.cwd() or self.home))
         if path:
             self.folder.setText(path)
 

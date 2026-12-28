@@ -336,7 +336,7 @@ class ResultsHost:
         if w is not None and shiboken6.isValid(w):
             w.follow(False)
         cube = getattr(self, "_xcw_draw", {}).pop(j["id"], None)
-        if cube is None or j["status"] != "done":
+        if cube is None or j["status"] != "done" or not self._here(self.meta.get(j["id"], {})):
             return
         for o in j["outputs"]:  # auto_show drew the step's density; the difference job is shown by its difference
             if o["kind"] == "cube":
