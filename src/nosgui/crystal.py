@@ -9,6 +9,7 @@ from nosgui.results import read_text
 from nosgui.structure import BY_Z, ELEMENTS, UNKNOWN, Structure, bonds, cell_matrix, close_pairs
 
 MERGE_A = 0.05  # atoms closer than this are one site (special positions)
+CLASH_A = 1.2  # atoms of two disorder parts closer than this cannot both be there: they share a site
 # Bondi 1964 (+ Mantina 2009 for alkali/alkaline earth); others fall back to 2.0
 VDW = {"H": 1.20, "He": 1.40, "Li": 1.82, "Be": 1.53, "B": 1.92, "C": 1.70, "N": 1.55, "O": 1.52, "F": 1.47,
        "Ne": 1.54, "Na": 2.27, "Mg": 1.73, "Al": 1.84, "Si": 2.10, "P": 1.80, "S": 1.80, "Cl": 1.75, "Ar": 1.88,
@@ -238,6 +239,80 @@ def parts(c):
     return sorted({int(p) for p in c.part if p})
 
 
+def sites(c):
+    """The disordered sites, each {part: its atoms (asymmetric-unit indices)}: parts that stand in for one another.
+    The file's disorder assemblies when it names them; else atoms of two parts belong to one site when they are too
+    close to exist together or hang on the same ordered atom. Sites with the same parts at the same occupancies move
+    together and count as one; so does a piece found with one part only, with the site that has this part."""
+    if "_sites" in c.__dict__:
+        return c._sites
+    d = [int(i) for i in np.flatnonzero(c.part)]
+    root = {i: i for i in d}
+
+    def find(i):
+        while root[i] != i:
+            i = root[i]
+        return i
+
+    if d and all(c.assembly[i] for i in d):
+        first = {}
+        for i in d:
+            root[i] = first.setdefault(c.assembly[i], i)
+    elif d:
+        x, r = c.frac @ c.A.T, _rcov(c.z) * 1.2
+        dist = np.linalg.norm(x[d][:, None] - x[None], axis=-1)
+        bonded = dist < r[d][:, None] + r[None]
+        hang = bonded & (c.part == 0)  # on which ordered atoms each hangs
+        for m, i in enumerate(d):
+            for n, j in enumerate(d[:m]):
+                if bonded[m, j] if c.part[i] == c.part[j] else dist[m, j] < CLASH_A or (hang[m] & hang[n]).any():
+                    root[find(i)] = find(j)
+    found = {}
+    for i in d:
+        found.setdefault(find(i), {}).setdefault(int(c.part[i]), []).append(i)
+    merged = {}
+    for s in found.values():
+        key = tuple((p, round(float(np.mean(c.occupancy[a])), 2)) for p, a in sorted(s.items())) if len(s) > 1 else None
+        merged.setdefault(key, []).append(s)
+    single = merged.pop(None, [])
+    out = []
+    for group in merged.values():
+        out.append({p: sorted(i for s in group for i in s[p]) for p in sorted(group[0])})
+    rest = {}
+    for s in single:
+        (p, atoms), = s.items()
+        homes = [o for o in out if p in o]
+        home = homes[0] if len(homes) == 1 else rest
+        home[p] = sorted(home.get(p, []) + atoms)
+    out += [dict(sorted(rest.items()))] if rest else []
+    c._sites = sorted(out, key=lambda s: min(min(a) for a in s.values()))
+    return c._sites
+
+
+def part_occupancy(c, atoms):
+    return float(np.mean(c.occupancy[atoms]))
+
+
+def part_choices(c):
+    """[(value, name)] of what can be chosen as `part` everywhere here: a part number, or (site, part) where two
+    independent sites use the same number. Every other site then shows its most occupied part."""
+    ss, out = sites(c), []
+    for k, s in enumerate(ss):
+        for p, atoms in s.items():
+            heavy = [c.labels[i] for i in atoms if c.z[i] != 1] or [c.labels[i] for i in atoms]
+            where = f" ({', '.join(heavy[:3])}{' …' * (len(heavy) > 3)})" if len(ss) > 1 else ""
+            out.append(((k, p) if sum(p in o for o in ss) > 1 else p, f"PART {p}, {part_occupancy(c, atoms):.0%}{where}"))
+    return out
+
+
+def conformer(c, part):
+    """The part every site shows for the choice `part` (part_choices): its own when chosen, else the most occupied."""
+    if isinstance(part, list):  # from a saved scene
+        part = tuple(part)
+    return [part[1] if isinstance(part, tuple) and part[0] == k else part if part in s else
+            max(s, key=lambda p: (part_occupancy(c, s[p]), -abs(p))) for k, s in enumerate(sites(c))]
+
+
 def symmetry_code(op, cell):
     """ORTEP/Mercury code '2_655' for 0-based op and integer cell translation."""
     return f"{op + 1}_{''.join(str(5 + int(t)) for t in cell)}"
@@ -275,7 +350,11 @@ def _frac(c, atom, op, cell):
 
 
 def _structure(c, atom, op, cell):
-    return Structure(c.z[atom], _frac(c, atom, op, cell) @ c.cell, c.cell.copy(), c.source)
+    part = c.part[atom].astype(int) if len(atom) else None
+    if part is not None and (part < 0).any():  # a negative PART does not bond to its own symmetry copies: a number each
+        img = np.unique(np.column_stack([op, cell]).astype(int), axis=0, return_inverse=True)[1].ravel()
+        part = np.where(part < 0, part - 1000 * img, part)
+    return Structure(c.z[atom], _frac(c, atom, op, cell) @ c.cell, c.cell.copy(), c.source, part)
 
 
 def _components(s):
@@ -295,7 +374,12 @@ def _build(c, atom, op, cell, mol=None):
 
 
 def _keep(c, part):
-    return np.flatnonzero((c.part == 0) | (c.part == part) if part is not None else np.ones(len(c.z), bool))
+    if part is None:
+        return np.arange(len(c.z))
+    keep = c.part == 0
+    for s, p in zip(sites(c), conformer(c, part)):
+        keep[s[p]] = True
+    return np.flatnonzero(keep)
 
 
 def _rcov(z):
@@ -338,6 +422,10 @@ def complete_molecules(c, part=None):
             t = base[:, None] + _OFF[None]  # (m,27,3)
             d = np.linalg.norm((cand_f[:, None] + t - p) @ c.A.T, axis=-1)
             ok = (d < 1.2 * (cand_r[:, None] + _rcov([c.z[atoms[k]]])[0])) & (d > MERGE_A)
+            mine, his = c.part[atoms[k]], c.part[cand_atom]
+            ok &= ((his == mine) | (his == 0) | (mine == 0))[:, None]
+            if mine < 0 or (his < 0).any():  # a negative PART bonds within its own symmetry copy only
+                ok &= (((his >= 0) & (mine >= 0)) | (cand_op == ops[k]))[:, None] & (((his >= 0) & (mine >= 0))[:, None] | (t == cells[k]).all(-1))
             for m, o in zip(*np.nonzero(ok)):
                 a, q = cand_atom[m], cand_f[m] + t[m, o]
                 if _same_site(c, np.array(pos[a]) - q).any():
@@ -575,6 +663,11 @@ def short_contacts(structure, origin, tolerance_A=0.0):
     mol = np.asarray(origin.mol)
     p = close_pairs(x, r + tolerance_A / 2)  # binned: an n x n table of a large packing does not fit in memory
     p = p[mol[p[:, 0]] != mol[p[:, 1]]]
+    if structure.part is not None and len(p):  # two disorder parts of one place are never there together
+        i, j = p.T
+        part, op, cell = np.asarray(structure.part), np.asarray(origin.op), np.asarray(origin.cell)
+        same = (op[i] == op[j]) & (cell[i] == cell[j]).reshape(len(p), -1).all(1)
+        p = p[~(same & (part[i] != 0) & (part[j] != 0) & (part[i] != part[j]))]
     return [(int(i), int(j), float(d)) for (i, j), d in zip(p, np.linalg.norm(x[p[:, 0]] - x[p[:, 1]], axis=1))]
 
 

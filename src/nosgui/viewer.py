@@ -308,6 +308,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
     probed = QtCore.Signal(dict)
     modeChanged = QtCore.Signal(str)
     crystalChanged = QtCore.Signal()  # a new crystal view was built
+    comparePartsRequested = QtCore.Signal()  # the Crystal box's "Compare parts…"
     contactPicked = QtCore.Signal(dict)  # a row of contacts_table()
     pointPicked = QtCore.Signal(dict)  # a critical point clicked: its row (kind, xyz in bohr, rho, ...)
     notice = QtCore.Signal(str, str)  # (kind, text) for the window's message bar: "warning", "error"
@@ -348,7 +349,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         """Show s. A structure read from a CIF brings its crystal (read here unless given): then the view shows what
         show_mode asks for (complete molecules first) and picked atoms map back to the asymmetric unit."""
         self.crystal = crystal if crystal is not None else read_cif_crystal(s)
-        self.origin = self._U = None
+        self.origin = self._U = self.part_marks = None
         self.npd = []
         self.undo.clear()  # the steps were this structure's
         if self.crystal is not None:
@@ -547,6 +548,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self._draw_labels()
         self._draw_measurements()
         self._draw_contacts()
+        self._draw_parts()
 
     # ---- scene objects ---------------------------------------------------------------------------------------
     def keys(self):

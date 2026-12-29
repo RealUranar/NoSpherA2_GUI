@@ -23,6 +23,7 @@ def part_of(name):
     return p, int(i or 0)
 
 
+COLOURINGS = ("element", "fragment", "part")
 PALETTE = ["#4e79a7", "#f28e2b", "#59a14f", "#e15759", "#76b7b2", "#edc948", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac"]
 MODES = {"select": 0, "distance": 2, "angle": 3, "dihedral": 4, "probe": 0}  # atoms one measurement consumes
 STYLES = ("ball-stick", "sticks", "spacefill", "wireframe", "ellipsoids")
@@ -282,6 +283,9 @@ class Tools:
         s = self.structure
         if self.colouring == "fragment":
             cols = [PALETTE[f % len(PALETTE)] for f in self.fragments()]
+        elif self.colouring == "part" and self.origin is not None and len(self.origin.atom) == len(s.z):
+            col = self.part_colours()  # the ordered atoms in one quiet grey, so the parts stand out
+            cols = [col.get(int(p), "#b8bcc2") for p in self.crystal.part[self.origin.atom]]
         else:
             cols = [self.elem_colours.get(sym, BY_Z.get(int(z), UNKNOWN)[1]) for sym, z in zip(s.symbols, s.z)]
         rgb = np.array([pv.Color(c).int_rgb for c in cols], np.uint8).reshape(-1, 3)
@@ -331,7 +335,7 @@ class Tools:
 
     @undoable("atom colouring", "colouring")
     def set_colouring(self, mode):
-        """'element' or 'fragment' (one colour per molecule); per-atom values go through colour_atoms."""
+        """'element', 'fragment' (one colour per molecule) or 'part' (one per disorder part); per-atom values go through colour_atoms."""
         self.colouring = mode
         self._redraw_atoms()
 
@@ -951,7 +955,7 @@ class Tools:
         self.m_labels = QtWidgets.QComboBox()
         self.m_labels.addItems(["Off", "All atoms", "Non-hydrogen", "Selected"])
         self.m_colour = QtWidgets.QComboBox()
-        self.m_colour.addItems(["Element", "Molecule"])
+        self.m_colour.addItems(["Element", "Molecule", "Disorder part"])
         self.m_h = QtWidgets.QCheckBox("Show hydrogens")
         self.m_bond_one = QtWidgets.QCheckBox("Bonds in one colour")
         self.m_bond_one.setToolTip("Grey bonds instead of each half in its atom's colour")
@@ -981,7 +985,7 @@ class Tools:
             s.sliderReleased.connect(lambda s=s, fn=fn: (fn(s.value() / 100), self.settle()))
             s.valueChanged.connect(lambda v, s=s, fn=fn: None if s.isSliderDown() else fn(v / 100))
         self.m_labels.currentIndexChanged.connect(self._labels_combo)
-        self.m_colour.currentIndexChanged.connect(lambda i: self.set_colouring(("element", "fragment")[i]))
+        self.m_colour.currentIndexChanged.connect(lambda i: self.set_colouring(COLOURINGS[i]))
         self.m_h.toggled.connect(self.set_hydrogens)
         self.m_meas = QtWidgets.QListWidget(maximumHeight=110, visible=False)
         self.m_meas.setAccessibleName("Measurements")
@@ -1040,7 +1044,7 @@ class Tools:
         self.m_atom.setValue(round(self.atom_scale * 100))
         self.m_bond.setValue(round(self.bond_scale * 100))
         self.m_labels.setCurrentIndex(1 + LABEL_MODES.index(self.label_mode) if self.labels_on else 0)
-        self.m_colour.setCurrentIndex(self.colouring == "fragment")
+        self.m_colour.setCurrentIndex(COLOURINGS.index(self.colouring) if self.colouring in COLOURINGS else 0)
         self.m_h.setChecked(self.hydrogens)
         for w in ws:
             w.blockSignals(False)

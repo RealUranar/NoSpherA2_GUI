@@ -35,6 +35,7 @@ class Structure:
     xyz: np.ndarray
     cell: np.ndarray | None = None
     source: Path | None = None
+    part: np.ndarray | None = None  # disorder part per atom (0: ordered): atoms of two different parts never bond
 
     @property
     def symbols(self):
@@ -49,7 +50,11 @@ _DENSE = 2000  # above this many atoms bonds() bins atoms into cells instead of 
 
 
 def bonds(s):
-    return close_pairs(s.xyz, np.array([BY_Z.get(int(z), UNKNOWN)[2] for z in s.z]) * ANGSTROM * 1.2)
+    p = close_pairs(s.xyz, np.array([BY_Z.get(int(z), UNKNOWN)[2] for z in s.z]) * ANGSTROM * 1.2)
+    if s.part is not None and len(p):
+        a, b = s.part[p[:, 0]], s.part[p[:, 1]]
+        p = p[(a == b) | (a == 0) | (b == 0)]
+    return p
 
 
 def close_pairs(xyz, r):

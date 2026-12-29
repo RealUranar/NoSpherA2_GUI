@@ -218,7 +218,7 @@ class Export:
                          hbonds=self.hbonds_on, contacts=self.contacts_on, **({} if self.cell_on else {"cell": False})),  # the cell: only when hidden
             crystal=None if self.crystal is None else dict(
                 mode=self.show_mode, part=self.part, n=list(self.pack_n), whole=self.whole, radius=self.cluster_radius,
-                probability=self.probability, h_spheres=self.h_spheres, codes=self.sym_codes),
+                probability=self.probability, h_spheres=self.h_spheres, codes=self.sym_codes, ghosts=self.ghosts),
             camera=self.camera_state(), views=dict(self.views))
 
     def restore(self, d):
@@ -242,6 +242,7 @@ class Export:
         self.hbonds_on, self.contacts_on = v.get("hbonds", False), v.get("contacts", False)
         if (x := d.get("crystal")) and self.crystal is not None:  # before anything that counts atoms
             self.probability, self.h_spheres, self.sym_codes = x["probability"], x["h_spheres"], x["codes"]
+            self.ghosts = x.get("ghosts", False)
             self.set_crystal_view(x["mode"], x["part"], x["n"], x["whole"], x["radius"], wait=True)
         else:
             self._update_contacts(draw=False)

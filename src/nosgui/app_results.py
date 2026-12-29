@@ -5,12 +5,13 @@ from pathlib import Path
 import shiboken6
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from nosgui.crystal import sites
 from nosgui.results import critical_points_for, esp_surface_values, read_face_values
 from nosgui.runner import copy_methods
 from nosgui.workflow import command_line
 
 VIEWABLE = {"salted_distance", "nbo", "fingerprint", "tsc", "table", "log", "charges", "bond_indices", "eqc", "interaction", "frequencies",
-            "polarizability", "bond_profile", "fractal", "critical_points", "basins", "pda"}
+            "polarizability", "disorder", "bond_profile", "fractal", "critical_points", "basins", "pda"}
 POINTS = ("log", "critical_points", "basins")  # outputs whose critical points the 3D view draws
 VECTORS = "Atomic dipole arrows"  # the scene key of the arrows a table asks for
 ELECTRONS = "Electrons"  # the scene key of the arrangement a PDA table asks for
@@ -211,7 +212,7 @@ class ResultsHost:
         if o["kind"] == "tsc" and not o.get("cif") and str(self.shown_structure()).lower().endswith(".cif"):
             o = {**o, "cif": self.shown_structure()}  # ids it does not match stay ids
         try:
-            w = self.view_for(o)
+            w = self._disorder_view(o["path"]) if o["kind"] == "disorder" else self.view_for(o)
         except Exception as e:  # a result file the parser cannot read: say so (quiet or not), keep the window
             self.banner.say(f"Could not read {Path(o['path']).name}: {e}", "error")
             return None
@@ -232,6 +233,8 @@ class ResultsHost:
                            ("outputRequested", self.show_output),
                            ("frameworkRequested", lambda spec, w=w: self.show_framework(spec, w)),
                            ("electronsRequested", self.show_electrons),
+                           ("partsMarked", lambda pairs, over, w=w: self._mark_parts(w, pairs, over)), ("disorderRunRequested", self.run_disorder),
+                           ("taskRequested", lambda wid, carry: self.show_workflow(wid, carry=carry)),
                            ("vectorsRequested", lambda xyz, v, t, w=w: self.show_vectors(xyz, v, t, w)),
                            ("animateRequested", lambda v, t: self.scene._ask_animation(v, t))):
             if hasattr(w, name):  # each view has the signals it needs
@@ -375,6 +378,62 @@ class ResultsHost:
                 self._vectors_of = mine = id(view)
                 view.destroyed.connect(lambda *_: self._vectors_of == mine and self.show_vectors(None, None, ""))
         self._show_scene()
+
+    # ---- disorder: two parts compared ------------------------------------------------------------------------------
+    def compare_parts(self):
+        """The Crystal box's "Compare parts…": the comparison of the CIF shown, in Results."""
+        if (c := self.scene.crystal) is None or not any(len(s) > 1 for s in sites(c)):
+            return self.banner.say("There are no disorder parts to compare: open a CIF whose atoms carry PART numbers "
+                                   "(_atom_site_disorder_group).", "info")
+        if self.scene.part is not None:  # both parts in sight
+            self.scene.set_crystal_view(part=None)
+        return self.open_view({"kind": "disorder", "path": Path(c.source), "label": f"Disorder parts of {Path(c.source).name}"})
+
+    def _disorder_view(self, path):
+        from nosgui.disorder_view import DisorderView
+        w = DisorderView(path, self.dll)
+        titles = w.titles  # what its colours are called: only those go with it
+        self._parts_of = mine = object()  # closing it takes its lines and colours away, not a later one's
+        w.destroyed.connect(lambda *_: self._parts_of is mine and shiboken6.isValid(self.scene.undo) and
+                            (self.scene.mark_parts(), self.scene.atom_title in titles and self.scene.colour_atoms()))
+        return w
+
+    def _mark_parts(self, w, pairs, over):
+        if self.shown_structure() == str(Path(w.c.source).resolve()):  # not over another molecule
+            self.scene.mark_parts(pairs, over)
+
+    def run_disorder(self, chains):
+        """Each part's runs one after another (disorder.jobs); the open comparison reads them as they finish."""
+        cif = self.sender_cif()
+        for chain in chains:
+            first, *then = chain
+            if id := self._queue(first["cwd"], first["argv"], first["title"]):
+                self.meta[id].update({"disorder": cif, "part": first["title"], "then": then, "structure": cif})
+        self._disorder_follow()
+
+    def sender_cif(self):
+        w = next((w for w in self._disorder_views() if w is self.sender()), None) or next(iter(self._disorder_views()), None)
+        return str(Path(w.c.source).resolve()) if w is not None else self.shown_structure()
+
+    def _disorder_views(self):
+        from nosgui.disorder_view import DisorderView
+        return [w for i in range(self.results.count()) if isinstance(w := self.results.widget(i), DisorderView)]
+
+    def _disorder_follow(self, j=None):
+        """The comparisons open: what has been made is read, what is still to come counted."""
+        for w in self._disorder_views():
+            cif = str(Path(w.c.source).resolve())
+            left = sum(1 + len(self.meta[x["id"]].get("then") or []) for x in self.queue.jobs
+                       if x["status"] in ("queued", "running") and self.meta.get(x["id"], {}).get("disorder") == cif)
+            if j is not None and self.meta.get(j["id"], {}).get("disorder") == cif:
+                w.refresh()
+                failed = j["status"] not in ("done", "cancelled")
+                w.set_busy(left, f"{j['title']} failed; the log says why." if failed else "")
+                if not left and not failed:  # the runs had put the log in front
+                    self.results.setCurrentIndex(self.results.indexOf(w))
+                    self.show_bottom(2)
+            elif left:
+                w.set_busy(left)
 
     def show_electrons(self, a):
         """The electrons of an arrangement a PDA table has chosen, its cores left out; None removes them. Like the arrows

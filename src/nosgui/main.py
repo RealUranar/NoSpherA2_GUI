@@ -198,6 +198,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self._scene_actions()
         self.help.add_text("viewer", shortcut_table(scene.shortcuts()))
         scene.atomPicked.connect(self._atom_picked)
+        scene.comparePartsRequested.connect(self.compare_parts)
         scene.selectionChanged.connect(lambda key: self.display_hint.setVisible(not key))
         self.display_hint.setVisible(not scene.sel)
         self._glue_scene()
@@ -530,6 +531,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                     used.add(k)
             if title == "Crystal":
                 self.a_contacts = sub.addAction("Table of contacts", self.contacts_table)
+                self.a_parts = sub.addAction("Compare disorder parts…", self.compare_parts)
         m.addSeparator()
         for k in ("save_image", "export_again", "copy_image", "export_scene"):
             if k in sa:
@@ -989,8 +991,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             return self._then_beside(then, structure, project)
         for x in reversed(then):  # each ahead of what waits, so they run next and in their order
             if id := self._queue(x["cwd"], x["argv"], x["title"], first=True):
-                self.meta[id].update({"dusk": True, "workflow": "dusk", "part": x["title"], "inputs": {}, "structure": structure,
-                                      "project": project})
+                kind = {"disorder": cif} if (cif := self.meta[j["id"]].get("disorder")) else {"dusk": True, "workflow": "dusk", "inputs": {}}
+                self.meta[id].update({**kind, "part": x["title"], "structure": structure, "project": project})
 
     def _then_beside(self, then, structure, project):
         """part: maps and bonding analysis are different jobs to replace_earlier, not reruns of one another."""
@@ -1188,7 +1190,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         if ok:
             self.replace_earlier(j, outs)
             if not task and here:
-                self.show_plan(p.display_plan(outs)) if p is not None else self.auto_show(outs)
+                self.show_plan(p.display_plan(outs)) if p is not None else None if meta.get("disorder") else self.auto_show(outs)
         if task and ok and p is not None:
             if meta.get("keep"):
                 task = {**task, "carried": [*task.get("carried", []), *outs]}
@@ -1197,6 +1199,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                 self.meta[nxt]["since"] = meta.get("since") or j["started"]  # one run to the user: its time counts from the first step
         if meta.get("then"):
             self._follow_up(j, meta["then"])
+        if meta.get("disorder"):
+            self._disorder_follow(j)
         if meta.get("then_beside"):
             if j["status"] == "done":
                 self._then_beside(meta["then_beside"], meta.get("structure"), meta.get("project"))

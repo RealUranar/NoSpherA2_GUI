@@ -1,0 +1,236 @@
+"""Disorder: which atoms belong to one site, which stand in for which, the parts in the 3D view and compared."""
+import math, os, shutil
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import numpy as np
+import pytest
+import pyvista as pv
+from PySide6 import QtWidgets
+
+from nosgui import crystal as X, disorder as D
+from nosgui.structure import Structure, bonds, load_structure
+from test_app import finished, make, needs_dll, wait  # noqa: F401 (make is a fixture)
+from test_worker import REPO
+
+pv.OFF_SCREEN = True
+app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+THPP, ZP2 = REPO / "tests/disorder/thpp.cif", REPO / "tests/Hybrid/ZP2.cif"
+needs_repo = pytest.mark.skipif(not THPP.is_file(), reason="no NoSpherA2 clone")
+
+HEAD = """data_x
+_cell_length_a 20
+_cell_length_b 20
+_cell_length_c 20
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+loop_
+_space_group_symop_operation_xyz
+x,y,z
+{ops}loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+_atom_site_disorder_assembly
+_atom_site_disorder_group
+"""
+
+
+def crystal(tmp_path, atoms, ops=""):
+    """atoms: (label, element, x, y, z in Å of a 20 Å cube, occupancy, assembly, part)"""
+    p = tmp_path / "x.cif"
+    p.write_text(HEAD.format(ops=ops) + "".join(f"{l} {e} {x / 20:.6f} {y / 20:.6f} {z / 20:.6f} {o} {a} {g}\n" for l, e, x, y, z, o, a, g in atoms))
+    return X.read_crystal(p)
+
+
+# two ordered carbons, each with an oxygen on two places: independent sites that use the same PART numbers
+TWO = [("C1", "C", 5, 5, 5, 1, ".", "."), ("C2", "C", 6.5, 5, 5, 1, ".", "."),
+       ("O1A", "O", 4.4, 6.2, 5, 0.7, ".", 1), ("O1B", "O", 4.4, 3.8, 5, 0.3, ".", 2),
+       ("O2A", "O", 7.1, 6.2, 5, 0.4, ".", 1), ("O2B", "O", 7.1, 3.8, 5, 0.6, ".", 2)]
+
+
+def labels(c, part):
+    s, o = X.complete_molecules(c, part)
+    return {c.labels[i] for i in o.atom}
+
+
+def test_independent_sites_with_the_same_part_numbers(tmp_path):
+    c = crystal(tmp_path, TWO)
+    assert X.sites(c) == [{1: [2], 2: [3]}, {1: [4], 2: [5]}]
+    assert [p for p, _ in X.part_choices(c)] == [(0, 1), (0, 2), (1, 1), (1, 2)]
+    assert X.part_choices(c)[0][1] == "PART 1, 70% (O1A)"
+    assert labels(c, (0, 2)) == {"C1", "C2", "O1B", "O2B"}  # the other site: its most occupied part, never both or none
+    assert labels(c, [1, 1]) == {"C1", "C2", "O1A", "O2A"}  # a list, as a saved scene has it
+    # the same occupancies: refined together, one site
+    c = crystal(tmp_path, [a[:5] + (0.7 if a[7] == 1 else 0.3,) + a[6:] if a[7] != "." else a for a in TWO])
+    assert X.sites(c) == [{1: [2, 4], 2: [3, 5]}] and labels(c, 2) == {"C1", "C2", "O1B", "O2B"}
+
+
+def test_assemblies_of_the_file_decide(tmp_path):
+    c = crystal(tmp_path, [a[:6] + ("A" if a[0].startswith("O1") else "B", a[7]) if a[7] != "." else a for a in TWO])
+    assert X.sites(c) == [{1: [2], 2: [3]}, {1: [4], 2: [5]}]
+
+
+def test_parts_do_not_bond_to_each_other(tmp_path):
+    c = crystal(tmp_path, [("C1", "C", 5, 5, 5, 1, ".", "."), ("C2A", "C", 6.5, 5, 5, .5, ".", 1), ("C2B", "C", 6.4, 5.6, 5, .5, ".", 2)])
+    s, o = X.complete_molecules(c)
+    assert bonds(s).tolist() == [[0, 1], [0, 2]] and set(o.mol) == {0}
+
+
+def test_no_contact_between_two_parts_of_one_place(tmp_path):
+    atoms = [("O1", "O", 5, 5, 5, .5, ".", 1), ("O2", "O", 7, 5, 5, .5, ".", 2)]
+    for part, n in (((1, 2), 0), ((".", "."), 1)):
+        c = crystal(tmp_path, [(*a[:7], q) for a, q in zip(atoms, part)])
+        assert len(X.short_contacts(*X.complete_molecules(c))) == n
+
+
+def test_a_negative_part_does_not_bond_to_its_symmetry_copies(tmp_path):
+    near = [("C1", "C", 0.3, 0, 0, .5, ".", -1), ("O1", "O", 1.6, 0, 0, .5, ".", -1)]
+    c = crystal(tmp_path, near, "-x,-y,-z\n")
+    assert len(X.complete_molecules(c)[0].z) == 2
+    s, _ = X.unit_cell(c)
+    assert len(s.z) == 4 and len(bonds(s)) == 2
+    c = crystal(tmp_path, [(*a[:7], ".") for a in near], "-x,-y,-z\n")  # an ordered molecule still grows over the centre
+    assert len(X.complete_molecules(c)[0].z) == 4
+
+
+@needs_repo
+def test_matching_thpp():
+    c = X.read_crystal(THPP)
+    k = D.Comparison(c, 1, 2)
+    assert {c.labels[i]: c.labels[j] for i, j in k.pairs} == {"C6": "C6A", "C7A": "C7B", "H6A": "H6AA", "H6B": "H6AB", "H7AA": "H7BA", "H7AB": "H7BB"}
+    assert not k.only_a and not k.only_b and len(k.partner) == 26
+    i, j = c.labels.index("C6"), c.labels.index("C6A")
+    assert k.shift[i] == pytest.approx(np.linalg.norm((c.frac[i] - c.frac[j]) @ c.A.T))
+    row = next(r for r in k.geometry() if r["a"] == "C6–C7A")
+    assert row["b"] == "C6A–C7B" and row["diff"] == pytest.approx(row["vb"] - row["va"]) and 1.4 < row["va"] < 1.6
+    assert k.laid_on() is None and k.rms()[1] is None  # two carbons do not fix an orientation
+    assert k.free_energy(100) == pytest.approx(8.31446e-3 * 100 * math.log(k.occupancy["a"] / k.occupancy["b"]), rel=1e-4)
+
+
+def test_substitution_and_missing_atoms(tmp_path):
+    c = crystal(tmp_path, [("C1", "C", 5, 5, 5, 1, ".", "."), ("Cl1", "Cl", 6.74, 5, 5, .5, ".", 1), ("Br1", "Br", 6.9, 5, 5, .5, ".", 2),
+                           ("O9", "O", 5, 6.3, 5, .5, ".", 2)])
+    k = D.Comparison(c, 1, 2)
+    assert k.pairs == [(1, 2)] and k.only_a == [] and k.only_b == [3]
+    assert any(r["a"] == "" and "O9" in r["b"] for r in k.geometry())
+
+
+def test_superpose_undoes_a_rotation_without_mirroring():
+    x = np.random.default_rng(1).normal(size=(6, 3))
+    a = 0.7
+    r = np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]])
+    R, t, rms = D.superpose(x @ r.T + [1, 2, 3], x)
+    assert rms < 1e-12 and np.allclose(R, r.T)
+    assert D.superpose(x * [1, 1, -1], x)[2] > 0.1  # a mirror image is not the same shape
+
+
+@needs_repo
+def test_results_come_back_by_position_in_any_order():
+    c = X.read_crystal(THPP)
+    m = D.Molecule(c, 2)
+    order = np.random.default_rng(0).permutation(len(m.atom))
+    v = m.values(len(c.z), (m.structure.xyz / D.ANGSTROM)[order], m.atom[order].astype(float))
+    assert np.array_equal(v[m.atom], m.atom) and np.isnan(v[c.labels.index("C6")])
+    with pytest.raises(ValueError, match="positions"):
+        D.Molecule(c, 1).values(len(c.z), m.structure.xyz / D.ANGSTROM, np.zeros(len(m.atom)))
+
+
+@needs_repo
+def test_the_3d_view_draws_parts_faintly_coloured_and_joined():
+    from nosgui.viewer import SceneView
+    v = SceneView()
+    v.set_structure(load_structure(THPP))
+    assert v.x_part.count() == 3 and not v.x_ghosts.isEnabled() and v.x_compare.isEnabled()
+    v.set_colouring("part")
+    rgb, part = v.atom_rgb(), v.crystal.part[v.origin.atom]
+    assert len({tuple(x) for x in rgb}) == 3 and all(len({tuple(x) for x in rgb[part == p]}) == 1 for p in (0, 1, 2))
+    v.x_part.setCurrentIndex(1)
+    v.x_ghosts.setChecked(True)
+    assert v.part == 1 and "ghosts" in v.pl.actors and len(v.structure.z) == 26  # the structure itself stays the part
+    state = v.state()
+    v.set_ghosts(False)
+    assert "ghosts" not in v.pl.actors
+    v.restore(state)
+    assert v.ghosts and "ghosts" in v.pl.actors and v.colouring == "part"
+    v.mark_parts(D.Comparison(v.crystal, 1, 2).pairs)
+    assert "part-lines" in v.pl.actors
+    v.set_structure(load_structure(ZP2))
+    assert "part-lines" not in v.pl.actors
+    v.mark_parts(overlay=D.Comparison(v.crystal, 1, 2).laid_on())
+    assert "part-overlay" in v.pl.actors
+    v.close()
+
+
+@needs_dll
+@needs_repo
+def test_compare_parts_from_cif_to_table_and_map(make, tmp_path):
+    shutil.copy(THPP, tmp_path)
+    w = make()
+    w.load_structure(tmp_path / "thpp.cif")
+    assert wait(lambda: w.scene.crystal is not None)
+    w.scene.x_part.setCurrentIndex(1)
+    w.scene.x_compare.click()
+    v = w._disorder_views()[0]
+    assert w.scene.part is None and v.parts() == (1, 2) and v.atoms.model.rows[0]["b"] and not v.diff.isEnabled()
+    v.colour.setCurrentText("Distance between the parts / Å")
+    assert np.nanmax(w.scene.atom_values) == pytest.approx(max(v.cmp.shift.values()))
+    v.lines.setChecked(True)
+    assert "part-lines" in w.scene.pl.actors
+    v.method.setCurrentIndex(v.method.findData("hf"))
+    v.basis.setCurrentIndex(v.basis.findData("sto-3g"))
+    v.points.setChecked(True)
+    v.run.click()
+    assert not v.run.isEnabled() and "7 runs" in v.state.text()
+    assert finished(w, 7), [(j["title"], j["status"]) for j in w.queue.jobs]
+    assert [j["status"] for j in w.queue.jobs] == ["done"] * 7, [(j["title"], j["status"], j.get("error")) for j in w.queue.jobs]
+    assert v.run.isEnabled() and v.diff.isEnabled() and not v.over.isEnabled()
+    ga, gb = v.got["a"], v.got["b"]
+    assert ga["energy"] < -780 and abs(ga["energy"] - gb["energy"]) < 0.2 and ga["gap"] > 1
+    rows = v.atoms.model.rows
+    assert abs(sum(r["qa"] for r in rows)) < 0.02 and abs(sum(r["qb"] for r in rows)) < 0.02  # both molecules are neutral
+    r = next(r for r in rows if r["a"] == "C6")
+    assert r["dq"] == pytest.approx(r["qb"] - r["qa"]) and r["dq"] != 0
+    cc = next(r for r in v.bonds.model.rows if r["a"] == "C6–C7A")
+    assert 0.15 < cc["rhoa"] < 0.35 and 0.15 < cc["rhob"] < 0.35
+    v.colour.setCurrentText("Charge difference / e")
+    assert np.isfinite(w.scene.atom_values).all()
+    v.diff.click()
+    assert wait(lambda: any(o["kind"] == "cube" for o in w.scene.objs.values()))
+    # again: the wavefunctions are used as they are
+    v.run.click()
+    assert finished(w, 12) and len(w.queue.jobs) == 12
+    # and on to the refinement
+    v.tsc.click()
+    p = w.current_panel()
+    assert p.wf["id"] == "tsc_disorder" and p.files["cif"].endswith("thpp.cif")
+    assert [x["parts"] for x in p.values()["frag"]] == ["0,1", "0,2"]
+
+
+@needs_dll
+@needs_repo
+def test_own_wavefunctions_are_checked_and_read(make, tmp_path):
+    from nosgui.workflow import EXAMPLES
+    for f in (EXAMPLES / "disorder_zp2").iterdir():
+        shutil.copy(f, tmp_path)
+    w = make()
+    w.load_structure(tmp_path / "ZP2.cif")
+    assert wait(lambda: w.scene.crystal is not None)
+    w.compare_parts()
+    v = w._disorder_views()[0]
+    a, b = tmp_path / "ZP2_part1.gbw", tmp_path / "ZP2_part2.gbw"
+    v.use_files({1: str(b), 2: str(a)})
+    assert "cannot be used for PART 1" in v.state.text() and not v.own
+    v.use_files({1: str(a), 2: str(b)})
+    assert v.own and not v.method.isEnabled() and v.over.isEnabled()
+    v.run.click()
+    assert finished(w, 3) and [j["status"] for j in w.queue.jobs] == ["done"] * 3
+    assert np.nansum(v.got["a"]["q"]) == pytest.approx(np.nansum(v.got["b"]["q"]), abs=0.05) and v.diff.isEnabled()
+
+
+def test_nothing_to_compare_says_so(make, tmp_path):
+    w = make()
+    assert not w.compare_parts()
+    assert not w._disorder_views()

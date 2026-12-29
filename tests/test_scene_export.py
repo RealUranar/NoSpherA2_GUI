@@ -321,7 +321,8 @@ def test_export_with_looks_outlines_cut_outs_bars_and_saved_views(w, tmp_path):
     n, before = w.undo.count(), w.theme["look"]
     plain = np.asarray(X.render(w, size=(320, 240)))
     pub = np.asarray(X.render(w, size=(320, 240), look="Publication"))
-    assert tuple(pub[2, 2, :3]) == (255, 255, 255) and tuple(plain[2, 2, :3]) != (255, 255, 255)  # the look's white
+    assert tuple(pub[-3, 2, :3]) == (255, 255, 255) and tuple(plain[-3, 2, :3]) != (255, 255, 255)  # the look's white; at
+    # the bottom, as the default background fades to white at the top
     assert w.theme["look"] == before and w.undo.count() == n and not w._outlines  # for the picture only
 
     # the outlines are those of each frame's camera: a turntable's silhouettes turn with it

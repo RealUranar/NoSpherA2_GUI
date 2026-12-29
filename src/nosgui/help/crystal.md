@@ -34,8 +34,41 @@ as cubes: check them in your refinement.
 
 ## Disorder
 
-**Disorder** chooses which PART is shown together with the ordered atoms. The same part is used when you make the
-Hirshfeld-surface inputs or hand the molecule to DUSK.
+**Disorder** chooses which PART is shown together with the ordered atoms; its share of the molecules (the occupancy)
+stands beside it. A second disordered site then shows its most occupied part. The same choice is used when you make the
+Hirshfeld-surface inputs or hand the molecule to DUSK. Atoms of two parts are never drawn as bonded to each other.
+
+- **show the other parts faintly**: the chosen part stays the molecule you work with, the others are only hinted at.
+- **Molecule › Colour › Disorder part**: one colour per part, the ordered atoms grey.
+
+### Compare two parts
+
+**Compare parts…** (also **3D view › Crystal › Compare disorder parts…**) opens a table under **Results**. From the CIF
+alone it shows
+
+- which atom of one part stands in for which of the other and how far apart they are. Atoms are matched by label, by
+  their order in the file or by place, whichever changes the shape least: check the pairs in the table **Atoms**;
+- the displacement parameters, bonds and angles of both parts and their differences.
+
+**Calculate both parts** lets DUSK calculate each part as a whole molecule at its place in the crystal. It adds
+
+- the energy, HOMO–LUMO gap and dipole moment of each molecule (**Overview**);
+- each atom's MBIS charge and dipole in both parts, and the change (**Atoms**). The ordered atoms are listed too: they
+  feel the disorder without moving;
+- with **bond critical points** ticked, the density and its Laplacian in each bond (**Bonds**);
+- **Show density difference**: second part minus first. Most of it shows that the atoms moved.
+
+**Use my own wavefunctions…** takes one file per part instead, for example from ORCA, calculated at the crystal's
+coordinates. **Form factors…** hands both wavefunctions to the task for a refinement with disorder.
+
+**Colour by** paints a value of the comparison on the atoms, **Join matching atoms** draws a line from each atom to its
+counterpart, and **Lay the second over the first** moves the second molecule onto the first, which shows a difference in
+shape apart from one in place (from four matching non-hydrogen atoms on).
+
+**Do not read occupancies from the energies.** They are of single molecules at the refined coordinates: an error of
+0.05 Å in one C–N bond is worth about 4 kJ/mol, while occupancies of 86 and 14 % at 100 K stand for 1.5 kJ/mol, and the
+neighbours in the crystal are left out. With a temperature in the CIF, **Overview** says what the occupancies stand for.
+The files are in `<name>_parts` next to the CIF.
 
 ## From the crystal to a task
 
