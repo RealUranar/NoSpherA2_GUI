@@ -70,8 +70,9 @@ library…** at it.
 
 ## The CIF does not match the wavefunction
 
-**You see:** "0 asym atoms is imposible! something is wrong with reading the CIF!", "More asymmetric unit atoms
-detected than in the wavefunction", or a log line saying a CIF atom "was not matching". Before Run, *Ready to run,
+**You see:** "No atom of the CIF lies where the wavefunction or molecule has one" (in the log: "0 asym atoms is
+imposible! something is wrong with reading the CIF!"), "More asymmetric unit atoms detected than in the
+wavefunction", or a log line saying a CIF atom "was not matching". Before Run, *Ready to run,
 but the wavefunction has n atoms, the CIF's asymmetric unit m*; after it, step 4 in orange when the table's
 scatterers and the CIF's atoms differ.
 
@@ -85,7 +86,7 @@ your current CIF. Check that the CIF has an atom loop with fractional coordinate
 ## An input file cannot be read
 
 **You see:** "NoSpherA2 stopped with an unhandled error: …", "This usually means one of the input files is
-malformed or an option is missing".
+malformed or an option is missing", "The CIF … is missing _cell_length_a …" or "No reflections read from …".
 
 **Do:** open each input in a text editor (or in this window's 3D view): a file cut short, an empty file or the wrong
 kind of file under a name that looks right are the usual causes. For DUSK, check the basis set and method names.

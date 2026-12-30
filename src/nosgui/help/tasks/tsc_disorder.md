@@ -16,7 +16,7 @@ One table for the whole structure, used in Olex2 like any other. Check the numbe
   is wrong at nearly the right size, so compare the counts.
 - **The table shows hashed ids instead of names**: disorder tables are keyed by atom ID because labels repeat across
   parts. That is correct; *Form-factor table tools* can write a labelled copy.
-- **"0 asym atoms is imposible"**: a row's parts match no atom that is still free. The CIF is not at fault: check the
+- **"No atom of the CIF lies where the wavefunction or molecule has one"**: a row's parts match no atom that is still free. The CIF is not at fault: check the
   part numbers, and that no two rows name the same part.
 - **A fragment does not match**: each wavefunction must be at the positions of its part in the CIF; see
   [The CIF does not match the wavefunction](help:problems#the-cif-does-not-match-the-wavefunction).

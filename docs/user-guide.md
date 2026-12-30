@@ -95,7 +95,7 @@ The **Display** tab lists everything that is drawn; click a row to change it.
 
 1. **Home**, then the card **Form factors for a refinement** (it still shows its result).
 2. Under **What next?** click **Look at the density and the deformation density as maps**.
-3. Under **Which maps** tick **Deformation density** as well, then click **Run**.
+3. Both are ticked under **Which maps**: click **Run**.
 4. Click into the 3D view and press **Y** to look from the side.
 5. Open the **Display** tab and click the row **Isosurface 0.05** under **In the view**.
 6. Under **Style** set **Opacity** to 60 %.

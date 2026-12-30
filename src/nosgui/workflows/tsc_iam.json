@@ -29,7 +29,7 @@
      "help": "Binary is smaller and faster to read; text can be opened in an editor and is what older Olex2 versions expect.",
      "choices": [
        {"value": "tscb", "label": "Binary (.tscb)"},
-       {"value": "tsc", "label": "Text (.tsc)", "flags": {"-old_tsc": ""}}
+       {"value": "tsc", "label": "Text (.tsc)", "flags": {"-old_tsc": ""}, "help": "The binary table is written as well, beside it."}
      ]},
     {"key": "twin", "label": "Twin laws", "type": "text", "flag": "-twin", "advanced": true, "placeholder": "e.g. -1 0 0 0 -1 0 0 0 -1",
      "match": "-?(\\d+\\.?\\d*|\\.\\d+)(\\s+-?(\\d+\\.?\\d*|\\.\\d+)){8}(\\s*;\\s*-?(\\d+\\.?\\d*|\\.\\d+)(\\s+-?(\\d+\\.?\\d*|\\.\\d+)){8})*",

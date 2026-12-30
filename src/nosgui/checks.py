@@ -46,7 +46,8 @@ def atom_count_note(wfn, cif) -> str | None:
         return None
     if m is None or n == m:
         return None
-    return (f"the wavefunction has {n} atom{'s' * (n != 1)}, the CIF's asymmetric unit {m}. Atoms are matched by position: fine for a "
+    what = "the .xyz file" if Path(wfn).suffix.lower() == ".xyz" else "the wavefunction"
+    return (f"{what} has {n} atom{'s' * (n != 1)}, the CIF's asymmetric unit {m}. Atoms are matched by position: fine for a "
             "molecule on a symmetry element, otherwise check both describe the same molecule.")
 
 
@@ -92,6 +93,31 @@ def _once(f):
             return None
         return read(str(path), (st.st_mtime_ns, st.st_size))
     return cached
+
+
+@_once
+def file_doubt(path):
+    """Why a chosen file is probably not what it should be: it is empty, or a CIF without a unit cell. None when it looks right."""
+    p = Path(path)
+    if not p.is_file():
+        return None
+    if not p.stat().st_size:
+        return f"{p.name} is empty."
+    if p.suffix.lower() == ".cif" and not re.search(rb"_cell[._]length_a\b", p.read_bytes(), re.I):
+        return f"{p.name} has no unit cell, so it is not the CIF of a crystal structure."
+
+
+@_once
+def close_atoms(path):
+    """The sentence when two atoms of an .xyz are closer than 0.4 Å (two positions of a disorder, a copying mistake); else None."""
+    if Path(path).suffix.lower() != ".xyz":
+        return None
+    import numpy as np
+    from nosgui.structure import ANGSTROM, close_pairs, load_structure
+    s = load_structure(path)
+    if len(p := close_pairs(s.xyz, np.full(len(s.z), 0.2 * ANGSTROM))):
+        a, b = p[0]
+        return f"{s.labels[a]} and {s.labels[b]} in {Path(path).name} are only {np.linalg.norm(s.xyz[a] - s.xyz[b]) / ANGSTROM:.2f} Å apart."
 
 
 @_once
@@ -229,10 +255,10 @@ def merge_warning(text: str) -> str | None:
                   + (f", for example {m[2]}" if m[2] else "") + ": make the tables again for the same reflections.")
 
 
-def table_check(tsc, cif=None, logs=(), partition=None) -> tuple[str, bool]:
+def table_check(tsc, cif=None, logs=(), partition=None, charge=None) -> tuple[str, bool]:
     """One line for step 4 of a table job and whether it is a warning: scatterers against the CIF's asymmetric unit,
     a table without reflections, the electron balance of the log's charge table(s), atoms a SALTED model left spherical,
-    and reflections a merge left out."""
+    and reflections a merge left out. charge: the one set for a wavefunction file, which decides its electrons itself."""
     parts, warn = [], False
     try:
         s = tsc_summary(tsc, count=False)
@@ -276,6 +302,9 @@ def table_check(tsc, cif=None, logs=(), partition=None) -> tuple[str, bool]:
                 elif t.get("ecp") and abs(t["sum"] + t["ecp"]) < 0.5:
                     warnings.append(f"The charges add up to {t['sum']:+.0f} e: {t['ecp']} core electrons were added to a wavefunction that has "
                                     "them already. Set Core potentials (ECP) to Automatic and run again.")
+                elif charge and abs(t["sum"] - charge) > 0.5:
+                    warnings.append(f"Charge is set to {charge:+d}, but the electrons of the wavefunction give {round(t['sum']) or 0:+d}: the table "
+                                    "is made from the wavefunction, so check that it is the right file.")
         if warnings:
             parts, warn = warnings + parts, True
         if tables or warnings:

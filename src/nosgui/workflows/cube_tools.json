@@ -51,7 +51,7 @@
     {"key": "atom1", "label": "First atom", "type": "atoms", "max": 1, "required": true, "show_if": {"task": "line"},
      "placeholder": "Pick in 3D, or type a label such as O1",
      "help": "One end of the line. Pick the atom in the 3D view, or type its label (O1) or its number counted from 1."},
-    {"key": "atom2", "label": "Second atom", "type": "atoms", "max": 1, "required": true, "show_if": {"task": "line"},
+    {"key": "atom2", "label": "Second atom", "type": "atoms", "max": 1, "required": true, "check": "other_atom", "show_if": {"task": "line"},
      "placeholder": "Pick in 3D, or type a label such as C2",
      "help": "The other end of the line."},
     {"key": "npoints", "label": "Points on the line", "type": "int", "default": 1000, "min": 10, "max": 100000, "show_if": {"task": "line"},

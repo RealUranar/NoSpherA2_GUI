@@ -78,7 +78,9 @@ def test_inputs_follow_the_task(tmp_path):
     c = panel("cube_tools", tmp_path, task="binary")
     assert c.problems() == [] and not c.slots["wfn"].isVisibleTo(c)
     (tmp_path / "sucrose_residual/sucrose_diff.cubeb").write_text("x")
-    c.set_input("cube", tmp_path / "sucrose_residual/sucrose_diff.cubeb")  # a binary cube cannot go to binary
+    c.set_input("cube", tmp_path / "sucrose_residual/sucrose_diff.cubeb")
+    assert c.values["task"] == "text" and c.problems() == []  # a binary cube can only go to text
+    c.set_option("task", "binary")
     assert c.problems() == ["“Text cube to binary (.cubeb)” needs a .cube file as “Cube file”."]
     c.set_option("task", "line")
     assert c.problems() == ["Choose the wavefunction file.", "Fill in “First atom”.", "Fill in “Second atom”."]

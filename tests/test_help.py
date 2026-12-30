@@ -97,6 +97,8 @@ def test_every_sample_error_log_is_explained():
 
 @pytest.mark.parametrize("message, entry", [  # wiki Troubleshooting, DUSK and the window's own messages
     ("Did not understand the task to perform!", "nothing-was-computed"),
+    ("The CIF notcif.cif is missing _cell_length_a, _cell_length_b!", "an-input-file-cannot-be-read"),
+    ("No reflections read from empty.hkl", "an-input-file-cannot-be-read"),
     ("ELF needs orbitals", "the-density-has-no-orbitals"),
     ("Can only write a .47 file when a contracted basis set is present. A primitive-only source", "this-analysis-needs-the-basis-set"),
     ("No wavefunction specified", "options-in-the-wrong-order"),

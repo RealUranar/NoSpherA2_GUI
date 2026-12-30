@@ -41,7 +41,7 @@
        {"value": "4", "label": "Very high (slow)", "flags": {"-acc": "4"}}
      ]},
     {"key": "charge", "label": "Charge", "type": "int", "flag": "-charge", "default": 0, "min": -20, "max": 20, "show_if": {"source": ["file", "salted"]},
-     "help": "Total charge of the molecule in the wavefunction, e.g. -1 for an anion. It must match the calculation."},
+     "help": "Total charge of the molecule in the wavefunction, e.g. -1 for an anion. A wavefunction file holds its own electrons, so this does not change them; if the two do not fit, the result says so."},
     {"key": "mult", "label": "Spin multiplicity", "type": "int", "flag": "-mult", "default": 0, "min": 0, "max": 20, "show_if": {"source": "file"},
      "min_text": "From the wavefunction",
      "help": "1 for a closed shell, 2 for one unpaired electron, and so on. Leave it at 'From the wavefunction' unless the file does not say."},
@@ -49,7 +49,7 @@
      "help": "Binary is smaller and faster to read; text can be opened in an editor and is what older Olex2 versions expect.",
      "choices": [
        {"value": "tscb", "label": "Binary (.tscb)"},
-       {"value": "tsc", "label": "Text (.tsc)", "flags": {"-old_tsc": ""}}
+       {"value": "tsc", "label": "Text (.tsc)", "flags": {"-old_tsc": ""}, "help": "The binary table is written as well, beside it."}
      ]},
     {"key": "box", "label": "Index range h k l", "type": "text", "flag": "-hkl_min_max", "advanced": true, "check": "index_range",
      "match": "-?\\d+(\\s+-?\\d+){5}", "placeholder": "e.g. -12 12 -15 15 0 20",
@@ -84,8 +84,7 @@
   "next": [
     {"text": "Write a copy of the table with the atom names of the CIF", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}, "options": {"task": "labels"}},
     {"text": "Convert the table to text, to read it or for an older Olex2", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_text"}, "show_if": {"table": "tscb"}},
-    {"text": "Convert the table to binary: smaller and faster to read", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_binary"}, "show_if": {"table": "tsc"}},
-    {"text": "Look at the density and the deformation density as maps", "workflow": "maps", "carry": {"wfn": "wfn"}}
+    {"text": "Look at the density and the deformation density as maps", "workflow": "maps", "carry": {"wfn": "wfn"}, "options": {"maps": ["rho", "def"]}}
   ],
   "source_examples": {
     "dusk": {"folder": "epoxide_xyz", "inputs": {"xyz": "epoxide.xyz", "cif": "epoxide.cif"}, "options": {"dmin": 1.5, "acc": "1"}, "verified": "DUSK r2SCAN/def2-SVP of epoxide, then this task; tests/test_workflow_sources.py runs both steps through the library and checks every declared output and what is drawn."},

@@ -31,7 +31,7 @@
     {"key": "rgbi", "pattern": "{wfn.stem}.rgbi_log", "kind": "table", "label": "Bond indices: covalent and ionic part of every bond"},
     {"key": "qtaim", "pattern": "{wfn.stem}.qtaim_log", "kind": "table", "label": "QTAIM table: charges, volumes, delocalisation indices"},
     {"key": "eli", "pattern": "{wfn.stem}.eli_log", "kind": "table", "label": "ELI-D table: bond, lone-pair and core populations, split into atoms and orbitals"},
-    {"key": "nbo", "pattern": "{wfn.stem}.native.nbo.json", "kind": "nbo", "label": "NBO tables: charges, orbitals, donor-acceptor energies, resonance"},
+    {"key": "nbo", "pattern": "{wfn.stem}.native.nbo.json", "kind": "nbo", "label": "Natural bond orbitals"},
     {"key": "nbo_log", "pattern": "{wfn.stem}.nbo_log", "kind": "table", "label": "NBO report: orbitals, natural charges, donor-acceptor energies, resonance"},
     {"key": "partition", "pattern": "{wfn.stem}.partition_log", "kind": "table", "label": "Atomic charges from five partitions side by side"},
     {"key": "laplacian", "pattern": "{wfn.name}_bondwise_laplacian_*.dat", "kind": "table", "label": "Laplacian of the density along each bond"},

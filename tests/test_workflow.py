@@ -82,7 +82,7 @@ TOY = {
 @pytest.fixture
 def toy(tmp_path):
     for n in ("a.gbw", "b.gbw", "x.cif", "r.hkl", "notes.txt"):
-        (tmp_path / n).write_text("x")
+        (tmp_path / n).write_text("x" if n != "x.cif" else "_cell_length_a 5")
     p = W.WorkflowPanel(W.validate(copy.deepcopy(TOY)))
     p.set_input("wfn", tmp_path / "a.gbw")
     return p, tmp_path
@@ -844,9 +844,9 @@ def test_next_offers_only_what_this_run_can_give(tmp_path):
     t.set_input("wfn", tmp_path / "a.gbw")
     t.set_option("table", "tsc")
     t.show_results([{"kind": "tsc", "path": str(tmp_path / "experimental.tsc")}], True, "")
-    assert [(c["target"], c["options"]) for _, c in t.offered] == [("tsc_tools", {"task": "to_binary"}), ("maps", {})]
+    assert [(c["target"], c["options"]) for _, c in t.offered] == [("maps", {"maps": ["rho", "def"]})]  # no conversion to binary: that file is there
     texts = [b.text() for b in t.findChildren(QtWidgets.QPushButton, "nextButton")]
-    assert texts[0] == "Convert the table to binary: smaller and faster to read"
+    assert texts == ["Look at the density and the deformation density as maps"]
 
 
 def test_apply_carry_clears_the_panel_first(tmp_path):

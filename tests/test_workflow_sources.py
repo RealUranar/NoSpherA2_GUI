@@ -243,8 +243,10 @@ def test_a_form_factor_task_takes_its_molecule_from_the_cif(wid, tmp_path):
     assert p.cif_mode() and p.problems() == [] and p.slots["xyz"].isHidden() and not p.mol_cif.isHidden()
     assert p.mol_line.text() == "Molecule: from epoxide.cif (7 atoms), rebuilt on every Run."
     assert not (tmp_path / "epoxide_from_cif.xyz").exists()  # written on Run, not while the panel is filled in
+    assert p.structure() == str(tmp_path / "epoxide.cif")  # until then the view shows the CIF
     assert p.argv()[:2] == ["-wfn", "epoxide_from_cif_r2scan_def2-svp.owf.fchk"]
     p.run_btn.click()
+    assert p.structure() == str(tmp_path / "epoxide_from_cif.xyz")
     assert [x for a in xyz_atoms(tmp_path / "epoxide_from_cif.xyz") for x in a[1:]] == \
         pytest.approx([x for a in xyz_atoms(W.EXAMPLES / "epoxide_xyz/epoxide.xyz") for x in a[1:]], abs=2e-3)
     p.set_option("source", "file")  # a wavefunction file: no molecule, and nothing said about one
@@ -297,6 +299,34 @@ def test_a_cif_newer_than_the_last_table_is_pointed_out(tmp_path):
     p.set_option("acc", "2")
     assert p.mol_line.text().endswith("The CIF changed after the last table was written: Run makes a new one.")
     assert p.problems() == []  # a warning, Run stays on
+
+
+def test_a_cif_changed_during_the_run_is_pointed_out(tmp_path):
+    p, t = har_panel(tmp_path), time.time()
+    p.run_btn.click()
+    move_o1(tmp_path / "epoxide.cif", 0.01)
+    (tmp_path / "experimental.tscb").write_text("table")
+    os.utime(tmp_path / "experimental.tscb", (t + 60, t + 60))  # finished after the change
+    p.show_results([], True, "Took 1 s.")
+    assert p.problem.text() == "The CIF changed while the last table was being made: Run makes a new one."
+    p.run_btn.click()
+    p.show_results([], True, "Took 1 s.")
+    assert p.problem.text().startswith("Finished ")
+
+
+def test_the_choice_that_needs_orbitals_comes_back_with_them(tmp_path):
+    p = W.WorkflowPanel(DEFS["basins"])
+    k = next(o["key"] for o in p.opts.values() if any("needs" in c for c in o.get("choices", [])))
+    was = next(c["value"] for c in p.opts[k]["choices"] if "needs" in c)
+    p.set_option(k, was)
+    p.set_option("source", "salted")
+    other = p.values[k]
+    assert other != was
+    p.set_option("source", "file")
+    assert p.values[k] == was
+    p.set_option("source", "salted")
+    p.apply_preset()  # the defaults: nothing of before comes back
+    assert p.source() == "file" and p.values[k] == W.default(p.opts[k])
 
 
 @pytest.mark.parametrize("cif, message", [

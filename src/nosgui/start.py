@@ -42,7 +42,9 @@ def _icon(name):
 
 def needs(wf):
     """What a task always needs (not inputs needed only under a show_if); a density slot with "sources" says it can be
-    made here."""
+    made here. The definition's own "needs" goes first."""
+    if wf.get("needs"):
+        return wf["needs"]
     slot = source_slot(wf)
     text = ", ".join(i["label"] for i in wf.get("inputs", []) if i.get("required") is True and i is not slot
                      and not i.get("show_if"))

@@ -8,6 +8,8 @@ and "Run again with these settings".
 At the top of step 2, **Settings:** lists:
 
 - **Default settings**: NoSpherA2's own defaults.
+- **Example settings**, only after **Try with example data**: quick settings for the example. Choose *Default settings*
+  before you use your own files.
 - **Built-in presets**: ready-made settings for common cases, e.g. *Fast preview (0.5 Å grid)* for maps or
   *Quick check (accuracy 1)* for form factors. Point at one to read what it is for.
 - **Your presets**, below a line.
@@ -21,7 +23,8 @@ fragments of a disorder, is saved only with **Include file options**.
 1. Set the options the way you want them.
 2. Click **Save as…** and give a name. The same name again asks before it replaces your preset.
 3. **⋯** next to it: **Rename…** and **Delete** (your own presets only), **Export…** writes the preset as a `.json`
-   file to share with your group, **Import…** reads one, **Reset to defaults** goes back to NoSpherA2's defaults.
+   file to share with your group, **Import…** reads one, **Reset to defaults** goes back to NoSpherA2's defaults
+   (files and tables of files stay).
 
 An imported preset made for an older version may hold settings the task no longer takes; the line under the box names
 what was skipped.

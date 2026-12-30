@@ -83,7 +83,7 @@
      "help": "Binary is smaller and faster to read; text can be opened in an editor. 'Fitted densities' writes the fit itself instead of a table, and olex2.refine computes the form factors from it for whatever reflections it needs.",
      "choices": [
        {"value": "tscb", "label": "Binary table (.tscb)"},
-       {"value": "tsc", "label": "Text table (.tsc)", "flags": {"-old_tsc": ""}},
+       {"value": "tsc", "label": "Text table (.tsc)", "flags": {"-old_tsc": ""}, "help": "The binary table is written as well, beside it."},
        {"value": "tshb", "label": "Fitted densities (.tshb)", "flags": {"-tshb": ""}}
      ]},
     {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2", "advanced": true,
@@ -95,7 +95,7 @@
        {"value": "4", "label": "Very high (slow)", "flags": {"-acc": "4"}}
      ]},
     {"key": "charge", "label": "Charge", "type": "int", "flag": "-charge", "default": 0, "min": -20, "max": 20, "advanced": true, "show_if": {"source": "file"},
-     "help": "Total charge of the molecule in the wavefunction, e.g. -1 for an anion. It must match the calculation."},
+     "help": "Total charge of the molecule in the wavefunction, e.g. -1 for an anion. A wavefunction file holds its own electrons, so this does not change them; if the two do not fit, the result says so."},
     {"key": "mult", "label": "Spin multiplicity", "type": "int", "flag": "-mult", "default": 0, "min": 0, "max": 20, "advanced": true, "show_if": {"source": "file"},
      "min_text": "From the wavefunction",
      "help": "1 for a closed shell, 2 for one unpaired electron, and so on. Leave it at 'From the wavefunction' unless the file does not say."},
@@ -129,7 +129,6 @@
   "next": [
     {"text": "Write a copy of the table with the atom names of the CIF", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}, "options": {"task": "labels"}, "show_if": {"coefs_only": false}},
     {"text": "Convert the table to text, to read it or for an older Olex2", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_text"}, "show_if": {"table": "tscb"}},
-    {"text": "Convert the table to binary: smaller and faster to read", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_binary"}, "show_if": {"table": "tsc"}},
     {"text": "Make the table from the full density instead, for comparison (this table is kept under a numbered name)", "workflow": "tsc_hkl", "carry": {"wfn": "wfn", "cif": "cif", "hkl": "hkl"}, "show_if": {"coefs_only": false}}
   ],
   "source_examples": {

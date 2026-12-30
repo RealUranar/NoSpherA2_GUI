@@ -43,7 +43,7 @@
        {"value": "4", "label": "Very high (slow)", "flags": {"-acc": "4"}}
      ]},
     {"key": "charge", "label": "Charge", "type": "int", "flag": "-charge", "default": 0, "min": -20, "max": 20, "show_if": {"source": ["file", "salted"]},
-     "help": "Total charge of the molecule in the wavefunction, e.g. -1 for an anion. It must match the calculation."},
+     "help": "Total charge of the molecule in the wavefunction, e.g. -1 for an anion. A wavefunction file holds its own electrons, so this does not change them; if the two do not fit, the result says so."},
     {"key": "mult", "label": "Spin multiplicity", "type": "int", "flag": "-mult", "default": 0, "min": 0, "max": 20, "show_if": {"source": "file"},
      "min_text": "From the wavefunction",
      "help": "1 for a closed shell, 2 for one unpaired electron, and so on. Leave it at 'From the wavefunction' unless the file does not say."},
@@ -51,7 +51,7 @@
      "help": "Binary is smaller and faster to read; text can be opened in an editor and is what older Olex2 versions expect.",
      "choices": [
        {"value": "tscb", "label": "Binary (.tscb)"},
-       {"value": "tsc", "label": "Text (.tsc)", "flags": {"-old_tsc": ""}}
+       {"value": "tsc", "label": "Text (.tsc)", "flags": {"-old_tsc": ""}, "help": "The binary table is written as well, beside it."}
      ]},
     {"key": "twin", "label": "Twin laws", "type": "text", "flag": "-twin", "advanced": true, "placeholder": "e.g. -1 0 0 0 -1 0 0 0 -1",
      "match": "-?(\\d+\\.?\\d*|\\.\\d+)(\\s+-?(\\d+\\.?\\d*|\\.\\d+)){8}(\\s*;\\s*-?(\\d+\\.?\\d*|\\.\\d+)(\\s+-?(\\d+\\.?\\d*|\\.\\d+)){8})*",
@@ -81,7 +81,7 @@
     {"output": "tsc", "as": "table"}
   ],
   "next": [
-    {"text": "Look at the density and the deformation density as maps", "workflow": "maps", "carry": {"wfn": "wfn"}},
+    {"text": "Look at the density and the deformation density as maps", "workflow": "maps", "carry": {"wfn": "wfn"}, "options": {"maps": ["rho", "def"]}},
     {"text": "Find bond critical points and atomic charges", "workflow": "basins", "carry": {"wfn": "wfn"}}
   ],
   "source_examples": {

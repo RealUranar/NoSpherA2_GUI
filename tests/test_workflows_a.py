@@ -114,6 +114,8 @@ def test_table_tools_refuse_what_would_do_nothing_or_the_wrong_thing(tmp_path):
     p.set_input("table", tmp_path / "b/tsc_tables/fixture.tsc")
     p.set_option("task", "to_text")
     assert any("needs a .tscb file" in s for s in p.problems()), p.argv()
+    p.set_input("table", tmp_path / "b/tsc_tables/fixture.tsc")  # the only way this file can go
+    assert p.values["task"] == "to_binary" and p.problems() == [] and p.slots["table"].state.text() == "Ready. “Task” was set to “Text to binary”."
     p = panel("tsc_tools", tmp_path / "c", task="merge")
     assert "Choose the second table to merge." in p.problems(), p.argv()
 
@@ -132,6 +134,8 @@ CASES = [
      {"cif": ""}),
     ("tsc_rifit", {"aux": "def2", "restrain": "mulliken", "strength": 0.5, "table": "tshb", "dmin": 1.0}, {}),
     ("tsc_rifit", {"aux": "auto_h", "restrain": "tfvc", "lmax": "1", "coefs_only": True}, {}),
+    ("tsc_iam", {"table": "tsc"}, {}),
+    ("tsc_rifit", {"table": "tsc", "dmin": 1.0}, {}),
     ("tsc_salted", {"table": "tshb", "no_gpu": True}, {}),
     ("tsc_salted", {"table": "tsc", "dmin": 1.0, "charge": 0}, {}),
     ("tsc_tools", {"task": "labels"}, {"cif": "epoxide.cif"}),
@@ -144,15 +148,17 @@ CASES = [
 @pytest.mark.parametrize("wid, options, inputs", CASES, ids=[f"{c[0]}-{n}" for n, c in enumerate(CASES)])
 def test_settings_run_and_make_the_declared_outputs(wid, options, inputs, tmp_path):
     p = panel(wid, tmp_path, **options)
-    p.folder.setText(str(tmp_path / DEFS[wid]["example"]["folder"]))  # without a CIF (fragments with their own) no input names it
+    folder = tmp_path / DEFS[wid]["example"]["folder"]
     for k, name in inputs.items():
-        p.set_input(k, str(p.cwd() / name) if name else "")
+        p.set_input(k, str(folder / name) if name else "")
     for k in {"frag", "cfrag"} & set(options):
-        p.set_option(k, [{c: str(p.cwd() / v) if c in ("wfn", "cif") else v for c, v in r.items()} for r in options[k]])
-    assert p.problems() == []
+        p.set_option(k, [{c: str(folder / v) if c in ("wfn", "cif") else v for c, v in r.items()} for r in options[k]])
+    assert p.problems() == [] and p.cwd() == folder.resolve()  # with a CIF for each fragment the rows name it
     r = run_worker(p.cwd(), [*p.argv(), "-out", "NoSpherA2.log", "-no_date"])
     log = (p.cwd() / "NoSpherA2.log").read_text(errors="replace")
     assert r.returncode == 0, " ".join(p.argv()) + "\n" + r.stdout + r.stderr + log[-2000:]
+    if p.values.get("table") == "tsc":
+        assert (p.cwd() / "experimental.tscb").is_file()  # the help says so, and no step converts the text to binary
     d = DEFS[wid]
     for o in W.expected_outputs(d, p.state()):
         assert list(p.cwd().glob(W.output_name(o, d, p.state()))), (o, " ".join(p.argv()))
@@ -199,6 +205,9 @@ def test_salted_cube_from_saved_coefficients_needs_their_basis(tmp_path):
     assert p.argv() == ["-wfn", "test_cysteine.xyz", "-cif", "test_cysteine.cif", "-coef", "test_cysteine.npy", "cc-pvqz-jkfit",
                         "-all_charges", "-no_gpu_salted", "-ri_cube", "test_cysteine.npy"]  # -coef names the basis -ri_cube needs
     p.set_option("coef_basis", "")
+    p.set_option("table", "tscb")  # an .xyz has no basis set to generate one from
+    assert p.problems() == ["Fill in “Fitting basis of the saved coefficients”."]
+    p.set_option("table", "cube")
     assert p.problems() == ["Fill in “Fitting basis of the saved coefficients”."]
     p.set_option("source", "model")
     assert "“No table: a density map of the coefficients (.cube)” needs other settings." in p.problems()

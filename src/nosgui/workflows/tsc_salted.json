@@ -46,9 +46,9 @@
         "help": "Several element models in one folder; each atom gets the model of its element."},
        {"value": "coef", "label": "Saved coefficients (.npy)", "flags": {"-coef": "{coef} [{coef_basis}]"}}
      ]},
-    {"key": "coef_basis", "label": "Fitting basis of the saved coefficients", "type": "text", "show_if": {"source": "coef"}, "required": {"table": "cube"},
+    {"key": "coef_basis", "label": "Fitting basis of the saved coefficients", "type": "text", "show_if": {"source": "coef"}, "required": true,
      "placeholder": "e.g. cc-pvqz-jkfit",
-     "help": "The name of the fitting set the coefficients belong to, as the model or the fit used it. Left empty, NoSpherA2 assumes a generated set (auto_aux), which is right only if the coefficients were made with one."},
+     "help": "The name of the fitting set the coefficients belong to, as the model or the fit used it. Type auto_aux if they were made with a generated set; the atom positions must then come from a wavefunction file with its basis set (.gbw, .fchk or .molden), because the set is made from that."},
     {"key": "dmin", "label": "Resolution limit (d_min)", "type": "float", "flag": "-dmin", "default": 0.0, "min": 0.0, "max": 10.0, "step": 0.05, "decimals": 2, "unit": "Å",
      "min_text": "From the reflection file", "show_if": {"table": ["tscb", "tsc", "tshb"]},
      "help": "Only when you have no reflection file: the table then covers every reflection up to this resolution, Friedel mates included, so about twice as many as a unique data set."},
@@ -58,7 +58,7 @@
      "help": "Binary is smaller and faster to read; text can be opened in an editor. 'Fitted densities' writes the predicted density itself, and olex2.refine computes the form factors from it for whatever reflections it needs.",
      "choices": [
        {"value": "tscb", "label": "Binary table (.tscb)"},
-       {"value": "tsc", "label": "Text table (.tsc)", "flags": {"-old_tsc": ""}},
+       {"value": "tsc", "label": "Text table (.tsc)", "flags": {"-old_tsc": ""}, "help": "The binary table is written as well, beside it."},
        {"value": "tshb", "label": "Fitted densities (.tshb)", "flags": {"-tshb": ""}},
        {"value": "cube", "label": "No table: a density map of the coefficients (.cube)", "flags": {"-ri_cube": "{coef}"}, "show_if": {"source": "coef"},
         "help": "Draws the saved coefficients as a density on a fixed grid of about 0.19 bohr around the molecule, to look at the fit; no table is made. Needs the fitting basis named above."}
@@ -95,8 +95,7 @@
   ],
   "next": [
     {"text": "Write a copy of the table with the atom names of the CIF", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}, "options": {"task": "labels"}, "show_if": {"table": ["tscb", "tsc", "tshb"]}},
-    {"text": "Convert the table to text, to read it or for an older Olex2", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_text"}, "show_if": {"table": "tscb"}},
-    {"text": "Convert the table to binary: smaller and faster to read", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_binary"}, "show_if": {"table": "tsc"}}
+    {"text": "Convert the table to text, to read it or for an older Olex2", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_text"}, "show_if": {"table": "tscb"}}
   ],
   "example": {
     "folder": "cysteine_salted",

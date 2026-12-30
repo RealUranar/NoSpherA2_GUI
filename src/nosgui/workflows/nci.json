@@ -21,7 +21,7 @@
     {"key": "surround", "label": "Second molecule or surroundings (.xyz)", "required": true, "show_if": {"method": "promol"},
      "ext": [".xyz"],
      "missing": "Choose the second molecule or the surroundings (.xyz).",
-     "needs": "The atoms it interacts with.",
+     "needs": "The atoms it interacts with. The 3D view shows the patches between the two, but not these atoms.",
      "help": "A neighbour, a guest, or the whole shell of surrounding molecules. Only interactions between the two files are shown, not those inside one of them."}
   ],
   "options": [
