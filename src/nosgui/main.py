@@ -21,7 +21,7 @@ from nosgui.results import classify
 from nosgui.runner import JobQueue
 from nosgui.start import GALLERY, StartPage
 from nosgui.views import view_for
-from nosgui.workflow import WorkflowPanel, command_line, declared, input_problem, load_workflows
+from nosgui.workflow import WorkflowPanel, command_line, declared, input_problem, load_workflows, output_label
 
 ONE_SHOT = {f["flag"] for f in SCHEMA if f["one_shot"]}
 DUSK_CARD = {"id": "dusk", "title": "Run a quantum-chemical calculation (DUSK)", "group": "Tools", "order": 5,
@@ -547,6 +547,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         s.recentChosen.connect(self._recent_chosen)
         s.expertRequested.connect(self.show_expert)
         s.guideRequested.connect(self.getting_started)
+        s.whichTaskRequested.connect(lambda: self.show_help("which-task"))
         self.home_link.clicked.connect(self.go_home)
         self.help.taskRequested.connect(lambda wid, ex: self.show_workflow(wid, example=ex))
         self.pages.currentChanged.connect(self._help_follow)
@@ -849,7 +850,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self._atom_labels(p)
         p.runRequested.connect(lambda job: self._run_panel(p, job))
         p.cancelRequested.connect(lambda: self._cancel_panel(p))
-        p.inputChanged.connect(lambda key, path: p is self.current_panel() and self._show_inputs(p))
+        p.inputChanged.connect(lambda key, path: p is self.current_panel() and (self._show_inputs(p), self._offer_files(p)))
         p.structureRequested.connect(lambda path: (self._panel_structure(p, path), self._atom_labels(p)))
         p.pickRequested.connect(lambda key: self.start_pick(p))
         p.nextRequested.connect(lambda carry: self.show_workflow(carry["target"], carry=carry))
@@ -857,6 +858,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         p.showRequested.connect(self.show_output)
         p.adjustRequested.connect(self.adjust_look)
         p.viewMoleculeRequested.connect(lambda: self.molecule_to_panel(p))
+        p.atoms_of = self._own_atoms
         p.set_queue_busy(self.queue.current is not None)  # opened while a job runs: "Start now" is offered at once
         p._changed()
         return p
@@ -1162,7 +1164,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             if o["kind"] == "tsc":
                 o["log"] = j.get("log")  # its charge table, for the check in step 4
             if p is not None and (decl := declared(p.wf, p.run_state or p.state(), o["path"])):
-                o["declared"] = decl["label"]  # the task's own words for it, in the Project tree as in step 4
+                o["declared"] = output_label(decl, o, p.run_state or p.state())  # the task's own words for it, in the Project tree as in step 4
         outs = self.points_once(outs)
         self.xcw_groups(j, outs)
         if here:

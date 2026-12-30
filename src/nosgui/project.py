@@ -198,7 +198,7 @@ class ProjectTree(QtWidgets.QTreeWidget):
                 self._output(self.folder, o, True)
                 continue
             it = QtWidgets.QTreeWidgetItem(self.folder, [Path(o["path"]).name])
-            it.setToolTip(0, f"{o['label']}\n{o['path']}\nDouble-click to open")
+            it.setToolTip(0, f"{o['label']}\n{o['path']}" + "\nDouble-click to open" * (o["kind"] != "other"))
             it.setData(0, ROLE, ("file", str(o["path"])))
             self._icon(it, KIND_ICON.get(o["kind"], "file"))
         if more:

@@ -1,5 +1,5 @@
 """Start page: what can I do here and what do I need for it, one click into a workflow."""
-import time
+import re, time
 from pathlib import Path
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPainter, QPalette, QPen
@@ -130,8 +130,10 @@ class Card(QFrame):
         self.setToolTip(self.accessibleDescription())
 
     def matches(self, q):
-        hay = " ".join([self.wf["title"], self.wf["summary"], *self.wf.get("keywords", [])]).lower()
-        return all(w in hay for w in q.lower().split())
+        """Every word typed starts a word of the title, the summary, the keywords or the file types the task reads."""
+        hay = " ".join([self.wf["title"], self.wf["summary"], *self.wf.get("keywords", []),
+                        *(e for i in self.wf["inputs"] for e in i.get("ext", []))]).lower()
+        return all(re.search(r"(?<![^\W_])" + re.escape(w), hay) for w in q.lower().split())
 
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
@@ -184,6 +186,7 @@ class StartPage(QWidget):
     recentChosen = Signal(dict)
     expertRequested = Signal()
     guideRequested = Signal()
+    whichTaskRequested = Signal()
 
     def __init__(self, workflows, recent=()):
         super().__init__()
@@ -199,10 +202,11 @@ class StartPage(QWidget):
         self.nomatch = QWidget()
         nm = QHBoxLayout(self.nomatch)
         nm.setContentsMargins(0, 0, 0, 0)
-        nm.addWidget(QLabel("No task matches. Every NoSpherA2 option is under", objectName="hintLabel"))
-        b = link("All options (expert)")
-        b.clicked.connect(self.expertRequested)
-        nm.addWidget(b)
+        nm.addWidget(QLabel("No task matches. Look it up under", objectName="hintLabel"))
+        for text, sig in (("Which task do I need?", self.whichTaskRequested), ("All options (expert)", self.expertRequested)):
+            b = link(text)
+            b.clicked.connect(sig)
+            nm.addWidget(b)
         nm.addStretch(1)
         self.nomatch.hide()
 

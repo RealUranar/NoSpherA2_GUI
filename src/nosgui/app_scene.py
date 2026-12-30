@@ -10,6 +10,7 @@ from nosgui.crystal import complete_molecules, molecule_part, part_choices, site
 from nosgui.dusk import xyz_text
 from nosgui.project import Call
 from nosgui.structure import Structure, load_structure, same_atoms
+from nosgui.workflow import BUSY, ext_ok, required, sourced, visible
 
 ASYNC_BYTES = 3_000_000  # bigger cubes and surfaces are read in a thread (a 60 MB 162^3 text cube: 0.7 s)
 SCENES = 12  # structures whose scene (camera, objects, display) is remembered
@@ -27,6 +28,7 @@ class SceneGlue:
     def _init_glue(self):
         self.file_labels, self._picked, self._made, self._meshes, self._contacts_tab = [], [], set(), {}, None
         self._calls, self._handing, self._handed, self._reads = [], False, None, {}  # _reads: file -> the output it is being read for
+        self._offered = None  # the panel the "files" banner was last made for
         self._own = {}  # _own_key of a structure file -> its atoms, the error, or None while it is read
         self.owner = {}  # scene key -> the structure file its output belongs to
         self.reading, self._pending = None, []  # the structure file being read; outputs of it waiting to be drawn
@@ -120,6 +122,8 @@ class SceneGlue:
             def read(s, e):
                 self._own[key] = s if e is None else e
                 self._task_hints()
+                if (p := self.current_panel()) is not None:  # its warning about two different molecules
+                    p._changed()
             Call(lambda: load_structure(path, self.dll), read, self)
         return self._own[key]
 
@@ -334,6 +338,46 @@ class SceneGlue:
                                  lambda: self.hirshfeld_from_crystal(p), "hirshfeld")
         else:
             self.task_banner.clear("hirshfeld")
+            if p is not None:
+                self._offer_files(p)
+
+    def _offer_files(self, p):
+        """The banner "Use a.cif, a.hkl" for the empty places a task needs filled: the file on screen, else the only fitting
+        one of the project folder. Offered, never filled in: a wrong pair would give wrong results."""
+        b, st, got = self.task_banner, p.state(), {}
+        if not b.isHidden() and b.tag != "files":
+            return
+        needed = {k for r in p.wf.get("requires", []) for k in r["any"]}
+        try:
+            here = [f for f in Path(self.project).iterdir() if f.is_file()] if self.project else []
+        except OSError:
+            here = []
+        if any(f and Path(self.project or "").resolve() not in Path(f).resolve().parents for f in p.files.values()):
+            here = []  # the task's files are from elsewhere: this folder's are another structure's
+        for i in p.wf["inputs"]:
+            if p.files[i["key"]] or i.get("kind") == "folder" or sourced(i, st) or not visible(p.wf, i, st) or not (
+                    required(p.wf, i, st) or i["key"] in needed):
+                continue
+            used = {Path(f).resolve() for f in [*p.files.values(), *got.values()] if f}
+            shown = self.shown_structure()
+            fits = [f for f in here if ext_ok(i["ext"], f) and f.resolve() not in used]
+            if shown and ext_ok(i["ext"], shown) and Path(shown) not in used:
+                got[i["key"]] = shown
+            elif len(fits) == 1:
+                got[i["key"]] = str(fits[0])
+        if not got or p.job in BUSY:
+            return b.clear("files")
+        text = f"This task can use {', '.join(Path(f).name for f in got.values())} " + (
+            "from the open folder." if any(Path(f) in here for f in got.values()) else "from the 3D view.")
+        if b.isHidden() and b.tag == "files" and b.text.text() == text and p is self._offered:
+            return  # closed by the user
+        self._offered = p
+        b.say(text, "info", "Use " + ("it" if len(got) == 1 else "them"), lambda: self._take_offer(p, got), "files")
+
+    def _take_offer(self, p, got):
+        self.task_banner.clear("files")
+        for k, f in got.items():
+            p.set_input(k, f)
 
     def hirshfeld_from_crystal(self, p, radius=4.0):
         """Write asu.xyz / pack.xyz from the crystal shown (next to the CIF, else in the user folder) into the panel."""
