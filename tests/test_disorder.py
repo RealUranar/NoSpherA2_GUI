@@ -491,10 +491,8 @@ def test_dipole_arrows_start_at_the_tables_own_atoms(make, tmp_path):
     assert wait(lambda: w.scene.structure is not None)
     w.open_view({"kind": "log", "path": tmp_path / "x.log", "structure": str(tmp_path / "own.xyz")})
     v.arrows.setChecked(True)
-    if not v.arrows.isChecked():  # own.xyz was still being read
-        assert wait(lambda: hasattr(w._own_atoms(tmp_path / "own.xyz"), "xyz"))
-        v.arrows.setChecked(True)
-    assert "Atomic dipole arrows" in w.scene.keys() and np.allclose(w.scene.objs["Atomic dipole arrows"]["xyz"][0], 0)
+    assert wait(lambda: "Atomic dipole arrows" in w.scene.keys(), 20000) and v.arrows.isChecked()  # once own.xyz has been read
+    assert not w.banner.isVisibleTo(w) and np.allclose(w.scene.objs["Atomic dipole arrows"]["xyz"][0], 0)
     v.arrows.setChecked(False)
     w.load_structure(tmp_path / "other.xyz")
     assert wait(lambda: w.scene.structure.z[0] == 7)
@@ -519,6 +517,25 @@ def test_a_comparison_paints_only_its_own_crystal(make, tmp_path):
     assert w.scene.atom_values is None and v.colour.currentIndex() == 0 and "made for x.cif" in w.banner.text.text()
     v.atomsSelected.emit([0, 2])
     assert w.scene.halo == []
+    again = tmp_path / "again.cif"  # another refinement of the same crystal: its occupancies are its own
+    again.write_text((tmp_path / "x.cif").read_text())
+    w.load_structure(again)
+    assert wait(lambda: w.shown_structure() == str(again.resolve())) and not w.banner.isVisibleTo(w)  # the message on other.cif is out of date
+    v.colour.setCurrentText("Occupancy")
+    v.atomsSelected.emit([0, 2])
+    assert w.scene.atom_values is None and w.scene.halo == [] and "not for again.cif" in w.banner.text.text()
+
+
+def test_a_row_chosen_while_the_tables_file_is_read_is_marked_afterwards(make, tmp_path):
+    for n in ("own", "wfn"):
+        (tmp_path / f"{n}.xyz").write_text("2\n\nO 0 0 0\nH 0.97 0 0\n")
+    w = make()
+    w.load_structure(tmp_path / "own.xyz")
+    assert wait(lambda: w.scene.structure is not None)
+    v = w.open_view({"kind": "charges", "path": charges(tmp_path / "a.xyzq", w.scene.structure, [-0.4, 0.4]), "structure": str(tmp_path / "wfn.xyz")})
+    v.atomsSelected.emit([0])
+    v.atomsSelected.emit([1])  # the last one counts
+    assert wait(lambda: w.scene.halo != [], 20000) and w.scene.halo == [1]
 
 
 def test_marks_are_the_atoms_in_the_field_and_a_second_click_takes_one_out(make, tmp_path):
@@ -586,11 +603,15 @@ def test_own_wavefunctions_keep_charge_and_multiplicity_and_lead_back_to_dusk(tm
 
 
 @pytest.mark.skipif("Segoe UI" not in QtGui.QFontDatabase.families(), reason="the widths are those of the Windows font")
-def test_the_comparison_fits_the_results_pane(make, tmp_path, request):
+@pytest.mark.parametrize("dark", [False, True])  # its buttons are wider
+def test_the_comparison_fits_the_results_pane(make, tmp_path, request, dark):
     crystal(tmp_path, TWO)
     request.addfinalizer(lambda font=app.font(): app.setFont(font))
     app.setFont(QtGui.QFont("Segoe UI", 9))
     w = make()
+    if dark:
+        request.addfinalizer(lambda: w._set_dark(False))
+        w._set_dark(True)
     w.resize(1600, 1000)
     w.show()
     w.load_structure(tmp_path / "x.cif")
@@ -598,5 +619,5 @@ def test_the_comparison_fits_the_results_pane(make, tmp_path, request):
     v = w.compare_parts()
     assert wait(lambda: w.bottom_dock.height() >= 0.4 * w.height(), 5000)
     page = w.results.stack.currentWidget()
-    for b in (v.run, v.files, v.diff, v.tsc, v.over, v.points):
+    for b in (v.run, v.files, v.diff, v.tsc, v.over, v.points, v.colour, v.mult):
         assert b.mapTo(page, b.rect().bottomRight()).x() <= page.viewport().width(), b.text()

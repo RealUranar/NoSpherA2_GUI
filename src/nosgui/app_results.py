@@ -454,13 +454,17 @@ class ResultsHost:
         """A table's arrows (atomic dipoles) in the 3D view; vectors None removes them. They belong to the molecule
         shown (another one replaces them away, _drop_foreign) and to the table that drew them (closing it removes them).
         xyz None: they start at the atoms of the table's molecule `of`."""
+        self._late.pop("arrows", None)
         if vectors is None:
             return VECTORS in self.scene.keys() and self.scene.remove(VECTORS)
         if xyz is None and of not in (None, self.shown_structure()) and self.scene.structure is not None:
             at = self._table_atoms(of)
-            if not isinstance(at, np.ndarray):
+            if at is None:
+                self._late["arrows"] = lambda: shiboken6.isValid(view) and self.show_vectors(None, vectors, title, view, of)
+                return
+            if isinstance(at, str):
                 self._untick(view, "arrows")
-                return self._table_refused(at or f"{Path(of).name} is still being read: tick the box again in a moment.", of)
+                return self._table_refused(at, of)
             if hasattr(own := self._own_atoms(of), "xyz") and len(own.xyz) == len(vectors):
                 xyz = own.xyz
         self.scene.add_vectors(VECTORS, xyz, vectors, title)
@@ -480,8 +484,8 @@ class ResultsHost:
         if self.scene.part is not None:  # both parts in sight
             self.scene.set_crystal_view(part=None)
         if (w := self.open_view({"kind": "disorder", "path": Path(c.source), "label": f"Disorder parts of {Path(c.source).name}"})) is not None:
-            # after open_view's own sizing: its settings and tables need more height than the dock starts with
-            QtCore.QTimer.singleShot(0, lambda: self.bottom_dock.height() < 0.4 * self.height() and self.xcw_room(0.45))
+            # after open_view's own sizing (activate: until then the height is the one before it): its settings and tables need more
+            QtCore.QTimer.singleShot(0, lambda: (self.layout().activate(), self.bottom_dock.height() < 0.4 * self.height() and self.xcw_room(0.45)))
         return w
 
     def _disorder_view(self, path):

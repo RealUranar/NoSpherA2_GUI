@@ -1621,7 +1621,11 @@ class WorkflowPanel(QtWidgets.QWidget):
         def remove():
             r = table.currentRow() if table.currentRow() >= 0 else table.rowCount() - 1
             if r >= 0:
+                busy.append(1)
                 table.removeRow(r)
+                busy.pop()
+                if self.picking == key:  # Qt names the row selected next by its number before the removal
+                    self.pick_row = table.currentRow() if table.currentRow() >= 0 else None
                 changed()
         table.cellChanged.connect(changed)
         table.cellDoubleClicked.connect(browse)
@@ -2146,7 +2150,11 @@ class WorkflowPanel(QtWidgets.QWidget):
                 rows[r][col] = [*rows[r][col], index]
             elif toggle:
                 rows[r][col] = [i for i in rows[r][col] if i != index]
-            self.set_option(key, rows)
+            if len(rows) > len(self.values[key]):
+                self.set_option(key, rows)
+            else:  # this cell only: what was typed in the others, a refused label too, stays
+                n = next(n for n, c in enumerate(o["columns"]) if c["key"] == col)
+                self.tables[key].item(r, n).setText(atoms_text(rows[r][col], self.labels))
             self.tables[key].selectRow(r)
         elif index not in self.values[key]:
             self.set_option(key, [*self.values[key], index][-o["max"]:] if o.get("max") else [*self.values[key], index])

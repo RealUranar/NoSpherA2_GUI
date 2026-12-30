@@ -62,20 +62,18 @@ class DisorderView(QWidget):
         self.tsc = QPushButton("Form factors…")
         self.tsc.setToolTip("Opens the form-factor task with one wavefunction per part filled in, for a refinement (HAR) with disorder")
         calc, act, draw = QHBoxLayout(), QHBoxLayout(), QHBoxLayout()  # short rows: the Results pane is about 550 pixels wide
-        for row, ws in ((calc, (self.dusk, self.method, self.basis, self.charge, self.mult, self.points)),
-                        (act, (self.run, self.diff, self.tsc, self.files)), (draw, (self.lines, self.over))):
+        self.state, made = _note(""), QHBoxLayout()
+        for row, ws in ((calc, (self.dusk, self.method, self.basis, self.charge, self.mult)), (act, (self.run, self.points, self.files)),
+                        (draw, (self.lines, self.over, self.diff)), (made, (self.tsc,))):
             for w in ws:
                 row.addWidget(w, isinstance(w, QComboBox))
         for box in (self.a, self.b, self.colour, self.method, self.basis):  # as wide as there is room, not as their longest entry
             box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            box.setMinimumContentsLength(6)
+            box.setMinimumContentsLength(5)
         act.addStretch(1)
-        self.state = _note("")
+        draw.addStretch(1)
+        made.insertWidget(0, self.state, 1)
         self.tabs = QTabWidget()
-        corner = QWidget()  # beside the tabs: takes no height from the tables
-        draw.setContentsMargins(0, 0, 0, 0)
-        corner.setLayout(draw)
-        self.tabs.setCornerWidget(corner)
         self.overview = QWidget()
         self.grid = QGridLayout(self.overview)
         lay = QVBoxLayout(self)
@@ -83,7 +81,8 @@ class DisorderView(QWidget):
         lay.addLayout(top)
         lay.addLayout(calc)
         lay.addLayout(act)
-        lay.addWidget(self.state)
+        lay.addLayout(draw)
+        lay.addLayout(made)
         lay.addWidget(self.tabs, 1)
 
         self.a.currentIndexChanged.connect(self._fill_second)

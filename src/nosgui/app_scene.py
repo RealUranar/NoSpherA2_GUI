@@ -28,6 +28,7 @@ class SceneGlue:
     def _init_glue(self):
         self.file_labels, self._made, self._meshes, self._contacts_tab = [], set(), {}, None
         self._coloured = self._marked = None  # (table, its molecule's file, values, title, sequential) of the atom colours; the table of the marks
+        self._late = {}  # "marks", "arrows" -> what a table asked for while its molecule's file was being read
         self._calls, self._handing, self._handed, self._reads = [], False, None, {}  # _reads: file -> the output it is being read for
         self._own = {}  # _own_key of a structure file -> its atoms, the error, or None while it is read
         self.owner = {}  # scene key -> the structure file its output belongs to
@@ -70,6 +71,8 @@ class SceneGlue:
         s, crystal = r
         if not len(s.z):
             return self.banner.say(f"{path.name} holds no atoms, so the 3D view keeps what it shows.", "warning")
+        self.banner.clear("scene")  # both spoke of the structure shown until now
+        self.banner.clear("table")
         self.save_scene()
         self.file_labels = crystal.labels if crystal is not None else s.labels
         self.scene.set_structure(s, crystal)
@@ -129,6 +132,9 @@ class SceneGlue:
                 self._own[key] = s if e is None else e
                 self._task_hints()
                 self._recolour()
+                late, self._late = self._late, {}
+                for again in late.values():
+                    again()
                 self._mark_picked()
             Call(lambda: load_structure(path, self.dll), read, self)
         return self._own[key]
@@ -155,15 +161,19 @@ class SceneGlue:
         p.set_atom_labels(labels, path)
 
     # ---- atoms of a table ------------------------------------------------------------------------------------
-    def _table_atoms(self, of):
+    def _table_atoms(self, of, w=None):
         """For every atom shown: which atom of a table's own molecule (the file `of`) it is, -1 for none. It is the one of the
         same element at the same place, for a copy by symmetry the one its original is. A sentence when the molecule is not
-        the one shown, None while its file is read."""
+        the one shown, None while its file is read. w: the table; a comparison of disorder parts holds values of one refinement
+        (occupancy, Ueq), so it goes with its own file only."""
         s, o, c = self.scene.structure, self.scene.origin, self.scene.crystal
         asu = np.arange(len(s.z)) if o is None else o.atom
         if of is None or of == self.shown_structure():
             return asu
-        own, name, shown = self._own_atoms(of), Path(of).name, Path(s.source).name
+        name, shown = Path(of).name, Path(s.source).name
+        if hasattr(w, "partsMarked"):
+            return f"This comparison was made for {name}, not for {shown}, shown now, so it cannot mark or colour its atoms."
+        own = self._own_atoms(of)
         if own is None:
             return None
         if not isinstance(own, Structure):
@@ -189,9 +199,10 @@ class SceneGlue:
         if self.scene.structure is None:
             return
         self.banner.clear("table")
-        at, self._marked = self._table_atoms(of) if idx else np.zeros(0), w if idx else None
+        self._late.pop("marks", None)
+        at, self._marked = self._table_atoms(of, w) if idx else np.zeros(0), w if idx else None
         if at is None:
-            self.statusBar().showMessage(f"{Path(of).name} is still being read: click again in a moment.", 8000)
+            self._late["marks"] = lambda: shiboken6.isValid(w) and self._mark_table(w, of, idx)
         elif isinstance(at, str):
             self._table_refused(at, of)
         marks = np.flatnonzero(np.isin(at, idx)) if isinstance(at, np.ndarray) else []
@@ -215,7 +226,7 @@ class SceneGlue:
         if self._coloured is None:
             return
         (w, of, v, title, seq), sc = self._coloured, self.scene
-        at = self._table_atoms(of) if sc.structure is not None else ""
+        at = self._table_atoms(of, w) if sc.structure is not None else ""
         if at is None:  # comes again once the file is read
             return
         if isinstance(at, str):

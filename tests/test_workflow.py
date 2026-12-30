@@ -1065,4 +1065,16 @@ def test_atoms_typed_before_the_molecule_is_known_are_read_again(tmp_path):
     p.add_picked_atom(0, toggle=True)
     p.add_picked_atom(1, toggle=True)
     assert p.picked_atoms() == [0] and [r["atoms"] for r in p.values["frag"]] == [[0], [3]]
+    cell(1, "C9")
+    t.setCurrentCell(0, 0)
+    p.add_picked_atom(1, toggle=True)  # leaves the refused label of the other row, and its error
+    assert t.item(1, 0).text() == "C9" and "C9 is not an atom" in p.errors["frag"] and t.item(0, 0).text() == "O1, C2"
+    cell(1, "H3")
+    add.click()
+    cell(2, "H4")
+    t.setCurrentCell(0, 0)
+    p.findChild(QtWidgets.QPushButton, "removeRowButton").click()  # picking goes on in the row selected now, the former second
+    assert t.currentRow() == 0 and p.picked_atoms() == [2]
+    p.add_picked_atom(0)
+    assert [r["atoms"] for r in p.values["frag"]] == [[2, 0], [3]]
     p.close()

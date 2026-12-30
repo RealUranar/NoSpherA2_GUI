@@ -1581,3 +1581,6 @@ def test_what_a_cif_lacks_is_said_when_it_is_opened(make, tmp_path):
     open_cif(w, path)
     assert len(w.scene.crystal.rot) == 1 and w.banner.isVisibleTo(w)
     assert "lists no symmetry operations, although its space group is" in w.banner.text.text() and "shown as P1" in w.scene.x_info.text()
+    (tmp_path / "w.xyz").write_text("1\n\nO 0 0 0\n")
+    w.load_structure(tmp_path / "w.xyz")
+    assert wait(lambda: len(w.scene.structure.z) == 1) and not w.banner.isVisibleTo(w)  # it spoke of the CIF
