@@ -323,6 +323,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
     crystalChanged = QtCore.Signal()  # a new crystal view was built
     comparePartsRequested = QtCore.Signal()  # the Crystal box's "Compare parts…"
     contactPicked = QtCore.Signal(dict)  # a row of contacts_table()
+    contactsChanged = QtCore.Signal()  # contacts_table() has other rows now
     pointPicked = QtCore.Signal(dict)  # a critical point clicked: its row (kind, xyz in bohr, rho, ...)
     notice = QtCore.Signal(str, str)  # (kind, text) for the window's message bar: "warning", "error"
     themeChanged = QtCore.Signal()

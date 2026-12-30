@@ -398,6 +398,7 @@ class CrystalTools:
                     rows.append(dict(kind="contact", atoms=[i, j], ends=(i, j), distance=d, angle=None,
                                      label=f"{lab[i]}···{lab[j]}"))
         self.contacts, self._hover = rows, -1
+        self.contactsChanged.emit()
         if draw:
             self._draw_contacts()
             self._check_actions()
@@ -582,7 +583,8 @@ class CrystalTools:
         if c is not None:
             self.x_info.setText(" · ".join(x for x in (c.spacegroup, f"Z = {c.formula_z}" if c.formula_z else "",
                                                        f"{len(c.z)} atoms in the asymmetric unit") if x) +
-                                 (f"\nNon-positive-definite ADPs (cubes): {', '.join(self.npd)}" if self.npd else ""))
+                                 (f"\nNon-positive-definite ADPs (cubes): {', '.join(self.npd)}" if self.npd else "") +
+                                 "".join(f"\n{t}." for t in (*c.warnings, *c.notes)))
             self.x_show.setCurrentIndex(list(SHOW).index(self.show_mode))
             for w, k in zip(self.x_n, self.pack_n):
                 w.setValue(k)

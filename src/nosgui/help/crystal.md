@@ -5,7 +5,9 @@ of the unit cell. No task and no library are needed for anything on this page. *
 walks through it with the bundled example.
 
 The controls are in **Display › Molecule and crystal › Crystal**, and the same in the menu **3D view › Crystal**.
-The first line names the space group, Z and the number of atoms in the asymmetric unit.
+The first line names the space group, Z and the number of atoms in the asymmetric unit. Below it stands what the file
+lacks: no symmetry operations (only the listed atoms can then be shown), atoms without a position (left out), or more
+than one structure in the file (the first one is shown).
 
 ## What to show
 
@@ -29,7 +31,8 @@ as cubes: check them in your refinement.
 
 - **hydrogen bonds**: D–H···A with H···A up to 2.7 Å and an angle of at least 110°, dashed blue.
 - **short contacts**: atoms of different molecules closer than the sum of their van der Waals radii, dashed red.
-- **3D view › Crystal › Table of contacts** lists them with distances and angles under **Results**.
+- **3D view › Crystal › Table of contacts** lists them with distances and angles under **Results**. The
+  table follows what the 3D view shows.
 - **symmetry codes in labels** adds to each copied atom's label the symmetry that made it.
 
 ## Disorder
@@ -61,10 +64,12 @@ alone it shows
 
 **Use my own wavefunctions…** takes one file per part instead, for example from ORCA, calculated at the crystal's
 coordinates. Give both files: a wavefunction of yours is not compared with one DUSK made with another method.
-**Form factors…** hands both wavefunctions to the task for a refinement with disorder.
+Set charge and multiplicity for your files too: the form factors use them. **Use DUSK instead** goes back.
+**Form factors…** hands both wavefunctions to the task for a refinement with disorder. Atoms that neither
+of them holds, such as those of a third part, are named above the task: add a row with a wavefunction for them.
 
 **Colour by** paints a value of the comparison on the atoms, **Join matching atoms** draws a line from each atom to its
-counterpart, and **Lay the second over the first** moves the second molecule onto the first, which shows a difference in
+counterpart, and **Lay second over first** moves the second molecule onto the first, which shows a difference in
 shape apart from one in place (from four matching non-hydrogen atoms on).
 
 **Do not read occupancies from the energies.** They are of single molecules at the refined coordinates: an error of

@@ -2,11 +2,12 @@
 per structure between sessions, crystal contacts and Hirshfeld inputs, atoms picked for a task, DUSK's molecule."""
 import itertools, json
 import numpy as np
+import shiboken6
 from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from nosgui.app_results import face_values, surface_values
-from nosgui.crystal import complete_molecules, molecule_part, part_choices, site_labels, sites
+from nosgui.crystal import cartesian, complete_molecules, molecule_part, part_choices, site_labels, sites
 from nosgui.dusk import xyz_text
 from nosgui.project import Call
 from nosgui.structure import Structure, load_structure, same_atoms
@@ -25,7 +26,8 @@ class SceneGlue:
     """Mixin of main.Main."""
 
     def _init_glue(self):
-        self.file_labels, self._picked, self._made, self._meshes, self._contacts_tab = [], [], set(), {}, None
+        self.file_labels, self._made, self._meshes, self._contacts_tab = [], set(), {}, None
+        self._coloured = self._marked = None  # (table, its molecule's file, values, title, sequential) of the atom colours; the table of the marks
         self._calls, self._handing, self._handed, self._reads = [], False, None, {}  # _reads: file -> the output it is being read for
         self._own = {}  # _own_key of a structure file -> its atoms, the error, or None while it is read
         self.owner = {}  # scene key -> the structure file its output belongs to
@@ -39,6 +41,7 @@ class SceneGlue:
         sc.atomSelectionChanged.connect(self._selection_changed)
         sc.atomSelectionChanged.connect(lambda _: self._dusk_offer())
         sc.pointPicked.connect(self.point_picked)
+        sc.contactsChanged.connect(self._fill_contacts)
 
     def _notice(self, kind, text):
         """The 3D view's messages: problems in the banner, information quietly in the status bar."""
@@ -78,8 +81,12 @@ class SceneGlue:
         for p in self.panels.values():
             self._atom_labels(p)
         self._view_changed()
+        if crystal is not None and crystal.notes:
+            self.statusBar().showMessage(f"{path.name}: {'. '.join(crystal.notes)}.", 20000)
         if self.picking:
             self._pick_prompt()
+        elif crystal is not None and crystal.warnings:
+            self.banner.say(f"{path.name}: {'. '.join(crystal.warnings)}.", "warning", tag="scene")
         self.restore_scene(path)
         for o in pending:
             self.display(o)
@@ -101,9 +108,10 @@ class SceneGlue:
 
     def _view_changed(self):
         """Another structure, or another part or packing of the crystal, is shown."""
-        self._picked = []  # displayed atoms: they are others now
         self._dusk_offer()
         self._task_hints()
+        self._recolour(quiet=True)
+        self._mark_picked()
 
     # ---- atoms of a task -------------------------------------------------------------------------------------
     def _own_key(self, path):
@@ -120,6 +128,8 @@ class SceneGlue:
             def read(s, e):
                 self._own[key] = s if e is None else e
                 self._task_hints()
+                self._recolour()
+                self._mark_picked()
             Call(lambda: load_structure(path, self.dll), read, self)
         return self._own[key]
 
@@ -143,6 +153,105 @@ class SceneGlue:
             shown = site_labels(sc.crystal, sc.origin) if sc.origin is not None else sc.structure.labels
             labels = [shown[k] if k >= 0 else str(n + 1) for n, k in enumerate(at)]
         p.set_atom_labels(labels, path)
+
+    # ---- atoms of a table ------------------------------------------------------------------------------------
+    def _table_atoms(self, of):
+        """For every atom shown: which atom of a table's own molecule (the file `of`) it is, -1 for none. It is the one of the
+        same element at the same place, for a copy by symmetry the one its original is. A sentence when the molecule is not
+        the one shown, None while its file is read."""
+        s, o, c = self.scene.structure, self.scene.origin, self.scene.crystal
+        asu = np.arange(len(s.z)) if o is None else o.atom
+        if of is None or of == self.shown_structure():
+            return asu
+        own, name, shown = self._own_atoms(of), Path(of).name, Path(s.source).name
+        if own is None:
+            return None
+        if not isinstance(own, Structure):
+            self.banner.say(f"{name}, which this table was made for, cannot be read here, so its atoms were taken by their numbers in {shown}: "
+                            "check that both files have the same atoms in the same order.", "warning", tag="table")
+            return asu
+        at = same_atoms(s, own)
+        if o is not None:
+            first, k = same_atoms(Structure(c.z, cartesian(c, c.frac)), own), np.flatnonzero(at >= 0)
+            k = k[first[o.atom[k]] < 0]  # an original that is not at the place of the file's line
+            first[o.atom[k]] = at[k]
+            at = np.where(at >= 0, at, first[o.atom])
+        if 2 * len(np.unique(at[at >= 0])) > min(len(own.z), len(s.z)):
+            return at
+        return (f"This table was made for {name}. {shown}, shown now, is another molecule or lies elsewhere, so the table cannot mark or "
+                "colour its atoms.")
+
+    def _table_refused(self, text, of):
+        self.banner.say(text, "warning", f"Show {Path(of).name}", lambda: self.load_structure(of), "table")
+
+    def _mark_table(self, w, of, idx):
+        """Rows chosen in a table: a halo around their atoms. idx: 0-based atoms of the table's own molecule."""
+        if self.scene.structure is None:
+            return
+        self.banner.clear("table")
+        at, self._marked = self._table_atoms(of) if idx else np.zeros(0), w if idx else None
+        if at is None:
+            self.statusBar().showMessage(f"{Path(of).name} is still being read: click again in a moment.", 8000)
+        elif isinstance(at, str):
+            self._table_refused(at, of)
+        marks = np.flatnonzero(np.isin(at, idx)) if isinstance(at, np.ndarray) else []
+        self.scene.highlight_atoms(marks)
+        if idx and isinstance(at, np.ndarray) and not len(marks):
+            self.statusBar().showMessage("The atoms of this row are not among those shown.", 8000)
+
+    def _colour_table(self, w, of, values, title="", sequential=False):
+        """A table's values as atom colours; None takes them away again, if they are still this table's."""
+        mine = self._coloured is not None and self._coloured[0] is w
+        if values is None and not mine:
+            return
+        if self._coloured and not mine:
+            self._untick(self._coloured[0], "colour")
+        self.banner.clear("table")
+        self._coloured = None if values is None else (w, of, np.asarray(values, float), title, sequential)
+        self._recolour() if values is not None else self.scene.colour_atoms()
+
+    def _recolour(self, quiet=False):
+        """The table's colours on the atoms shown now; when that cannot be, they and the table's tick go. quiet: without saying why."""
+        if self._coloured is None:
+            return
+        (w, of, v, title, seq), sc = self._coloured, self.scene
+        at = self._table_atoms(of) if sc.structure is not None else ""
+        if at is None:  # comes again once the file is read
+            return
+        if isinstance(at, str):
+            if at and not quiet:
+                self._table_refused(at, of)
+            sc.colour_atoms()
+        else:
+            asu = np.arange(len(at)) if sc.origin is None else sc.origin.atom
+            if not np.array_equal(at, asu):
+                k, was = np.flatnonzero((at >= 0) & (at < len(v))), v
+                v = np.full(len(at) if sc.origin is None else len(sc.crystal.labels), np.nan)  # nan: no value, grey
+                v[asu[k]] = was[at[k]]
+            sc.colour_atoms(v, title, seq)
+        if sc.atom_values is None:
+            self._coloured = None
+            self._untick(w, "colour")
+
+    @staticmethod
+    def _untick(w, name):
+        """A table's tick box (or its list of colours) back to off, without asking for anything."""
+        for v in [w, *w.findChildren(QtWidgets.QWidget)] if shiboken6.isValid(w) else []:
+            box = getattr(v, name, None)
+            if isinstance(box, (QtWidgets.QCheckBox, QtWidgets.QComboBox)):
+                with QtCore.QSignalBlocker(box):
+                    box.setChecked(False) if isinstance(box, QtWidgets.QCheckBox) else box.setCurrentIndex(0)
+
+    def _table_gone(self, w):
+        """A table was closed or replaced: its colours and marks go with it."""
+        if not shiboken6.isValid(self.scene.undo):  # the window closes
+            return
+        if self._coloured and self._coloured[0] is w:
+            self._coloured = None
+            self.scene.colour_atoms()
+        if self._marked is w:
+            self._marked = None
+            self.scene.highlight_atoms([])
 
     def _atom_clicked(self, info):
         code = info.get("code", "")
@@ -291,21 +400,14 @@ class SceneGlue:
     # ---- crystal: contacts and Hirshfeld inputs --------------------------------------------------------------
     def contacts_table(self):
         """The hydrogen bonds and short contacts of the 3D view as a table in the Results tab."""
-        rows = self.scene.contacts_table()
-        if not rows:
+        if not self.scene.contacts:
             return self.banner.say("No contacts to list: tick “hydrogen bonds” or “short contacts” in the Display tab "
                                    "(Crystal), or in the 3D view menu.", "info")
-        t = QtWidgets.QTableWidget(len(rows), 4, editTriggers=QtWidgets.QAbstractItemView.NoEditTriggers,
+        t = QtWidgets.QTableWidget(0, 4, editTriggers=QtWidgets.QAbstractItemView.NoEditTriggers,
                                    selectionBehavior=QtWidgets.QAbstractItemView.SelectRows, sortingEnabled=False)
         t.setHorizontalHeaderLabels(["Kind", "Atoms", "Distance (Å)", "Angle (°)"])
-        for i, r in enumerate(rows):
-            for j, v in enumerate((r["kind"], r["label"], f"{r['distance']:.3f}", f"{r['angle']:.1f}" if r["angle"] else "")):
-                it = QtWidgets.QTableWidgetItem(v)
-                it.setData(QtCore.Qt.UserRole, r["atoms"])
-                t.setItem(i, j, it)
         t.horizontalHeader().setSectionResizeMode(1, QtWidgets.QHeaderView.Stretch)
         t.verticalHeader().hide()
-        t.setSortingEnabled(True)
 
         def picked():
             it = t.item(t.currentRow(), 0)
@@ -317,10 +419,31 @@ class SceneGlue:
             self.results.removeTab(self.results.indexOf(self._contacts_tab))
         self._contacts_tab = t
         self.results.setCurrentIndex(self.results.addTab(t, "Contacts"))
+        self._fill_contacts()
         self._results_empty()
         self._reveal(self.bottom_dock)
         self.show_bottom(2)
         return t
+
+    def _fill_contacts(self):
+        """The open table of contacts follows the view: its rows name displayed atoms. Without contacts it closes."""
+        t, rows = self._contacts_tab, self.scene.contacts_table()
+        if t is None or not shiboken6.isValid(t) or self.results.indexOf(t) < 0:
+            return
+        if not rows:
+            self._contacts_tab = None
+            self.results.removeTab(self.results.indexOf(t), delete=True)
+            return self._results_empty()
+        with QtCore.QSignalBlocker(t):
+            t.setSortingEnabled(False)
+            t.setRowCount(0)
+            t.setRowCount(len(rows))
+            for i, r in enumerate(rows):
+                for j, v in enumerate((r["kind"], r["label"], f"{r['distance']:.3f}", f"{r['angle']:.1f}" if r["angle"] else "")):
+                    it = QtWidgets.QTableWidgetItem(v)
+                    it.setData(QtCore.Qt.UserRole, r["atoms"])
+                    t.setItem(i, j, it)
+            t.setSortingEnabled(True)
 
     def _task_hints(self):
         """The banner above a task panel: for a Hirshfeld surface with a crystal open, make its inputs from it."""
@@ -355,53 +478,75 @@ class SceneGlue:
 
     # ---- picking ---------------------------------------------------------------------------------------------
     def start_pick(self, p):
-        self.picking, self._picked = p, []
+        if self.picking not in (None, p):
+            self.stop_pick()
+        self.picking = p
+        p.show_picking(True)
         self._show_scene()
         self._pick_prompt()
+        self._mark_picked()
 
     def _pick_prompt(self):
-        self.banner.say("Click atoms in the 3D view (or select them, then “Use selection”); press Esc when done.", "info",
+        self.banner.say("Click atoms in the 3D view (or select them, then “Use selection”); a second click takes an atom out. "
+                        "Press Esc when done.", "info",
                         "Done", self.stop_pick, "pick", ("Use selection", self.use_selection))
         self._selection_changed(self.scene.selected_atoms())
 
     def stop_pick(self):
         if self.picking:
-            self.picking, self._picked = None, []
+            p, self.picking = self.picking, None
+            p.show_picking(False)
             self.scene.highlight_atoms([])
             self.banner.clear("pick")
 
     def _atom_picked(self, i):
-        self._take_atoms([i])
+        self._take_atoms([i], toggle=True)
 
     def use_selection(self):
         """The atoms selected in the 3D view go to the task's atom field."""
         self._take_atoms(self.scene.selected_atoms())
 
-    def _take_atoms(self, shown):
+    def _own_of(self, p):
+        """_own_atoms of the task's structure file, or False when the numbers of the file shown are its own: that file is shown, or it has none."""
+        path = p.structure()
+        return self._own_atoms(path) if path and self.scene.structure is not None and self.shown_structure() != str(Path(path).resolve()) else False
+
+    def _mark_picked(self):
+        """The marks of picking are the atoms in the task's field (or row), whatever put them there."""
+        p, sc = self.picking, self.scene
+        if not p or sc.structure is None:
+            return
+        own, atoms = self._own_of(p), p.picked_atoms()
+        if isinstance(own, Structure):
+            marks = np.flatnonzero(np.isin(same_atoms(sc.structure, own), atoms))
+        else:  # none while the file is read, or before the task has one
+            marks = [] if own is None or p.structure() is None and any(i.get("structure") for i in p.wf["inputs"]) else sc.displayed(atoms)
+        self._marked = None
+        sc.highlight_atoms(marks)
+
+    def _take_atoms(self, shown, toggle=False):
         """Displayed atoms for the task's atom field, as atoms of the task's own structure: the one of the same element at the
         same place. When that structure is the one shown (a CIF: any symmetry copy stands for the file's atom), or there is
-        none to compare with, the atom's index in the file shown."""
+        none to compare with, the atom's index in the file shown. toggle: an atom already in the field is taken out."""
         p, sc = self.picking, self.scene
         if not p:
             return
         s, path = sc.structure, p.structure()
         if path is None and any(i.get("structure") for i in p.wf["inputs"]):  # the file chosen later may number its atoms otherwise
             return self._pick_refused(f"“{p.wf['title']}” has no molecule yet: choose its file in step 1 first, then click the atoms.")
-        own = self._own_atoms(path) if path and s is not None and self.shown_structure() != str(Path(path).resolve()) else False
+        own = self._own_of(p)
         name = path and Path(path).name
         if own is None:
             return self._pick_refused(f"{name} is still being read: click again in a moment.")
         if isinstance(own, Structure):
             at = same_atoms(Structure(np.asarray(s.z)[shown], np.asarray(s.xyz)[shown]), own)
             lost = [i for i, a in zip(shown, at) if a < 0]
-            atoms, marks = [int(a) for a in at if a >= 0], [i for i, a in zip(shown, at) if a >= 0]
+            atoms = [int(a) for a in at if a >= 0]
         else:
             lost, atoms = [], list(dict.fromkeys(sc.asu_index(i) for i in shown))
-            marks = sc.displayed(atoms)
         for a in atoms:
-            p.add_picked_atom(a)
-        self._picked = list(dict.fromkeys([*self._picked, *marks]))
-        sc.highlight_atoms(self._picked)
+            p.add_picked_atom(a, toggle)
+        self._mark_picked()
         if lost:
             lab = sc.atom_labels()
             what = f"{lab[lost[0]]} was" if len(lost) == 1 else f"{len(lost)} atoms ({', '.join(lab[i] for i in lost[:3])}{', …' * (len(lost) > 3)}) were"
@@ -515,6 +660,7 @@ class SceneGlue:
             self._show_scene()
             self.tree.set_structure(s.source, len(s.z))
             self.file_labels = s.labels
+            self._recolour(quiet=True)
         self._handed = self._view_choice()
         self._dusk_offer()
         self._dusk_inputs()

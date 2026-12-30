@@ -11,7 +11,8 @@ Click into the 3D view first, so its keys work. **Esc** ends any tool.
 - **Ctrl + H** hides the selection, **Shift + H** shows only the selection, **Ctrl + Shift + H** shows everything again.
 
 A task that asks for atoms (*Pick in 3D* next to the field) takes clicked atoms, or the selection with **Use
-selection**; Esc or **Done** ends picking. DUSK takes the selected atoms as its molecule.
+selection**. The marked atoms are those in the field; a click on a marked atom takes it out. Esc, **Done**, the same
+button again, closing the message or going to another task ends picking. DUSK takes the selected atoms as its molecule.
 
 The task uses the atom of its own molecule that lies where you click (same element, within 0.1 Å), so you may also pick
 in the CIF the molecule comes from. Choose the task's file before you pick. The field then shows and takes the labels of the CIF. When the 3D view shows another

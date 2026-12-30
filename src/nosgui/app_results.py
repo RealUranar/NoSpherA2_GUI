@@ -2,6 +2,7 @@
 Project tree's clicks and menus."""
 import os, re, subprocess
 from pathlib import Path
+import numpy as np
 import shiboken6
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -274,19 +275,21 @@ class ResultsHost:
             if not quiet:
                 self.banner.say(f"There is no table or plot for {Path(o['path']).name}, and it is not a text file.", "info")
             return None
-        # views send 0-based atoms of the file: a crystal shows each of them (as copies) at several displayed indices
-        for name, slot in (("atomsSelected", lambda idx: self.scene.highlight_atoms(self.scene.displayed(idx))),
-                           ("colourAtomsRequested", self.scene.colour_atoms),
+        of = self.table_molecule(o)  # views send 0-based atoms of this file: the 3D view may show another one (_table_atoms)
+        for name, slot in (("atomsSelected", lambda idx, w=w: self._mark_table(w, of, idx)),
+                           ("colourAtomsRequested", lambda *a, w=w: self._colour_table(w, of, *a)),
                            ("pointSelected", self.scene.centre_on), ("pointSelected", self.scene.mark_point),
                            ("outputRequested", self.show_output),
                            ("frameworkRequested", lambda spec, w=w: self.show_framework(spec, w)),
                            ("electronsRequested", self.show_electrons),
                            ("partsMarked", lambda pairs, over, w=w: self._mark_parts(w, pairs, over)), ("disorderRunRequested", self.run_disorder),
-                           ("taskRequested", lambda wid, carry: self.show_workflow(wid, carry=carry)),
-                           ("vectorsRequested", lambda xyz, v, t, w=w: self.show_vectors(xyz, v, t, w)),
+                           ("taskRequested", lambda wid, carry: (self.show_workflow(wid, carry=carry), carry.get("note") and
+                                                                self.task_banner.say(carry["note"], "warning", tag="rerun"))),
+                           ("vectorsRequested", lambda xyz, v, t, w=w: self.show_vectors(xyz, v, t, w, of)),
                            ("animateRequested", lambda v, t: self.scene._ask_animation(v, t))):
             if hasattr(w, name):  # each view has the signals it needs
                 getattr(w, name).connect(slot)
+        w.destroyed.connect(lambda *_: self._table_gone(w))
         if hasattr(w, "stepRequested"):  # the XCW monitor
             w.stepRequested.connect(lambda action, path, w=w: self.xcw_step(w, action, path))
             w.use_settings(self.settings)
@@ -308,6 +311,14 @@ class ResultsHost:
             w.destroyed.connect(lambda *_: self._electrons_of is mine and shiboken6.isValid(self.scene.undo) and self.show_electrons(None))
             w.start()
         return w
+
+    def table_molecule(self, o):
+        """The file whose atoms a table numbers (resolved): the wavefunction its job read, else the structure it belongs to, else,
+        for a file opened on its own, the structure shown (or being read) now."""
+        j = o.get("job", {})
+        it = o["path"] if o["kind"] == "disorder" else o.get("molecule") or job_wavefunction(j) or o.get("structure") or \
+            self.meta.get(j.get("id"), {}).get("structure") or self.reading or self.shown_structure()
+        return it and str(Path(it).resolve())
 
     # ---- XCW: the monitor follows a running fit; a clicked step is drawn or carried on ----------------------------
     def xcw_started(self, j):
@@ -439,11 +450,19 @@ class ResultsHost:
             self.meta[id].update({"workflow": None, "inputs": {}})
             self._xcw_draw = {**getattr(self, "_xcw_draw", {}), id: cube}
 
-    def show_vectors(self, xyz, vectors, title, view=None):
+    def show_vectors(self, xyz, vectors, title, view=None, of=None):
         """A table's arrows (atomic dipoles) in the 3D view; vectors None removes them. They belong to the molecule
-        shown (another one replaces them away, _drop_foreign) and to the table that drew them (closing it removes them)."""
+        shown (another one replaces them away, _drop_foreign) and to the table that drew them (closing it removes them).
+        xyz None: they start at the atoms of the table's molecule `of`."""
         if vectors is None:
             return VECTORS in self.scene.keys() and self.scene.remove(VECTORS)
+        if xyz is None and of not in (None, self.shown_structure()) and self.scene.structure is not None:
+            at = self._table_atoms(of)
+            if not isinstance(at, np.ndarray):
+                self._untick(view, "arrows")
+                return self._table_refused(at or f"{Path(of).name} is still being read: tick the box again in a moment.", of)
+            if hasattr(own := self._own_atoms(of), "xyz") and len(own.xyz) == len(vectors):
+                xyz = own.xyz
         self.scene.add_vectors(VECTORS, xyz, vectors, title)
         if VECTORS in self.scene.keys():
             self.owner[VECTORS] = self.shown_structure()
@@ -460,15 +479,16 @@ class ResultsHost:
                                    "(_atom_site_disorder_group).", "info")
         if self.scene.part is not None:  # both parts in sight
             self.scene.set_crystal_view(part=None)
-        return self.open_view({"kind": "disorder", "path": Path(c.source), "label": f"Disorder parts of {Path(c.source).name}"})
+        if (w := self.open_view({"kind": "disorder", "path": Path(c.source), "label": f"Disorder parts of {Path(c.source).name}"})) is not None:
+            # after open_view's own sizing: its settings and tables need more height than the dock starts with
+            QtCore.QTimer.singleShot(0, lambda: self.bottom_dock.height() < 0.4 * self.height() and self.xcw_room(0.45))
+        return w
 
     def _disorder_view(self, path):
         from nosgui.disorder_view import DisorderView
         w = DisorderView(path, self.dll)
-        titles = w.titles  # what its colours are called: only those go with it
-        self._parts_of = mine = object()  # closing it takes its lines and colours away, not a later one's
-        w.destroyed.connect(lambda *_: self._parts_of is mine and shiboken6.isValid(self.scene.undo) and
-                            (self.scene.mark_parts(), self.scene.atom_title in titles and self.scene.colour_atoms()))
+        self._parts_of = mine = object()  # closing it takes its lines away, not a later one's (its colours: _table_gone)
+        w.destroyed.connect(lambda *_: self._parts_of is mine and shiboken6.isValid(self.scene.undo) and self.scene.mark_parts())
         return w
 
     def _mark_parts(self, w, pairs, over):
@@ -595,6 +615,13 @@ class ResultsHost:
                 if it.parent() is self.tree.opened:
                     m.addAction(REMOVE, lambda: self._tree_remove(it))
         m.exec(self.tree.viewport().mapToGlobal(pos))
+
+
+def job_wavefunction(j):
+    """The wavefunction file a job's command line reads (its tables number the atoms as this file does), or None."""
+    a = j.get("argv", [])
+    p = Path(j["cwd"], a[a.index("-wfn") + 1]) if "-wfn" in a[:-1] else None
+    return p if p is not None and p.is_file() else None
 
 
 def xcw_files(j):
