@@ -274,6 +274,25 @@ def context(w):
     return "overview", None
 
 
+class PageText(QtWidgets.QTextBrowser):
+    """The text of a page; the line at the top stays there when another width breaks the lines anew."""
+    place = None  # (position in the text, its y) at the top, until the text is laid out anew; show_page drops it
+
+    def resizeEvent(self, e):
+        if self.place is None and self.verticalScrollBar().value():
+            c = self.cursorForPosition(QtCore.QPoint(0, 0))
+            self.place = c.position(), self.cursorRect(c).top()
+            QtCore.QTimer.singleShot(0, self, self._back)  # after HelpPane.resizeEvent, which sets the text again
+        super().resizeEvent(e)
+
+    def _back(self):
+        if self.place is not None:
+            (at, y), self.place = self.place, None
+            c, bar = QtGui.QTextCursor(self.document()), self.verticalScrollBar()
+            c.setPosition(min(at, self.document().characterCount() - 1))
+            bar.setValue(bar.value() + self.cursorRect(c).top() - y)
+
+
 class HelpPane(QtWidgets.QWidget):
     """Back, Contents, a search box over every page, and the page itself."""
     taskRequested = QtCore.Signal(str, bool)  # workflow id, with the example
@@ -288,7 +307,7 @@ class HelpPane(QtWidgets.QWidget):
         self.find.setAccessibleName("Search help")
         self.hits = QtWidgets.QListWidget(visible=False, objectName="helpHits")
         self.hits.setAccessibleName("Search results")
-        self.text = QtWidgets.QTextBrowser(openLinks=False, objectName="helpText")
+        self.text = PageText(openLinks=False, objectName="helpText")
         self.text.setAccessibleName("Help page")
         self.text.setSearchPaths([str(GUIDE_DIR)])
         top = QtWidgets.QHBoxLayout()
@@ -323,7 +342,7 @@ class HelpPane(QtWidgets.QWidget):
             return False
         if remember and self.current[0] and self.current != (page, anchor):
             self.history.append((*self.current, self.text.verticalScrollBar().value()))
-        self.current = (page, anchor)
+        self.current, self.text.place = (page, anchor), None
         self._set(self.pages[page])
         self.back.setEnabled(bool(self.history))
         if anchor:
@@ -430,10 +449,7 @@ class HelpPane(QtWidgets.QWidget):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         if "![" in self.pages.get(self.current[0], "") and self.text.searchPaths():
-            bar = self.text.verticalScrollBar()
-            frac = bar.value() / max(1, bar.maximum())
-            self._set(self.pages[self.current[0]])
-            bar.setValue(round(frac * bar.maximum()))
+            self._set(self.pages[self.current[0]])  # pictures as wide as the page; PageText finds the place again
 
     def open_link(self, url):
         s = url.toString()

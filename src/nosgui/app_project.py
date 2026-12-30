@@ -3,6 +3,7 @@ that folder: its files listed in the Project tree, its last structure and scene 
 Jobs of another folder keep running; what they made is found in their folder."""
 import functools, time
 from pathlib import Path
+import shiboken6
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui.project import STRUCTURE_EXT
@@ -214,6 +215,16 @@ class ProjectFolder:
             if id is not None:
                 self.panel_jobs[wid] = id
             self._block(p)  # the library may have been chosen meanwhile
+        known = {j["id"] for j in [*self.queue.jobs, *self.queue.ended]}
+        for m in [m for id, m in self.meta.items() if id not in known and self._here(m)]:  # waiting jobs cancelled meanwhile
+            p, d = m.pop("panel", None), m.pop("dusk_panel", None)
+            if p is not None and shiboken6.isValid(p) and m["workflow"] not in self.panels:
+                self.pages.addWidget(p)
+                self.panels[m["workflow"]] = p
+                p.set_job_state("cancelled")
+            if d is not None and self.dusk is None:
+                self.pages.addWidget(d)
+                self.dusk = d
         if self.dusk is not None:
             self.dusk._changed()
         self._sync_panels()

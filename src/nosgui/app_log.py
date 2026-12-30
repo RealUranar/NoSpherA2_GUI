@@ -31,6 +31,9 @@ class LogPane:
         self.log.setMaximumBlockCount(50000)
         self.log.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont))
         self.log.setPlaceholderText("The output of the running job appears here.")
+        bar, self.log_end = self.log.verticalScrollBar(), True  # at its end the log stays there, in a smaller dock too
+        bar.valueChanged.connect(lambda v: setattr(self, "log_end", v >= bar.maximum()))
+        bar.rangeChanged.connect(lambda _, top: self.log_end and bar.setValue(top))
         v.addLayout(row)
         v.addWidget(self.last_line)
         v.addWidget(self.log, 1)
@@ -92,8 +95,7 @@ class LogPane:
         self._tick()
 
     def _append(self, text):
-        bar = self.log.verticalScrollBar()
-        end = bar.value() >= bar.maximum()  # scrolled up to read, or lines selected to copy: both stay
+        bar, end = self.log.verticalScrollBar(), self.log_end  # scrolled up to read, or lines selected to copy: both stay
         c = QtGui.QTextCursor(self.log.document())
         c.movePosition(QtGui.QTextCursor.End)
         c.insertText(text)

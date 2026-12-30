@@ -177,6 +177,36 @@ def test_the_guide_stays_open_while_its_steps_are_done(make):
     assert w.help.current[0] != "queue"  # any other page still follows
 
 
+def test_the_guide_keeps_its_place_when_its_width_changes(make):
+    w = make()
+    w.show()
+    w.show_help("user-guide")
+    text = w.help.text
+    bar = text.verticalScrollBar()
+    assert wait(lambda: bar.maximum() > 1500, 5000)
+    wait(lambda: False, 500)
+    bar.setValue(int(0.9 * bar.maximum()))
+    top = lambda: text.cursorForPosition(QtCore.QPoint(0, 0)).position()
+    at, width = top(), text.width()
+    w.resizeDocks([w.help_dock], [w.help_dock.width() - 40], QtCore.Qt.Horizontal)  # as when a first table opens
+    wait(lambda: False, 300)
+    assert text.width() < width and abs(top() - at) < 60  # about a line
+
+
+def test_a_gallery_example_does_not_bring_back_another_ones_maps(make, tmp_path, monkeypatch):
+    w = make()
+    monkeypatch.setattr(w, "run_current", lambda: None)
+    w.open_gallery("density")
+    assert wait(lambda: w.scene.structure is not None and not w.reading, 20000)
+    a, _ = _folders(tmp_path)
+    w.display({"kind": "cube", "path": a / "map.cube", "label": "map", "structure": w.shown_structure()})
+    assert wait(lambda: w.scene.keys(), 10000)
+    w.open_gallery("critical")  # of the same molecule
+    assert wait(lambda: w.scene.structure is not None and not w.reading, 20000)
+    wait(lambda: False, 500)
+    assert not w.scene.keys()
+
+
 def test_a_gallery_example_is_shown_alone(make, tmp_path, monkeypatch):
     from nosgui import main
     w = make()
@@ -213,6 +243,21 @@ def test_a_half_filled_task_is_there_when_its_folder_is_opened_again(make, tmp_p
     assert w._show_dusk() is d and d.charge.value() == 1
     w.open_folder(b)
     assert not any(w.show_workflow("maps").files.values())
+
+
+def test_a_waiting_task_cancelled_from_another_folder_keeps_its_page(make, tmp_path, fake):
+    w = make()
+    a, b = _folders(tmp_path)
+    w.open_folder(a)
+    _expert(w, a, "-wfn one.xyz -rho")
+    p = w.show_workflow("maps")
+    p.set_option("res", 0.33)
+    w._run_panel(p, {"argv": ["-wfn", "one.xyz", "-lap"], "cwd": a, "title": "Maps"})
+    assert p.job == "queued"
+    w.open_folder(b)
+    w.queue.cancel(w.queue.jobs[-1]["id"])
+    w.open_folder(a)
+    assert w.show_workflow("maps") is p and p.values["res"] == 0.33 and p.job == "cancelled"
 
 
 def test_only_the_last_folders_keep_their_task_pages(make, tmp_path):
@@ -303,6 +348,33 @@ def test_new_lines_leave_a_scrolled_log_and_its_selection_alone(make):
     at = bar.value()
     w._append("again\n")
     assert bar.value() == at and w.log.textCursor().selectedText() == "line 101" and w.log.toPlainText().endswith("again\n")
+
+
+def test_the_log_still_follows_after_its_dock_became_smaller(make):
+    w = make()
+    w.show()
+    w.show_bottom(0)
+    wait(lambda: False, 300)  # the docks take their sizes
+    w._append("".join(f"line {i}\n" for i in range(500)))
+    bar = w.log.verticalScrollBar()
+    was = bar.maximum()
+    w.resizeDocks([w.bottom_dock], [w.bottom_dock.height() - 60], QtCore.Qt.Vertical)
+    assert wait(lambda: bar.maximum() > was, 5000) and bar.value() == bar.maximum()
+    w._append("more\n")
+    assert bar.value() == bar.maximum()
+
+
+def test_the_log_of_a_job_that_never_started_is_not_an_earlier_runs(make, tmp_path, fake):
+    w = make()
+    (tmp_path / "NoSpherA2.log").write_text("an earlier run\n")
+    _expert(w, tmp_path, "-wfn x.gbw -rho")
+    w.queue.runner.job["error"] = "x.gbw is gone"
+    w.queue.runner.end(1)
+    j = w.queue.jobs[0]
+    assert wait(lambda: j["status"] == "failed", 5000)
+    w.log_job = None  # the next job has the Log tab
+    w.show_job_log(j)
+    assert w.results.widget(w.results.currentIndex()).toPlainText() == "x.gbw is gone"
 
 
 def test_show_log_is_the_log_of_that_job(make, tmp_path, fake):
@@ -401,6 +473,20 @@ def test_closing_the_monitor_of_a_running_fit_only_hides_it(make, tmp_path, fake
     assert mon.model.rows and w.results.count() == 0
     assert w.open_view({"kind": "log", "path": w.queue.jobs[0]["log"], "label": "Log"}) is mon
     assert w.results.count() == 1 and w.results.widget(0) is mon and not mon.isHidden()
+
+
+def test_the_log_of_a_later_job_is_not_the_closed_monitor(make, tmp_path, fake):
+    w = make()
+    d, scf, id, mon = _fit(w, tmp_path)
+    next(b for b in w.results.findChildren(QtWidgets.QToolButton) if b.accessibleName() == "Close XCW monitor").click()
+    w.queue.runner.end(0)
+    assert wait(lambda: w.queue.jobs[0].get("ended") and w.queue.current is None, 5000)
+    _expert(w, d, "-wfn x.gbw -npa")
+    (d / "NoSpherA2.log").write_text("charges\n")
+    os.utime(d / "NoSpherA2.log", (time.time() + 5,) * 2)  # coarse clocks
+    j = w.queue.jobs[1]
+    v = w.open_view({"kind": "log", "path": j["log"], "label": "Log", "job": j}, text=True)
+    assert v is not mon and v.toPlainText() == "charges\n"
 
 
 def test_a_cancelled_fit_says_so(make, tmp_path, fake):

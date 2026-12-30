@@ -876,7 +876,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         g = next(g for g in GALLERY if g["id"] == gid)
         if "task" in g:
             self._clear_view()
-            self.show_workflow(g["task"], example=True)
+            self._forget_scene(self.show_workflow(g["task"], example=True).structure())
             return self.run_current()
         try:
             path = example_root(g["folder"], self.data_dir) / g["folder"] / g["file"]
@@ -886,12 +886,16 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         if show and self.shown_structure() == str(path.resolve()) and self.scene.crystal is not None:
             return self.scene.set_crystal_view(show)
         self._clear_view()
-        if show:  # the scene kept for this file would come back over the example's
-            scenes = self._scenes()
-            scenes.pop(str(path.resolve()), None)
-            self.settings.setValue("scenes", json.dumps(scenes))
+        if show:
+            self._forget_scene(path)
         self._gallery_show = (path, show)
         self.open_path(path, remember=False)
+
+    def _forget_scene(self, path):
+        """The scene kept for an example's structure would come back over the picture the example promises."""
+        scenes = self._scenes()
+        if path and scenes.pop(str(Path(path).resolve()), None):
+            self.settings.setValue("scenes", json.dumps(scenes))
 
     def _clear_view(self):
         """An empty 3D view, for a picture of its own; what was shown comes back with its structure."""
@@ -1205,7 +1209,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             say(f"Failed: {j['title']}")
             page = for_error(msg)
             if not beside:  # the next run in this folder writes over the file
-                meta["log_text"] = self.log.toPlainText()
+                meta["log_text"] = self.log.toPlainText() or msg  # it never started: the file is an earlier run's
             self.banner.say(f"<b>{j['title']} failed.</b> {_html(msg)}", "error", "Show details", lambda: self.show_job_log(j), "job",
                             page and ("What does this mean?", lambda: self.show_help(*page.split("#"))))
         if j["status"] != "cancelled" and not (task and ok):  # cancelled: the user was there; after DUSK's SCF the task follows

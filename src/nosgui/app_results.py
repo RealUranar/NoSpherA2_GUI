@@ -253,7 +253,7 @@ class ResultsHost:
             return None
         mons = [] if o.get("plain") else [*getattr(self, "_xcw_lives", {}).values(), getattr(self, "_xcw_live", None)]  # running fits', the latest
         for live in [w for w in mons if w is not None and shiboken6.isValid(w)]:
-            if live.tails[1].path == Path(o["path"]):
+            if live.tails[1].path == Path(o["path"]) and not any(j["id"] == live.job_id and j.get("overwritten") for j in self.queue.ended):
                 break  # the monitor of a fit: kept, its selection too
         else:
             live = None
@@ -344,6 +344,7 @@ class ResultsHost:
         w = self.open_view({"kind": "log", "path": j["log"], "view": "xcw_lambda", "label": "XCW monitor", "since": j["started"],
                             **xcw_files(j)}, quiet=True)
         if w is not None:
+            w.job_id = j["id"]
             w.follow(True)
             w.progress.connect(lambda text, frac, id=j["id"]: self._xcw_progress(id, text, frac))
             w.stopRequested.connect(lambda reason, id=j["id"]: self.queue.stop(id, reason))
