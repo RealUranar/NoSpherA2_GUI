@@ -3,13 +3,13 @@ the project tree on the left, log / jobs / result tables at the bottom.
 
 The bottom dock is app_log.LogPane, showing results app_results.ResultsHost, the glue around the 3D scene
 app_scene.SceneGlue, the project folder app_project.ProjectFolder; all four are mixins of Main."""
-import functools, json, os, sys, time
+import functools, json, os, re, sys, time
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui import theme, tour
 from nosgui.app_log import LogPane
-from nosgui.app_project import ProjectFolder
+from nosgui.app_project import ProjectFolder, menu_name
 from nosgui.app_results import VIEWABLE, ResultsHost, job_wavefunction
 from nosgui.app_scene import SceneGlue
 from nosgui.forms import SCHEMA, FlagForm, build_argv
@@ -26,6 +26,7 @@ from nosgui.workflow import WorkflowPanel, command_line, declared, input_problem
 ONE_SHOT = {f["flag"] for f in SCHEMA if f["one_shot"]}
 DUSK_CARD = {"id": "dusk", "title": "Run a quantum-chemical calculation (DUSK)", "group": "Tools", "order": 5,
             "icon": "wavefunction", "inputs": [],
+            "example": {"folder": "epoxide_xyz", "file": "epoxide.xyz"},
             "summary": "Compute a wavefunction for a molecule with DUSK, NoSpherA2's own quantum chemistry; the other tasks "
                        "take it from there."}
 SHORTCUTS = [("Ctrl+O", "Open a file"), ("Ctrl+Shift+O", "Work in another folder"), ("Alt+Home", "Back to all tasks"), ("Ctrl+E", "All options (expert page)"),
@@ -33,7 +34,16 @@ SHORTCUTS = [("Ctrl+O", "Open a file"), ("Ctrl+Shift+O", "Work in another folder
              ("Ctrl+1 / Ctrl+2 / Ctrl+3", "Task, Display, Help"), ("Esc", "Stop picking atoms; end a tour"),
              ("Ctrl+Alt+S", "Export an image of the 3D view"),
              ("Ctrl+Shift+S", "Export again with the last settings (the first time: the export window)"),
+             ("Ctrl+Z", "Undo a change of the 3D view"), ("Ctrl+Y / Ctrl+Shift+Z", "Redo it"),
+             ("F2 / Ctrl+D / Del", "Rename / duplicate / delete the row chosen in the list on the Display tab"),
              ("Ctrl+L", "Show the log"), ("F1", "Help for what you are doing")]
+
+HINTS = {  # what to do with a file the window cannot open itself
+    ".hkl": "Reflections are an input: open the task “Form factors for a refinement” and drop the file there.",
+    **dict.fromkeys((".res", ".ins"), "Open the CIF of this structure instead."),
+    ".npy": "The coefficients of a fitted density are an input: open the task “Form factors from a fitted density (RI)” and drop the file there.",
+    ".salted": "A SALTED model is an input: open the task “Form factors from a machine-learned density (SALTED)” and drop the file there.",
+    ".toml": "An input of DUSK: open “Run a quantum-chemical calculation (DUSK)” and load it there."}
 
 
 def first_geometry(avail):
@@ -119,6 +129,22 @@ class Banner(QtWidgets.QFrame):
     def clear(self, tag):
         if self.tag == tag:
             self.hide()
+
+
+class Row(QtWidgets.QWidget):
+    """Buttons side by side in the middle, or one below the other where the row is too narrow for them."""
+    def __init__(self):
+        super().__init__()
+        self.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+        self.row = QtWidgets.QBoxLayout(QtWidgets.QBoxLayout.LeftToRight, self)
+        self.row.setContentsMargins(0, 0, 0, 0)
+        self.row.setAlignment(QtCore.Qt.AlignCenter)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        items = [self.row.itemAt(i).widget().sizeHint().width() for i in range(self.row.count())]
+        fits = sum(items) + self.row.spacing() * (len(items) - 1) <= e.size().width()
+        self.row.setDirection(QtWidgets.QBoxLayout.LeftToRight if fits else QtWidgets.QBoxLayout.TopToBottom)
 
 
 def needs_scene(f):
@@ -217,13 +243,13 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         v = QtWidgets.QVBoxLayout(empty)
         v.addStretch(2)
         self.empty_icon = QtWidgets.QLabel(alignment=QtCore.Qt.AlignCenter)
-        title = QtWidgets.QLabel("Open a structure or pick a task to begin", alignment=QtCore.Qt.AlignCenter)
+        title = QtWidgets.QLabel("Open a structure or pick a task to begin", wordWrap=True, alignment=QtCore.Qt.AlignCenter)
         f = title.font()
         f.setPointSizeF(f.pointSizeF() * 1.5)
         f.setBold(True)
         title.setFont(f)
         hint = QtWidgets.QLabel("Molecules, wavefunctions, CIFs, cubes and result files open here in 3D.\n"
-                                "Drop a file anywhere on this window, or choose a task on the right.",
+                                "Drop a file anywhere on this window, or choose a task on the right.", wordWrap=True,
                                 alignment=QtCore.Qt.AlignCenter, objectName="hintLabel")
         self.empty_open = QtWidgets.QPushButton("Open a file…")
         self.empty_open.setProperty("primary", True)
@@ -236,18 +262,17 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         v.addSpacing(8)
         v.addLayout(row)
         v.addSpacing(8)
-        v.addWidget(QtWidgets.QLabel("Drop a file here, or open an example:", alignment=QtCore.Qt.AlignCenter,
+        v.addWidget(QtWidgets.QLabel("Drop a file here, or open an example:", wordWrap=True, alignment=QtCore.Qt.AlignCenter,
                                      objectName="hintLabel"))
-        row = QtWidgets.QHBoxLayout()
-        row.addStretch()
+        examples = Row()
+        row = examples.row
         self.empty_examples = []
         for g in (g for i in ("packing", "residual", "esp") for g in GALLERY if g["id"] == i):
             b = QtWidgets.QPushButton(g["title"], toolTip=g["summary"], accessibleName=f"Example: {g['title']}")
             b.clicked.connect(lambda _=False, i=g["id"]: self.open_gallery(i))
             row.addWidget(b)
             self.empty_examples.append(b)
-        row.addStretch()
-        v.addLayout(row)
+        v.addWidget(examples)
         v.addStretch(3)
         # nor, with its row of examples, how small the centre can get: the monitor's "Larger" takes all but the 3D view
         empty.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Ignored)
@@ -364,6 +389,9 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         opts.addRow("Command", self.preview)
         run = QtWidgets.QHBoxLayout()
         run.addWidget(self.expert_note, 1)
+        self.expert_clear = QtWidgets.QPushButton("Clear", toolTip="Unticks every option and empties the values and Extra")
+        self.expert_clear.clicked.connect(lambda: (self.extra.clear(), self.form.clear()))
+        run.addWidget(self.expert_clear)
         run.addWidget(self.expert_run)
         lay = QtWidgets.QVBoxLayout(page)
         lay.addWidget(intro)
@@ -386,6 +414,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         if icon:
             self.icons.append((a, icon))
             a.setIcon(theme.icon(icon))
+        a.setIconVisibleInMenu(not checkable)  # there the icon would hide the tick
         return a
 
     def _actions(self):
@@ -398,6 +427,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.a_bg = A("Dark 3D background", lambda on: self.when_scene(lambda: self.scene.dark_background(on)), checkable=True)
         self.a_dark = A("Dark mode", self._set_dark, "background", tip="Dark mode for the whole window", checkable=True)
         self.a_dark.setChecked(theme.tokens()["bg"] == theme.TOKENS["dark"]["bg"])
+        self.a_auto = A("Follow the system's dark mode", self._set_auto, checkable=True)
         self.a_help = A("Help", self.context_help, "help", "F1", "Help for what you are doing (F1)")
         self.a_guide = A("User guide", lambda: self.show_help("user-guide"))
         self.a_keys = A("Keyboard shortcuts", self.show_shortcuts)
@@ -455,6 +485,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         m = self.file_menu = self.menuBar().addMenu("&File")
         m.addAction(self.a_open)
         self.recent_menu = m.addMenu("Open &recent")
+        self.recent_menu.setToolTipsVisible(True)
         m.addMenu(self.folder_menu)
         m.addSeparator()
         m.addAction(self.a_lib)
@@ -467,6 +498,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         m.addMenu(self.style_menu)
         m.addAction(self.a_bg)
         m.addAction(self.a_dark)
+        m.addAction(self.a_auto)
         m.addSeparator()
         for d, name in ((self.task_dock, "Task panel"), (self.project_dock, "Project"), (self.bottom_dock, "Log, jobs and results")):
             a = d.toggleViewAction()
@@ -557,6 +589,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.pages.currentChanged.connect(lambda _: self.picking not in (None, self.pages.currentWidget()) and self.stop_pick())
         self.banner.gone.connect(lambda tag: tag == "pick" and self.stop_pick())
         self.pages.currentChanged.connect(lambda: self.current_panel() is None and self._task_hints())
+        self.pages.currentChanged.connect(self._home_first)
         self.empty_open.clicked.connect(self.open_dialog)
         self.form.changed.connect(self._update_expert)
         self.extra.textChanged.connect(self._update_expert)
@@ -606,7 +639,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.recent_menu.clear()
         files = self._load("recent_files")[:10]
         for r in files:
-            self.recent_menu.addAction(Path(r["path"]).name, lambda p=r["path"]: self.open_path(p)).setToolTip(r["path"])
+            self.recent_menu.addAction(menu_name(Path(r["path"])), lambda p=r["path"]: self.open_path(p)).setToolTip(r["path"])
         self.recent_menu.setEnabled(bool(files))
 
     def _recent_chosen(self, r):
@@ -635,8 +668,11 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         last, folder = self.settings.value("last_structure", ""), self.settings.value("project", "")
         if self.a_restore.isChecked() and folder and Path(folder).is_dir():
             self.open_folder(folder, last)
-        elif self.a_restore.isChecked() and last and Path(last).is_file():
-            self.open_path(last, remember=False)
+        elif self.a_restore.isChecked():
+            if last and Path(last).is_file():
+                self.open_path(last, remember=False)
+            if folder:
+                self.open_folder(folder)  # it is gone: this says so
 
     def confirm_quit(self):
         """Asked before closing while a job runs or waits (tests replace it); the default answer is to stay."""
@@ -713,6 +749,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self._jobs_changed()
         dark = theme.tokens()["bg"] == theme.TOKENS["dark"]["bg"]
         self.a_dark.setChecked(dark)
+        self.a_auto.setChecked(self.settings.value("theme", "auto") == "auto")
         self.a_bg.setChecked(dark)
         self.when_scene(lambda: self.scene.set_background("dark" if dark else "light"))
 
@@ -720,6 +757,12 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         mode = "dark" if on else "light"
         self.settings.setValue("theme", mode)
         theme.apply(QtWidgets.QApplication.instance(), mode)
+
+    def _set_auto(self, on):
+        if not on:  # as it is now, for good
+            return self._set_dark(self.a_dark.isChecked())
+        self.settings.setValue("theme", "auto")
+        theme.apply(QtWidgets.QApplication.instance(), "auto")
 
     def set_mcp(self, on, quiet=False):
         """Takes an assistant's jobs (nosgui.mcp), or stops to; remembered. quiet: no message when another window has them."""
@@ -784,6 +827,14 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         if self.centre.currentWidget() is not self.scene:
             self._task_width()
 
+    def _home_first(self, _):
+        """Tab goes from “‹ Home” to the page under it: the link was made long before the task pages."""
+        before = self.pages.currentWidget().previousInFocusChain()
+        while before.focusPolicy() == QtCore.Qt.NoFocus:  # Qt orders only widgets that take the focus
+            before = before.previousInFocusChain()
+        if before is not self.home_link:
+            self.setTabOrder(before, self.home_link)
+
     def go_home(self):
         self.pages.setCurrentWidget(self.start)
         self._crumb()
@@ -818,7 +869,10 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         """Opens a task; inputs: files set into it (as dropped), carry: the panel is cleared and given only these
         (WorkflowPanel.apply_carry: "What next?", "Run again with these settings")."""
         if wid == "dusk":
-            return self._show_dusk()
+            d = self._show_dusk()
+            if example:
+                self.dusk_example()
+            return d
         if wid not in self.workflows:
             return self.banner.say(f"There is no task called “{wid}”.", "error")
         p = self.panels.get(wid) or self._make_panel(self.workflows[wid])
@@ -928,8 +982,9 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
 
     def _show_inputs(self, p):
         """The Project tree's inputs: the files the task will use (a refused one stays only in its slot)."""
-        self.tree.set_inputs({i["label"]: p.files[i["key"]] for i in p.wf["inputs"]
-                              if p.files[i["key"]] and not input_problem(i, p.files[i["key"]])})
+        used = p.used_files()
+        self.tree.set_inputs({i["label"]: used[i["key"]] for i in p.wf["inputs"]
+                              if used[i["key"]] and not input_problem(i, used[i["key"]])})
 
     def _panel_structure(self, p, path):
         """The task's own structure in the 3D view (structureRequested). None: a molecule another task put there
@@ -989,6 +1044,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             self.pages.addWidget(self.dusk)
             self.dusk.runRequested.connect(self._run_dusk)
             self.dusk.showRequested.connect(self.show_output)
+            self.dusk.exampleRequested.connect(self.dusk_example)
             self.dusk.nextRequested.connect(lambda wid, inputs: self.show_workflow(wid, carry={"inputs": inputs, "options": {}}))
             self.dusk.cancelRequested.connect(self._cancel_dusk)
             self._dusk_wire(self.dusk)
@@ -1000,6 +1056,13 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self._dusk_inputs()
         self._crumb("")
         return self.dusk
+
+    def dusk_example(self):
+        ex = DUSK_CARD["example"]
+        try:
+            self.dusk.set_xyz(example_root(ex["folder"], self.data_dir) / ex["folder"] / ex["file"])
+        except OSError as e:
+            self.banner.say(f"Could not copy the example: {e}", "error")
 
     def _run_dusk(self, jobs):
         """The DUSK job now; the jobs on its wavefunction once it ended well and wrote that file anew (_job_finished)."""
@@ -1073,7 +1136,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             # the results belong to the structure file the job reads, not to whatever the view shows (or is reading);
             # one made from the view (Hirshfeld inputs) belongs to the view's crystal
             src = p.structure()
-            snap = {"inputs": dict(p.files), "values": p.values(), "project": self.project, "atoms": p.labels if p.labels_of else [],
+            snap = {"inputs": p.used_files(), "values": p.values(), "project": self.project, "atoms": p.labels if p.labels_of else [],
                     "structure": str(Path(src).resolve()) if src and src not in self._made else self.shown_structure()}
         first, *later = job.get("before") or [None]
         if first:
@@ -1137,8 +1200,9 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
     def _expert_folder(self):
         if self.folder_edit.text().strip():
             return Path(self.folder_edit.text().strip()).resolve()
-        wfn = self.form.value("-wfn")
-        return Path(wfn[0]).parent if wfn and Path(wfn[0]).is_absolute() else Path(self.project) if self.project else Path.cwd()
+        argv = self.expert_argv()  # Extra may name it too
+        wfn = Path(argv[argv.index("-wfn") + 1]) if "-wfn" in argv[:-1] else None
+        return wfn.parent if wfn and wfn.is_absolute() else Path(self.project) if self.project else Path.cwd()
 
     def _pick_folder(self):
         path = QtWidgets.QFileDialog.getExistingDirectory(self, "Working folder", str(self._expert_folder()))
@@ -1146,14 +1210,15 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             self.folder_edit.setText(path)
 
     def expert_argv(self):
-        return build_argv(self.form.chosen(), self.extra.text())
+        # a command copied from a task (“Show command”) starts with the program's name
+        return build_argv(self.form.chosen(), re.sub(r"^\s*NoSpherA2(\.exe)?(\s+|$)", "", self.extra.text()))
 
     def _update_expert(self):
         argv, wrong = self.expert_argv(), ""
         self.preview.setPlainText(command_line(argv))
-        shots = ONE_SHOT & set(self.form.chosen())
+        shots = [a for a in dict.fromkeys(argv) if a in ONE_SHOT]
         note = "Choose the NoSpherA2 library first." if not self.dll else \
-            f"Several one-shot flags ({', '.join(sorted(shots))}): only the first runs." if len(shots) > 1 else \
+            f"Only {shots[0]} runs; {', '.join(shots[1:])} {'is' if len(shots) == 2 else 'are'} ignored: a one-shot flag ends the command." if len(shots) > 1 else \
             "Tick at least one option." if not argv else (wrong := self.form.problem())
         self.expert_note.setText(note)
         self.expert_run.setEnabled(bool(self.dll and argv and not wrong))
@@ -1280,8 +1345,10 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
 
     def changeEvent(self, e):
         super().changeEvent(e)
-        if e.type() == QtCore.QEvent.ActivationChange and self.isActiveWindow() and self._tray is not None:
-            self._tray.hide()  # the user is back: the program keeps no icon in the tray
+        if e.type() == QtCore.QEvent.ActivationChange and self.isActiveWindow():
+            self.refresh_folder()
+            if self._tray is not None:
+                self._tray.hide()  # the user is back: the program keeps no icon in the tray
 
     # ---- files -------------------------------------------------------------------------------------------
     def open_dialog(self):
@@ -1307,7 +1374,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         c = classify(p) or {"kind": "other", "label": p.name}
         kind, label = c["kind"], c["label"]
         if remember:
-            self._remember("recent_files", {"title": "Opened file", "path": str(p), "time": time.time()})
+            self._opening.add(str(p))
         if kind in ("cube", "surface") or kind in VIEWABLE | {"fingerprint", "nbo", "tsc"} and (p.suffix.lower() not in STRUCTURE_EXT or kind == "frequencies"):
             o = {"kind": kind, "path": p, "label": f"{p.name} ({label})" if label not in (p.stem, p.name) else p.name}
             show = self.can_show(o)
@@ -1315,12 +1382,14 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             self._reveal(self.project_dock)
             if show:
                 self.display(o)
-            if kind in VIEWABLE:
-                self.open_view(o, quiet=show)
+            if kind in VIEWABLE and self.open_view(o, quiet=show) is not None:
+                self._opened(p)
             return o
         if p.suffix.lower() in STRUCTURE_EXT:
             self._task_structures.discard(str(p.resolve()))  # the user's now: another task leaves it in the view
             return self.load_structure(p)
+        if hint := HINTS.get(p.suffix.lower()):
+            return self.banner.say(f"{p.name}: {hint}", "warning", tag="file")
         self.banner.say(f"{p.name}: NoSpherA2's window cannot open {p.suffix or 'this kind of'} files. It reads "
                         "structures (.xyz .cif .gbw .mp2nat .nat .fchk .wfn .wfx .molden), cubes, surfaces (.obj) and result files.", "warning", tag="file")
 

@@ -170,11 +170,11 @@ The export window draws the view again at the size you ask for.
 DUSK calculates a wavefunction from an `.xyz` file; no ORCA or Gaussian is needed.
 
 1. **Home**, then the card **Run a quantum-chemical calculation (DUSK)**.
-2. Click **Choose .xyz…**; with a structure open, its molecule is already there.
+2. Click **Choose .xyz…**, or **Try with example data**; with a structure open, its molecule is already there.
 3. Check **Charge** and **Multiplicity**.
 4. Choose **Quick look** for a test or **Standard DFT for HAR** for a refinement.
 5. Click **Run**.
-6. Scroll down to the results; **What next?** passes the wavefunction on to another task.
+6. When it has finished, the page goes to the results; **What next?** passes the wavefunction on to another task.
 
 ![The results of a quick look](user-guide/dusk.png)
 

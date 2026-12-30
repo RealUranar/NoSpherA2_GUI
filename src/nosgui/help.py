@@ -38,7 +38,7 @@ ERRORS = [  # (pattern of NoSpherA2's or the window's failure message, anchor in
     (r"SCATTERER_IDS", "a-table-cannot-be-relabelled"),
     (r"did not converge|unable to converge", "the-calculation-did-not-converge"),
     (r"SALTED model does not cover", "the-salted-model-does-not-know-an-element"),
-    (r"unhandled error|malformed", "an-input-file-cannot-be-read"),
+    (r"unhandled error|malformed|CIF ends inside", "an-input-file-cannot-be-read"),
     (r"has no file for basis|needs? an ECP", "dusk-has-no-ecp-for-a-heavy-atom"),
     (r"Cartesian basis functions|cannot have multiplicity|charge and multiplicity do not fit|needs a closed shell|DUSK does not|not read by the DUSK|"
      r"NoSpherA2 has no (fitting )?basis|has no functions for|in DUSK, not available|fails in this NoSpherA2 build",
@@ -48,7 +48,7 @@ ERRORS = [  # (pattern of NoSpherA2's or the window's failure message, anchor in
     (r"does not exist|Could not open|is not there", "a-file-is-missing"),
     (r"needs more values than were given", "a-setting-has-no-value"),
     (r"Unknown option|did you mean", "the-library-does-not-know-an-option"),
-    (r"asym atoms is imposible|More asymmetric unit atoms|CIF ends inside|but the wavefunction atom at its position",
+    (r"asym atoms is imposible|More asymmetric unit atoms|but the wavefunction atom at its position",
      "the-cif-does-not-match-the-wavefunction"),
     (r"Did not understand the task", "nothing-was-computed"),
     (r"needs orbitals", "the-density-has-no-orbitals"),

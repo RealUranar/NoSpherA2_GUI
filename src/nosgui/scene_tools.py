@@ -960,6 +960,7 @@ class Tools:
                     a.setShortcutContext(QtCore.Qt.WidgetWithChildrenShortcut)
                 a.setToolTip(f"{text} ({key})" if key else text)
                 a.setCheckable(check)
+                a.setIconVisibleInMenu(not check)  # there the icon would hide the tick
                 (a.toggled if check else a.triggered).connect(slot)
                 if name.startswith("style_"):
                     styles.addAction(a)

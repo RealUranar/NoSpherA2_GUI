@@ -10,7 +10,7 @@
   "inputs": [
     {"key": "wfn", "label": "Atom positions", "flag": "-wfn", "required": true, "structure": true,
      "ext": [".xyz", ".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden"],
-     "missing": "Choose the structure (.xyz) of your molecule first.",
+     "missing": "Choose the atom positions (.xyz) of your molecule first.",
      "needs": "Atom positions of the molecule or cluster, at the geometry of the CIF: an .xyz file is enough (Olex2 exports one). Only the positions of a wavefunction file are used.",
      "help": "The model predicts the density for exactly these atoms."},
     {"key": "cif", "label": "Structure (CIF)", "flag": "-cif", "required": true,
@@ -86,7 +86,8 @@
     {"any": ["hkl", "dmin"], "message": "Choose the reflection file (.hkl), or set a resolution limit."}
   ],
   "outputs": [
-    {"key": "tsc", "pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table", "show_if": {"table": ["tscb", "tsc", "tshb"]}},
+    {"key": "tsc", "pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table", "show_if": {"table": ["tscb", "tsc"]}},
+    {"key": "tshb", "pattern": "experimental.tshb", "kind": "tsc", "label": "Fitted densities for olex2.refine", "show_if": {"table": "tshb"}},
     {"key": "cube", "pattern": "_PySCF_COEFS_rho.cube", "kind": "cube", "label": "Density map of the coefficients", "show_if": {"table": "cube"}}
   ],
   "display": [
@@ -94,7 +95,7 @@
     {"output": "cube", "as": "isosurface"}
   ],
   "next": [
-    {"text": "Write a copy of the table with the atom names of the CIF", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}, "options": {"task": "labels"}, "show_if": {"table": ["tscb", "tsc", "tshb"]}},
+    {"text": "Write a copy of the table with the atom names of the CIF", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}, "options": {"task": "labels"}, "show_if": {"table": ["tscb", "tsc"]}},
     {"text": "Convert the table to text, to read it or for an older Olex2", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_text"}, "show_if": {"table": "tscb"}},
     {"text": "Convert the table to binary: smaller and faster to read", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_binary"}, "show_if": {"table": "tsc"}}
   ],

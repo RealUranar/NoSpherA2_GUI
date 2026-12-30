@@ -44,6 +44,7 @@ from nosgui.decimals import DecimalSpinBox
 from nosgui.forms import build_argv
 from nosgui.runner import copy_methods
 from nosgui.scene_style import partials
+from nosgui.worker import refused_letters
 from nosgui import presets as P
 from nosgui import source as SRC
 
@@ -987,18 +988,19 @@ def output_label(decl, o, state=None, atoms=()):
     if m and f"}}_{m[1]}_*." in decl["pattern"]:  # HDEF and MO files count from 0
         n = int(m[2])
         return f"{MANY[m[1]]} {n + (m[1] == 'MO')}" if m[1] in MANY else f"Deformation of {atoms[n] if n < len(atoms) else f'atom {n + 1}'}"
-    return o["label"] if "}_eli_*" in decl["pattern"] else decl["label"]
+    return o["label"] if "}_eli_*" in decl["pattern"] or o.get("kind") == "bond_profile" else decl["label"]
 
 
 def display_plan_for(d, state, outputs):
     """The definition's "display" list resolved against the files a run made (see WorkflowPanel.display_plan)."""
+    from nosgui.results import natural
     outs = {o["key"]: o for o in expected_outputs(d, state) if "key" in o}
 
     def files(key, pick="first"):
         if key not in outs:
             return []
         pat = output_name(outs[key] if pick in ("first", "last", "all") else {"pattern": pick}, d, state)
-        hits = sorted((o for o in outputs if fnmatch.fnmatch(Path(o["path"]).name, pat)), key=lambda o: Path(o["path"]).name)
+        hits = sorted((o for o in outputs if fnmatch.fnmatch(Path(o["path"]).name, pat)), key=lambda o: natural(Path(o["path"]).name))
         return hits if pick == "all" else hits[-1:] if pick == "last" else hits[:1]
 
     def number(v):  # "-{colour_max}" -> -0.015
@@ -1129,6 +1131,15 @@ class StepSummary(QtWidgets.QPushButton):
         self.setText(fm.elidedText(self.full, QtCore.Qt.ElideRight, room) + "   ▸")
 
 
+class NextButton(QtWidgets.QPushButton):
+    """A "What next?" step, cut with an ellipsis where it is too narrow (its tooltip has it whole)."""
+    def paintEvent(self, e):
+        o = QtWidgets.QStyleOptionButton()
+        self.initStyleOption(o)
+        o.text = o.fontMetrics.elidedText(o.text, QtCore.Qt.ElideRight, self.width() - 22)  # padding and border
+        QtWidgets.QStylePainter(self).drawControl(QtWidgets.QStyle.CE_PushButton, o)
+
+
 class Slot(QtWidgets.QFrame):
     """One input file (or folder): label, name, Browse…, a state line and the requirement note. Takes drops."""
     def __init__(self, spec, panel):
@@ -1174,7 +1185,6 @@ class Slot(QtWidgets.QFrame):
         lay.setColumnStretch(0, 1)
         if spec.get("needs"):
             needs = QtWidgets.QLabel(spec["needs"], objectName="slotNeeds", wordWrap=True)
-            needs.setForegroundRole(QtGui.QPalette.PlaceholderText)
             lay.addWidget(needs, 3, 0, 1, 2)
         help_ = spec.get("help", "")
         self.setToolTip(help_)
@@ -1190,7 +1200,6 @@ class Slot(QtWidgets.QFrame):
         self.icon.setPixmap(self.style().standardIcon(icon).pixmap(16, 16) if icon else QtGui.QPixmap())
         self.icon.setVisible(bool(icon))
         self.state.setText(problem or ((self.note or "Ready.") if path else f"Drop a {self.what} here or use Browse…"))
-        self.state.setForegroundRole(QtGui.QPalette.WindowText if path else QtGui.QPalette.PlaceholderText)
         self.style().polish(self)
 
     def _browse(self):
@@ -1245,12 +1254,6 @@ def _disclosure(text, name):
     b.setArrowType(QtCore.Qt.RightArrow)
     b.toggled.connect(lambda on: b.setArrowType(QtCore.Qt.DownArrow if on else QtCore.Qt.RightArrow))
     return b
-
-
-BADGE = {"done": "background: palette(highlight); color: palette(highlighted-text); border-radius: 13px;",
-         "current": "border: 2px solid palette(highlight); border-radius: 13px; font-weight: bold;",
-         "todo": "border: 1px solid palette(mid); color: palette(mid); border-radius: 13px;",
-         "problem": "border: 2px solid #c62828; color: #c62828; border-radius: 13px; font-weight: bold;"}
 
 
 BUSY = ("queued", "running")
@@ -1357,7 +1360,6 @@ class WorkflowPanel(QtWidgets.QWidget):
         badge.setFixedSize(26, 26)
         label = QtWidgets.QLabel(f"<b>{title}</b>", objectName="stepTitle")
         status = QtWidgets.QLabel(objectName="stepStatus")
-        status.setForegroundRole(QtGui.QPalette.PlaceholderText)
         h.addWidget(badge)
         h.addWidget(label, 1)
         h.addWidget(status)
@@ -1516,7 +1518,6 @@ class WorkflowPanel(QtWidgets.QWidget):
         v.addWidget(row)
         self.preset_note = QtWidgets.QLabel(objectName="presetNote", wordWrap=True, visible=False)
         self.preset_note.setTextInteractionFlags(QtCore.Qt.TextBrowserInteraction)  # the Reset link takes Tab
-        self.preset_note.setForegroundRole(QtGui.QPalette.PlaceholderText)
         self.preset_note.linkActivated.connect(lambda _: self.apply_preset())
         v.addWidget(self.preset_note)
         self._fill_presets()
@@ -1823,7 +1824,6 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.results = v
         self.placeholder = QtWidgets.QLabel("After the run, its result and the files it made appear here.",
                                             objectName="resultsPlaceholder", wordWrap=True)
-        self.placeholder.setForegroundRole(QtGui.QPalette.PlaceholderText)
         v.addWidget(self.placeholder)
         self.result_box = None
 
@@ -1885,6 +1885,12 @@ class WorkflowPanel(QtWidgets.QWidget):
         """The input files, with the molecule taken from the CIF in cif_mode."""
         return {**self.files, "xyz": self.cif_molecule()[0] or ""} if self.cif_mode() else self.files
 
+    def used_files(self):
+        """The input files a run reads now: not one kept in a slot that the chosen source or setting hides."""
+        st, from_cif = self.state(), self.cif_mode()
+        return {i["key"]: self.files[i["key"]] if visible(self.wf, i, st) and not sourced(i, st)
+                and not (from_cif and i["key"] == "xyz") else "" for i in self.wf["inputs"]}
+
     def _stale_table(self):
         """The warning when the CIF is newer than the task's last table in the working folder, else ""."""
         st, cwd = self.state(), self.cwd()
@@ -1938,6 +1944,9 @@ class WorkflowPanel(QtWidgets.QWidget):
                        "it. Move it, or choose another working folder under Advanced settings.")
         if not out and (msg := self._spin_problem()):
             out.append(msg)
+        if not out and (bad := refused_letters(args := [str(self.cwd()), *self.argv()])):
+            out.append(f"NoSpherA2 cannot take the letters “{bad}” (characters outside the ANSI code page) in "
+                       f"{next(a for a in args if set(a) & set(bad))}: rename the file or folder, or move it.")
         if self.blocked_reason:
             out.append(self.blocked_reason)
         return out
@@ -2479,7 +2488,6 @@ class WorkflowPanel(QtWidgets.QWidget):
         note = self.result_box.findChild(QtWidgets.QLabel, "previousNote")
         if note is None:
             note = QtWidgets.QLabel(objectName="previousNote", wordWrap=True)
-            note.setForegroundRole(QtGui.QPalette.PlaceholderText)
             self.result_box.layout().insertWidget(0, note)
         busy = state in BUSY
         note.setText("<i>From the previous run. The new run replaces these when it finishes.</i>" if busy else
@@ -2587,7 +2595,7 @@ class WorkflowPanel(QtWidgets.QWidget):
                 if missing is not None:
                     self.offered.append((x, c))
                     text = x["text"] + (f" (then add: {', '.join(missing)})" if missing else "")
-                    b = QtWidgets.QPushButton(text, objectName="nextButton")
+                    b = NextButton(text, objectName="nextButton")
                     b.setStyleSheet("text-align: left; padding: 4px 8px;" + (" font-weight: bold;" if len(self.offered) == 1 else ""))
                     b.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
                     b.setToolTip(text)
@@ -2625,9 +2633,11 @@ class WorkflowPanel(QtWidgets.QWidget):
         lab = QtWidgets.QLabel(f"{o.get('declared') or output_label(decl, o, self.run_state or self.state())} ({name})", objectName="outputLabel", wordWrap=True)
         lab.setTextFormat(QtCore.Qt.PlainText)
         lab.setToolTip(str(o["path"]))
-        b = QtWidgets.QPushButton("Show", objectName="showButton")
-        b.setAccessibleName(f"Show {name}")
-        b.clicked.connect(lambda _=False, o=o: self.showRequested.emit(o))
+        from nosgui.app_results import show_in_folder, text_of
+        unseen = o["kind"] == "other" and text_of(o["path"]) is None  # coefficients, a .tshb: no table, plot or text
+        b = QtWidgets.QPushButton("Show in folder" if unseen else "Show", objectName="showButton")
+        b.setAccessibleName(f"{b.text()}: {name}" if unseen else f"Show {name}")
+        b.clicked.connect(lambda _=False, o=o: show_in_folder(o["path"]) if unseen else self.showRequested.emit(o))
         r.addWidget(lab, 1)
         r.addWidget(b, 0, QtCore.Qt.AlignTop)
         if o["kind"] in ("cube", "surface"):
@@ -2899,7 +2909,6 @@ class WorkflowPanel(QtWidgets.QWidget):
                 s, word = "todo", "Waiting for the run"
             theme.set_prop(head, "state", s)
             badge.setText("✓" if s == "done" else "!" if s == "problem" else str(num))
-            badge.setStyleSheet(BADGE[s])
             badge.setAccessibleName(f"Step {num}, {title}: {'failed' if s == 'problem' else word.lower() or s}")
             status.setText(word)
             label.setEnabled(s != "todo")

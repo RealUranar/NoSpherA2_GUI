@@ -214,3 +214,17 @@ def test_cards_wrap_and_grow_when_narrow(width):
             if lab.wordWrap() and lab.isVisible():
                 assert lab.height() >= lab.heightForWidth(lab.width()), (c.wf["id"], lab.text())
     p.close()
+
+
+def test_in_a_narrow_window_the_files_come_first_and_stay_short(page):
+    page.set_recent([{"title": "Opened file", "path": f"D:/x/{i}.xyz", "time": 1.0} for i in range(8)])
+    y = lambda w: w.mapTo(page, w.rect().topLeft()).y()
+    page.resize(560, 800)
+    QApplication.processEvents()
+    shown = [i for i in range(page.recent.count()) if not page.recent.isRowHidden(i)]
+    assert y(page.drop) < y(page.recent) < min(y(c) for c in page.cards) and shown == [0, 1, 2]
+    assert page.recent.height() < 4.5 * page.recent.visualItemRect(page.recent.item(0)).height()
+    page.resize(1100, 800)
+    QApplication.processEvents()
+    assert page.drop.x() + page.drop.mapTo(page, page.drop.rect().topLeft()).x() > max(c.x() for c in page.cards)
+    assert not any(page.recent.isRowHidden(i) for i in range(8))

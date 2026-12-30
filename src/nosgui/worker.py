@@ -26,6 +26,16 @@ def environment(base=None):
     return {k: v for k, v in (os.environ if base is None else base).items() if k.upper() not in UNSAFE}
 
 
+def refused_letters(texts):
+    """The letters in these arguments that NoSpherA2 cannot be given (main): those the ANSI code page of Windows lacks."""
+    def bad(c):
+        try:
+            c.encode("mbcs", "strict")
+        except UnicodeEncodeError:
+            return True
+    return "".join(c for c in dict.fromkeys("".join(texts)) if not c.isascii() and bad(c)) if os.name == "nt" else ""
+
+
 def main():
     job = json.load(sys.stdin)
     if not os.path.isfile(job["dll"]):
@@ -46,7 +56,8 @@ def main():
         args = [a.encode("mbcs", errors="strict") if os.name == "nt" else os.fsencode(a)
                 for a in ["NoSpherA2", *job["argv"]]]
     except UnicodeEncodeError as e:
-        sys.exit(f"NoSpherA2 cannot take this argument (characters outside the ANSI code page): {e.object!r}")
+        sys.stderr.reconfigure(encoding="utf-8")  # as the window reads it: the name stays readable
+        sys.exit(f"NoSpherA2 cannot take this argument (characters outside the ANSI code page): {e.object}")
     code = run(len(args), (ctypes.c_char_p * len(args))(*args))
     if code == 86:  # nos_isa_refused in Src/dll/api.cpp
         sys.exit("NoSpherA2 cannot run on this computer: the processor lacks the instruction set (AVX/AVX2) this build was compiled for.")

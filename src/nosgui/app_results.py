@@ -116,7 +116,11 @@ class ResultsHost:
             if opened and key in self.scene.keys() and not self.scene.fits(key):
                 self.banner.say(f"{path.name} holds {self.scene.objs[key]['natoms']} atoms, {Path(cur).name} shown now "
                                 f"{len(self.scene.structure.z)}: it may not line up with these atoms.", "info", tag="foreign")
-        self.owner[key] = o["structure"] or self.shown_structure()  # a cube opened alone brings its own atoms
+        if key in self.scene.keys():
+            self._opened(path)
+            if cur is None and self.scene.structure is not None:  # a cube opened alone brings its own atoms
+                self.tree.set_structure(self.scene.structure.source, len(self.scene.structure.z))
+        self.owner[key] = o["structure"] or self.shown_structure()
         self.tree.set_checked(o["path"], on)
         return key
 
@@ -619,6 +623,7 @@ class ResultsHost:
         if d[0] == "job" and (j := next((x for x in self.queue.jobs if x["id"] == d[1]), None)):
             self.queue.jobs.remove(j)
             self.queue.changed.emit()
+        self.refresh_folder(True)  # its files are the folder's again
 
     def _tree_menu(self, pos):
         it = self.tree.itemAt(pos)
@@ -627,8 +632,8 @@ class ResultsHost:
             return
         m = QtWidgets.QMenu(self)
         if d[0] == "job":
-            j = next((x for x in self.queue.jobs if x["id"] == d[1]), None)
-            if j is not None:  # None: taken out of the job list ("Clear finished"), its node stayed
+            j = next((x for x in [*self.queue.jobs, *self.queue.ended] if x["id"] == d[1]), None)  # ended: also after "Clear finished"
+            if j is not None:
                 m.addAction("Show in folder", lambda: show_in_folder(j["cwd"]))
                 m.addAction("Open log", lambda: self.open_view({"kind": "log", "path": j["log"], "label": "Log", "job": j}) if j.get("log") else None)
                 m.addAction("Run again with these settings…", lambda: self._job_rerun(j))
@@ -642,6 +647,8 @@ class ResultsHost:
                 m.addAction(REMOVE, lambda: self._tree_remove(it))
         else:
             o = d[1] if d[0] == "output" else {"path": d[1]}
+            if d[0] == "file" and Path(o["path"]).is_file():
+                m.addAction("Open", lambda: self.open_path(o["path"], remember=False))
             m.addAction("Show in folder", lambda: show_in_folder(o["path"]))
             if d[0] == "output":
                 key = self.key(o)

@@ -1,12 +1,12 @@
 """The project folder of the main window: File › Folder and the toolbar's folder button. Opening one puts the window on
 that folder: its files listed in the Project tree, its last structure and scene back, nothing left of the folder before.
 Jobs of another folder keep running; what they made is found in their folder."""
-import functools, time
+import functools, json, time
 from pathlib import Path
 import shiboken6
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from nosgui.project import STRUCTURE_EXT
+from nosgui.project import Call, STRUCTURE_EXT
 from nosgui.results import classify
 
 LISTED = 200  # files shown of one folder (an XCW scan leaves hundreds)
@@ -35,6 +35,11 @@ def only_structure(folder):
     files = [p for p in Path(folder).iterdir() if p.is_file() and p.suffix.lower() in STRUCTURE_EXT]
     cifs = [p for p in files if p.suffix.lower() == ".cif"]
     return cifs[0] if len(cifs) == 1 else files[0] if len(files) == 1 else None
+
+
+def menu_name(p):
+    """A file or folder in a menu: two of one name are told apart by where they lie."""
+    return f"{p.name or p}  ({p.parent})".replace("&", "&&")
 
 
 class ProjectFolder:
@@ -66,7 +71,7 @@ class ProjectFolder:
         self.folder_menu.addSeparator()
         for r in self._load("recent_folders"):
             p = Path(r["path"])
-            a = self.folder_menu.addAction(f"{p.name or p}  ({p.parent})".replace("&", "&&"), lambda p=p: self.open_folder(p))
+            a = self.folder_menu.addAction(menu_name(p), lambda p=p: self.open_folder(p))
             a.setToolTip(str(p))
             a.setCheckable(True)
             a.setChecked(str(p) == self.project)
@@ -104,7 +109,8 @@ class ProjectFolder:
             files, more = folder_files(folder)
             first = only_structure(folder)
         except OSError as e:
-            return self.banner.say(f"The folder {folder} cannot be opened: {e.strerror or e}", "error", tag="file")
+            return self.banner.say(f"The folder {folder} cannot be opened: {e.strerror or e}", "error", "Remove from the list",
+                                   lambda: self._forget_folder(folder), "file")
         new, shown = str(folder), self.shown_structure()
         if self.project is None:  # what was done before any folder was opened belongs to the structure's folder
             old = str(Path(shown).parent) if shown else next((str(Path(j["cwd"]).resolve()) for j in reversed(self.queue.jobs)), None)
@@ -127,10 +133,7 @@ class ProjectFolder:
         self.start.set_recent(self._recent())
         if not same:
             self._return_to_folder()
-        self.tree.set_folder(files, more, folder)
-        for path, key in self.keys.items():  # the same folder again: what is drawn keeps its tick
-            if key in self.scene.keys():
-                self.tree.set_checked(path.removesuffix("#cp"), self.scene.objs[key]["visible"])
+        self._list_folder(files, more)
         self._reveal(self.project_dock)
         show = next((p for p in (structure, last, first) if p and Path(p).is_file()), None)
         if show and not (same and shown):
@@ -138,6 +141,32 @@ class ProjectFolder:
             self.settings.setValue("last_dir", new)
         self._keep_folder()
         return folder
+
+    def _list_folder(self, files, more):
+        self._listed = [str(o["path"]) for o in files], more
+        self.tree.set_folder(files, more, self.project)
+        for path, key in self.keys.items():  # the same folder again: what is drawn keeps its tick
+            if key in self.scene.keys():
+                self.tree.set_checked(path.removesuffix("#cp"), self.scene.objs[key]["visible"])
+
+    def refresh_folder(self, force=False):
+        """Lists the folder's files anew when they changed (force: also when only the rest of the tree did). Read in a thread: a
+        network drive that is gone answers late."""
+        folder = self.project
+        if folder is None or self.tree.folder is None:
+            return
+
+        def got(r, e):
+            if e is None and folder == self.project and (force or ([str(o["path"]) for o in r[0]], r[1]) != self._listed):
+                self._list_folder(*r)
+        Call(lambda: folder_files(folder), got, self)
+
+    def _forget_folder(self, folder):
+        """A folder that is gone leaves the menu, and is not looked for at the next start."""
+        self.settings.setValue("recent_folders", json.dumps([r for r in self._load("recent_folders") if r["path"] != str(folder)]))
+        if self.settings.value("project", "") == str(folder):
+            self.settings.setValue("project", "")
+        self.banner.clear("file")
 
     def _leave_folder(self):
         """Everything of the folder before leaves the window: 3D view, results, tree, tasks. The task pages are put aside

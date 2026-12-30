@@ -9,6 +9,7 @@ from nosgui.workflow import source_slot
 
 GROUPS = ["Refinement", "Maps and surfaces", "Analysis", "Tools"]
 CARD_MIN = 300   # px per card column
+NARROW_RECENT = 3  # recent entries shown when that column sits above them
 SIDE = 280       # px of the drop/recent column when it sits beside the cards
 # The examples gallery: one picture per kind of data. "task": that task's bundled example is run here and its
 # display plan draws the result; "folder" + "file": a bundled file opened as it is ("show": the crystal view).
@@ -112,7 +113,6 @@ class Card(QFrame):
         foot = QHBoxLayout()
         if n:
             hint = QLabel(f"Needs: {n}", objectName="hintLabel", wordWrap=True)
-            hint.setForegroundRole(QPalette.PlaceholderText)
             foot.addWidget(hint, 1)
         else:
             foot.addStretch(1)
@@ -304,6 +304,7 @@ class StartPage(QWidget):
             it.setToolTip(str(r["path"]))
             it.setData(Qt.UserRole, dict(r))
             self.recent.addItem(it)
+        self._reflow(self.width())  # how many of them show
         self.recent.setVisible(bool(recent))
         self.recent_heading.setVisible(bool(recent))
 
@@ -313,7 +314,12 @@ class StartPage(QWidget):
 
     def _reflow(self, width):
         beside = width >= 2 * CARD_MIN + SIDE + 80
-        self.body.setDirection(QBoxLayout.LeftToRight if beside else QBoxLayout.TopToBottom)
+        self.body.setDirection(QBoxLayout.LeftToRight if beside else QBoxLayout.BottomToTop)  # narrow: files above the cards, and short
+        self.drop.setMinimumHeight(90 if beside else 44)
+        for i in range(NARROW_RECENT, self.recent.count()):
+            self.recent.setRowHidden(i, not beside)
+        last = self.recent.item(min(NARROW_RECENT, self.recent.count()) - 1)  # its own height counts the hidden rows too
+        self.recent.setMaximumHeight(16777215 if beside or last is None else self.recent.visualItemRect(last).bottom() + 8)
         self.side.setFixedWidth(SIDE) if beside else self.side.setMaximumWidth(16777215)
         self.side.setMinimumWidth(SIDE if beside else 0)
         avail = width - 60 - (SIDE + 24 if beside else 0)

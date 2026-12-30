@@ -32,7 +32,7 @@
     {"key": "aux", "label": "Fitting basis", "type": "choice", "default": "combo", "emit_default": true,
      "help": "The set of atom-centred functions the density is fitted with. A larger set fits more closely and takes longer. The combined set is the most accurate of the built-in ones; the generated set adapts to the orbital basis of your calculation.",
      "choices": [
-       {"value": "combo", "label": "Combined set (best)", "flags": {"-ri_fit": "combo_basis_fit"},
+       {"value": "combo", "label": "Combined set (recommended)", "flags": {"-ri_fit": "combo_basis_fit"},
         "help": "NoSpherA2's combined auxiliary set; the closest fit to the real density of the built-in sets."},
        {"value": "def2", "label": "def2-universal-JKfit", "flags": {"-ri_fit": "def2-universal-jkfit"},
         "help": "The standard Weigend fitting set for the def2 basis sets."},
@@ -117,7 +117,8 @@
     {"any": ["hkl", "dmin", "coefs_only", "cube"], "message": "Choose the reflection file (.hkl), or set a resolution limit."}
   ],
   "outputs": [
-    {"key": "tsc", "pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table", "show_if": {"coefs_only": false}},
+    {"key": "tsc", "pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table", "show_if": {"coefs_only": false, "table": ["tscb", "tsc"]}},
+    {"key": "tshb", "pattern": "experimental.tshb", "kind": "tsc", "label": "Fitted densities for olex2.refine", "show_if": {"coefs_only": false, "table": "tshb"}},
     {"key": "coefficients", "pattern": "RI_COEFS.npy", "kind": "other", "label": "Fitted coefficients", "show_if": {"coefs_only": true}},
     {"key": "cube", "pattern": "_PySCF_COEFS_rho.cube", "kind": "cube", "label": "Density map of the coefficients", "show_if": {"cube": true}}
   ],

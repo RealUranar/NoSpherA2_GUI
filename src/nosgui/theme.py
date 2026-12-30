@@ -225,6 +225,10 @@ QPlainTextEdit:focus, QTextEdit:focus { border-color: $focus; }
 #stepHeader[state="current"] #stepNumber { background: $accent; color: $on_accent; }
 #stepHeader[state="done"] #stepNumber { background: $success_soft; color: $success; }
 #stepHeader[state="todo"] #stepNumber { background: $divider; }
+#stepHeader #stepBadge { border: 1px solid $text_muted; border-radius: 13px; }
+#stepHeader[state="done"] #stepBadge { background: $accent; color: $on_accent; border: none; }
+#stepHeader[state="current"] #stepBadge { border: 2px solid $accent; font-weight: bold; }
+#stepHeader[state="problem"] #stepBadge { border: 2px solid $error; color: $error; font-weight: bold; }
 
 #inputSlot { background: $surface; border: 1px solid $field_border; border-radius: ${radius}px; padding: 8px 10px; }
 #inputSlot[state="empty"] { background: $sunken; border-style: dashed; }
@@ -235,6 +239,7 @@ QPlainTextEdit:focus, QTextEdit:focus { border-color: $focus; }
 #problemLabel[state="ok"] { color: $success; }
 #problemLabel[state="warning"], #tableCheck[state="warning"] { color: $warning; }
 #hintLabel { color: $text_muted; font-size: ${font_small}pt; background: transparent; }
+#slotNeeds, #inputSlot[state="empty"] #slotState, #presetNote, #resultsPlaceholder, #previousNote { color: $text_muted; }
 
 #runButton { padding: 8px 22px; font-size: ${font_title}pt; border-radius: ${radius}px; }
 #runButton:focus { padding: 7px 21px; }

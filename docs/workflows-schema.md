@@ -377,7 +377,7 @@ Dynamic property `state` is `"done" | "current" | "todo" | "problem"` (a failed 
 | `backButton` | "‹ All tasks" |
 | `workflowTitle`, `workflowWhen` | heading and the "when" text |
 | `exampleButton` | "Try with example data" |
-| `stepHeader`, `stepBadge`, `stepTitle`, `stepStatus`, `stepBody` | one per step; the badge shows the number or ✓ (it sets its own small stylesheet per state — override with `#stepBadge` and the header's `state`) |
+| `stepHeader`, `stepBadge`, `stepTitle`, `stepStatus`, `stepBody` | one per step; the badge shows the number or ✓ (coloured in theme.py by `#stepBadge` and the header's `state`) |
 | `inputSlot`, `slotTitle`, `slotFile`, `slotIcon`, `slotState`, `slotNeeds`, `browseButton`, `editButton` | an input slot |
 | `dropNote` | "Not used: …" after a drop |
 | `optionLabel`, `optionField`, `optionError`, `helpButton`, `option_<key>` | a settings row; the control is `option_<key>` |
