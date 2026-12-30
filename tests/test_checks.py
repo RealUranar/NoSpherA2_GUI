@@ -51,6 +51,14 @@ def test_table_check_line():
     assert warn and text.startswith("7 scatterers in the table, 45 atoms in the CIF's asymmetric unit: they differ")
 
 
+def test_a_charge_that_does_not_fit_the_wavefunction_is_reported():
+    log, table = DATA / "epoxide.partition_log", EX / "tsc_tables/fixture.tsc"
+    for charge in (None, 0):
+        assert not checks.table_check(table, None, [log], None, charge)[1]
+    text, warn = checks.table_check(table, None, [log], None, 2)
+    assert warn and text.startswith("Charge is set to +2, but the electrons of the wavefunction give +0")
+
+
 def test_step_4_shows_the_check(tmp_path):
     p = W.WorkflowPanel(DEFS["tsc_hkl"])
     out = {"kind": "tsc", "path": EX / "tsc_tables/fixture.tscb", "label": "Form-factor table",
@@ -76,7 +84,8 @@ def test_atom_count_warns_before_run_without_blocking():
     assert label.text() == "Ready to run." and label.property("state") == "ok"
     # SALTED's own "source" (model, folder, coef) is not a density source: its positions are still the wfn slot
     st = {"source": "model", "wfn": str(EX / "epoxide_xyz/epoxide.xyz"), "cif": str(EX / "copper_complex/test.cif")}
-    assert W.atom_count_warning(DEFS["tsc_salted"], st).startswith("the wavefunction has 7 atoms")
+    assert W.atom_count_warning(DEFS["tsc_salted"], st).startswith("the .xyz file has 7 atoms")
+    assert W.atom_count_warning(DEFS["tsc_iam"], {"xyz": st["wfn"], "cif": st["cif"]}).startswith("the .xyz file has 7 atoms")
     assert W.atom_count_warning(DEFS["tsc_tools"], st) is None
 
 

@@ -1204,7 +1204,9 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                 o["log"] = j.get("log")  # its charge table, for the check in step 4
             if o["kind"] == "log" and "-wfn" in j["argv"][:-1]:
                 o["wfn"] = Path(j["cwd"], j["argv"][j["argv"].index("-wfn") + 1])  # the orbital cubes are named after it
-            if p is not None and (decl := declared(p.wf, p.run_state or p.state(), o["path"])):
+            if task and not meta.get("keep"):
+                o["step"] = True  # of the step before the task: its log is not the task's, whatever its name
+            elif p is not None and (decl := declared(p.wf, p.run_state or p.state(), o["path"])):
                 o["declared"] = output_label(decl, o, p.run_state or p.state(), meta.get("atoms", []))  # the task's own words for it, in the Project tree as in step 4
         outs = self.points_once(outs)
         self.xcw_groups(j, outs)
@@ -1224,6 +1226,9 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             msg = j.get("error") or f"NoSpherA2 stopped with code {j['code']}; the last lines of the log may say why."
             say(f"Failed: {j['title']}")
             page = for_error(msg)
+            if "asym atoms is imposible" in msg:  # NoSpherA2 blames the CIF, but only the places do not match
+                msg = ("No atom of the CIF lies where the wavefunction or molecule has one: check that both have the same geometry "
+                       "(in the disorder task also the parts of each row).")
             if not beside:  # the next run in this folder writes over the file
                 meta["log_text"] = self.log.toPlainText() or msg  # it never started: the file is an earlier run's
             self.banner.say(f"<b>{j['title']} failed.</b> {_html(msg)}", "error", "Show details", lambda: self.show_job_log(j), "job",

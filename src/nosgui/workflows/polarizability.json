@@ -46,7 +46,7 @@
   ],
   "fixed": {"-polarizabilities": "{zero} {xp} {xm} {yp} {ym} {zp} {zm}"},
   "outputs": [
-    {"key": "tensors", "pattern": "polarizabilities.dat", "kind": "table", "label": "Atomic polarisability tensors for plotting, in a.u."},
+    {"key": "tensors", "pattern": "polarizabilities.dat", "kind": "table", "label": "Atomic polarisabilities"},
     {"key": "log", "pattern": "NoSpherA2.log", "kind": "log", "label": "Polarisability tables per partitioning, in the run log"}
   ],
   "display": [

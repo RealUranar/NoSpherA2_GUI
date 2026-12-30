@@ -22,7 +22,7 @@ Hooks (objectName, [dynamic property]) - after changing a property at runtime ca
     #groupHeading    QLabel, small bold muted section heading
     #stepHeader      QFrame or QLabel, [state] todo | current | done; its QLabels follow the state
     #stepNumber      QLabel "1".."4" inside #stepHeader: round badge (accent when current, green when done)
-    #inputSlot       QFrame for one input file, [state] empty (dashed) | ok (green border) | problem (red)
+    #inputSlot       QFrame for one input file, [state] empty (dashed) | ok (green border) | warning | problem (red)
     #problemLabel    QLabel, error colour                        #hintLabel    QLabel, small muted
     #runButton       big primary QPushButton                     #helpButton   small round "?" QToolButton/QPushButton
     #commandPreview  QLabel/QLineEdit/QPlainTextEdit, monospace on sunken
@@ -229,6 +229,7 @@ QPlainTextEdit:focus, QTextEdit:focus { border-color: $focus; }
 #inputSlot { background: $surface; border: 1px solid $field_border; border-radius: ${radius}px; padding: 8px 10px; }
 #inputSlot[state="empty"] { background: $sunken; border-style: dashed; }
 #inputSlot[state="ok"] { border-color: $success; }
+#inputSlot[state="warning"] { border-color: $warning; }
 #inputSlot[state="problem"] { background: $error_soft; border-color: $error; }
 #inputSlot QLabel { background: transparent; }
 #problemLabel { color: $error; background: transparent; }

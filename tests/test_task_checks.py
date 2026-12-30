@@ -363,3 +363,112 @@ def test_saving_a_preset_names_the_table_it_leaves_out(tmp_path, monkeypatch):
     assert "without Fragments (shared CIF)" in p.preset_note.text()
     p.save_preset("dis", include_files=True)
     assert "without" not in p.preset_note.text()
+
+
+def test_a_file_that_is_not_what_it_claims_is_marked(tmp_path):
+    (tmp_path / "notcif.cif").write_text("just a text")
+    (tmp_path / "empty.hkl").write_bytes(b"")
+    p = panel("tsc_iam", cif=tmp_path / "notcif.cif", hkl=EX / "epoxide_xyz/epoxide.hkl", xyz=EX / "epoxide_xyz/epoxide.xyz")
+    assert p.slots["cif"].state.text().startswith("notcif.cif has no unit cell") and p.slots["cif"].property("state") == "warning"
+    assert said(p).startswith("Ready to run, but check this: notcif.cif has no unit cell") and p.run_btn.isEnabled()
+    p.set_input("cif", EX / "epoxide_xyz/epoxide.cif")
+    assert said(p) == "Ready to run." and p.slots["cif"].state.text() == "Ready."
+    p.set_input("hkl", tmp_path / "empty.hkl")
+    assert p.slots["hkl"].state.text() == "empty.hkl is empty." and "empty.hkl is empty." in said(p)
+
+
+def test_atoms_nearly_on_top_of_each_other_are_named(tmp_path):
+    (tmp_path / "w.xyz").write_text("4\n\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\nH 0.96 0 0.2\n")
+    p = W.WorkflowPanel(DEFS["maps"])
+    p.set_option("source", "dusk")
+    p.set_option("dusk_mult", 2)
+    p.set_input("xyz", tmp_path / "w.xyz")
+    assert "H2 and H4 in w.xyz are only 0.20 Å apart." in said(p) and p.run_btn.isEnabled()
+    assert checks.close_atoms(EX / "epoxide_xyz/epoxide.xyz") is None
+
+
+def test_an_active_space_must_hold_its_electrons():
+    p = panel("xcw")
+    p.set_option("fit", "casci")
+    def problem(orbitals, electrons):
+        p.set_option("casci_orbitals", orbitals)
+        p.set_option("casci_electrons", electrons)
+        return " ".join(x for x in p.problems() if "Active" in x)
+    assert problem(2, 2) == problem(2, 4) == ""
+    assert problem(2, 6) == "“Active electrons”: 2 active orbitals hold at most 4 electrons, not 6."
+    assert "even number, not 3" in problem(2, 3)
+
+
+def test_a_line_needs_two_different_atoms():
+    p = panel("cube_tools", wfn=EX / "epoxide/epoxide.gbw")
+    p.set_option("task", "line")
+    p.set_option("atom1", [0])
+    p.set_option("atom2", [0])
+    assert p.problems() == ["“First atom” and “Second atom” are the same atom: choose two different ones."]
+    p.set_option("atom2", [1])
+    assert p.problems() == []
+
+
+def test_a_cube_conversion_says_when_it_writes_over_an_older_file(tmp_path):
+    a, b = tmp_path / "s.cube", tmp_path / "s.cubeb"
+    a.write_text("x")
+    b.write_text("x")
+    os.utime(a, (1000, 1000))
+    p = panel("cube_tools", cube=b)
+    assert p.values["task"] == "text"  # turned round by the file
+    assert said(p) == "Ready to run. s.cube exists and will be replaced."
+    os.utime(a)  # made from s.cubeb: running again replaces nothing of the user's
+    os.utime(b, (2000, 2000))
+    p._changed()
+    assert said(p) == "Ready to run."
+
+
+def test_a_folded_step_opens_when_a_file_is_missing_there(tmp_path):
+    p = panel("cube_tools", cube=EX / "sucrose_residual/sucrose_diff.cube")
+    p.show_results([{"kind": "cube", "path": tmp_path / "sucrose_diff.cubeb"}], True, "")
+    assert p.steps[0][-2].isHidden()
+    p.set_option("task", "density")
+    assert not p.steps[0][-2].isHidden() and p.steps[0][-1].isHidden() and said(p) == "Choose the wavefunction file."
+
+
+def test_the_last_lambda_step_is_listed_first(tmp_path):
+    p = panel("xcw")
+    out = [{"kind": k, "path": tmp_path / f"NA2_{n}{e}", "group": f"λ = {g}"} for n, g in (("0000000", "0"), ("0025000", "0.025"), ("0050000", "0.05"))
+           for k, e in (("wavefunction", ".fchk"), ("tsc", ".tscb"), ("wavefunction", ".wfn"))]
+    p.show_results(out, True, "")
+    rows = [x.text() for x in p.findChildren(QtWidgets.QLabel, "outputLabel")]
+    assert [r[:8] for r in rows[:3]] == ["λ = 0.05"] * 3 and rows[0].endswith("(NA2_0050000.tscb)") and rows[-1].startswith("λ = 0:")
+
+
+@needs_dll
+def test_a_failed_step_before_the_task_has_no_results_of_the_task(make, tmp_path, monkeypatch):
+    from test_runner import FakeRunner
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    shutil.copy(EX / "alanine/alanine.xyz", tmp_path)
+    w = make()
+    p = w.show_workflow("charges")
+    p.set_option("source", "dusk")
+    p.set_option("scheme", "npa")
+    p.set_input("xyz", tmp_path / "alanine.xyz")
+    p.run_btn.click()
+    job = w.queue.runner.job
+    job["outputs"], job["error"] = [{"kind": "log", "path": tmp_path / "NoSpherA2.log", "label": "Log"}], "the SCF failed"
+    w.queue.runner.end(1)
+    assert wait(lambda: p.job == "failed", 10000)
+    assert [x.text() for x in p.findChildren(QtWidgets.QLabel, "outputLabel")] == ["Log (NoSpherA2.log)"] and "declared" not in job["outputs"][0]
+
+
+@needs_dll
+def test_a_cif_whose_atoms_lie_elsewhere_is_not_blamed(make, tmp_path, monkeypatch):
+    from test_runner import FakeRunner
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    for f in ("epoxide.cif", "epoxide.hkl", "epoxide.xyz"):
+        shutil.copy(EX / "epoxide_xyz" / f, tmp_path)
+    w = make()
+    p = w.show_workflow("tsc_iam", inputs={k: str(tmp_path / f"epoxide.{k}") for k in ("cif", "hkl", "xyz")})
+    p.run_btn.click()
+    w.queue.runner.job["error"] = "0 asym atoms is imposible! something is wrong with reading the CIF!"
+    w.queue.runner.end(1)
+    assert wait(lambda: p.job == "failed", 10000)
+    text = p.findChild(QtWidgets.QLabel, "resultStatus").text()
+    assert "No atom of the CIF lies where the wavefunction or molecule has one" in text and "imposible" not in text

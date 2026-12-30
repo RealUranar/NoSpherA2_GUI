@@ -1221,7 +1221,8 @@ def test_a_task_whose_molecule_run_writes_from_the_cif_shows_it(make, tmp_path, 
     p.set_option("source", "dusk")
     p.set_input("cif", tmp_path / "epoxide.cif")
     p.set_input("hkl", tmp_path / "epoxide.hkl")
-    assert p.cif_mode() and not p.problems() and w.scene.structure is None
+    assert p.cif_mode() and not p.problems()
+    assert wait(lambda: w.shown_structure() == str((tmp_path / "epoxide.cif").resolve()), 10000)  # nothing else is there yet
     p.run_btn.click()
     assert wait(lambda: w.shown_structure() == str((tmp_path / "epoxide_from_cif.xyz").resolve()), 10000)
 
