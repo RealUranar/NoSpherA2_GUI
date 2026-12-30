@@ -1633,6 +1633,10 @@ def test_marks_of_a_tables_rows_go(make, tmp_path):
     assert w.scene.halo == [] and w._marked is None
     w._marked = t
     w.scene.highlight_atoms([0, 1])
+    w.keyPressEvent(QtGui.QKeyEvent(QtCore.QEvent.KeyPress, QtCore.Qt.Key_Escape, QtCore.Qt.NoModifier))  # Esc in the table itself
+    assert w.scene.halo == [] and w._marked is None
+    w._marked = t
+    w.scene.highlight_atoms([0, 1])
     w.scene.select_atoms([0])
     w.scene.select_atoms([])  # a click into empty space
     assert w.scene.halo == []

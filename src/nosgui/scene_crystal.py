@@ -143,6 +143,21 @@ def ellipsoid_mesh(xyz, M, kind, fine=True, style="rings", toward=None):
     return surf, pv.PolyData(pts, lines=lines) if len(idx) and style != "plain" else None
 
 
+class _Lines(QtWidgets.QLabel):
+    """Wrapped text that is never cut: deep in the panel's layouts Qt keeps the old height when a line is added."""
+    def setText(self, text):
+        super().setText(text)
+        self._fit()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+    def _fit(self):
+        self.setMinimumHeight(0)  # heightForWidth counts it
+        self.setMinimumHeight(self.heightForWidth(self.width()))
+
+
 class CrystalTools:
     def _init_crystal(self):
         self.crystal, self.origin, self._U, self.show_mode, self.part = None, None, None, "molecules", None
@@ -492,7 +507,7 @@ class CrystalTools:
     def _build_crystal_controls(self):
         box = self.crystal_box = QtWidgets.QGroupBox("Crystal", visible=False)
         f = QtWidgets.QFormLayout(box)
-        self.x_info = QtWidgets.QLabel(wordWrap=True, objectName="hintLabel")
+        self.x_info = _Lines(wordWrap=True, objectName="hintLabel")
         self.x_show = QtWidgets.QComboBox()
         for k, text in SHOW.items():
             self.x_show.addItem(text, k)
@@ -593,9 +608,8 @@ class CrystalTools:
         if c is not None:
             self.x_info.setText(" · ".join(x for x in (c.spacegroup, f"Z = {c.formula_z}" if c.formula_z else "",
                                                        f"{len(c.z)} atoms in the asymmetric unit") if x) +
-                                 (f"\nNon-positive-definite ADPs (cubes as ellipsoids): {', '.join(self.npd)}" if self.npd else "") +
+                                 (f"\nNon-positive-definite ADPs (cubes in the ellipsoid style): {', '.join(self.npd)}" if self.npd else "") +
                                  "".join(f"\n{t}." for t in (*c.warnings, *c.notes)))
-            QtCore.QTimer.singleShot(50, self.crystal_box, self.crystal_box.updateGeometry)  # Qt's first pass keeps the old height: a new second line is cut
             self.x_show.setCurrentIndex(list(SHOW).index(self.show_mode))
             for w, k in zip(self.x_n, self.pack_n):
                 w.setValue(k)
@@ -603,6 +617,8 @@ class CrystalTools:
             self.x_radius.setValue(self.cluster_radius)
             self.x_part.clear()
             choices = X.part_choices(c)
+            if self.part is not None and self.part not in dict(choices):  # an older scene: one number for sites that are apart now
+                choices.append((self.part, f"PART {self.part}"))
             for p, name in [(None, "all parts"), *choices]:
                 self.x_part.addItem(name, p)
             self.x_part.setCurrentIndex(next((k + 1 for k, (p, _) in enumerate(choices) if p == self.part), 0))

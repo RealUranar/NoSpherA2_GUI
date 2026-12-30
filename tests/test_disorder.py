@@ -633,7 +633,18 @@ def test_the_comparison_fits_the_results_pane(make, tmp_path, request, dark):
 
 def test_named_assemblies_stay_apart_at_the_same_occupancies(tmp_path):
     half = [a[:5] + (0.5, "A" if a[0].startswith("O1") else "B", a[7]) if a[7] != "." else a for a in TWO]
-    assert X.sites(crystal(tmp_path, half)) == [{1: [2], 2: [3]}, {1: [4], 2: [5]}]
+    c = crystal(tmp_path, half)
+    assert X.sites(c) == [{1: [2], 2: [3]}, {1: [4], 2: [5]}]
+    from nosgui.viewer import SceneView
+    v = SceneView()
+    v.set_structure(load_structure(c.source))
+    d = v.state()
+    d["crystal"]["part"] = 2  # an older scene, where both sites were one choice: it shows what it did and the box says so
+    v.restore(d)
+    assert [c.labels[i] for i in v.origin.atom] == ["C1", "C2", "O1B", "O2B"] and v.x_part.currentText() == "PART 2"
+    v.x_part.setCurrentIndex(0)
+    assert v.part is None and v.x_part.findText("PART 2") < 0
+    v.close()
 
 
 def test_a_window_deleted_with_arrows_shown_ends_quietly(make, tmp_path, monkeypatch):

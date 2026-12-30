@@ -805,6 +805,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
     def keyPressEvent(self, e):
         if e.key() == QtCore.Qt.Key_Escape and self.picking:  # Esc nothing else took (the 3D view has its own)
             return self.stop_pick()
+        if e.key() == QtCore.Qt.Key_Escape:  # pressed in the table whose rows are marked
+            self._unmark()
         super().keyPressEvent(e)
 
     def show_expert(self):
