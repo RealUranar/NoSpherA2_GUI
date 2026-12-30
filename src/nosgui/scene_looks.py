@@ -277,4 +277,7 @@ class Looks:
         if path:
             if not Path(path).suffix:
                 path += ".pdf" if "pdf" in kind else ".svg"
-            self.save_legend(path)
+            try:
+                self.save_legend(path)
+            except OSError as e:
+                self.notice.emit("warning", f"{Path(path).name} could not be written: {e.strerror or e}. Is it open in another program?")

@@ -1,4 +1,4 @@
-import datetime, functools, hashlib, json, os, re, shutil, subprocess, time
+import contextlib, datetime, filecmp, functools, hashlib, json, os, re, shutil, subprocess, time
 from pathlib import Path
 from PySide6 import QtCore
 
@@ -23,7 +23,7 @@ def folder_problem(cwd, log):
 
 
 START_TIMEOUT = 30  # s; a worker still "Starting" after this is given up
-TABLES = ("experimental.tsc", "experimental.tscb")  # NoSpherA2's fixed output names: a second run would overwrite
+TABLES = ("experimental.tsc", "experimental.tscb", "experimental.tshb")  # NoSpherA2's fixed output names: a second run would overwrite
 
 
 def makes_table(argv):
@@ -41,20 +41,44 @@ def job_folders(cwd, argv):
             [cwd, *([Path(cwd, argv[argv.index("-wfn") + 1]).parent] if "-wfn" in argv[:-1] else [])]}
 
 
+def _named(cwd, argv):
+    """The files a command names (as they compare)."""
+    return {os.path.normcase(os.path.abspath(Path(cwd, a))) for a in map(str, argv) if not a.startswith("-")}
+
+
+def merge_copies(cwd, argv):
+    """The text copies NoSpherA2 (libraries before 29 Dec 2026) writes beside the .tscb files it merges, for its own reading."""
+    if not {"-merge", "-merge_nocheck"} & set(argv):
+        return []
+    return [Path(cwd, a).with_suffix(".tsc") for a in map(str, argv) if a.lower().endswith(".tscb")]
+
+
+def writes(cwd, argv):
+    """The tables and coefficients a command writes under a name the user does not choose."""
+    out = [Path(cwd, n) for n in TABLES] if makes_table(argv) else []
+    if "-write_ri_coefs" in argv:
+        out.append(Path(cwd, "RI_COEFS.npy"))
+    if "-tscb" in argv[:-1]:
+        p = Path(cwd, argv[argv.index("-tscb") + 1])
+        out.append(p.with_suffix(".tsc" if p.suffix.lower() == ".tscb" else ".tscb"))
+    if "-tsc_labels" in argv[:-1]:
+        out.append(Path(cwd, argv[argv.index("-tsc_labels") + 1]).with_suffix(".labels.tsc"))
+    if {"-merge", "-merge_nocheck"} & set(argv):
+        out += [Path(cwd, f"combined{x}") for x in (".tsc", ".tscb", ".tshb")]
+    return out + merge_copies(cwd, argv)
+
+
 def set_aside(cwd, argv):
-    """Rename the form-factor tables in cwd that a table-writing job does not read to experimental_<n>.<ext> (first
-    free n), so that no run silently destroys an earlier result. Returns {original: kept}."""
-    if not makes_table(argv):
-        return {}
-    named = {os.path.normcase(os.path.abspath(Path(cwd, a))) for a in argv if not a.startswith("-")}
-    moved = {}
-    for name in TABLES:
-        p = Path(cwd, name)
-        if p.is_file() and os.path.normcase(os.path.abspath(p)) not in named:
+    """Rename what a job would write over (writes) to <name>_<n>.<ext> (first free n), so that no run silently destroys
+    an earlier result or a file of the user's; one the command reads as well stays in place and is copied.
+    Returns {original: kept}."""
+    named, moved = _named(cwd, argv), {}
+    for p in dict.fromkeys(writes(cwd, argv)):
+        if p.is_file():
             n = 1
             while (k := p.with_name(f"{p.stem}_{n}{p.suffix}")).exists():
                 n += 1
-            p.rename(k)
+            shutil.copy2(p, k) if os.path.normcase(os.path.abspath(p)) in named else p.rename(k)
             moved[p] = k
     return moved
 
@@ -200,9 +224,11 @@ class Runner(QtCore.QObject):
     end of the job), so the concatenated output equals the final file. `progress` reports the bar being drawn,
     parsed from the last 2 KB of the file."""
     output = QtCore.Signal(str)
+    detail = QtCore.Signal(str)  # what the job writes into NoSpherA2_cube.log: maps say there what they compute
     progress = QtCore.Signal(str, float)
     done = QtCore.Signal(int, bool)  # exit code, crashed or killed
     finished = QtCore.Signal(dict)  # the job record
+    cubes = None  # the NoSpherA2_cube.log of the job
 
     def __init__(self, parent=None, env=None):
         super().__init__(parent)
@@ -242,6 +268,8 @@ class Runner(QtCore.QObject):
         # the previous run's log stays until NoSpherA2 rewrites it; stream only once it has changed
         self.old = self._stamp()
         self.pos, self.stdout, self.bar, self.kept, self.staged, self.stage_kept = 0, "", None, {}, [], {}
+        self.cubes = Path(cwd, "NoSpherA2_cube.log")
+        self.cubes_old, self.cubes_pos = self._stamp(self.cubes), 0
         if problem := folder_problem(cwd, self.log):
             return self._fail(problem)
         src = None
@@ -268,7 +296,7 @@ class Runner(QtCore.QObject):
             self.kept.update(set_aside(cwd, argv))
             self.job["set_aside"] = {**self.kept, **self.stage_kept}  # {original: kept}; the queue repoints earlier jobs' outputs
         except OSError as e:
-            return self._fail(f"An earlier form-factor table could not be set aside, so the job was not started: {e}")
+            return self._fail(f"An earlier result could not be set aside, so the job was not started: {e}")
         self.proc.setWorkingDirectory(START_DIR)  # not the job folder: the worker changes there after its imports
         exe, *args = command()
         self.proc.start(exe, args)
@@ -279,6 +307,7 @@ class Runner(QtCore.QObject):
 
     def cancel(self):
         if self.running():
+            self.job["cancelled"] = True
             self.proc.kill()
         elif self.job and self.job["ended"] is None:
             self._fail("Cancelled before the worker started.")
@@ -295,7 +324,7 @@ class Runner(QtCore.QObject):
             self._fail(f"The worker process could not be started: {self.proc.errorString()}")
 
     def _put_back(self, failed=False):
-        """Tables set aside go back unless the job wrote a new one; returns the ones kept under numbered names.
+        """Files set aside go back unless the job wrote a new, different one; returns those kept under numbered names.
         After a failed job the earlier table always goes back; what it wrote is kept as experimental_failed.<ext>."""
         kept, self.kept_starts = [], []
         for dst, mtime, size in self.staged:
@@ -313,6 +342,9 @@ class Runner(QtCore.QObject):
         self.staged, self.stage_kept = [], {}
         for p, k in self.kept.items():
             try:
+                if p.exists() and filecmp.cmp(p, k, shallow=False):  # the same again (or only read): one is enough
+                    k.unlink()
+                    continue
                 if failed and p.exists():
                     p.replace(p.with_name(f"{p.stem}_failed{p.suffix}"))
                 if not p.exists():
@@ -340,9 +372,9 @@ class Runner(QtCore.QObject):
         self.stdout += text
         self.output.emit(text)
 
-    def _stamp(self):
+    def _stamp(self, path=None):
         try:
-            s = os.stat(self.log)
+            s = os.stat(path or self.log)
             return s.st_mtime_ns, s.st_size
         except OSError:
             return None
@@ -352,6 +384,7 @@ class Runner(QtCore.QObject):
         if self.proc.state() == QtCore.QProcess.Starting and time.time() - self.job["started"] > START_TIMEOUT:
             self.proc.kill()
             return self._fail(f"The worker process did not start within {START_TIMEOUT} s.")
+        self._poll_cubes(final)
         if self.old is not None:
             if self._stamp() in (self.old, None):
                 return
@@ -370,6 +403,23 @@ class Runner(QtCore.QObject):
         if not final and (bar := parse_progress(data[-2048:].decode(errors="replace"))) and bar != self.bar:
             self.bar = bar
             self.progress.emit(*bar)
+
+    def _poll_cubes(self, final):
+        """NoSpherA2_cube.log, once this job writes it: its new complete lines go to `detail`."""
+        if self.cubes is None or (now := self._stamp(self.cubes)) in (None, self.cubes_old):  # none, or an earlier run's
+            return
+        self.cubes_old = None
+        try:
+            with open(self.cubes, "rb") as f:
+                f.seek(self.cubes_pos if now[1] >= self.cubes_pos else 0)
+                data = f.read()
+                end = f.tell()
+        except OSError:
+            return
+        text = data if final else data[:data.rfind(b"\n") + 1]
+        if text:
+            self.cubes_pos = end - len(data) + len(text)
+            self.detail.emit(text.decode(errors="replace"))
 
     def _finished(self, code, status):
         if self.job["ended"] is not None:  # already given up on (start timeout)
@@ -395,20 +445,34 @@ class Runner(QtCore.QObject):
         try:
             self._poll(final=True)
             j, argv = self.job, self.job["argv"]
+            for p in merge_copies(j["cwd"], argv):  # not results; one that was there before had been set aside
+                if os.path.normcase(os.path.abspath(p)) not in _named(j["cwd"], argv) and p.name != "combined.tsc":
+                    with contextlib.suppress(OSError):
+                        p.unlink(missing_ok=True)
+            xcw = None
+            if "-do_XCW" in argv:
+                from nosgui.xcw_monitor import read_run
+                xcw = read_run(j["cwd"], self.log, j["started"])
             folders = [j["cwd"]]
             if "-wfn" in argv[:-1]:
                 folders.append(Path(j["cwd"], argv[argv.index("-wfn") + 1]).parent)
-            outputs = [] if crashed else \
+            steps = xcw is not None and j.get("cancelled")  # a cancelled fit keeps the steps it had finished
+            outputs = [] if crashed and not steps else \
                 classify_outputs(list(dict.fromkeys(Path(os.path.abspath(f)) for f in folders)), j["started"])
+            if steps:
+                outputs = [o for o in outputs if xcw.has_files(Path(o["path"]).name)]
         finally:
             kept = self._put_back(failed)  # the earlier table goes back even if collecting failed
-        outputs += [{"kind": "tsc", "path": k, "label": f"Earlier table, kept as {k.name}"} for k in kept]
+        outputs += [{"kind": "tsc" if k.suffix in (".tsc", ".tscb") else "other", "path": k,
+                     "label": f"Earlier {'coefficients' if k.suffix == '.npy' else 'table'}, kept as {k.name}"} for k in kept]
         outputs += [{"kind": "wavefunction", "path": k, "label": f"Earlier wavefunction, kept as {k.name}"}
                     for k in getattr(self, "kept_starts", [])]
         if not failed and not self.job["stopped"] and (self.old is not None or self._stamp() is None):
             # the library opens its log first: none (or the earlier run's, untouched) means it could not write here
             self.job["error"] = (f"NoSpherA2 ended without writing its log ({self.log.name}), so nothing was computed. "
                                  f"Check that files can be written in {self.job['cwd']}.")
+        elif not failed and not self.job["stopped"] and xcw is not None and xcw.stopped and not xcw.rows and not xcw.excited:
+            self.job["error"] = f"The fit has no result, its first step did not converge: {xcw.stopped}"
         if failed:
             try:
                 log = read_log(self.log) if self.old is None else ""
@@ -433,6 +497,7 @@ class JobQueue(QtCore.QObject):
         super().__init__(parent)
         self.runner = Runner(self, env)
         self.runner.output.connect(self.output)
+        self.runner.detail.connect(self.output)
         self.runner.progress.connect(self.progress)
         self.runner.progress.connect(lambda t, f: self.current and self.jobProgress.emit(self.current["id"], t, f))
         self.runner.finished.connect(self._finished)
@@ -547,7 +612,7 @@ class JobQueue(QtCore.QObject):
     def mark_overwritten(self, job):
         """What earlier jobs made and `job` (ended, or still running) wrote anew gets "overwritten": the title of `job`,
         so that an old entry never shows another run's numbers as its own; an earlier job's log is marked on the job.
-        Told by the file's time: one set aside keeps its old time, and a cancelled job lists no outputs."""
+        Told by the file's time: one set aside keeps its old time, and a cancelled job may list no outputs."""
         mine = job_folders(job["cwd"], job["argv"]) | {os.path.normcase(os.path.abspath(Path(job["log"]).parent))}
 
         def hit(path):

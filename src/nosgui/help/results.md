@@ -36,7 +36,8 @@ The structure on screen, the files the current task uses, and one entry per job 
 
 The **folder button** in the toolbar (also **File › Folder**) opens a folder to work in and lists the last ones. The
 window then shows that folder alone: its files under **Files in the folder**, the structure and view you left there
-(the first time: its only structure, or its only CIF), its jobs of this session, and tasks with empty inputs. File
+(the first time: its only structure, or its only CIF), its jobs of this session, and the tasks as you left them
+(the first time: with empty inputs; the pages of the last eight folders are kept until you close the window). File
 dialogs start there, and **Recent** on the start page shows only what belongs to it.
 
 - A job of another folder keeps running, and **Jobs** still lists it. When it has finished, a message offers to open
@@ -54,7 +55,8 @@ A map made for a different molecule than the one shown gets a warning instead of
 ## The bottom panel
 
 - **Log**: what NoSpherA2 writes while it runs, with a progress bar, the elapsed time and **Cancel**. The same text
-  is in `NoSpherA2.log` in the working folder.
+  is in `NoSpherA2.log` in the working folder (for maps also in `NoSpherA2_cube.log`). Scroll up to read or copy: new
+  lines leave the view where it is until you scroll back to the end.
 - **Jobs**: every job of this session; see [the job queue](help:queue).
 - **Results**: one list of opened tables and plots on the left, the chosen one on the right. A result with several
   parts (QTAIM atoms, delocalisation, ELI-D basins; or NBO orbitals, donor-acceptor, resonance) has **buttons**

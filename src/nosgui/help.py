@@ -36,14 +36,14 @@ ERRORS = [  # (pattern of NoSpherA2's or the window's failure message, anchor in
     (r"being used by another process", "a-file-is-in-use"),
     (r"No wavefunction specified", "options-in-the-wrong-order"),
     (r"SCATTERER_IDS", "a-table-cannot-be-relabelled"),
-    (r"did not converge", "the-calculation-did-not-converge"),
+    (r"did not converge|unable to converge", "the-calculation-did-not-converge"),
     (r"SALTED model does not cover", "the-salted-model-does-not-know-an-element"),
     (r"unhandled error|malformed", "an-input-file-cannot-be-read"),
     (r"has no file for basis|needs? an ECP", "dusk-has-no-ecp-for-a-heavy-atom"),
     (r"Cartesian basis functions|cannot have multiplicity|charge and multiplicity do not fit|needs a closed shell|DUSK does not|not read by the DUSK|"
      r"NoSpherA2 has no (fitting )?basis|has no functions for|in DUSK, not available|fails in this NoSpherA2 build",
      "dusk-refuses-the-input"),
-    (r"is not a NoSpherA2 library|library was not found|Run needs the NoSpherA2 library", "the-library-was-not-found"),
+    (r"is not a NoSpherA2 library|could not be loaded: a file it needs|library was not found|Run needs the NoSpherA2 library", "the-library-was-not-found"),
     (r"working folder does not exist|-out needs a file name", "the-working-folder-is-missing"),
     (r"does not exist|Could not open|is not there", "a-file-is-missing"),
     (r"needs more values than were given", "a-setting-has-no-value"),
@@ -275,6 +275,25 @@ def context(w):
     return "overview", None
 
 
+class PageText(QtWidgets.QTextBrowser):
+    """The text of a page; the line at the top stays there when another width breaks the lines anew."""
+    place = None  # (position in the text, its y) at the top, until the text is laid out anew; show_page drops it
+
+    def resizeEvent(self, e):
+        if self.place is None and self.verticalScrollBar().value():
+            c = self.cursorForPosition(QtCore.QPoint(0, 0))
+            self.place = c.position(), self.cursorRect(c).top()
+            QtCore.QTimer.singleShot(0, self, self._back)  # after HelpPane.resizeEvent, which sets the text again
+        super().resizeEvent(e)
+
+    def _back(self):
+        if self.place is not None:
+            (at, y), self.place = self.place, None
+            c, bar = QtGui.QTextCursor(self.document()), self.verticalScrollBar()
+            c.setPosition(min(at, self.document().characterCount() - 1))
+            bar.setValue(bar.value() + self.cursorRect(c).top() - y)
+
+
 class HelpPane(QtWidgets.QWidget):
     """Back, Contents, a search box over every page, and the page itself."""
     taskRequested = QtCore.Signal(str, bool)  # workflow id, with the example
@@ -289,7 +308,7 @@ class HelpPane(QtWidgets.QWidget):
         self.find.setAccessibleName("Search help")
         self.hits = QtWidgets.QListWidget(visible=False, objectName="helpHits")
         self.hits.setAccessibleName("Search results")
-        self.text = QtWidgets.QTextBrowser(openLinks=False, objectName="helpText")
+        self.text = PageText(openLinks=False, objectName="helpText")
         self.text.setAccessibleName("Help page")
         self.text.setSearchPaths([str(GUIDE_DIR)])
         top = QtWidgets.QHBoxLayout()
@@ -323,8 +342,8 @@ class HelpPane(QtWidgets.QWidget):
         if page not in self.pages:
             return False
         if remember and self.current[0] and self.current != (page, anchor):
-            self.history.append(self.current)
-        self.current = (page, anchor)
+            self.history.append((*self.current, self.text.verticalScrollBar().value()))
+        self.current, self.text.place = (page, anchor), None
         self._set(self.pages[page])
         self.back.setEnabled(bool(self.history))
         if anchor:
@@ -336,7 +355,9 @@ class HelpPane(QtWidgets.QWidget):
 
     def go_back(self):
         if self.history:
-            self.show_page(*self.history.pop(), remember=False)
+            page, _, at = self.history.pop()
+            self.show_page(page, remember=False)  # where it was read, not the page's or the heading's start
+            self.text.verticalScrollBar().setValue(at)
         self.back.setEnabled(bool(self.history))
 
     def scroll_to(self, anchor):
@@ -429,10 +450,7 @@ class HelpPane(QtWidgets.QWidget):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         if "![" in self.pages.get(self.current[0], "") and self.text.searchPaths():
-            bar = self.text.verticalScrollBar()
-            frac = bar.value() / max(1, bar.maximum())
-            self._set(self.pages[self.current[0]])
-            bar.setValue(round(frac * bar.maximum()))
+            self._set(self.pages[self.current[0]])  # pictures as wide as the page; PageText finds the place again
 
     def open_link(self, url):
         s = url.toString()

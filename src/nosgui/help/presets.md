@@ -47,7 +47,7 @@ runs with the settings it had, whatever the panel shows now: its input and its w
 
 A task's earlier results stay listed in the Project tree. Form-factor tables have fixed names, so before a new table is
 written an earlier `experimental.tscb` (or `.tsc`) in that folder is kept as `experimental_1.tscb`,
-`experimental_2.tscb`, …
+`experimental_2.tscb`, … The same is done for `RI_COEFS.npy`, `combined.tscb` and a converted table.
 
 Every other result has a fixed name too (the log `NoSpherA2.log`, charges, maps, the `NA2_` files of an XCW fit), and a
 later run in the same folder writes over it. The earlier job's entry in the Project tree then says *overwritten* (its

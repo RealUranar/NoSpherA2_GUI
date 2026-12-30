@@ -14,7 +14,7 @@ from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QKeySequence, QLinearGr
                            QPen, QPixmap, QShortcut)
 from PySide6.QtSvg import QSvgGenerator
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout,
-                               QHeaderView, QLabel, QLineEdit, QListWidget, QMenu, QPushButton, QSplitter, QStyledItemDelegate,
+                               QHeaderView, QLabel, QLineEdit, QListWidget, QMenu, QMessageBox, QPushButton, QSplitter, QStyledItemDelegate,
                                QTableView, QTabWidget, QVBoxLayout, QWidget)
 from PySide6.QtWidgets import QSlider
 
@@ -304,7 +304,16 @@ class DataTable(QWidget):
     def _export(self):
         path, _ = QFileDialog.getSaveFileName(self, "Export table", "table.csv", "CSV (*.csv)")
         if path:
-            self.export_csv(path)
+            save_or_say(self, path, self.export_csv)
+
+
+def save_or_say(parent, path, write):
+    """write(path); a file that cannot be written is a plain message, not an error of the program."""
+    try:
+        return write(path)
+    except OSError as e:
+        QMessageBox.warning(parent, "Not saved", f"{Path(path).name} could not be written: {e.strerror or e}. Is it open in another "
+                            "program, or read-only?")
 
 
 def _note(text, wrap=True):
@@ -1360,7 +1369,8 @@ class Plot(_Plot):
         self.update()
 
     def mark(self, x, y, text):
-        self.marks.append((x, y, text))
+        if np.isfinite(x) and np.isfinite(y):
+            self.marks.append((x, y, text))
         self.update()
 
     def rule(self, x=None, y=None, text=""):
@@ -1372,7 +1382,7 @@ class Plot(_Plot):
         if self.view:
             return self.view[2 * axis:2 * axis + 2]
         lim = self.xlim if axis == 0 else self.ylim
-        if lim:
+        if lim and lim[0] < lim[1] and np.all(np.isfinite(lim)):
             return lim if axis == 0 or not self.logy else tuple(self._ty(lim))
         v = [l["x" if axis == 0 else "y"] for l in self.lines]
         v += [np.array(r["r"][2 * axis:2 * axis + 2]) for r in self.rects]
@@ -1614,7 +1624,10 @@ def ask_save_figure(w, name="plot", folder=None):
     if path and not Path(path).suffix:
         m = re.search(r"\*(\.\w+)", kind)
         path += m[1] if m else ".png"
-    return path and save_figure(w, path)
+    if path and not save_figure(w, path):
+        QMessageBox.warning(w, "Not saved", f"{Path(path).name} could not be written. Is it open in another program, or read-only?")
+        return False
+    return path
 
 
 def figure_menu(w, e, name="plot"):
@@ -2128,7 +2141,8 @@ class BondProfileView(QWidget):
         s, lap = d["s"] / ANGSTROM, d["laplacian"]
         n = len(s)
         inner = slice(n // 5, n - n // 5)  # the valence region: the nuclear cusps would squash the rest to a line
-        lo, hi = min(lap[inner].min(), 0), max(lap[inner].max(), 0)
+        seen = np.where(np.isfinite(lap), lap, np.nan)
+        lo, hi = min(np.nanmin([0, *seen[inner]]), 0), max(np.nanmax([0, *seen[inner]]), 0)
         p.clear()
         p.ylim = (lo - 0.1 * (hi - lo), hi + 0.1 * (hi - lo))
         p.xlabel = f"Distance from {i} {'along the bond path ' if d['rho'] is not None else ''}/ Å"
@@ -2136,7 +2150,7 @@ class BondProfileView(QWidget):
         p.rule(y=0)
         p.rule(x=s[0], text=i)
         p.rule(x=s[-1], text=j)
-        m = n // 10 + int(np.argmin(lap[n // 10:n - n // 10]))  # lowest point between the atoms, away from the cusps
+        m = n // 10 + int(np.argmin(np.nan_to_num(seen[n // 10:n - n // 10], nan=np.inf)))  # lowest point between the atoms, away from the cusps
         p.mark(s[m], lap[m], f"lowest {lap[m]:.3g} at {s[m]:.2f} Å")
         if d["bcp"] is not None and d["bcp"] < n:
             p.mark(s[d["bcp"]], lap[d["bcp"]], f"bond critical point {lap[d['bcp']]:.3g}")

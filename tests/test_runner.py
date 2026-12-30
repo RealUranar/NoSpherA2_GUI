@@ -274,6 +274,7 @@ def test_a_failed_table_job_gives_the_earlier_table_back(tmp_path):
 class FakeRunner(QtCore.QObject):
     """Runner without a worker: a job runs until the test calls end()."""
     output = QtCore.Signal(str)
+    detail = QtCore.Signal(str)
     progress = QtCore.Signal(str, float)
     done = QtCore.Signal(int, bool)
     finished = QtCore.Signal(dict)
