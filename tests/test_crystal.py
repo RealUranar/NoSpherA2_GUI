@@ -39,6 +39,15 @@ def test_parse_symop():
     assert X.parse_symmetry_code("4_656") == (3, (1, 0, 1))
 
 
+def test_element_symbols_in_capitals(tmp_path):
+    f = tmp_path / "u.cif"
+    head = "data_u\n" + "".join(f"_cell_length_{k} 10\n" for k in "abc") + "".join(f"_cell_angle_{k} 90\n" for k in ("alpha", "beta", "gamma"))
+    rows = [("CL1", "CL"), ("BR1", "BR"), ("C1", "C"), ("X1", "CU2+"), ("X2", "O1-"), ("X3", "Fe3+"), ("CA1", "?"), ("HO1", "?"), ("Cl2", "?")]
+    f.write_text(head + "loop_\n_atom_site_label\n_atom_site_type_symbol\n" + "".join(f"_atom_site_fract_{k}\n" for k in "xyz")
+                 + "".join(f"{l} {t} 0.{n + 1} 0.1 0.1\n" for n, (l, t) in enumerate(rows)))
+    assert X.read_crystal(f).z.tolist() == [17, 35, 6, 29, 8, 26, 6, 1, 17]  # a bare label CA1 stays a carbon
+
+
 @needs_repo
 def test_read_sucrose():
     c = X.read_crystal(SUCROSE)

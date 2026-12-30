@@ -1,14 +1,15 @@
 """The main window's glue around the 3D scene: structures, cubes and surfaces read off the GUI thread, the scene kept
 per structure between sessions, crystal contacts and Hirshfeld inputs, atoms picked for a task, DUSK's molecule."""
 import itertools, json
+import numpy as np
 from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from nosgui.app_results import face_values, surface_values
-from nosgui.crystal import complete_molecules
+from nosgui.crystal import complete_molecules, molecule_part, part_choices, site_labels, sites
 from nosgui.dusk import xyz_text
 from nosgui.project import Call
-from nosgui.structure import Structure, load_structure
+from nosgui.structure import Structure, load_structure, same_atoms
 
 ASYNC_BYTES = 3_000_000  # bigger cubes and surfaces are read in a thread (a 60 MB 162^3 text cube: 0.7 s)
 SCENES = 12  # structures whose scene (camera, objects, display) is remembered
@@ -25,7 +26,8 @@ class SceneGlue:
 
     def _init_glue(self):
         self.file_labels, self._picked, self._made, self._meshes, self._contacts_tab = [], [], set(), {}, None
-        self._calls, self._handing = [], False
+        self._calls, self._handing, self._handed = [], False, None
+        self._own = {}  # _own_key of a structure file -> its atoms, the error, or None while it is read
         self.owner = {}  # scene key -> the structure file its output belongs to
         self.reading, self._pending = None, []  # the structure file being read; outputs of it waiting to be drawn
 
@@ -33,8 +35,9 @@ class SceneGlue:
         sc = self.scene
         sc.notice.connect(self._notice)
         sc.atomClicked.connect(self._atom_clicked)
-        sc.crystalChanged.connect(self._task_hints)
+        sc.crystalChanged.connect(self._view_changed)
         sc.atomSelectionChanged.connect(self._selection_changed)
+        sc.atomSelectionChanged.connect(lambda _: self._dusk_offer())
         sc.pointPicked.connect(self.point_picked)
 
     def _notice(self, kind, text):
@@ -56,24 +59,27 @@ class SceneGlue:
         if path != self._loading:  # a later file was asked for meanwhile
             return
         self.reading, pending, self._pending = None, self._pending, []
+        self._own[self._own_key(path)] = r[0] if e is None else e
         if e is not None:
+            self._task_hints()
             self.banner.say(f"Could not read {path.name}: {e}", "error")
             return [self.display(o) for o in pending]
         s, crystal = r
         if not len(s.z):
             return self.banner.say(f"{path.name} holds no atoms, so the 3D view keeps what it shows.", "warning")
         self.save_scene()
+        self.file_labels = crystal.labels if crystal is not None else s.labels
         self.scene.set_structure(s, crystal)
         self._drop_foreign()
         self._show_scene()
         self.tree.set_structure(path, len(s.z))
         self._reveal(self.project_dock)
         self.settings.setValue("last_structure", str(path))
-        self.file_labels = s.labels
         for p in self.panels.values():
             self._atom_labels(p)
-        self._dusk_offer()
-        self._task_hints()
+        self._view_changed()
+        if self.picking:
+            self._pick_prompt()
         self.restore_scene(path)
         for o in pending:
             self.display(o)
@@ -93,9 +99,50 @@ class SceneGlue:
             self.statusBar().showMessage(f"Results of another structure were hidden ({', '.join(gone)}); they come back "
                                          "with their structure, or tick them in the Project tree.", 15000)
 
+    def _view_changed(self):
+        """Another structure, or another part or packing of the crystal, is shown."""
+        self._picked = []  # displayed atoms: they are others now
+        self._dusk_offer()
+        self._task_hints()
+
+    # ---- atoms of a task -------------------------------------------------------------------------------------
+    def _own_key(self, path):
+        path = Path(path).resolve()
+        return path, path.stat().st_mtime_ns if path.is_file() else 0, self.dll  # a .gbw is read by the library
+
+    def _own_atoms(self, path):
+        """The atoms of a task's structure file: Structure, the error reading it gave, or None while a thread reads it
+        (the labels follow when it is done)."""
+        key = self._own_key(path)
+        if key not in self._own:
+            self._own[key] = None
+
+            def read(s, e):
+                self._own[key] = s if e is None else e
+                self._task_hints()
+            Call(lambda: load_structure(path, self.dll), read, self)
+        return self._own[key]
+
     def _atom_labels(self, p):
-        if self.file_labels:
-            p.set_atom_labels(self.file_labels)
+        """A task's atom fields speak of its own structure, with the labels the 3D view gives those atoms; without a
+        structure of its own that can be read, of the one shown."""
+        if self.scene is None or not any("atoms" in (o["type"], *(c.get("type") for c in o.get("columns", []))) for o in p.opts.values()):
+            return
+        path, sc = p.structure(), self.scene
+        if path is not None and self.shown_structure() == str(Path(path).resolve()):
+            return p.set_atom_labels(self.file_labels, path)
+        if path is not None and (p is not self.current_panel() or self.reading and Path(self.reading).resolve() == Path(path).resolve()):
+            return  # comes again when it is shown, or read
+        own = None if path is None else self._own_atoms(path)
+        if path is not None and own is None:
+            return
+        if not isinstance(own, Structure):
+            return self.file_labels and p.set_atom_labels(self.file_labels)
+        at, labels = same_atoms(own, sc.structure) if sc.structure is not None else np.zeros(0), own.labels
+        if 2 * (at >= 0).sum() > len(at):  # the same molecule
+            shown = site_labels(sc.crystal, sc.origin) if sc.origin is not None else sc.structure.labels
+            labels = [shown[k] if k >= 0 else str(n + 1) for n, k in enumerate(at)]
+        p.set_atom_labels(labels, path)
 
     def _atom_clicked(self, info):
         code = info.get("code", "")
@@ -270,6 +317,7 @@ class SceneGlue:
         p = self.current_panel()
         if p is not None:
             p.offer_view_molecule(self.scene.structure is not None)
+            self._atom_labels(p)
         if p is not None and p.wf["id"] == "hirshfeld_surface" and self.scene.crystal is not None:
             self.task_banner.say(f"The crystal {Path(self.scene.crystal.source).name} is open: its molecule and the "
                                  "molecules around it can be the inputs.", "info", "Make asu.xyz and pack.xyz",
@@ -291,7 +339,7 @@ class SceneGlue:
         self._made |= {str(asu), str(pack)}  # the 3D view keeps the crystal instead of showing these
         p.set_input("asu", str(asu))
         p.set_input("pack", str(pack))
-        self.task_banner.say(f"Wrote {asu.name} and {pack.name} ({radius:g} Å around the molecule) to {asu.parent}.",
+        self.task_banner.say(f"Wrote {asu.name} and {pack.name} ({radius:g} Å around the molecule{self._part_text()}) to {asu.parent}.",
                              "info", tag="hirshfeld")
         return asu, pack
 
@@ -299,6 +347,9 @@ class SceneGlue:
     def start_pick(self, p):
         self.picking, self._picked = p, []
         self._show_scene()
+        self._pick_prompt()
+
+    def _pick_prompt(self):
         self.banner.say("Click atoms in the 3D view (or select them, then “Use selection”); press Esc when done.", "info",
                         "Done", self.stop_pick, "pick", ("Use selection", self.use_selection))
         self._selection_changed(self.scene.selected_atoms())
@@ -310,18 +361,51 @@ class SceneGlue:
             self.banner.clear("pick")
 
     def _atom_picked(self, i):
-        if self.picking:
-            self.picking.add_picked_atom(i)
-            self._picked += [i] if i not in self._picked else []
-            self.scene.highlight_atoms(self.scene.displayed(self._picked))
+        self._take_atoms([i])
 
     def use_selection(self):
-        """The atoms selected in the 3D view (as file / asymmetric-unit indices) go to the task's atom field."""
-        for i in dict.fromkeys(self.scene.asu_index(i) for i in self.scene.selected_atoms()):
-            self._atom_picked(i)
+        """The atoms selected in the 3D view go to the task's atom field."""
+        self._take_atoms(self.scene.selected_atoms())
+
+    def _take_atoms(self, shown):
+        """Displayed atoms for the task's atom field, as atoms of the task's own structure: the one of the same element at the
+        same place. When that structure is the one shown (a CIF: any symmetry copy stands for the file's atom), or there is
+        none to compare with, the atom's index in the file shown."""
+        p, sc = self.picking, self.scene
+        if not p:
+            return
+        s, path = sc.structure, p.structure()
+        own = self._own_atoms(path) if path and s is not None and self.shown_structure() != str(Path(path).resolve()) else False
+        name = path and Path(path).name
+        if own is None:
+            return self._pick_refused(f"{name} is still being read: click again in a moment.")
+        if isinstance(own, Structure):
+            at = same_atoms(Structure(np.asarray(s.z)[shown], np.asarray(s.xyz)[shown]), own)
+            lost = [i for i, a in zip(shown, at) if a < 0]
+            atoms, marks = [int(a) for a in at if a >= 0], [i for i, a in zip(shown, at) if a >= 0]
+        else:
+            lost, atoms = [], list(dict.fromkeys(sc.asu_index(i) for i in shown))
+            marks = sc.displayed(atoms)
+        for a in atoms:
+            p.add_picked_atom(a)
+        self._picked = list(dict.fromkeys([*self._picked, *marks]))
+        sc.highlight_atoms(self._picked)
+        if lost:
+            lab = sc.atom_labels()
+            what = f"{lab[lost[0]]} was" if len(lost) == 1 else f"{len(lost)} atoms ({', '.join(lab[i] for i in lost[:3])}{', …' * (len(lost) > 3)}) were"
+            return self._pick_refused(f"{what} not taken: {name}, which this task uses, has no such atom at this place. The 3D view shows "
+                                      "another molecule, or its atoms have moved.", (f"Show {name}", lambda: self.load_structure(path)))
+        if isinstance(own, Exception):
+            return self._pick_refused(f"{name} cannot be read here, so the atom's number in {Path(s.source).name} was taken: check that "
+                                      "both files have the same atoms in the same order.", ("Use selection", self.use_selection))
+        if self.banner.tag == "pick" and self.banner.property("kind") == "warning":  # an earlier refusal
+            self._pick_prompt()
+
+    def _pick_refused(self, text, extra=None):
+        self.banner.say(text, "warning", "Done", self.stop_pick, "pick", extra)
 
     def _selection_changed(self, sel):
-        if self.picking and self.banner.tag == "pick":
+        if self.picking and self.banner.tag == "pick" and self.banner.extra_action == self.use_selection:
             self.banner.extra.setEnabled(bool(sel))
 
     # ---- DUSK's molecule --------------------------------------------------------------------------------------
@@ -336,18 +420,27 @@ class SceneGlue:
 
     def _view_molecule(self):
         """DUSK's molecule from the view and how it was chosen: the selected atoms; else for a crystal the complete
-        molecule(s) of its asymmetric unit (never a cell, packing or cluster); else the structure shown. Whole
-        molecules no longer carry the cell (which makes DUSK warn about an incomplete asymmetric unit)."""
+        molecule(s) of its asymmetric unit (never a cell, packing or cluster) with one part of a disorder; else the
+        structure shown. Whole molecules no longer carry the cell (which makes DUSK warn about an incomplete asymmetric unit)."""
         s, sc = self.scene.structure, self.scene
         name, sel = Path(s.source).name, sc.selected_atoms()
         if sel:
             return Structure(s.z[sel], s.xyz[sel], None, s.source), f"{len(sel)} selected atoms from {name}"
         if sc.crystal is not None:
-            m, o = complete_molecules(sc.crystal, sc.part)
+            m, o = complete_molecules(sc.crystal, molecule_part(sc.crystal, sc.part))
             k = len(set(o.mol.tolist()))
             return (Structure(m.z, m.xyz, None, s.source),
-                    f"{len(m.z)} atoms from {name}, {'one molecule' if k == 1 else f'{k} molecules'}")
+                    f"{len(m.z)} atoms from {name}, {'one molecule' if k == 1 else f'{k} molecules'}{self._part_text()}")
         return s, f"{len(s.z)} atoms from {name}"
+
+    def _part_text(self):
+        """', PART 1, 70%': the disorder part a molecule of the crystal shown is made with (crystal.molecule_part)."""
+        c = self.scene.crystal
+        part = molecule_part(c, self.scene.part)
+        if part is None:
+            return ""
+        rest = "; the other disordered sites: their most occupied part" if len(sites(c)) > 1 else ""
+        return f", {dict(part_choices(c)).get(part, f'PART {part}')}{rest}"
 
     def molecule_to_panel(self, p):
         """A task's molecule slot from the view, chosen as for DUSK: an .xyz shown whole is taken as it is, anything else
@@ -374,11 +467,16 @@ class SceneGlue:
         self._made.add(str(path))  # the 3D view keeps the structure it was made from
         p.set_input("xyz", str(path), f"Written from the 3D view: {note}.")
 
+    def _view_choice(self):
+        """What _view_molecule goes by: file, disorder part, selected atoms (building the molecule can take seconds)."""
+        sc = self.scene
+        return (Path(sc.structure.source), sc.crystal and molecule_part(sc.crystal, sc.part), set(sc.selected_atoms())) if sc.structure is not None else None
+
     def _dusk_offer(self):
         if self.dusk is not None:
-            s, mine, sel = self.scene.structure, self.dusk.structure(), self.scene.selected_atoms()
+            s, mine = self.scene.structure, self.dusk.structure()
             self.dusk_use.setVisible(s is not None and (mine is None or Path(mine.source) != Path(s.source)
-                                                       or bool(sel) and len(sel) != len(mine.z)))
+                                                       or self._view_choice() != self._handed))
 
     def _dusk_inputs(self):
         """The Project tree's Inputs while the DUSK panel is shown: its molecule, not the last task's files."""
@@ -405,5 +503,6 @@ class SceneGlue:
             self._show_scene()
             self.tree.set_structure(s.source, len(s.z))
             self.file_labels = s.labels
+        self._handed = self._view_choice()
         self._dusk_offer()
         self._dusk_inputs()

@@ -230,6 +230,145 @@ def test_own_wavefunctions_are_checked_and_read(make, tmp_path):
     assert np.nansum(v.got["a"]["q"]) == pytest.approx(np.nansum(v.got["b"]["q"]), abs=0.05) and v.diff.isEnabled()
 
 
+# CF3 on three places, the second the most occupied
+CF3 = [("C1", "C", 5, 5, 5, 1, ".", "."), ("C2", "C", 6.5, 5, 5, 1, ".", "."),
+       *((f"F{n + 1}{'ABC'[p]}", "F", 7, 5 + 1.25 * math.cos(a), 5 + 1.25 * math.sin(a), (0.3, 0.5, 0.2)[p], ".", p + 1)
+         for p in range(3) for n in range(3) for a in [2 * math.pi * n / 3 + 0.7 * p]),
+       ("H1", "H", 4.6, 6, 5, 1, ".", "."), ("H2", "H", 4.6, 4.5, 5.9, 1, ".", "."), ("H3", "H", 4.6, 4.5, 4.1, 1, ".", ".")]
+
+
+def test_dusk_and_hirshfeld_get_one_part_and_dusk_follows_the_choice(make, tmp_path):
+    c = crystal(tmp_path, CF3)
+    fluorines = lambda s: s.xyz[s.z == 9]
+    want = {p: fluorines(X.complete_molecules(c, p)[0]) for p in (1, 2, 3)}
+    w = make()
+    w.load_structure(tmp_path / "x.cif")
+    assert wait(lambda: w.scene.crystal is not None) and w.scene.part is None
+    o = w.show_workflow("dusk")
+    assert np.allclose(fluorines(o.structure()), want[2]) and "8 atoms from x.cif, one molecule, PART 2, 50%" in o.slot_label.text()
+    asu = load_structure(w.scene.hirshfeld_inputs(tmp_path / "hs")[0])
+    assert np.allclose(fluorines(asu), want[2], atol=1e-3)  # the same one
+    assert not w.dusk_use.isVisibleTo(o)
+    w.scene.x_part.setCurrentIndex(2)  # PART 2 by name: what DUSK has
+    assert w.scene.part == 2 and not w.dusk_use.isVisibleTo(o)
+    w.scene.x_part.setCurrentIndex(1)
+    assert w.dusk_use.isVisibleTo(o)
+    w.dusk_use.click()
+    assert np.allclose(fluorines(o.structure()), want[1]) and "PART 1, 30%" in o.slot_label.text() and not w.dusk_use.isVisibleTo(o)
+
+
+def test_a_wavefunction_of_the_user_is_not_compared_with_one_of_dusk(tmp_path, monkeypatch):
+    from nosgui.disorder_view import DisorderView
+    c = crystal(tmp_path, CF3)
+    v = DisorderView(tmp_path / "x.cif")
+    assert v.parts() == (2, 1)
+    dusk3 = v.wavefunction(3)
+    dusk3.parent.mkdir(exist_ok=True)
+    for f in (tmp_path / "a.gbw", tmp_path / "b.gbw", dusk3):
+        f.write_text("")
+    monkeypatch.setattr(D, "read_energy", lambda f: {"energy": -377.1 if f == dusk3 else -370.7, "gap": 1.0})
+    v.own = {2: str(tmp_path / "a.gbw"), 1: str(tmp_path / "b.gbw")}
+    v.refresh()
+    assert v.run.isEnabled() and v.got["a"]["energy"] == v.got["b"]["energy"] == -370.7
+    v.b.setCurrentIndex(v.b.findData(3))
+    assert v.parts() == (2, 3) and v.got["b"]["energy"] is None and v.got["b"]["gap"] is None
+    assert not v.run.isEnabled() and not v.diff.isEnabled() and not v.tsc.isEnabled() and v.files.isEnabled()
+    assert "PART 3 has no wavefunction of yours" in v.state.text()
+    v.own = {}
+    v.refresh()
+    assert v.run.isEnabled() and v.method.isEnabled() and "“Calculate both parts”" in v.state.text()
+
+
+def pick_task(w, xyz):
+    """A task with an atom field whose own structure is an .xyz (no library needed)."""
+    w.workflows["pick"] = {"id": "pick", "title": "Pick", "summary": "s", "when": "w", "group": "Tools", "order": 1,
+                           "inputs": [{"key": "mol", "label": "Molecule", "ext": [".xyz"], "structure": True, "flag": "-m"}],
+                           "options": [{"key": "atoms", "label": "Atoms", "type": "atoms", "flag": "-atoms"}], "outputs": []}
+    p = w.show_workflow("pick")
+    p.set_input("mol", str(xyz))
+    assert wait(lambda: w.shown_structure() == str(xyz.resolve()) and p.labels)
+    return p, p.findChild(QtWidgets.QLineEdit, "option_atoms")
+
+
+def test_an_atom_clicked_in_a_disordered_crystal_is_that_atom_of_the_tasks_molecule(make, tmp_path):
+    s, o = X.complete_molecules(c := crystal(tmp_path, CF3), 2)
+    order = [7, 0, 3, 1, 4, 2, 6, 5]  # as another program may write it
+    X.write_xyz(Structure(s.z[order], s.xyz[order]), tmp_path / "wfn.xyz")
+    own = [c.labels[a] for a in o.atom[order]]
+    w = make()
+    p, edit = pick_task(w, tmp_path / "wfn.xyz")
+    edit.setText("F1B")  # not known yet
+    assert "F1B is not an atom" in p.problems()[0]
+    w.load_structure(tmp_path / "x.cif")
+    assert wait(lambda: w.scene.crystal is not None and p.labels == own)
+    assert edit.text() == "F1B" and p.values["atoms"] == [own.index("F1B")] and not p.problems()
+    edit.setText("")
+    for part in (None, 2):  # every part drawn, or the molecule's alone
+        w.scene.set_crystal_view(part=part)
+        w.start_pick(p)
+        for name in ("C2", "F2B", "H1"):
+            w.scene.click_atom(w.scene.atom_labels().index(name))
+        assert p.values["atoms"] == [own.index(n) for n in ("C2", "F2B", "H1")] and edit.text() == "C2, F2B, H1"
+        assert len(w.scene.halo) == 3
+        w.stop_pick()
+        edit.setText("")
+    w.scene.set_crystal_view(part=1)  # its fluorines are not in the molecule
+    w.start_pick(p)
+    w.scene.select_atoms([w.scene.atom_labels().index(n) for n in ("C1", "F1A")])
+    w.banner.extra.click()
+    assert p.values["atoms"] == [own.index("C1")] and "F1A was not taken: wfn.xyz" in w.banner.text.text()
+
+
+def test_a_symmetry_copy_is_its_own_atom_of_the_tasks_molecule(make, tmp_path):
+    c = crystal(tmp_path, [("C1", "C", 0.6, 0.4, 0, 1, ".", "."), ("O1", "O", 1.4, 1.3, 0.3, 1, ".", ".")], "-x,-y,-z\n")
+    s, o = X.complete_molecules(c)
+    assert len(s.z) == 4
+    X.write_xyz(Structure(s.z, s.xyz), tmp_path / "wfn.xyz")
+    w = make()
+    p, edit = pick_task(w, tmp_path / "wfn.xyz")
+    w.load_structure(tmp_path / "x.cif")
+    assert wait(lambda: w.scene.crystal is not None)
+    w.start_pick(p)
+    copy = int(np.flatnonzero((o.op == 1) & (o.atom == 1))[0])
+    w.scene.click_atom(copy)
+    assert p.values["atoms"] == [copy] and w.scene.halo == [copy] and edit.text() == "O1_2_555"
+    edit.setText("O1, o1_2_555")
+    assert p.values["atoms"] == [1, copy] and not p.problems()
+
+
+def test_an_atom_of_an_unrelated_structure_is_refused(make, tmp_path):
+    (tmp_path / "own.xyz").write_text("3\n\nO 0 0 0\nH 0.76 0.59 0\nH -0.76 0.59 0\n")
+    (tmp_path / "turned.xyz").write_text("3\n\nH 0.76 0.59 0\nH -0.76 0.59 0\nO 0 0 0\n")
+    (tmp_path / "other.xyz").write_text("5\n\n" + "".join(f"C {3 + 1.4 * n} 9 0\n" for n in range(5)))
+    w = make()
+    p, edit = pick_task(w, tmp_path / "own.xyz")
+    edit.setText("O1")
+    w.load_structure(tmp_path / "other.xyz")
+    assert wait(lambda: len(w.scene.structure.z) == 5)
+    assert edit.text() == "O1" and p.values["atoms"] == [0]  # the field still speaks of its own molecule
+    w.start_pick(p)
+    w.scene.click_atom(4)
+    assert p.values["atoms"] == [0] and "C5 was not taken: own.xyz" in w.banner.text.text() and w.scene.halo == []
+    w.banner.extra.click()
+    assert w.banner.extra.text() == "Show own.xyz" and wait(lambda: len(w.scene.structure.z) == 3)
+    assert w.picking is p and w.banner.extra.text() == "Use selection"  # picking goes on
+    w.load_structure(tmp_path / "turned.xyz")
+    assert wait(lambda: w.scene.structure.z[0] == 1)
+    edit.setText("")
+    w.scene.click_atom(2)
+    assert p.values["atoms"] == [0] and edit.text() == "O3"  # the oxygen, by the label seen
+    (tmp_path / "bad.xyz").write_text("5\n\nC 0 0 0\n")
+    p.set_input("mol", str(tmp_path / "bad.xyz"))  # nothing to compare with: the number in the file shown, with a warning
+    assert wait(lambda: p.labels_of is None)
+    w.scene.click_atom(1)
+    assert p.values["atoms"] == [0, 1] and "bad.xyz cannot be read here" in w.banner.text.text()
+    p.set_input("mol", str(tmp_path / "own.xyz"))
+    assert wait(lambda: p.labels_of)
+    w.stop_pick()
+    p.set_option("atoms", [42])
+    assert "Atom 43 does not exist: own.xyz has 3 atoms." in p.problems() and not p.run_btn.isEnabled()
+
+
 def test_nothing_to_compare_says_so(make, tmp_path):
     w = make()
     assert not w.compare_parts()

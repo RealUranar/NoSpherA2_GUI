@@ -850,7 +850,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         p.runRequested.connect(lambda job: self._run_panel(p, job))
         p.cancelRequested.connect(lambda: self._cancel_panel(p))
         p.inputChanged.connect(lambda key, path: p is self.current_panel() and self._show_inputs(p))
-        p.structureRequested.connect(lambda path: self._panel_structure(p, path))
+        p.structureRequested.connect(lambda path: (self._panel_structure(p, path), self._atom_labels(p)))
         p.pickRequested.connect(lambda key: self.start_pick(p))
         p.nextRequested.connect(lambda carry: self.show_workflow(carry["target"], carry=carry))
         p.backRequested.connect(self.go_home)

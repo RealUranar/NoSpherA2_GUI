@@ -57,7 +57,7 @@ def test_atom_counts_per_display_mode(w, path, counts):
     assert not w.actions()["crystal_show_cell"].isEnabled()
 
 
-def test_picked_symmetry_copy_maps_to_its_parent(w):
+def test_picked_symmetry_copy_names_its_parent(w):
     w.set_structure(load_structure(SUCROSE))
     w.set_crystal_view("cell")
     i = int(np.flatnonzero(w.origin.op == 1)[3])  # an atom made by the 2-fold screw
@@ -67,7 +67,7 @@ def test_picked_symmetry_copy_maps_to_its_parent(w):
     w.atomClicked.connect(clicked.append)
     w.click_atom(i)
     code = X.symmetry_code(1, w.origin.cell[i])
-    assert picked == [parent] and clicked[0]["atom"] == parent and clicked[0]["code"] == code
+    assert picked == [i] and w.asu_index(i) == parent and clicked[0]["atom"] == parent and clicked[0]["code"] == code
     assert clicked[0]["parent"] == w.crystal.labels[parent] and clicked[0]["label"] == w.crystal.labels[parent]
     assert sorted(w.displayed([parent])) == sorted([i, int(np.flatnonzero(w.origin.atom == parent)[0])])
     w.set_symmetry_codes(True)

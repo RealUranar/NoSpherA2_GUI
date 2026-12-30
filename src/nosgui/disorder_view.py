@@ -122,6 +122,11 @@ class DisorderView(QWidget):
     def wavefunction(self, part):
         return Path(self.own.get(part) or self.stage(part)["wfn"])
 
+    def _half_own(self):
+        """The part without a wavefunction of the user's while the other has one: two methods do not compare. Else None."""
+        left = [p for p in self.parts() if p not in self.own]
+        return left[0] if len(left) == 1 else None
+
     def refresh(self):
         """Read again whatever is there for the two parts and fill the tables."""
         a, b = self.parts()
@@ -133,7 +138,7 @@ class DisorderView(QWidget):
         got = {}
         for side, part, wfn in zip("ab", (a, b), self.wfns):
             g = got[side] = {"energy": None, "gap": None, "debye": None, "q": None, "mu": None, "bcp": {}}
-            if not wfn.is_file():
+            if not wfn.is_file() or part == self._half_own():
                 continue
             files = D.files(wfn)
             fresh = lambda p: p.is_file() and p.stat().st_mtime >= wfn.stat().st_mtime - 1  # 1 s: coarse clocks
@@ -154,8 +159,9 @@ class DisorderView(QWidget):
         self.problem = " ".join(problems)
         self.set_busy(0)
         cube = D.difference_cube(self.wfns[0])
-        self.diff.setEnabled(all(w.is_file() for w in self.wfns) and self._difference_fits(cube))
-        self.tsc.setEnabled(all(w.is_file() for w in self.wfns))
+        there = self._half_own() is None and all(w.is_file() for w in self.wfns)
+        self.diff.setEnabled(there and self._difference_fits(cube))
+        self.tsc.setEnabled(there)
         self.over.setEnabled(k.laid_on() is not None)
         self.over.setToolTip("Draws the second part's molecule moved onto the first by their matching atoms: what is left is the\n"
                              "difference in shape, not in place" if self.over.isEnabled() else
@@ -183,17 +189,24 @@ class DisorderView(QWidget):
         own = any(p in self.own for p in self.parts())
         for w in (self.method, self.basis, self.charge, self.mult):
             w.setEnabled(not waiting and not own)
+        half = self._half_own()
+        if half is not None:
+            self.run.setEnabled(False)
+        self.run.setText("Calculate charges of both parts" if own else "Calculate both parts")
         have = self.got["a"]["q"] is not None and self.got["b"]["q"] is not None
         if waiting:
             text = f"Calculating: {waiting} run{'s' * (waiting != 1)} to go. The tables fill in by themselves."
         elif self.problem or failed:
             text = f"{failed} {self.problem}".strip()
+        elif half is not None:
+            text = (f"PART {D.locate(self.c, half)[1]} has no wavefunction of yours, and yours cannot be compared with one of DUSK's: "
+                    "press “Use my own wavefunctions…” and choose one for each part.")
         elif have:
             text = f"Results of {self.wfns[0].name} and {self.wfns[1].name}."
         else:
-            text = "Places and shapes come from the CIF. “Calculate both parts” adds energies, charges and the density difference."
+            text = (f"Places and shapes come from the CIF. “{self.run.text()}” adds {'' if own else 'energies, '}charges and the density "
+                    "difference.")
         self.state.setText(text)
-        self.run.setText("Calculate charges of both parts" if own else "Calculate both parts")
 
     # ---- tables ------------------------------------------------------------------------------------------------
     def _fill(self, got):

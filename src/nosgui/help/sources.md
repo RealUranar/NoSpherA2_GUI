@@ -27,7 +27,7 @@ the CIF puts it, hydrogens included.
 
 The **Molecule** slot has a **From 3D view** button while the 3D view shows a structure. It takes the molecule in the
 view: an `.xyz` file shown whole is used as it is; otherwise (selected atoms, or a crystal, whose whole molecule is
-taken, never the cell) it writes `<name>_molecule.xyz` into the working folder (else next to the source file) and
+taken, never the cell, and only one part of a disorder: the slot names it) it writes `<name>_molecule.xyz` into the working folder (else next to the source file) and
 fills the slot with it. A file of that name with other content (one you edited) is kept: it writes
 `<name>_molecule_2.xyz`, `_3`, … instead.
 

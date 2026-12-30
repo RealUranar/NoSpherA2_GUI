@@ -162,7 +162,7 @@ class Tools:
 
     def click_atom(self, i, ctrl=False, shift=False):
         """What a click on atom i does in the current mode (Ctrl adds/removes, Shift takes its whole molecule)."""
-        self.atomPicked.emit(self.asu_index(i))
+        self.atomPicked.emit(i)
         self.atomClicked.emit(self.atom_info(i))
         n = MODES[self.mode]
         if n:

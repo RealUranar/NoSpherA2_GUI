@@ -379,6 +379,18 @@ def test_atoms_show_labels_and_emit_the_flags_numbering(toy):
     assert edit.text() == "2, 3, 4"
 
 
+def test_a_label_two_atoms_have_is_refused(toy):
+    p, _ = toy
+    p.set_atom_labels(["O1", "C1", "C1", "Ca1", "CA1", "C1-A"])
+    edit = p.findChild(QtWidgets.QLineEdit, "option_atoms")
+    edit.setText("C1")
+    assert "“Atoms”: 2 atoms are called C1. Pick the atom in 3D, or type its number (2 or 3)." in p.problems()
+    p.set_option("atoms", [0, 2])
+    assert edit.text() == "O1, 3"  # a number names it for certain
+    edit.setText("CA1, C1-A, 3")
+    assert p.values["atoms"] == [4, 5, 2] and not p.errors["atoms"]
+
+
 def test_atoms_max_ranges_and_templates(tmp_path):
     d = W.validate({**copy.deepcopy(TOY), "options": [
         {"key": "one", "label": "One", "type": "atoms", "flag": "-hirsh", "max": 1},

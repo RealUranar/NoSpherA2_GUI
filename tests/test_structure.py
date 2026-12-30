@@ -170,6 +170,17 @@ def test_the_3d_view_and_the_crystal_read_every_cif_alike():
         load_structure(REPO / "tests/alanine_occ/O.cif")
 
 
+def test_same_atoms_pairs_by_element_and_place():
+    x = np.random.default_rng(0).uniform(0, 60, (3000, 3))
+    z = np.arange(3000) % 3 + 6
+    order = np.random.default_rng(1).permutation(3000)
+    moved = Structure(z[order], x[order] + 0.02)
+    assert (order[S.same_atoms(Structure(z, x), moved)] == np.arange(3000)).all()
+    a = Structure(np.array([8, 8, 6]), np.array([[0, 0, 0], [5, 0, 0], [9, 0, 0.0]]))
+    b = Structure(np.array([7, 8, 8, 6]), np.array([[0, 0, 0], [0, 0.15, 0], [0, 0.1, 0], [9, 0.3, 0]]))
+    assert S.same_atoms(a, b).tolist() == [2, -1, -1]
+
+
 def test_unknown_extension(tmp_path):
     with pytest.raises(ValueError, match="no atoms the viewer can read"):
         load_structure(tmp_path / "notes.txt")

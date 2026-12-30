@@ -110,11 +110,12 @@ def eval_fraction(s):
     return float(a) / float(b) if b else float(a)
 
 
-def _element(symbol):
-    m = re.match(r"([A-Za-z])([a-z]?)", symbol)
+def _element(symbol, label=False):
+    """Atomic number of a type symbol, in capitals too (CL, BR); in a label the case decides: CA1 is a carbon."""
+    m = re.match(r"([A-Za-z])([a-z]?)" if label else r"([A-Za-z])([A-Za-z]?)", symbol)
     if m is None:
         return 0
-    two, one = m[1].upper() + m[2], m[1].upper()
+    two, one = m[0].capitalize(), m[1].upper()
     if two in ELEMENTS:
         return ELEMENTS[two][0]
     return 1 if one == "D" else ELEMENTS[one][0] if one in ELEMENTS else 0
@@ -181,7 +182,7 @@ def read_crystal(path):
     n = len(labels)
     col = lambda tag, default: block[tag] if tag in block and len(block[tag]) == n else [default] * n
     types = col("_atom_site_type_symbol", None)
-    z = np.array([_element(t if t not in (None, "?", ".") else l) for t, l in zip(types, labels)])
+    z = np.array([_element(t) if t not in (None, "?", ".") else _element(l, label=True) for t, l in zip(types, labels)])
     frac = np.array([[num(v) for v in block[f"_atom_site_fract_{k}"]] for k in "xyz"]).T
     occ = np.array([num(v) if v not in "?." else 1.0 for v in col("_atom_site_occupancy", "1")])
     adp_tag = "_atom_site_adp_type" if "_atom_site_adp_type" in block else "_atom_site_thermal_displace_type"
@@ -311,6 +312,15 @@ def conformer(c, part):
         part = tuple(part)
     return [part[1] if isinstance(part, tuple) and part[0] == k else part if part in s else
             max(s, key=lambda p: (part_occupancy(c, s[p]), -abs(p))) for k, s in enumerate(sites(c))]
+
+
+def molecule_part(c, part=None):
+    """The choice (part_choices) one molecule is made with: `part`, or while every part is shown the most occupied one, the
+    first on a tie; None without disorder."""
+    if part is not None or not sites(c):
+        return part
+    p = conformer(c, None)[0]
+    return next(v for v, _ in part_choices(c) if v in (p, (0, p)))
 
 
 def symmetry_code(op, cell):
