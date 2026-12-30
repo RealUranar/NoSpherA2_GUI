@@ -172,6 +172,8 @@ def read_crystal(path):
                    ("length_a", "length_b", "length_c", "angle_alpha", "angle_beta", "angle_gamma"))
     if any(math.isnan(p) for p in params):
         raise ValueError(f"{path.name} has no complete unit cell.")
+    if min(params) <= 0:
+        raise ValueError(f"{path.name} has a unit cell with a length or angle of 0.")
     warnings, notes = [], []
     spacegroup = first("_space_group_name_h-m_alt", "_symmetry_space_group_name_h-m")
     nr = first("_space_group_it_number", "_symmetry_int_tables_number")

@@ -209,11 +209,13 @@ def gbw_structure(path, dll):
         from nosgui.worker import START_DIR, command, environment
         with tempfile.TemporaryDirectory() as d:
             job = json.dumps({"dll": str(Path(dll).resolve()), "cwd": d, "argv": ["-wfn", str(path), "-gbw2wfn"]})
-            r = subprocess.run(command(), input=job, text=True, capture_output=True, cwd=START_DIR, env=environment(),
+            r = subprocess.run(command(), input=job, encoding="utf-8", errors="replace", capture_output=True, cwd=START_DIR, env=environment(),
                                timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             out = Path(d) / "converted.wfx"
             if r.returncode != 0 or not out.exists():
-                raise ValueError(f"NoSpherA2 could not read the geometry from {path.name} (code {r.returncode}).")
+                from nosgui.results import error_summary
+                why = r.stderr.strip() or f"it is incomplete or not an ORCA file ({error_summary(r.stdout) or f'code {r.returncode}'})"
+                raise ValueError(f"NoSpherA2 could not read the geometry from {path.name}: {why}")
             s = read_structure(out)
         _GBW[key] = Structure(s.z, s.xyz, None, path)
     return _GBW[key]
