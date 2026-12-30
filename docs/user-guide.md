@@ -47,7 +47,7 @@ One project is one folder. The folder button in the toolbar, next to **Open file
 
 1. Click the folder button, then **Open folder…** (Ctrl+Shift+O), or drop a folder on the window.
 2. Its files appear in the **Project** tree. Tick a map to draw it, double-click anything else to open it.
-3. To go back, pick the other folder from the same button: its structure, view and jobs come back.
+3. To go back, pick the other folder from the same button: its structure, view, tasks and jobs come back.
 
 Jobs of the folder you left keep running; a message tells you when one has finished.
 

@@ -2,13 +2,16 @@
 
 When a job fails, the red message above the 3D view gives NoSpherA2's own reason; **What does this mean?** opens
 the entry below that matches it, **Show details** the end of the log. Step 4 of the task says the same, with
-**Show log**. NoSpherA2 writes everything into `NoSpherA2.log` in the working folder; the Log tab shows the same text.
+**Show log**. NoSpherA2 writes into `NoSpherA2.log` in the working folder, and what it does while it computes maps into
+`NoSpherA2_cube.log` beside it; the Log tab shows both.
 
 Run stays disabled while something is missing: the line next to it says what.
 
 ## The library was not found
 
 **You see:** "The NoSpherA2 library was not found" (or "… is not a NoSpherA2 library"), and Run stays disabled.
+Or a run fails with "… could not be loaded: a file it needs, such as libiomp5md, is missing beside it": copy the whole
+folder of the library, not only the library itself.
 
 **Do:** **File › Locate NoSpherA2 library…** and pick `NoSpherA2.dll` (Windows), `libNoSpherA2.so` (Linux) or
 `libNoSpherA2.dylib` (macOS) of your installation. It is remembered. Opening and looking at files works without it.
@@ -148,7 +151,8 @@ that this window did not write (one you wrote for DUSK yourself) is never overwr
 
 ## The calculation did not converge
 
-**You see:** "SCF did not converge", or a localisation that "did not converge".
+**You see:** "SCF did not converge", or a localisation that "did not converge". For an XCW fit: "The fit has no result,
+its first step did not converge".
 
 With *Density from › Calculate it now (DUSK)* the message reads "the DUSK SCF of mol_r2scan_def2-svp.toml did not converge in
 … iterations", and the task itself did not run.
