@@ -218,3 +218,54 @@ def test_hirshfeld_inputs_from_the_crystal(w, tmp_path):
     w.set_structure(load_structure(THPP))  # disorder: one part only
     asu, _ = w.hirshfeld_inputs(tmp_path / "thpp")
     assert len(read_structure(asu).z) == 26
+
+
+def test_another_disorder_part_keeps_the_camera_and_what_the_atoms_still_shown_have(w):
+    said, lists = [], []
+    w.notice.connect(lambda kind, text: said.append(text))
+    w.measurementsChanged.connect(lambda: lists.append(len(w.meas)))
+    w.set_structure(load_structure(THPP))
+    label = lambda i: w.atom_labels()[i]
+    part = w.crystal.part[w.origin.atom]
+    a, b, c = np.flatnonzero(part == 0)[-3:]
+    d = int(np.flatnonzero(part == 1)[0])
+    lab = [label(i) for i in (a, b, c, d)]
+    w.add_measurement([a, b])
+    w.add_measurement([a, d])
+    w.select_atoms([a, d])
+    w.set_atoms([b], colour="#00ff00")
+    w.hide_atoms([c])
+    value = w.meas[0]["value"]
+    w.zoom(3.0)
+    cam, n = w.camera_state(), len(w.structure.z)
+    w.set_crystal_view(part=2)
+    assert len(w.structure.z) < n and w.camera_state() == cam
+    assert [m["label"] for m in w.meas] == [f"{lab[0]}–{lab[1]}"] and lists[-1] == 1  # the panel's list follows
+    assert np.isclose(w.measure(w.meas[0]["atoms"]), value) and [label(i) for i in w.selected] == [lab[0]]
+    assert {label(i) for i in w.atom_over} == {lab[1]} and {label(i) for i in w.hidden} == {lab[2]}
+    assert len(said) == 1 and "1 measurement" in said[0]
+    w.undo.undo()  # the hidden atom, by its new number
+    assert not w.hidden and {label(i) for i in w.atom_over} == {lab[1]}
+    w.set_structure(load_structure(THPP))  # opened again: nothing is carried over, and the view is framed
+    assert not (w.meas or w.atom_over or w.selected) and w.camera_state() != cam
+
+
+def test_undo_never_acts_on_another_symmetry_copy(w):
+    w.set_symmetry_codes(True)
+    w.set_structure(load_structure(EPOXIDE))
+    w.set_crystal_view("cell")
+    i = next(i for i, k in enumerate(w.atom_labels()) if "_" in k)
+    name = w.atom_labels()[i]
+    w.set_atoms([i], colour="#ff00ff")
+    w.set_crystal_view("cluster")
+    painted = lambda: {w.atom_labels()[i] for i in w.atom_over}
+    kept = painted()
+    assert kept <= {name}
+    w.undo.undo()
+    assert painted() == set()
+    w.undo.redo()
+    assert painted() == kept
+    w.set_crystal_view("cell")
+    w.undo.undo()
+    w.undo.redo()
+    assert painted() == {name}

@@ -280,6 +280,8 @@ def test_hover_names_an_atom_a_mapped_value_and_an_isovalue(w, tmp_path):
     w.add_cube("rho", write_cube(tmp_path / "x_rho.cube", v, z=(1,)), iso=0.3)  # a sphere of radius 2.2 around the atom
     w.reset_view()
     assert ia.hover_text(*at(w, front(w, 2.19))) == "rho: isovalue 0.3"
+    w.set_theme(bar={"density": "A"})
+    assert ia.hover_text(*at(w, front(w, 2.19))) == "rho: isovalue 2.025 e/Å³"
     assert ia.eventFilter(w.pl, QtCore.QEvent(QtCore.QEvent.Leave)) is False and not ia._timer.isActive()
 
 
@@ -537,3 +539,14 @@ def test_range_editor_and_hover_speak_the_unit_of_the_bar(w, tmp_path, by, bar, 
     e.keep.click()
     assert w.objs["rho"]["slim"] == pytest.approx(slim, rel=1e-5)
     e.close()
+
+
+def test_hover_on_a_slice_gives_the_maps_own_value(w, tmp_path):
+    from test_viewer import ds, gauss, write_grid_cube
+    w.add_cube("rho", write_grid_cube(tmp_path / "m_rho.cube", 0.3 * gauss()))
+    w.edit("rho", slice=True)
+    d, ia = ds(w, "rho:slice"), w.interact
+    low = w.objs["rho"]["slim0"][0]
+    i = int(np.argmin(np.linalg.norm(d.points - [4.0, 4.0, 0], axis=1)))  # far out: far below the colours' lower end
+    v = ia.value(dict(key="rho", layer=w.objs["rho"].layer(field="axis")["id"], part="slice", actor="rho:slice", point=i, cell=0))
+    assert v == pytest.approx(0.3 * np.exp(-(d.points[i] ** 2).sum()), abs=1e-6) and 0 <= v < low / 10

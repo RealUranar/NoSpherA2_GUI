@@ -17,15 +17,20 @@ here can be undone (Ctrl + Z) and is saved with the scene.
 | Dark presentation | Dark background, larger text, ambient occlusion: for slides. |
 | Draft | Fastest: edges are not smoothed, see-through surfaces get fewer layers. For a large packing. |
 
-A look is complete: choosing another one leaves nothing of the one before. It does not change what is shown
-(isovalues, colours, the molecule's style, labels).
+Each of these looks is complete: choosing another one leaves nothing of the one before. They do not change what is
+shown (isovalues, colours, the molecule's style, labels).
 
 ### Your own looks
 
 When you have changed a look's settings (a material, the outlines, the background, the molecule's style), **Look ›
 Save current look…** keeps the result under a name of your choice. Saved looks are listed below the built-in ones:
-in the **Look** button, in the right-click menu of the empty view and in the export window. A saved look also
-holds the molecule's settings and the colours, opacity and style of the layer chosen when it was saved.
+in the **Look** button, in the right-click menu of the empty view and in the export window. **Look › Delete a saved
+look** removes one. A saved look cannot have the name of a built-in one.
+
+A saved look also holds the molecule's settings and the colours, opacity and style of the layer chosen when it was
+saved, and puts them on every surface. It leaves out the colour scale, the units of the colour bars and the labels:
+they belong to the data. A built-in look put on afterwards does not take these extra settings back; Undo (Ctrl + Z)
+does.
 
 **Ambient occlusion** can also be switched on its own under **3D view › Scene extras**. There are no cast shadows: they
 would hide what lies inside a see-through surface.
@@ -86,7 +91,8 @@ to the next (in the epoxide example G reaches 260, V −309 and H −49 Eh/bohr�
 - The numbers have as many decimals as the range needs, and the two ends show the range itself.
 - The bars can show **e/Å³** instead of e/bohr³ for densities (× 6.7483), and **kJ/mol e⁻¹** (× 2625.5) or
   **V** (× 27.211) instead of Eh/e for potentials. For densities the unit button beside the isovalue (Display tab)
-  switches both, the bar and the isovalue box; what is saved stays in atomic units. The two numbers under **Range**, the
+  switches both, the bar and the isovalue box, and with them the row in the list and the tooltip on the surface; for a
+  slice the button stands beside **Range**. What is saved stays in atomic units. The two numbers under **Range**, the
   interval of a slice's contour lines and the value shown under the mouse are in the unit of the bar too.
 - **3D view › Scene extras › Save colour bar…** writes the bar alone as SVG or PDF: a true vector drawing with the numbers
   and the unit as text, to place beside a figure. See [making figures](help:figures).

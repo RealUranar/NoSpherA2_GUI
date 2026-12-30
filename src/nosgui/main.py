@@ -392,8 +392,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self._folder_actions()
         self.a_expert = A("All options (expert)", self.show_expert, "settings", "Ctrl+E")
         self.a_lib = A("Locate NoSpherA2 library…", self._pick_library)
-        self.a_bg = A("Dark 3D background", lambda on: self.when_scene(lambda: self.scene.set_background(
-            "dark" if on else "light")), checkable=True)
+        self.a_bg = A("Dark 3D background", lambda on: self.when_scene(lambda: self.scene.dark_background(on)), checkable=True)
         self.a_dark = A("Dark mode", self._set_dark, "background", tip="Dark mode for the whole window", checkable=True)
         self.a_dark.setChecked(theme.tokens()["bg"] == theme.TOKENS["dark"]["bg"])
         self.a_help = A("Help", self.context_help, "help", "F1", "Help for what you are doing (F1)")

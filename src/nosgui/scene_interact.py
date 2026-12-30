@@ -336,6 +336,10 @@ class Interact(QtCore.QObject):
         for w in (self.c_style, self.c_size, self.c_label):
             w.blockSignals(False)
         self.c_clear.setEnabled(any(over))
+        free = v.style != "ellipsoids" and not v._cp_on()
+        for w, tip in ((self.c_style, ""), (self.c_size, "Size of the selected atoms, times their usual radius")):
+            w.setEnabled(free)
+            w.setToolTip(tip if free else "Not for Displacement ellipsoids, nor while critical points are shown")
         self.c_look.setVisible(len(sel) in (2, 3))
         self.c_look.setText("View along bond" if len(sel) == 2 else "View onto plane")
         self.c_look.setToolTip("Look along the line through the two selected atoms" if len(sel) == 2 else
@@ -518,7 +522,7 @@ class Interact(QtCore.QObject):
         a = self.v.pl.actors[t["actor"]]
         a.mapper.Update()
         d = a.mapper.dataset
-        name = "mapped" if "mapped" in d.point_data else "values"
+        name = next((n for n in ("mapped", "raw") if n in d.point_data), "values")  # raw: before a log scale cut it off
         if name in d.point_data and 0 <= t["point"] < d.n_points:
             return float(d.point_data[name][t["point"]])
         if name in d.cell_data and 0 <= t["cell"] < d.n_cells:
@@ -539,7 +543,7 @@ class Interact(QtCore.QObject):
             f = v.bar_factor(o, o.layer(t["layer"])) if bar is not None else 1.0
             return f"{bar.GetTitle() if bar is not None else o['title']}: {f * val:.4g}\n{t['key']}"
         if t["part"] in ("+", "-"):
-            return f"{t['key']}: isovalue {'−' if t['part'] == '-' else ''}{o.layer(t['layer'])['iso']:.4g}"
+            return f"{t['key']}: isovalue {'−' if t['part'] == '-' else ''}{v.iso_text(o, o.layer(t['layer'])['iso'], 4)}"
         return t["key"]
 
     # ---- right-click menus -----------------------------------------------------------------------------------

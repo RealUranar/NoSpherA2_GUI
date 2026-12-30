@@ -2,12 +2,12 @@
 and Inspector (the controls of the layer chosen there, in fold-away sections), plus the toolbar's Look button.
 Everything is set through SceneView.edit, so every change is an undo step and is saved with the scene."""
 from copy import deepcopy
+from pathlib import Path
 
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui import looks
-from nosgui.cube import ANGSTROM
 from nosgui.decimals import DecimalValidator
 from nosgui.scene_framework import COMPONENTS
 from nosgui.scene_style import LOOK_LAYER, MOL, NAMES, colormap, load_presets, save_preset
@@ -256,6 +256,9 @@ class Inspector(QtWidgets.QWidget):
         self.unit = QtWidgets.QToolButton(text="e/bohr³", toolTip="Show the isovalue in e/bohr³ or in e/Å³")
         self.unit.setAccessibleName("Unit of the isovalue")
         self.unit.clicked.connect(lambda: self.set_unit(view.iso_unit == 1.0))
+        self.unit_slice = QtWidgets.QToolButton(toolTip="Show the range and the colour bar in e/bohr³ or in e/Å³")  # a slice has no isovalue row
+        self.unit_slice.setAccessibleName("Unit of the colour range")
+        self.unit_slice.clicked.connect(lambda: self.set_unit(view.theme["bar"]["density"] == "au"))
         self.row(s, "Isovalue", _line(view.c_iso, view.c_iso_box, self.unit), lambda o, l: {"iso": default_iso(o, l)} if l["type"] == "iso" else {})
         view.c_pm.setText("Both signs")
         view.c_pm.setToolTip("Show the negative lobe too (orbitals, difference maps)")
@@ -297,7 +300,7 @@ class Inspector(QtWidgets.QWidget):
         self.mode.addItems(["Automatic", "Symmetric about zero", "Fixed"])
         self.mode.setAccessibleName("Colour range")
         self.mode.currentIndexChanged.connect(self._mode)
-        self.r_mode = self.row(s, "Range", self.mode, lambda o, l: {"slim": None} if l["type"] == "slice"
+        self.r_mode = self.row(s, "Range", _line(self.mode, self.unit_slice), lambda o, l: {"slim": None} if l["type"] == "slice"
                                else {"clim": defaults(o, l)["clim"], "symmetric": True})
         self.lo, self.hi = QtWidgets.QLineEdit(), QtWidgets.QLineEdit()
         for w, name in ((self.lo, "Lowest value of the colour range"), (self.hi, "Highest value of the colour range")):
@@ -454,12 +457,14 @@ class Inspector(QtWidgets.QWidget):
         t = l and l["type"]
         cube = o is not None and o["kind"] == "cube"
         dens = t == "iso" and "e/bohr³" in o["title"]
-        unit = ANGSTROM**3 if dens and self.view.theme["bar"]["density"] == "A" else 1.0  # no density: atomic units
+        unit = self.view.iso_factor(o) if t == "iso" else 1.0  # no density: atomic units
         if self.view.iso_unit != unit:
             self._show_unit(unit)
         fourier = t == "iso" and "e/Å³" in o["title"]  # an Olex2 map: its own unit, nothing to switch
         self.unit.setText("e/Å³" if unit != 1.0 or fourier else "e/bohr³")
         self.unit.setEnabled(not fourier)
+        self.unit_slice.setVisible(t == "slice" and "e/bohr³" in o["title"])
+        self.unit_slice.setText("e/Å³" if self.view.theme["bar"]["density"] == "A" else "e/bohr³")
         for s, on in zip(self.sections, (t == "iso", t is not None, o is not None and t != "slice", cube,
                                          o is not None and o["kind"] == "points")):
             s.setVisible(on)
@@ -595,10 +600,14 @@ class LayerList(QtWidgets.QWidget):
         o = self.view.objs[d[1]]
         return o, o.layer(d[2]) if d[0] == "layer" else None
 
-    def text(self, l):
+    @staticmethod
+    def _unnamed(l):
+        """An isosurface that was never renamed: its name says its isovalue."""
+        return l["type"] == "iso" and l["name"] in ("", NAMES["iso"])
+
+    def text(self, o, l):
         """A layer's name; one that was never renamed says its isovalue, so two isosurfaces can be told apart."""
-        plain = l["name"] in ("", NAMES[l["type"]])
-        return f"{NAMES[l['type']]} {l['iso']:.3g}" if plain and l["type"] == "iso" else l["name"] or NAMES[l["type"]]
+        return f"{NAMES['iso']} {self.view.iso_text(o, l['iso'])}" if self._unnamed(l) else l["name"] or NAMES[l["type"]]
 
     def _swatch(self, o, l):
         th = self.view.theme
@@ -638,7 +647,7 @@ class LayerList(QtWidgets.QWidget):
                 o, l = self.layer(d)
                 if l:
                     born(o, l)
-                name, on = (self.text(l), l["visible"]) if l else (d[1], o["visible"])
+                name, on = (self.text(o, l), l["visible"]) if l else (d[1], o["visible"])
                 it.setIcon(1, QtGui.QIcon(self._swatch(o, l) if l else swatch(COMPONENTS[o["component"]][1]))
                            if l or o["kind"] == "framework" else QtGui.QIcon())
                 it.setToolTip(2, f"{name} of {d[1]}" if l else str(o.get("path") or d[1]))
@@ -661,7 +670,7 @@ class LayerList(QtWidgets.QWidget):
         d = self.id(it)
         if col == 2 and d[0] == "layer":  # renamed
             o, l = self.layer(d)
-            if it.text(2).strip() and it.text(2) != self.text(l):
+            if it.text(2).strip() and it.text(2) != self.text(o, l):
                 self.view.edit(d[1], d[2], name=it.text(2).strip())
             return self.refresh()
         if col != 0:
@@ -681,17 +690,15 @@ class LayerList(QtWidgets.QWidget):
     def _shown(self):
         """What the ticks, Show only and Show all change, as their undo step keeps it."""
         v = self.view
-        return dict(look=v._look_state(), objs={k: o["visible"] for k, o in v.objs.items()}, hidden=sorted(v.hidden),
-                    atoms=v.atom_over)
+        return dict(look=v._look_state(), objs={k: o["visible"] for k, o in v.objs.items()}, atoms=v._atom_look())
 
     def _put_shown(self, s):
         v = self.view
         for k, on in s["objs"].items():
             if k in v.objs:
                 self.set_shown(k, on)  # the Project tree's tick follows
-        if (set(s["hidden"]), s["atoms"]) != (v.hidden, v.atom_over):
-            v.hidden = set(s["hidden"])
-            v._put_atoms(s["atoms"])
+        if s["atoms"] != v._atom_look():
+            v._put_atom_look(s["atoms"])
         v._put_look(s["look"])
         self.refresh()
 
@@ -776,8 +783,9 @@ class LayerList(QtWidgets.QWidget):
         """A second layer like this one (an object's row: like its active layer)."""
         l = self._source(d)
         if l is not None:
+            name = l["name"] if self._unnamed(l) else f"{l['name'] or NAMES[l['type']]} copy"  # unnamed: its isovalue goes on naming it
             self._try(lambda: self.view.add_layer(d[1], l["type"], **deepcopy({k: v for k, v in l.items() if k not in ("id", "type")})
-                                                  | {"name": f"{self.text(l)} copy"}))
+                                                  | {"name": name}))
 
     def delete(self, d):
         """Del: a layer goes (the last surface of an object stays); an object's row leaves the view."""
@@ -885,13 +893,16 @@ class LayerList(QtWidgets.QWidget):
 # ---- the toolbar's Look button -----------------------------------------------------------------------------------
 def current_look(view):
     """The view's look as scene_style.save_preset takes it: its theme (not the font file, which is this machine's),
-    the molecule settings, and the look of the chosen surface layer."""
+    the molecule settings, and the look of the chosen surface layer. Left out is what belongs to the data and not to the
+    drawing: the colour scale, the units of the colour bars, the labels."""
     d = dict(theme={k: deepcopy(v) for k, v in view.theme.items() if k != "font"},
-             mol={k: getattr(view, "labels_on" if k == "labels" else k) for k in MOL})
+             mol={k: getattr(view, k) for k in MOL if k not in ("labels", "label_mode")})
+    for k in ("density", "potential"):
+        del d["theme"]["bar"][k]
     o = view.objs.get(view.sel)
     l = o.layer() if o is not None and "layers" in o else None
     if l is not None and l["type"] != "slice":
-        d["layer"] = {k: deepcopy(l[k]) for k in LOOK_LAYER}
+        d["layer"] = {k: deepcopy(l[k]) for k in LOOK_LAYER if k not in ("cmap", "reversed")}
     return d
 
 
@@ -913,6 +924,7 @@ class LookButton(QtWidgets.QToolButton):
         view.looks_folder = folder  # the export window and the right-click menu offer the saved looks too
         self.setAccessibleName("Look")
         self.setMenu(QtWidgets.QMenu(self))
+        self.remove_menu = QtWidgets.QMenu("Delete a saved look", self)
         self._key, self._pix, self._todo, self._failed = None, {}, [], False  # the pictures made for scene _key
         self._timer = QtCore.QTimer(self, interval=0, timeout=self._next)
         self.menu().aboutToShow.connect(self.fill)
@@ -944,9 +956,14 @@ class LookButton(QtWidgets.QToolButton):
         a.setDefaultWidget(grid)
         m.addAction(a)
         m.addSeparator()
-        for name, d in load_presets(self.folder).items():
+        saved = load_presets(self.folder)
+        for name, d in saved.items():
             m.addAction(name, lambda name=name, d=d: self.apply({**d, "name": name}))
         m.addAction("Save current look…", self.ask_save)
+        self.remove_menu.clear()
+        for name in saved:
+            self.remove_menu.addAction(name, lambda name=name: self.ask_remove(name))
+        m.addMenu(self.remove_menu).setVisible(bool(saved))
         self._timer.start()
 
     def _next(self):
@@ -974,12 +991,26 @@ class LookButton(QtWidgets.QToolButton):
 
     def ask_save(self):
         name, ok = QtWidgets.QInputDialog.getText(self.window(), "Save current look", "Name of the look:")
-        if ok and name.strip():
-            self.save(name.strip())
+        if ok and (name := name.strip()) and (not (Path(self.folder) / f"{name}.json").exists() or QtWidgets.QMessageBox.question(
+                self.window(), "Save current look", f"Replace your look “{name}”?") == QtWidgets.QMessageBox.Yes):
+            self.save(name)
+
+    def ask_remove(self, name):
+        if QtWidgets.QMessageBox.question(self.window(), "Delete a saved look", f"Delete your look “{name}”? This cannot be undone.") \
+                == QtWidgets.QMessageBox.Yes:
+            try:
+                (Path(self.folder) / f"{name}.json").unlink(missing_ok=True)
+            except OSError as e:
+                self.view.notice.emit("error", f"The look was not deleted: {e}")
 
     def save(self, name):
-        """The current look as <folder>/<name>.json; the path, or None with a notice when the name cannot be a file."""
+        """The current look as <folder>/<name>.json; the path, or None with a notice when the name cannot be a file or is
+        a built-in look's."""
         try:
-            return save_preset(self.folder, name, current_look(self.view))
+            if name.lower() in (n.lower() for n in looks.names()):
+                raise ValueError(f"“{name}” is a built-in look, choose another name")
+            p = save_preset(self.folder, name, current_look(self.view))
+            self.view.notice.emit("info", f"Saved the look “{name}”: the Look button and the export window offer it.")
+            return p
         except (OSError, ValueError) as e:
             self.view.notice.emit("error", f"The look was not saved: {e}")

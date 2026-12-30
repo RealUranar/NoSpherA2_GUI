@@ -99,6 +99,12 @@ class Looks:
         """[bottom, top, text] colours of the background: the look's, else the light or dark one."""
         return self.theme["render"]["background"] or self.theme["background"][self.bg]
 
+    def dark_background(self, on):
+        """The menu's Dark 3D background: a background the look brings gives way to it (an undo step)."""
+        if self.theme["render"]["background"]:
+            self.set_theme(render={"background": None})
+        self.set_background("dark" if on else "light")
+
     def _software(self):
         return looks.software_gl(probe=looks.needs_gpu(self.theme))
 

@@ -195,7 +195,9 @@ def _cell_box(cell):
 def refine(v, f):
     """Cubic (Catmull-Rom) refinement by an integer factor along each axis, keeping the cube's own values.
     Where the four samples are monotone the result stays between its two neighbours, so a step (RDG's 101 plateau)
-    cannot ring into a false surface; around a maximum or minimum the cubic is kept (a lobe is not flattened)."""
+    cannot ring into a false surface; around a maximum or minimum the cubic is kept (a lobe is not flattened), but a
+    cube of one sign stays of that sign (beside a nucleus the cubic swings below zero)."""
+    pos, neg = v.min() >= 0, v.max() <= 0
     for ax in range(3):
         n = v.shape[ax]
         if f == 1 or n < 2:
@@ -212,7 +214,7 @@ def refine(v, f):
         a0, a, b, b1 = (np.take(v, np.clip(i + k, 0, n - 1), ax) for k in (-1, 0, 1, 2))
         mono = ((a0 <= a) & (a <= b) & (b <= b1)) | ((a0 >= a) & (a >= b) & (b >= b1))
         v = np.where(mono, np.clip(out, np.minimum(a, b), np.maximum(a, b)), out)
-    return v
+    return np.maximum(v, 0) if pos else np.minimum(v, 0) if neg else v
 
 
 def make_grid(values, origin, axes):
@@ -327,7 +329,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
     notice = QtCore.Signal(str, str)  # (kind, text) for the window's message bar: "warning", "error"
     themeChanged = QtCore.Signal()
     layersChanged = QtCore.Signal(str)  # key of the object whose layers were edited, added or removed
-    objectsChanged = QtCore.Signal()  # an object was removed, shown or hidden (the "In the view" list follows)
+    objectsChanged = QtCore.Signal()  # an object was removed, shown or hidden, or the molecule drawn anew (the "In the view" list follows)
     _built = QtCore.Signal(int, object, object)  # a crystal build from its thread
 
     def __init__(self, parent=None):
@@ -373,16 +375,26 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             self.crystal = None  # the builders failed (said so): show the file's atoms as they are
         self._show(s)
 
-    def _show(self, s):
-        first = self.structure is None
+    def _show(self, s, was=None, still=False):
+        """Draw structure s. was (_atoms_kept): it is another part of the crystal shown, whose atoms keep what they had;
+        still: the camera stays, as it also does when the atoms are the same ones."""
+        first, had = self.structure is None, (self.meas, self.selected)
         self.structure, self.halo, self.atom_values = s, [], None
         self._bonds = bonds(s) if s is not None and len(s.z) else np.zeros((0, 2), int)
         self._reset_atoms_state()
+        if was is not None:
+            self._keep_atoms(was)
+        still = was is not None and (still or set(was["sites"]) == set(self._sites()))
         self._update_contacts(draw=False)
         self._draw_structure()
         self._check_actions()
-        if s is not None and (first or not self.objs):
+        if s is not None and (first or not self.objs and not still):
             self.reset_view()
+        self.objectsChanged.emit()
+        if had[0] or self.meas:
+            self.measurementsChanged.emit()
+        if had[1] or self.selected:
+            self.atomSelectionChanged.emit(list(self.selected))
         self.pl.render()
 
     @undoable("atom style", "style")
@@ -438,6 +450,8 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self._draw_structure()
         if (on := self._cp_on()) != getattr(self, "_cp_shown", False):
             self._cp_shown = on
+            self._check_actions()  # the sizes that count for nothing now
+            self.interact.sync()
             for k, x in self.objs.items():
                 if x["kind"] in ("cube", "surface") and x["visible"]:
                     self._draw(k)
@@ -451,7 +465,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         st = self._atom_styles()
         ball = np.isin(st, ("ball-stick", "ellipsoids"))  # ellipsoids without ADPs (not a crystal): ball and stick
         r = np.select([ball, st == "sticks", st == "spacefill"],  # rcov + 0.8 A ~ vdW radius; else wireframe
-                      [(0.15 * ANGSTROM + 0.35 * rc) * self.atom_scale, 0.2 * ANGSTROM, rc + 0.8 * ANGSTROM], 0.1 * ANGSTROM)
+                      [(0.15 * ANGSTROM + 0.35 * rc) * self.atom_scale, 0.2 * ANGSTROM, (rc + 0.8 * ANGSTROM) * self.atom_scale], 0.1 * ANGSTROM)
         if self.style != "ellipsoids":
             for i, f in self._over("scale").items():
                 r[i] *= f
@@ -883,6 +897,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                 o["widget"].Off()
                 self.pl.widgets.plane_widgets.remove(o["widget"])
                 o["widget"] = None
+            o.pop("held", None)
             self.pl.renderer.SetUseDepthPeeling(True)  # taken away while held: see _light_drag
         if parts is None and o.get("kind") == "points":
             self.pl.remove_legend(render=False)
@@ -1014,7 +1029,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                     lambda n, p, key=key: self._drag(key, n, p), normal=l["normal"], origin=l["origin"],
                     bounds=o["box"], factor=1.0, assign_to_axis=None if free else l["axis"], normal_rotation=free,
                     interaction_event="always", outline_opacity=0.15, color=self.theme["plane"], test_callback=False)
-                self._light_drag(o["widget"], lambda key=key: self._draw_slice(key))
+                self._light_drag(o["widget"], lambda key=key: self._dropped(key))
                 for p in (o["widget"].GetPlaneProperty(), o["widget"].GetSelectedPlaneProperty()):
                     p.SetOpacity(0)  # drawn during a drag, right on top of the map
 
@@ -1087,6 +1102,15 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         """What the numbers of layer l's colour bar are times the data's (the unit theme["bar"] chooses)."""
         return looks.bar_unit(self.bar_title(o, l), self.theme["bar"])[0]
 
+    def iso_factor(self, o):
+        """What the isovalues of o's map are shown times: 1 but for a density shown in e/Å³."""
+        return ANGSTROM**3 if "e/bohr³" in o["title"] and self.theme["bar"]["density"] == "A" else 1.0
+
+    def iso_text(self, o, iso, digits=3):
+        """An isovalue of o's map in the unit of the isovalue box; without a unit it is in atomic units."""
+        f = self.iso_factor(o)
+        return f"{f * iso:.{digits}g}" + (" e/Å³" if f != 1.0 or "e/Å³" in o["title"] else "")
+
     @staticmethod
     def _clim(o, l, v):
         if l["clim"]:
@@ -1107,6 +1131,11 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         if c is not None and c[0] is g and c[1] is cf and c[2] == made:
             return c[3]
         m = g.contour([sign * l["iso"]], scalars="values", compute_normals=True)
+        if not m.n_points and sign > 0 and not self._coarse:
+            low, high = o["grid"].get_data_range("values")
+            if not (l["pm"] and low <= -l["iso"] <= high):
+                self.notice.emit("info", f"No surface at isovalue {self.iso_text(o, l['iso'], 4)}: the values of {Path(o['path']).name} go from "
+                                         f"{self.iso_text(o, low, 4)} to {self.iso_text(o, high, 4)}.")
         if m.n_points and smooth:  # too big to refine: smooth the mesh instead (does not shrink it)
             m = m.smooth_taubin(n_iter=20, pass_band=0.05, normalize_coordinates=True)
         if m.n_points and cf is not None:
@@ -1166,9 +1195,10 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
 
     def _drag(self, key, normal, origin):
         """The plane while its handle is dragged: a thinned-out cube is cut and handed to the actor already shown; no
-        contour lines, no new actors. _light_drag draws it in full afterwards."""
+        contour lines, no new actors. _dropped draws it in full afterwards."""
         o = self.objs[key]
         l = o.layer(field="axis")
+        o.setdefault("held", (l["normal"], l["origin"]))  # where the drag began
         l["normal"], l["origin"] = tuple(normal), tuple(origin)
         a = self.pl.actors.get(f"{key}:slice")
         if a is None:  # the plane was outside the data
@@ -1185,6 +1215,16 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         if lines := self.pl.actors.get(f"{key}:lines"):
             lines.SetVisibility(False)
 
+    def _dropped(self, key):
+        """The plane's handle let go: its drag is one undo step, and the plane is drawn in full."""
+        o = self.objs[key]
+        l = o.layer(field="axis")
+        now = {k: l[k] for k in ("normal", "origin")}
+        l["normal"], l["origin"] = o.pop("held", tuple(now.values()))
+        with step(self, f"change of {key}", lambda: self._layer_state(key, ()), lambda s: self._put_layers(key, s)):
+            l.update(now)
+        self._draw_slice(key)
+
     def _draw_slice(self, key):
         o = self.objs[key]
         l = o.layer(field="axis")
@@ -1197,6 +1237,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         lo, hi = slim = l["slim"] or o["slim0"]  # the layer's range, else the one found in the data
         slog = o["slog0"] if l["slog"] is None else l["slog"]
         if slog:
+            s["raw"] = s["values"].copy()  # what the map has there, for the tooltip
             s["values"] = np.clip(s["values"], lo, None)
             alpha = np.clip(np.linspace(0, 1, 33) * 2.5, 0, 0.92)  # the faint outskirts fade out
         else:
@@ -1377,6 +1418,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.c_iso = QtWidgets.QSlider(QtCore.Qt.Horizontal, minimum=0, maximum=STEPS)
         self.c_iso_box = QtWidgets.QLineEdit(maximumWidth=80)
         v = DecimalValidator(10.0**LO, 10.0**HI, 8)
+        v.fixup = lambda _: self._iso_shown()  # nothing, or out of range: the value in use again
         self.c_iso_box.setValidator(v)
         iso = QtWidgets.QHBoxLayout()
         iso.addWidget(self.c_iso, 1)
@@ -1397,7 +1439,10 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.c_axis.addItems(["x", "y", "z", "free"])
         self.c_contours = QtWidgets.QCheckBox("Contour lines")
         self.c_interval = QtWidgets.QLineEdit(maximumWidth=70, placeholderText="auto")
-        self.c_interval.setValidator(DecimalValidator(10.0**LO, 1e6, 8))  # in any unit
+        n = DecimalValidator(10.0**LO, 1e6, 8)  # in any unit
+        n.validate = lambda t, p: DecimalValidator.validate(n, t, p) if t else (QtGui.QValidator.Acceptable, t, p)  # empty: automatic
+        n.fixup = lambda _: (self._sync(), self.c_interval.text())[1]
+        self.c_interval.setValidator(n)
         self.c_interval.setToolTip("Interval between two contour lines, in the unit of the slice's colour bar; empty: automatic.\n"
                                    "Negative contours are dotted.\n"
                                    "Logarithmic: the lowest line, 0.002 gives ±0.002, 0.004, 0.008, 0.02, …")
@@ -1424,7 +1469,8 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.c_iso.sliderPressed.connect(lambda: setattr(self, "_coarse", True))
         self.c_iso.sliderReleased.connect(self._refine)
         self.c_opacity.sliderReleased.connect(self.settle)
-        self.c_iso_box.editingFinished.connect(lambda: self._typed(iso=float(self.c_iso_box.text()) / self.iso_unit))
+        self.c_iso_box.editingFinished.connect(  # the number shown is a rounded one: not set when it was not changed
+            lambda: (t := self.c_iso_box.text()) != self._iso_shown() and self._typed(iso=float(t) / self.iso_unit))
         self.c_pm.toggled.connect(lambda on: self._edit(self.sel, pm=on))
         self.c_opacity.valueChanged.connect(lambda v: self._edit(self.sel, opacity=v / 100))
         self.c_cb.currentIndexChanged.connect(self._pick_colour)
@@ -1438,6 +1484,10 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.c_interval.editingFinished.connect(
             lambda: self._typed(interval=float(self.c_interval.text()) / self._interval_unit() if self.c_interval.text() else None))
         self._sync()
+
+    def _iso_shown(self):
+        o = self.objs.get(self.sel)
+        return f"{o['iso'] * self.iso_unit:.4g}" if o is not None and o["kind"] == "cube" else ""
 
     def _interval_unit(self):
         """The contour interval's box shows the data's number times this: the unit of the slice's colour bar."""
@@ -1707,7 +1757,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             self.c_opacity.setValue(round(o["opacity"] * 100))
         if cube:
             self.c_iso.setValue(round((np.log10(o["iso"]) - LO) / (HI - LO) * STEPS))
-            self.c_iso_box.setText(f"{o['iso'] * self.iso_unit:.4g}")
+            self.c_iso_box.setText(self._iso_shown())
             self.c_iso.setToolTip(f"{o['title']}: default {default_iso(o, o.layer(None, 'iso')):.4g} for this data")
             self.c_pm.setChecked(o["pm"])
             for k, x in self.objs.items():
