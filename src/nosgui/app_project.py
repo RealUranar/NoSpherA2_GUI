@@ -1,7 +1,7 @@
 """The project folder of the main window: File › Folder and the toolbar's folder button. Opening one puts the window on
 that folder: its files listed in the Project tree, its last structure and scene back, nothing left of the folder before.
 Jobs of another folder keep running; what they made is found in their folder."""
-import time
+import functools, time
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -10,6 +10,7 @@ from nosgui.results import classify
 
 LISTED = 200  # files shown of one folder (an XCW scan leaves hundreds)
 BUSY = ("queued", "running")
+KEPT = 8  # folders whose task pages wait for their return
 
 
 def folder_files(folder):
@@ -37,6 +38,11 @@ class ProjectFolder:
     """Mixin of main.Main."""
     project = None  # the folder (resolved, str); None until one is opened
     switched = 0    # counts the switches: a cube read for the folder before is not drawn
+
+    @functools.cached_property
+    def _kept(self):
+        """{folder: {task id or "dusk": (page, id of its job)}} of the folders left."""
+        return {}
 
     # ---- the menu ------------------------------------------------------------------------------------------
     def _folder_actions(self):
@@ -95,7 +101,7 @@ class ProjectFolder:
             files, more = folder_files(folder)
             first = only_structure(folder)
         except OSError as e:
-            return self.banner.say(f"The folder {folder} cannot be opened: {e.strerror or e}", "error")
+            return self.banner.say(f"The folder {folder} cannot be opened: {e.strerror or e}", "error", tag="file")
         new, shown = str(folder), self.shown_structure()
         if self.project is None:  # what was done before any folder was opened belongs to the structure's folder
             old = str(Path(shown).parent) if shown else next((str(Path(j["cwd"]).resolve()) for j in reversed(self.queue.jobs)), None)
@@ -119,6 +125,9 @@ class ProjectFolder:
         if not same:
             self._return_to_folder()
         self.tree.set_folder(files, more, folder)
+        for path, key in self.keys.items():  # the same folder again: what is drawn keeps its tick
+            if key in self.scene.keys():
+                self.tree.set_checked(path.removesuffix("#cp"), self.scene.objs[key]["visible"])
         self._reveal(self.project_dock)
         show = next((p for p in (structure, last, first) if p and Path(p).is_file()), None)
         if show and not (same and shown):
@@ -128,8 +137,8 @@ class ProjectFolder:
         return folder
 
     def _leave_folder(self):
-        """Everything of the folder before leaves the window: 3D view, results, tree, tasks. The panel of a job that
-        still runs is only put aside (its meta holds it)."""
+        """Everything of the folder before leaves the window: 3D view, results, tree, tasks. The task pages are put aside
+        for the next time (_kept), the panel of a job that still runs in the job's meta."""
         self.switched += 1
         self.save_scene()
         self.settings.setValue("last_structure", "")  # else the next start shows it in the new folder (_session_start)
@@ -147,29 +156,39 @@ class ProjectFolder:
             if self.results.widget(i) not in lives:
                 self.results.removeTab(i, delete=True)
         self._results_empty()
-        for tag in ("foreign", "loading", "job", "overwritten", "kept"):
+        for tag in ("foreign", "loading", "job", "overwritten", "kept", "file", "scene"):
             self.banner.clear(tag)
         self.task_banner.clear("rerun")
         busy = [self.meta.get(j["id"], {}) for j in self.queue.jobs if j["status"] in BUSY]
         aside = [m.get("panel") for m in busy]
-        for p in self.panels.values():
+        kept = self._kept.pop(self.project, {})  # one whose place a running job's page had taken stays too
+        for wid, p in self.panels.items():
             self.pages.removeWidget(p)
             if p not in aside:
-                p.deleteLater()
+                if wid in kept:
+                    kept[wid][0].deleteLater()
+                kept[wid] = p, self.panel_jobs.get(wid)
         self.panels, self.panel_jobs = {}, {}
         if self.dusk is not None:
+            if "dusk" in kept:
+                kept.pop("dusk")[0].deleteLater()
             self.pages.removeWidget(self.dusk)
             if m := next((self.meta[j["id"]] for j in self.queue.jobs if j["id"] == self.dusk_job and j["status"] in BUSY), None):
                 m["dusk_panel"] = self.dusk
             else:
-                self.dusk.deleteLater()
+                kept["dusk"] = self.dusk, self.dusk_job
+        self._kept[self.project] = kept
+        while len(self._kept) > KEPT or None in self._kept:  # None: a folder that cannot be opened again
+            for p, _ in self._kept.pop(None if None in self._kept else next(iter(self._kept))).values():
+                p.deleteLater()
         self.dusk = self.dusk_job = None
         self.tree.forget({j["id"] for j in self.queue.jobs if j["status"] in BUSY})
         self.tree.set_structure(None)
         self.tree.set_inputs({})
 
     def _return_to_folder(self):
-        """The jobs this session ran in the folder now shown: their results listed, the panel of a running one back."""
+        """The jobs this session ran in the folder now shown: their results listed, the panel of a running one back; then
+        the other task pages as they were left."""
         for j in self.queue.jobs:
             m = self.meta.get(j["id"], {})
             if not self._here(m):
@@ -183,18 +202,42 @@ class ProjectFolder:
             if (d := m.pop("dusk_panel", None)) is not None:
                 self.dusk, self.dusk_job = d, j["id"]
                 self.pages.addWidget(d)
+        for wid, (p, id) in list(self._kept.get(self.project, {}).items()):
+            if wid in self.panels or wid == "dusk" and self.dusk is not None:
+                continue  # a running job's page has its place
+            del self._kept[self.project][wid]
+            self.pages.addWidget(p)
+            if wid == "dusk":
+                self.dusk, self.dusk_job = p, id
+                continue
+            self.panels[wid] = p
+            if id is not None:
+                self.panel_jobs[wid] = id
+            self._block(p)  # the library may have been chosen meanwhile
+        if self.dusk is not None:
+            self.dusk._changed()
         self._sync_panels()
 
     def _finished_elsewhere(self, j, meta, more):
-        """A job of another folder has ended: its files are listed when that folder is opened; more: a job follows it."""
+        """A job of another folder has ended: its files are listed, and its task page is there, when that folder is opened;
+        more: a job follows it."""
+        home = meta.get("project")
+
+        def keep(wid, p):
+            if home not in self._kept:  # never left with a page: nothing to come back to
+                return p.deleteLater()
+            if wid in self._kept[home]:
+                self._kept[home][wid][0].deleteLater()
+            self._kept[home][wid] = p, j["id"]
         if (it := self.tree.jobs.get(j["id"])) is not None:
             self.tree.remove_node(it)
         if (d := meta.pop("dusk_panel", None)) is not None:
-            d.deleteLater()
+            d.show_results({**j, "method": meta.get("method")})
+            keep("dusk", d)
         if more:
             return
         if meta.get("panel") is not None:
-            meta.pop("panel").deleteLater()
-        if (home := meta.get("project")) and j["status"] in ("done", "stopped"):
+            keep(meta["workflow"], meta.pop("panel"))
+        if home and j["status"] in ("done", "stopped"):
             self.banner.say(f"{j['title']} finished in the folder {Path(home).name}.", "info", f"Open {Path(home).name}",
                             lambda: self.open_folder(home), "job")

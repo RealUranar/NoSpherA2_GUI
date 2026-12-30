@@ -6,7 +6,7 @@ import shiboken6
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui.crystal import sites
-from nosgui.results import critical_points_for, cube_ending, esp_surface_values, parse_scf, read_face_values
+from nosgui.results import LOG_TAIL, critical_points_for, cube_ending, esp_surface_values, parse_scf, read_face_values, read_log
 from nosgui.runner import copy_methods
 from nosgui.workflow import command_line
 
@@ -110,7 +110,7 @@ class ResultsHost:
                         self.scene.carry_layers(key, old)
             except Exception as e:  # unreadable file: say so, keep the window
                 self.tree.set_checked(o["path"], False)
-                return self.banner.say(f"Could not show {path.name}: {e}", "error")
+                return self.banner.say(f"Could not show {path.name}: {e}", "error", tag="file")
             self._show_scene()
             if opened and key in self.scene.keys() and not self.scene.fits(key):
                 self.banner.say(f"{path.name} holds {self.scene.objs[key]['natoms']} atoms, {Path(cur).name} shown now "
@@ -139,12 +139,17 @@ class ResultsHost:
 
     def replace_earlier(self, j, outs):
         """A finished run: what earlier runs of the same task in the same folder show leaves the view, files this run
-        rewrote are redrawn."""
+        rewrote are redrawn. A job without a task (All options, a step of the monitor) replaces none: they are any jobs."""
         meta, new = self.meta.get(j["id"], {}), {str(o["path"]) for o in outs}
+        plan = p.display_plan(outs) if (p := meta.get("panel")) is not None and not meta.get("then_task") else None
+        drawn = next((str(e["path"]) for e in plan or [] if e["primary"]), None)
         for e in self.queue.jobs:
             em = self.meta.get(e["id"], {})
-            if e is j or e["cwd"] != j["cwd"] or (em.get("workflow"), em.get("part")) != (meta.get("workflow"), meta.get("part")):
+            if e is j or e["cwd"] != j["cwd"] or (em.get("workflow"), em.get("part")) != (meta.get("workflow"), meta.get("part")) \
+                    or not (meta.get("workflow") or meta.get("part")):
                 continue
+            if drawn and (was := em.pop("drew", drawn)) != drawn and was in new:  # what that run drew by itself makes room
+                self.display({"kind": "cube", "path": Path(was)}, False)
             for o in e.get("outputs", []):
                 key = self.keys.get(str(o["path"]) + ("#cp" if o["kind"] in POINTS else ""))
                 if key in self.scene.keys() and str(o["path"]) not in new:
@@ -153,8 +158,8 @@ class ResultsHost:
                         twin["_old"] = users_look(self.scene.objs[key])
                     self.scene.remove(key)
                     self.tree.set_checked(o["path"], False)
-        if (p := meta.get("panel")) is not None and not meta.get("then_task"):  # what this run asks for, before anything is redrawn
-            self._set_looks(p.display_plan(outs))
+        if plan is not None:  # what this run asks for, before anything is redrawn
+            self._set_looks(plan)
         else:
             self._density_pair(outs)
         for o in outs:
@@ -185,12 +190,14 @@ class ResultsHost:
             if o["kind"] in VIEWABLE - {"table"} and self.open_view(o, quiet=True):
                 break
 
-    def show_plan(self, plan):
+    def show_plan(self, plan, meta=None):
         """A finished task as its definition says (WorkflowPanel.display_plan): the primary entry drawn with its look
         and selected in Display, every "table" entry opened in Results (the first one in front); the rest stays listed."""
         self._set_looks(plan)
         if p := next((e for e in plan if e["primary"]), None):
             self.display(p["output"])
+            if meta is not None:
+                meta["drew"] = str(p["path"])  # see replace_earlier
         first, seen = None, set()
         for e in plan:
             if e["as"] == "table" and e["path"] not in seen:
@@ -242,15 +249,20 @@ class ResultsHost:
         """Opens a table or plot of the output in the Results tab, in place of one of the same file opened before;
         quiet: no message when there is no view for it (one that cannot be read always says so); text: without a
         view, a text file opens as its text."""
-        if self.newer_instead(o):
+        if not o.get("text") and self.newer_instead(o):
             return None
-        mons = [*getattr(self, "_xcw_lives", {}).values(), getattr(self, "_xcw_live", None)]  # running fits', the latest
+        mons = [] if o.get("plain") else [*getattr(self, "_xcw_lives", {}).values(), getattr(self, "_xcw_live", None)]  # running fits', the latest
         for live in [w for w in mons if w is not None and shiboken6.isValid(w)]:
-            if (i := self.results.indexOf(live)) >= 0 and self.results.list.item(i).toolTip() == str(o["path"]):
+            if live.tails[1].path == Path(o["path"]):
                 break  # the monitor of a fit: kept, its selection too
         else:
             live = None
         if live is not None:
+            if (i := self.results.indexOf(live)) < 0:  # closed while the fit ran
+                i = self.results.addTab(live, "XCW monitor")
+                self.results.setTabToolTip(i, str(o["path"]))
+                live.show()
+                self._results_empty()
             self.results.setCurrentIndex(i)
             self._reveal(self.bottom_dock)
             self.show_bottom(2)
@@ -260,19 +272,28 @@ class ResultsHost:
         if o["kind"] == "tsc" and not o.get("cif") and str(self.shown_structure()).lower().endswith(".cif"):
             o = {**o, "cif": self.shown_structure()}  # ids it does not match stay ids
         try:
-            w = self._disorder_view(o["path"]) if o["kind"] == "disorder" else self.view_for(o)
+            w = self._disorder_view(o["path"]) if o["kind"] == "disorder" else None if o.get("plain") else self.view_for(o)
         except Exception as e:  # a result file the parser cannot read: say so (quiet or not), keep the window
-            self.banner.say(f"Could not read {Path(o['path']).name}: {e}", "error")
+            self.banner.say(f"Could not read {Path(o['path']).name}: {e}", "error", tag="file")
             return None
         title = o.get("declared") or o.get("label") or Path(o["path"]).name  # the task's words when a task made it
-        if w is None and (text or o["kind"] in ("table", "log") and not quiet) and (body := text_of(o["path"])) is not None:
+        end = False
+        if w is None and (text or o["kind"] in ("table", "log") and not quiet) and (body := o.get("text") or text_of(o["path"])) is not None:
+            title = f"{title} (text)" if o.get("plain") else f"{title} (text: no table for this file)"
+            size = 0 if o.get("text") else Path(o["path"]).stat().st_size
+            if size > TEXT and Path(o["path"]).suffix.lower().endswith("log"):  # what matters is at a log's end
+                body, end = read_log(o["path"]), True
+                title += f", shortened: the last {LOG_TAIL >> 20} MB" if size > LOG_TAIL else ""
+            elif size > TEXT:
+                title += f", shortened: the first {TEXT // 1000} kB"
             w = QtWidgets.QPlainTextEdit(readOnly=True, objectName="commandPreview")
             w.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont))
             w.setPlainText(body)
-            title = f"{title} (text: no table for this file)"
+            if end or o.get("plain"):
+                w.moveCursor(QtGui.QTextCursor.End)
         if w is None:
             if not quiet:
-                self.banner.say(f"There is no table or plot for {Path(o['path']).name}, and it is not a text file.", "info")
+                self.banner.say(f"There is no table or plot for {Path(o['path']).name}, and it is not a text file.", "info", tag="file")
             return None
         # views send 0-based atoms of the file: a crystal shows each of them (as copies) at several displayed indices
         for name, slot in (("atomsSelected", lambda idx: self.scene.highlight_atoms(self.scene.displayed(idx))),
@@ -295,11 +316,12 @@ class ResultsHost:
                 self._xcw_watch = True
                 self.results.closed.connect(lambda: not any(hasattr(self.results.widget(i), "stepRequested")
                                                             for i in range(self.results.count())) and self.xcw_room(None))
+        tip = f"{o['path']}{' (text)' if o.get('plain') else ''}{' of the run at ' + o['run'] if 'run' in o else ''}"
         for i in range(self.results.count() - 1, -1, -1):  # the same file again (a rerun): its old view goes
-            if self.results.list.item(i).toolTip() == str(o["path"]):
+            if self.results.list.item(i).toolTip() == tip:
                 self.results.removeTab(i, delete=True)
         self.results.setCurrentIndex(self.results.addTab(w, title))
-        self.results.setTabToolTip(self.results.currentIndex(), str(o["path"]))
+        self.results.setTabToolTip(self.results.currentIndex(), tip)
         self._results_empty()
         self._reveal(self.bottom_dock)
         self.show_bottom(2)
@@ -403,6 +425,10 @@ class ResultsHost:
         """The live monitor of this job stops reading; a density job of a clicked step draws its map."""
         w = getattr(self, "_xcw_lives", {}).pop(j["id"], None)
         if w is not None and shiboken6.isValid(w):
+            if j["status"] == "cancelled":
+                w.refresh()
+                at = "" if (run := w.model.running()) is None else f" at λ = {run:g}"
+                w.stop_note = f"Cancelled{at}. " + ("The finished steps keep their files." if w.model.rows else "No step was finished.")
             w.follow(False)
         cube = getattr(self, "_xcw_draw", {}).pop(j["id"], None)
         if cube is None or j["status"] != "done" or not self._here(self.meta.get(j["id"], {})):
@@ -432,12 +458,17 @@ class ResultsHost:
         wfn, extra, stage = (p, ["-rho"], ()) if action == "density" else \
             (own := p.with_name(f"{p.stem}_copy.wfn"), ["-density_difference", copy.name], [(ref, copy), (p, own)])
         what = "Density" if action == "density" else "Density change against λ = 0"
+        title = f"{what} of XCW step {p.stem}"
+        if any(j["title"] == title and Path(j["cwd"]) == p.parent and j["status"] in ("queued", "running") for j in self.queue.jobs):
+            return self.banner.say(f"“{title}” is already in the job queue: its map is drawn when it is done.", "info", tag="job")
         if action == "density" and cube.is_file() and cube.stat().st_mtime >= p.stat().st_mtime:
             return self.display({"kind": "cube", "path": cube})
         if id := self._queue(p.parent, ["-wfn", wfn.name, *extra, "-resolution", "0.2", "-radius", "2", "-out", "xcw_maps.log"],
-                             f"{what} of XCW step {p.stem}", stage=stage):
+                             title, stage=stage):
             self.meta[id].update({"workflow": None, "inputs": {}})
             self._xcw_draw = {**getattr(self, "_xcw_draw", {}), id: cube}
+            if next(j for j in self.queue.jobs if j["id"] == id)["status"] == "queued":
+                self.banner.say(f"“{title}” waits in the job queue: it starts when the running job has ended.", "info", tag="job")
 
     def show_vectors(self, xyz, vectors, title, view=None):
         """A table's arrows (atomic dipoles) in the 3D view; vectors None removes them. They belong to the molecule
@@ -604,7 +635,10 @@ def xcw_files(j):
     return {"settings": arg("-XCW_settings"), "cif": arg("-cif"), "excited": "-xcw_excited" in a}
 
 
-def text_of(path, limit=400_000):
+TEXT = 400_000  # bytes of a text file that are shown
+
+
+def text_of(path, limit=TEXT):
     """The start of a text file, or None for a binary one (a NUL byte) or one that cannot be read."""
     try:
         with open(path, "rb") as f:

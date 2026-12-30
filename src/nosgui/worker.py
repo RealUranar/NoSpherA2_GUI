@@ -35,7 +35,10 @@ def main():
     os.chdir(job["cwd"])
     try:
         run = ctypes.CDLL(job["dll"]).nosphera2_run
-    except (OSError, AttributeError):  # not a library at all, or another one (python.exe, a wrong architecture)
+    except (OSError, AttributeError) as e:  # not a library at all, or another one (python.exe, a wrong architecture)
+        if isinstance(e, FileNotFoundError) or "cannot open shared object" in str(e):  # the file is there: one it loads is not
+            sys.exit(f"{job['dll']} could not be loaded: a file it needs, such as libiomp5md, is missing beside it. "
+                     "Keep all files of the NoSpherA2 library together in one folder.")
         sys.exit(f"{job['dll']} is not a NoSpherA2 library.")
     run.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_char_p)]
     # the C++ side takes narrow paths: the ANSI code page on Windows, bytes as the filesystem has them elsewhere

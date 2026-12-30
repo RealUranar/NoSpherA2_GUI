@@ -104,7 +104,7 @@ class ProjectTree(QtWidgets.QTreeWidget):
         self.header().setStretchLastSection(False)
         self.header().setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
         self.header().setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeToContents)
-        self.setTextElideMode(QtCore.Qt.ElideMiddle)  # "Surface coloured … (esp.obj)": both ends say what it is
+        self.setTextElideMode(QtCore.Qt.ElideMiddle)  # "Surface coloured … (Hirshfeld_surface_esp.obj)": both ends say what it is
         self.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.setAccessibleName("Project")
         self.structure = self._top("Structure", "molecule")
@@ -142,6 +142,7 @@ class ProjectTree(QtWidgets.QTreeWidget):
         it.setToolTip(0, text)
         it.setForeground(0, QtWidgets.QApplication.palette().placeholderText())
         it.setFlags(QtCore.Qt.ItemIsEnabled)
+        it.setFirstColumnSpanned(True)
 
     def set_structure(self, path, atoms=0):
         if path is None:
@@ -161,6 +162,7 @@ class ProjectTree(QtWidgets.QTreeWidget):
         for label, p in files.items():
             it = QtWidgets.QTreeWidgetItem(self.inputs, [Path(p).name])
             it.setToolTip(0, f"{label}\n{p}")
+            it.setFirstColumnSpanned(True)
             it.setData(0, ROLE, ("file", str(p)))
             self._icon(it, "file")
 
@@ -195,10 +197,11 @@ class ProjectTree(QtWidgets.QTreeWidget):
             if self.items_for(o["path"]):
                 continue
             if o["kind"] in ("cube", "surface"):
-                self._output(self.folder, o, True)
+                self._output(self.folder, o, True).setText(0, Path(o["path"]).name)  # a list of files: the kind is in the tooltip
                 continue
             it = QtWidgets.QTreeWidgetItem(self.folder, [Path(o["path"]).name])
             it.setToolTip(0, f"{o['label']}\n{o['path']}\nDouble-click to open")
+            it.setFirstColumnSpanned(True)
             it.setData(0, ROLE, ("file", str(o["path"])))
             self._icon(it, KIND_ICON.get(o["kind"], "file"))
         if more:
@@ -267,17 +270,21 @@ class ProjectTree(QtWidgets.QTreeWidget):
         if can_show:
             it.setFlags(it.flags() | QtCore.Qt.ItemIsUserCheckable)
             it.setCheckState(0, QtCore.Qt.Unchecked)
+        it.setFirstColumnSpanned(True)  # no second value: its room is the name's
         self._name(it, o)
         return it
 
     @staticmethod
     def _name(it, o):
         """The row's words. An output a later run wrote over names that run and has no tick: it would draw that run's data."""
-        short = Path(o["path"]).name if o["kind"] in ("log", "other") else o["label"]
+        name = Path(o["path"]).name
+        short = name if o["kind"] in ("log", "other") else o["label"]
         text = o.get("declared") or short  # the task's words first; in a group the node says them, its files are short
-        it.setText(0, short if o.get("group") else text)
+        # with the file's name: several files of a run can have the same words
+        it.setText(0, short if o.get("group") else text if name in text else f"{text} ({name})")
         it.setToolTip(0, f"{text}\n{o['path']}")
         if by := o.get("overwritten"):
+            it.setFirstColumnSpanned(False)
             it.setText(1, "overwritten")  # by whom in the tooltip: the long title would be cut in the middle, with the row's own words
             it.setToolTip(0, f"{it.toolTip(0)}\nOverwritten by {by}")
             it.setToolTip(1, f"Overwritten by {by}")

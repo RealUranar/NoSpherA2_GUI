@@ -35,14 +35,14 @@ ERRORS = [  # (pattern of NoSpherA2's or the window's failure message, anchor in
     (r"being used by another process", "a-file-is-in-use"),
     (r"No wavefunction specified", "options-in-the-wrong-order"),
     (r"SCATTERER_IDS", "a-table-cannot-be-relabelled"),
-    (r"did not converge", "the-calculation-did-not-converge"),
+    (r"did not converge|unable to converge", "the-calculation-did-not-converge"),
     (r"SALTED model does not cover", "the-salted-model-does-not-know-an-element"),
     (r"unhandled error|malformed", "an-input-file-cannot-be-read"),
     (r"has no file for basis|needs? an ECP", "dusk-has-no-ecp-for-a-heavy-atom"),
     (r"Cartesian basis functions|cannot have multiplicity|charge and multiplicity do not fit|needs a closed shell|DUSK does not|not read by the DUSK|"
      r"NoSpherA2 has no (fitting )?basis|has no functions for|in DUSK, not available|fails in this NoSpherA2 build",
      "dusk-refuses-the-input"),
-    (r"is not a NoSpherA2 library|library was not found|Run needs the NoSpherA2 library", "the-library-was-not-found"),
+    (r"is not a NoSpherA2 library|could not be loaded: a file it needs|library was not found|Run needs the NoSpherA2 library", "the-library-was-not-found"),
     (r"working folder does not exist|-out needs a file name", "the-working-folder-is-missing"),
     (r"does not exist|Could not open|is not there", "a-file-is-missing"),
     (r"needs more values than were given", "a-setting-has-no-value"),
@@ -322,7 +322,7 @@ class HelpPane(QtWidgets.QWidget):
         if page not in self.pages:
             return False
         if remember and self.current[0] and self.current != (page, anchor):
-            self.history.append(self.current)
+            self.history.append((*self.current, self.text.verticalScrollBar().value()))
         self.current = (page, anchor)
         self._set(self.pages[page])
         self.back.setEnabled(bool(self.history))
@@ -335,7 +335,9 @@ class HelpPane(QtWidgets.QWidget):
 
     def go_back(self):
         if self.history:
-            self.show_page(*self.history.pop(), remember=False)
+            page, _, at = self.history.pop()
+            self.show_page(page, remember=False)  # where it was read, not the page's or the heading's start
+            self.text.verticalScrollBar().setValue(at)
         self.back.setEnabled(bool(self.history))
 
     def scroll_to(self, anchor):

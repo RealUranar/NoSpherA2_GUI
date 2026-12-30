@@ -52,9 +52,10 @@ class SceneGlue:
         path = Path(path)
         self.statusBar().showMessage(f"Reading {path.name}…")
         self._loading = self.reading = path
-        self._call = Call(lambda: read_with_crystal(path, self.dll), lambda r, e: self._structure_read(path, r, e), self)
+        stamp = self._own_key(path)
+        self._call = Call(lambda: read_with_crystal(path, self.dll), lambda r, e: self._structure_read(path, r, e, stamp), self)
 
-    def _structure_read(self, path, r, e):
+    def _structure_read(self, path, r, e, stamp=None):
         self.statusBar().clearMessage()
         if path != self._loading:  # a later file was asked for meanwhile
             return
@@ -62,11 +63,17 @@ class SceneGlue:
         self._own[self._own_key(path)] = r[0] if e is None else e
         if e is not None:
             self._task_hints()
-            self.banner.say(f"Could not read {path.name}: {e}", "error")
+            say = f"Could not read {path.name}: {e}"
+            if self.banner.tag == "job" and not self.banner.isHidden():  # why a run failed stays
+                self.statusBar().showMessage(say, 20000)
+            else:
+                self.banner.say(say, "error", tag="file")
             return [self.display(o) for o in pending]
         s, crystal = r
         if not len(s.z):
-            return self.banner.say(f"{path.name} holds no atoms, so the 3D view keeps what it shows.", "warning")
+            return self.banner.say(f"{path.name} holds no atoms, so the 3D view keeps what it shows.", "warning", tag="file")
+        self.banner.clear("scene")  # it spoke of the view before
+        self._stamp = stamp
         self.save_scene()
         self.file_labels = crystal.labels if crystal is not None else s.labels
         self.scene.set_structure(s, crystal)
@@ -280,7 +287,7 @@ class SceneGlue:
         self.statusBar().clearMessage()
         if e is not None:
             self.tree.set_checked(o["path"], False)
-            return self.banner.say(f"Could not show {Path(o['path']).name}: {e}", "error")
+            return self.banner.say(f"Could not show {Path(o['path']).name}: {e}", "error", tag="file")
         items = self.tree.items_for(o["path"], own=True)
         if items and all(it.checkState(0) != QtCore.Qt.Checked for it in items):
             return  # unticked while it was read
@@ -314,7 +321,7 @@ class SceneGlue:
                 self.scene.fit_selection()
         t.itemSelectionChanged.connect(picked)
         if self._contacts_tab is not None and self.results.indexOf(self._contacts_tab) >= 0:
-            self.results.removeTab(self.results.indexOf(self._contacts_tab))
+            self.results.removeTab(self.results.indexOf(self._contacts_tab), delete=True)
         self._contacts_tab = t
         self.results.setCurrentIndex(self.results.addTab(t, "Contacts"))
         self._results_empty()

@@ -873,6 +873,19 @@ def declared(d, state, path):
     return next((o for o in expected_outputs(d, state) if fnmatch.fnmatch(Path(path).name, output_name(o, d, state))), None)
 
 
+MANY = {"MO": "Orbital", "IBO": "Intrinsic bond orbital", "NBO": "Bond orbital", "NLMO": "Localised orbital"}
+
+
+def output_label(decl, o, atoms=()):
+    """The declared output's words for the file o; where its pattern stands for many files, which of them this is
+    (atoms: the labels of the structure's atoms)."""
+    m = re.search(r"_(MO|IBO|NBO|NLMO|HDEF)_(\d+)$", Path(o["path"]).stem)
+    if m and f"}}_{m[1]}_*." in decl["pattern"]:  # HDEF and MO files count from 0
+        n = int(m[2])
+        return f"{MANY[m[1]]} {n + (m[1] == 'MO')}" if m[1] in MANY else f"Deformation of {atoms[n] if n < len(atoms) else f'atom {n + 1}'}"
+    return o["label"] if "}_eli_*" in decl["pattern"] else decl["label"]
+
+
 def display_plan_for(d, state, outputs):
     """The definition's "display" list resolved against the files a run made (see WorkflowPanel.display_plan)."""
     outs = {o["key"]: o for o in expected_outputs(d, state) if "key" in o}
@@ -1219,7 +1232,7 @@ class WorkflowPanel(QtWidgets.QWidget):
             self.lay.addWidget(w, 0, QtCore.Qt.AlignLeft if w is back else QtCore.Qt.Alignment())
         self.example_btn = None
         if "example" in self.wf:
-            ex = self.example_btn = QtWidgets.QPushButton("Try with &example data", objectName="exampleButton")
+            ex = self.example_btn = QtWidgets.QPushButton("Try with example data", objectName="exampleButton")
             ex.setToolTip("Copies a small bundled example into a new temporary folder and fills in the inputs.")
             ex.clicked.connect(self._try_example)
             self.lay.addWidget(ex, 0, QtCore.Qt.AlignLeft)
@@ -1364,7 +1377,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         combo.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
         combo.activated.connect(lambda n: self._choose(combo.itemData(n)))
         label = QtWidgets.QLabel("Se&ttings:", buddy=combo)
-        save = QtWidgets.QPushButton("Sa&ve as…", objectName="presetSave")
+        save = QtWidgets.QPushButton("Save as…", objectName="presetSave")
         save.setAccessibleName("Save these settings as a preset")
         save.setToolTip("Save the settings below under a name, to use them again or share them.")
         save.clicked.connect(self._save_dialog)
@@ -1662,7 +1675,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.progress.setMaximumHeight(10)
         self.progress.setAccessibleName("Progress of the run")
         v.addWidget(self.progress)
-        toggle = _disclosure("Show &command", "commandToggle")
+        toggle = _disclosure("Show command", "commandToggle")
         v.addWidget(toggle, 0, QtCore.Qt.AlignLeft)
         box = QtWidgets.QWidget(objectName="commandBox", visible=False)
         h = QtWidgets.QHBoxLayout(box)
@@ -2085,7 +2098,10 @@ class WorkflowPanel(QtWidgets.QWidget):
         stem = re.sub(r"[^\w-]+", "_", self._preset or self.wf["id"]).strip("_")
         path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export preset", str(Path.home() / f"{stem}.json"), "Presets (*.json)")
         if path:
-            self.export_preset(path)
+            try:
+                self.export_preset(path)
+            except OSError as e:
+                self._warn("Export preset", f"{Path(path).name} could not be written: {e.strerror or e}.")
 
     def _import_dialog(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Import preset", str(Path.home()), "Presets (*.json);;All files (*)")
@@ -2366,7 +2382,7 @@ class WorkflowPanel(QtWidgets.QWidget):
     def _output_row(self, o, decl):
         r = QtWidgets.QHBoxLayout()
         name = Path(o["path"]).name
-        lab = QtWidgets.QLabel(f"{decl['label'] if decl else o.get('label') or o['kind']} ({name})", objectName="outputLabel", wordWrap=True)
+        lab = QtWidgets.QLabel(f"{o.get('declared') or (decl['label'] if decl else o.get('label') or o['kind'])} ({name})", objectName="outputLabel", wordWrap=True)
         lab.setTextFormat(QtCore.Qt.PlainText)
         lab.setToolTip(str(o["path"]))
         b = QtWidgets.QPushButton("Show", objectName="showButton")

@@ -456,7 +456,7 @@ def test_live_run_in_the_window_then_a_clicked_step_is_drawn(tmp_path):
         assert key and w.scene.objs[key]["visible"]
         assert w.scene.objs[key]["layers"][0]["iso"] == 0.003
         o = next(o for o in w.queue.jobs[2]["outputs"] if Path(o["path"]).name == name)
-        assert o["label"] == "Density change, λ = 0.05" and w.tree.items_for(o["path"])[0].text(0) == o["label"]
+        assert o["label"] == "Density change, λ = 0.05" and w.tree.items_for(o["path"])[0].text(0) == f"{o['label']} ({name})"
         assert sorted(p.name for p in mon.folder.glob("NA2_0050000_*") if p.suffix in (".wfn", ".cube")) == [name, "NA2_0050000_rho.cube"]
         first = (mon.folder / name).read_bytes()
         mon.select(1)
