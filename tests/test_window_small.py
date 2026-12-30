@@ -97,7 +97,7 @@ def test_a_cut_wavefunction_says_what_is_wrong_with_it(tmp_path):
 
 # ---- letters NoSpherA2 cannot be given --------------------------------------------------------------------------------
 def test_letters_outside_the_code_page_are_named_before_run(make, tmp_path, monkeypatch):
-    monkeypatch.setattr("nosgui.workflow.refused_letters", lambda texts: "".join(c for c in "γ中" if c in "".join(texts)))  # as Windows' 1252 has it
+    monkeypatch.setattr("nosgui.worker.refused_letters", lambda texts: "".join(c for c in "γ中" if c in "".join(texts)))  # as Windows' 1252 has it
     w = make()
     w.set_library(None)
     p = w.show_workflow("maps", example=True)
@@ -107,6 +107,11 @@ def test_letters_outside_the_code_page_are_named_before_run(make, tmp_path, monk
     shutil.copy(p.files["wfn"], d / "epoxide.gbw")
     p.set_input("wfn", str(d / "epoxide.gbw"))
     assert any("“γ中”" in x and str(d) in x and "ANSI code page" in x for x in p.problems())
+    q = w.show_workflow("dusk")
+    for name, refused in (("one.xyz", False), ("one γ.xyz", True)):  # DUSK is given names relative to its folder
+        (d / name).write_text(XYZ)
+        q.set_xyz(d / name)
+        assert [x for x in q.problems() if "letters “γ”" in x] == q.problems() and bool(q.problems()) == refused
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows ANSI code page only")
@@ -134,12 +139,37 @@ def test_the_list_of_files_follows_the_folder(make, tmp_path):
     assert wait(lambda: "a new.cube" in _rows(w), 30000)
     assert [it.checkState(0) for it in w.tree.items_for(a / "map.cube")] == [QtCore.Qt.Checked]  # ticks, selection and fold stay
     assert w.tree.currentItem() in w.tree.items_for(a / "map.cube") and not w.tree.folder.isExpanded()
+    w.tree.folder.setExpanded(True)
+    for i in range(80):
+        (a / f"z{i:02}.xyz").write_text(XYZ)
+    w.refresh_folder()
+    assert wait(lambda: w.tree.folder.childCount() > 80, 30000)
+    bar = w.tree.verticalScrollBar()
+    bar.setValue(bar.maximum() - 1)
+    at = bar.value()
+    (a / "z99.xyz").write_text(XYZ)
+    w.refresh_folder()
+    assert wait(lambda: "z99.xyz" in _rows(w), 30000) and bar.value() == at > 0  # nor does the tree jump
     j = _job(w, a, 1, "done")
     w.tree.set_outputs(j, [{"kind": "cube", "path": a / "a new.cube", "label": "New"}], w.can_show)
     w.refresh_folder(True)
     assert wait(lambda: "a new.cube" not in _rows(w), 30000)  # listed once, under its job
     w._tree_remove(w.tree.jobs[1])
     assert wait(lambda: "a new.cube" in _rows(w), 30000)
+
+
+def test_a_file_listed_while_its_job_ran_is_then_only_under_the_job(make, tmp_path):
+    w = make()
+    a, _ = _folders(tmp_path)
+    w.open_folder(a)
+    assert wait(lambda: w.shown_structure() == str(a / "one.xyz"), 30000)
+    j = _job(w, a, 1, "running")
+    shutil.copyfile(a / "map.cube", a / "a new.cube")
+    w.refresh_folder()  # the user came back to the window before the job ended
+    assert wait(lambda: "a new.cube" in _rows(w), 30000)
+    j.update(status="done", ended=2.0, code=0, outputs=[{"kind": "cube", "path": a / "a new.cube", "label": "New"}])
+    w._job_finished(j)
+    assert wait(lambda: "a new.cube" not in _rows(w), 30000) and w.tree.items_for(a / "a new.cube")
 
 
 def test_a_folder_that_is_gone_is_said_at_the_start_and_leaves_the_list(make, tmp_path):

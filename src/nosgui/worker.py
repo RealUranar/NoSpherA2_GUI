@@ -36,6 +36,12 @@ def refused_letters(texts):
     return "".join(c for c in dict.fromkeys("".join(texts)) if not c.isascii() and bad(c)) if os.name == "nt" else ""
 
 
+def letters_problem(args):
+    """The sentence next to Run for arguments NoSpherA2 cannot be given, or ""."""
+    return (bad := refused_letters(args)) and (f"NoSpherA2 cannot take the letters “{bad}” (characters outside the ANSI code page) in "
+                                               f"{next(a for a in args if set(a) & set(bad))}: rename the file or folder, or move it.")
+
+
 def main():
     job = json.load(sys.stdin)
     if not os.path.isfile(job["dll"]):

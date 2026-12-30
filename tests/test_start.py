@@ -1,7 +1,7 @@
 import os, sys, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
-from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
+from PySide6.QtCore import QElapsedTimer, QMimeData, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QDropEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
@@ -221,10 +221,17 @@ def test_in_a_narrow_window_the_files_come_first_and_stay_short(page):
     y = lambda w: w.mapTo(page, w.rect().topLeft()).y()
     page.resize(560, 800)
     QApplication.processEvents()
-    shown = [i for i in range(page.recent.count()) if not page.recent.isRowHidden(i)]
-    assert y(page.drop) < y(page.recent) < min(y(c) for c in page.cards) and shown == [0, 1, 2]
-    assert page.recent.height() < 4.5 * page.recent.visualItemRect(page.recent.item(0)).height()
+    assert y(page.drop) < y(page.recent) < min(y(c) for c in page.cards) and page.recent.count() == 3
+    for size in (12, 18):  # also after the text grew: a new theme, the style sheet that comes after the page
+        page.recent.setStyleSheet(f"font-size: {size}pt")
+        row = lambda: page.recent.visualItemRect(page.recent.item(2))
+        fits = lambda: row().bottom() <= page.recent.viewport().height() < row().bottom() + row().height()
+        t = QElapsedTimer()
+        t.start()
+        while not fits() and t.elapsed() < 10000:
+            QApplication.processEvents()
+        assert fits()
     page.resize(1100, 800)
     QApplication.processEvents()
     assert page.drop.x() + page.drop.mapTo(page, page.drop.rect().topLeft()).x() > max(c.x() for c in page.cards)
-    assert not any(page.recent.isRowHidden(i) for i in range(8))
+    assert page.recent.count() == 8

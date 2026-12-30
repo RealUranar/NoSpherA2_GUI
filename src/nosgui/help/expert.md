@@ -16,6 +16,6 @@ Options marked *(one-shot)* run their job while the command line is read and end
 With more than one ticked, only the first runs; the page says which. The form already puts the options in the order
 NoSpherA2 needs.
 
-A task's **Show command** (step 3) shows the command the task builds, a good start for this page (paste it into
-**Extra**) or for a script.
+A task's **Show command** (step 3) shows the command the task builds, a good start for this page or for a script. To use it
+here, paste it into **Extra** and choose the task's folder as **Folder**: file names in it are relative to that folder.
 **Run again** on a job of this page queues the same command again.

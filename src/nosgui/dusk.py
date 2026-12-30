@@ -20,6 +20,7 @@ from nosgui import source
 from nosgui.cube import ANGSTROM
 from nosgui.decimals import DecimalSpinBox
 from nosgui.structure import BY_Z, load_structure
+from nosgui.worker import letters_problem
 
 DATA = Path(__file__).with_name("dusk_data.json")
 HARTREE_EV, HARTREE_KJ = 27.211386245988, 2625.4996394799
@@ -1443,6 +1444,8 @@ class DuskPanel(QtWidgets.QWidget):
                 out.append(f"The CIF {self.cif.text().strip()} does not exist.")
             if self.hkl.text().strip() and not Path(self.hkl.text().strip()).is_file():
                 out.append(f"The reflection file {self.hkl.text().strip()} does not exist.")
+        if not out and (msg := letters_problem([a for j in self.jobs(write=False) for a in j["argv"]])):  # not the folder: the names are relative to it
+            out.append(msg)
         return out
 
     def jobs(self, write=True) -> list[dict]:

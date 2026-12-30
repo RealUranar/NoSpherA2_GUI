@@ -188,7 +188,7 @@ class ProjectTree(QtWidgets.QTreeWidget):
     def set_folder(self, files, more, folder):
         """The files of the project folder under one node, but those listed already: a map or surface with its tick, any
         other opens by a double-click; more: how many are left out."""
-        now = self.currentItem()
+        at, now = self.verticalScrollBar().value(), self.currentItem()
         now = now.data(0, ROLE) if now is not None and now.parent() is self.folder is not None else None
         now = now and str(now[1]["path"] if now[0] == "output" else now[1])  # the row selected stays selected
         if self.folder is None:
@@ -218,6 +218,8 @@ class ProjectTree(QtWidgets.QTreeWidget):
         self.blockSignals(False)
         if not self.folder.childCount():
             self._hint(self.folder, "No other files the window can open" if files else "No file the window can open yet")
+        self.executeDelayedItemsLayout()  # the scroll bar's range counts the new rows
+        self.verticalScrollBar().setValue(at)
 
     def forget(self, keep):
         """Another project folder: its jobs (but the ids to keep), opened files and file list leave the tree."""

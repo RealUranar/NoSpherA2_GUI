@@ -1,7 +1,7 @@
 """Start page: what can I do here and what do I need for it, one click into a workflow."""
 import re, time
 from pathlib import Path
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QPainter, QPalette, QPen
 from PySide6.QtWidgets import (QApplication, QBoxLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
@@ -178,6 +178,11 @@ class DropZone(QLabel):
         e.acceptProposedAction()
 
 
+class Recent(QListWidget):
+    def viewportSizeHint(self):  # Qt leaves the spacing between the rows out: the last ones would be cut
+        return super().viewportSizeHint() + QSize(0, 2 * self.spacing() * self.count())
+
+
 class StartPage(QWidget):
     workflowChosen = Signal(str)
     exampleChosen = Signal(str)
@@ -190,7 +195,7 @@ class StartPage(QWidget):
 
     def __init__(self, workflows, recent=()):
         super().__init__()
-        self.cols = 0
+        self.cols, self.beside, self.entries = 0, None, ()  # beside: the files stand beside the cards, not above them
         head = heading("Welcome to NoSpherA2", 1.6, "")
         head.setWordWrap(True)
         intro = QLabel("Pick what you want to do. Each task walks you through the files and settings it needs.",
@@ -253,7 +258,7 @@ class StartPage(QWidget):
         side.addSpacing(8)
         self.recent_heading = heading("Recent")
         side.addWidget(self.recent_heading)
-        self.recent = QListWidget()
+        self.recent = Recent()
         self.recent.setAccessibleName("Recent jobs and files")
         self.recent.setFrameShape(QFrame.NoFrame)
         self.recent.setSpacing(3)
@@ -298,13 +303,13 @@ class StartPage(QWidget):
         self._reflow(self.width())
 
     def set_recent(self, recent):
+        self.entries = recent
         self.recent.clear()
-        for r in recent:
+        for r in recent if self.beside else recent[:NARROW_RECENT]:
             it = QListWidgetItem(f"{r['title']}\n{Path(r['path']).name} · {ago(r['time'])}")
             it.setToolTip(str(r["path"]))
             it.setData(Qt.UserRole, dict(r))
             self.recent.addItem(it)
-        self._reflow(self.width())  # how many of them show
         self.recent.setVisible(bool(recent))
         self.recent_heading.setVisible(bool(recent))
 
@@ -316,10 +321,9 @@ class StartPage(QWidget):
         beside = width >= 2 * CARD_MIN + SIDE + 80
         self.body.setDirection(QBoxLayout.LeftToRight if beside else QBoxLayout.BottomToTop)  # narrow: files above the cards, and short
         self.drop.setMinimumHeight(90 if beside else 44)
-        for i in range(NARROW_RECENT, self.recent.count()):
-            self.recent.setRowHidden(i, not beside)
-        last = self.recent.item(min(NARROW_RECENT, self.recent.count()) - 1)  # its own height counts the hidden rows too
-        self.recent.setMaximumHeight(16777215 if beside or last is None else self.recent.visualItemRect(last).bottom() + 8)
+        if beside != self.beside:
+            self.beside = beside
+            self.set_recent(self.entries)
         self.side.setFixedWidth(SIDE) if beside else self.side.setMaximumWidth(16777215)
         self.side.setMinimumWidth(SIDE if beside else 0)
         avail = width - 60 - (SIDE + 24 if beside else 0)

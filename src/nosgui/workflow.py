@@ -44,7 +44,7 @@ from nosgui.decimals import DecimalSpinBox
 from nosgui.forms import build_argv
 from nosgui.runner import copy_methods
 from nosgui.scene_style import partials
-from nosgui.worker import refused_letters
+from nosgui.worker import letters_problem
 from nosgui import presets as P
 from nosgui import source as SRC
 
@@ -1944,9 +1944,8 @@ class WorkflowPanel(QtWidgets.QWidget):
                        "it. Move it, or choose another working folder under Advanced settings.")
         if not out and (msg := self._spin_problem()):
             out.append(msg)
-        if not out and (bad := refused_letters(args := [str(self.cwd()), *self.argv()])):
-            out.append(f"NoSpherA2 cannot take the letters “{bad}” (characters outside the ANSI code page) in "
-                       f"{next(a for a in args if set(a) & set(bad))}: rename the file or folder, or move it.")
+        if not out and (msg := letters_problem([str(self.cwd()), *self.argv()])):
+            out.append(msg)
         if self.blocked_reason:
             out.append(self.blocked_reason)
         return out
