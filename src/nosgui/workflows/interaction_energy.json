@@ -92,12 +92,11 @@
   ],
   "outputs": [
     {"key": "pair", "pattern": "NoSpherA2.log", "kind": "log", "label": "Energy terms and the breakdown by atom pair, in the run log", "show_if": {"mode": ["pair", "salted"]}},
-    {"key": "crystal", "pattern": "interaction_energies.txt", "kind": "table", "label": "Energy terms of every contacting pair in kJ/mol, plus the lattice energy if asked", "show_if": {"mode": "crystal"}},
-    {"key": "pairs", "pattern": "interaction_energies.json", "kind": "table", "label": "The same pairs at full precision with the centres of both molecules (JSON), for the energy framework", "show_if": {"mode": "crystal"}}
+    {"key": "crystal", "pattern": "interaction_energies.txt", "kind": "table", "label": "Energies of every contacting pair, and the lattice energy if asked", "show_if": {"mode": "crystal"}},
+    {"key": "pairs", "pattern": "interaction_energies.json", "kind": "other", "label": "The same pairs at full precision, for the energy framework", "show_if": {"mode": "crystal"}}
   ],
   "display": [
     {"output": "crystal", "as": "table", "view": "pair_energies"},
-    {"output": "pairs", "as": "none"},
     {"output": "pair", "as": "table", "view": "interaction_energy"}
   ],
   "structure_from": "job",

@@ -152,7 +152,10 @@ def error_summary(log: str) -> str | None:
     # err_checkf writes "Error in <function>", "\t\tat: <file> line: <n>", then the message on the following lines
     lines = log.splitlines()
     starts = [i for i, l in enumerate(lines) if l.startswith("Error in ")]
-    if not starts:  # "ERROR: <sentence>" and its continuation lines end the output
+    if not starts:
+        if len(end := log.rsplit("stopped with an unhandled error: ", 1)) > 1:  # the reason, then two lines of general advice
+            return " ".join(l.strip() for l in end[1].splitlines() if l.strip()).replace(" This usually means ", ". This usually means ", 1)
+        # "ERROR: <sentence>" and its continuation lines end the output
         last = max((i for i, l in enumerate(lines) if l.startswith("ERROR:")), default=None)
         return None if last is None else " ".join(l.strip() for l in lines[last:] if l.strip()).removeprefix("ERROR:").strip()
     i = starts[-1]
@@ -683,7 +686,7 @@ def read_partition_log(text: str) -> dict:
         element, n = _label_atom(label)
         atoms.append({"label": f"{element}{n - base + 1}", "element": element, "atom": n - base + 1,
                       **dict(zip(schemes, values))})
-    electrons = {m[1]: float(m[2]) for m in re.finditer(rf"^\s*(\w+):\s+({_NUM})\s*$", text, re.M)}
+    electrons = {m[1].replace("TVFC", "TFVC"): float(m[2]) for m in re.finditer(rf"^\s*(\w+):\s+({_NUM})\s*$", text, re.M)}
     return {"schemes": schemes, "atoms": atoms, "electrons": electrons}
 
 

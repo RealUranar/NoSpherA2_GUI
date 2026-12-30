@@ -62,7 +62,7 @@ A map made for a different molecule than the one shown gets a warning instead of
   parts (QTAIM atoms, delocalisation, ELI-D basins; or NBO orbitals, donor-acceptor, resonance) has **buttons**
   above it to switch between them. **×** closes it. Opening the same file again replaces its old entry.
 
-In every table: click a column title to sort, type in the filter box to find rows, select rows to light up their
+In every table: click a column title to sort, type in the filter box to find rows (the total row is hidden meanwhile), select rows to light up their
 atoms in 3D, right-click for *Copy selection*, *Copy whole table* and *Export CSV…*. F1 on a table explains how to
 read it:
 

@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QAbstractTableModel, QMarginsF, QPoint, QPointF, QRectF, QSizeF, QSortFilterProxyModel, Qt, QTimer, Signal
+from PySide6.QtCore import QAbstractTableModel, QItemSelectionModel, QMarginsF, QPoint, QPointF, QRectF, QSizeF, QSortFilterProxyModel, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QPageSize, QPainter, QPalette, QPdfWriter,
                            QPen, QPixmap, QShortcut)
 from PySide6.QtSvg import QSvgGenerator
@@ -151,7 +151,7 @@ class _Proxy(QSortFilterProxyModel):
         m = self.sourceModel()
         row = m.rows[source_row]
         if row.get("_total"):
-            return True
+            return not self.text  # the sum of all rows would stand under a few of them
         if self.keep and not self.keep(row):
             return False
         t = self.text.lower()
@@ -275,6 +275,13 @@ class DataTable(QWidget):
     def select_row(self, i):
         self.view.selectRow(i)
 
+    def select_like(self, old, key):
+        """Selects the rows with the same `key` as the ones selected in `old`, the table this one replaces."""
+        had = {r[key] for r in old.selected()} if isinstance(old, DataTable) else ()
+        for i, r in enumerate(self.visible_rows()):
+            if r.get(key) in had and not r.get("_total"):
+                self.view.selectionModel().select(self.proxy.index(i, 0), QItemSelectionModel.Select | QItemSelectionModel.Rows)
+
     def headings(self):
         return [self.model.headerData(c, Qt.Horizontal).replace("\n", " ") for c in range(len(self.model.cols))]
 
@@ -385,6 +392,16 @@ def _core_note(rows, key):
             "electrons only, so every charge is too positive by its atom's core.") if missing_cores([r["label"] for r in rows], total) else ""
 
 
+def _ecp_note(cores, where):
+    """A sentence on the core electrons an ECP took out of the orbitals; cores: atom label -> their number (0: none)."""
+    by = {}
+    for label, n in cores.items():
+        if n > 1:
+            by.setdefault((re.match(r"[A-Z][a-z]?", label)[0], n), []).append(label)
+    text = " and ".join(f"{n} core electrons of {'each ' * (len(ls) > 1)}{e}" for (e, n), ls in by.items())
+    return f" The calculation used core potentials (ECPs): {text} are {where}." if text else ""
+
+
 class ChargesView(AtomValuesView):
     """Natural population analysis: one row per atom."""
     def __init__(self, npa, parent=None):
@@ -400,8 +417,11 @@ class ChargesView(AtomValuesView):
         if any("spin_density" in r for r in npa):
             cols.append(("spin_density", "Spin density", ".4f", "e",
                          "Excess of alpha over beta electrons on the atom; where the unpaired electron sits."))
+        cores = {r["label"]: round(ELEMENTS[r["element"]][0] - r["charge"] - r["total"]) for r in rows
+                 if r["element"] in ELEMENTS and None not in (_value(r.get("charge")), _value(r.get("total")))}
         super().__init__(rows, cols, "Natural population analysis (NPA): how the electrons are shared out between the "
-                         "atoms. Blue bars: positive atoms, red bars: negative atoms." + _core_note(rows, "charge"),
+                         "atoms. Blue bars: positive atoms, red bars: negative atoms." + _core_note(rows, "charge")
+                         + _ecp_note(cores, "not counted in the Core and Total columns"),
                          colour=[("charge", "NPA charge / e")], bars=["charge"], totals=[c[0] for c in cols[1:]],
                          parent=parent)
 
@@ -818,6 +838,8 @@ class BasinsView(QTabWidget):
                     ("electrons", "Electrons", ".4f", "e", "Electrons in the basin; about 2 for a bond or a lone pair."),
                     vol, ("maximum", "ELI-D at attractor", ".3f", "", "Electron localisability at the basin's maximum.")]
         self.qtaim = self.eli = self.pairs = self.contributions = self.spin = None
+        cores = {r["label1"]: round(r["electrons"] - r["li"] - r["di"]) for r in _nuclear(q)  # LI + DI: the electrons of the orbitals
+                 if None not in (_value(r.get("li")), _value(r.get("di")))}
         if q:
             self.qtaim = DataTable(q, _present(q, [
                 # short DI / LI headings and this order: all six columns fit the 670 px Results area at 1400 x 900
@@ -836,7 +858,8 @@ class BasinsView(QTabWidget):
             self.colour.toggled.connect(lambda on: self.colourAtomsRequested.emit(
                 self.values if on else None, "QTAIM charge / e" if on else ""))
             row = QHBoxLayout()
-            row.addWidget(_note("Bader's atoms in molecules: space split at the zero-flux surfaces of the density."), 1)
+            row.addWidget(_note("Bader's atoms in molecules: space split at the zero-flux surfaces of the density."
+                                + _ecp_note(cores, "counted in Electrons, but not in DI and LI")), 1)
             row.addWidget(self.colour)
             w = _column(self.qtaim)
             w.layout().insertLayout(0, row)
@@ -864,8 +887,10 @@ class BasinsView(QTabWidget):
         if e:
             self.eli = DataTable(e, _present(e, eli_cols), totals=["electrons"])
             self.eli.rowsSelected.connect(self._picked)
+            left_out = sum(r["electrons"] for r in q) - sum(r["electrons"] for r in e) > sum(cores.values()) / 2
             w = _column(_note("Electron localisability (ELI-D) basins: where electron pairs sit. "
-                              "Selecting a row centres the view on its attractor."), self.eli)
+                              "Selecting a row centres the view on its attractor."
+                              + (_ecp_note(cores, "not counted here") if left_out else "")), self.eli)
             if any("contributions" in r for r in e):
                 titles = list(dict.fromkeys(k for r in e for c in r.get("contributions", []) for k in c if k != "from"))
                 self.contribution_cols = [("from_t", "From", "", "", "An atom (QTAIM) or a localised orbital (IBO, NLMO).")] + [
@@ -1692,9 +1717,10 @@ class TscView(QWidget):
         head = QLabel(f"<b>{path.name}</b>" + (f" ({s['title']})" if s["title"] else "") + f", {_size(path.stat().st_size)}")
         sentence = QLabel(f"Form factors for {len(sc)} atoms and {refl} reflections. "
                           "Use this file in olex2.refine / as .tsc input.", wordWrap=True)
-        what = ("Elements: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) if counts and all(named) else
+        what = ("No scatterers listed." if not sc else
                 "Scatterers are stored as hashed ids, not names; open the table from its task to see the CIF's labels."
-                if sc else "No scatterers listed.")
+                if sc_hashed(sc) else "Elements: " + ", ".join([f"{k} {v}" for k, v in sorted(counts.items())]
+                                                               + [f"not known {named.count(None)}"] * (None in named)))
         if ids and all(named):
             what += f". The file stores ids; the labels are from {Path(cif).name}."
         self.table = DataTable(rows, [("n", "#", "d", ""), ("scatterer", "Scatterer", "", "", "Atom label or id as in the file."),
@@ -1783,7 +1809,8 @@ class BondIndicesView(QWidget):
         pairs = [{**r, "bond": "-".join(f"{e}{i + 1}" for i, e in zip((r["a"], r["b"]), r["elements"].split("-"))),
                   "_atoms": [r["a"], r["b"]]} for r in d["pairs"]]
         g = d["groups"]
-        name = lambda k: f"{k} ({g[k]['formula']})" if g.get(k, {}).get("formula") else k
+        one = lambda k: re.sub(r"\d+", lambda m: str(int(m[0]) + 1), k)  # the log counts groups from 0, as it does atoms
+        name = lambda k: f"{one(k)} ({g[k]['formula']})" if g.get(k, {}).get("formula") else one(k)
         groups = [{**r, "bond": f"{name(r['a'])} – {name(r['b'])}",
                    "_atoms": sorted(g.get(r["a"], {}).get("atoms", []) + g.get(r["b"], {}).get("atoms", []))}
                   for r in d["group_pairs"]]
@@ -1827,10 +1854,15 @@ _EQC_RATIOS = [
 
 class EqcView(QWidget):
     """EQC split of a bond energy (Rahm & Hoffmann): stacked bar of the two parts, the terms, and the energies of
-    molecule and fragments; the log's eV switchable."""
-    def __init__(self, d, parent=None):
+    molecule and fragments; the log's eV switchable. fragments: their atoms (0-based), from the job (the log has none);
+    labels: the atoms' names."""
+    atomsSelected = Signal(list)
+
+    def __init__(self, d, fragments=(), labels=(), parent=None):
         super().__init__(parent)
-        self.d = d
+        name = lambda i: labels[i] if i < len(labels) else str(i + 1)
+        self.d = {**d, "wavefunctions": [{**w, "_atoms": f, "atoms": ", ".join(map(name, f))} for w, f in
+                                         zip(d["wavefunctions"], [[], *fragments, *[[]] * len(d["wavefunctions"])])]}
         self.unit = _unit_box(list(HARTREE), "kJ/mol", self._fill)
         self.plot = Plot()
         self.plot.setMinimumHeight(170)
@@ -1877,9 +1909,11 @@ class EqcView(QWidget):
         rows = [{**w, **{k: w[k] * f for k, *_ in e}} for w in self.d["wavefunctions"]]
         self.fragments = _swap(self.fragments, DataTable(rows, [
             ("name", "Wavefunction", "", "", "The whole molecule (parent) and the fragments it was cut into."),
+            *([("atoms", "Atoms", "", "", "The fragment's atoms, numbered as in the 3D view.")] if any(r["atoms"] for r in rows) else []),
             ("n", "Electrons", "d", ""), *((k, h, fmt, unit, tip) for k, h, tip in e),
             ("iter", "SCF steps", "d", "", "Iterations to converge this wavefunction."),
             ("source", "Computed by", "", "")], filter_box=False))
+        self.fragments.rowsSelected.connect(lambda rs: self.atomsSelected.emit(sorted({i for r in rs for i in r["_atoms"]})))
 
 
 _PAIR_TERMS = {"nucleus-nucleus": "Nuclei of A with nuclei of B", "nuclei A - rho B": "Nuclei of A with electrons of B",
@@ -1941,8 +1975,8 @@ class InteractionView(QWidget):
         lay.addWidget(_note("Interaction energy of the reference molecule with each neighbour that touches it, strongest "
                             "first. Selecting a pair centres the 3D view between the two molecules."))
         lay.addLayout(_row("Unit", self.unit))
-        lay.addLayout(_row(self.framework, "Energy", self.component, "Thickness", self.scale, "Leave out pairs weaker than",
-                           self.cutoff))
+        lay.addLayout(_row(self.framework, "Energy", self.component))  # two rows: one is wider than the panel
+        lay.addLayout(_row("Thickness", self.scale, "Leave out pairs weaker than", self.cutoff))
         lay.addWidget(self.lattice)
         lay.addWidget(self.table, 1)
         self._fill("kJ/mol")
@@ -1971,10 +2005,11 @@ class InteractionView(QWidget):
             ("symop", "Partner", "", "", "Symmetry operation that makes the neighbour from the reference molecule."),
             ("shift", "Cell shift", "", "", "Whole cells the neighbour is moved by along a, b and c."),
             ("R", "Distance", ".3f", "Å", "Distance between the centres of the two molecules."),
-            *((k, h, fmt, unit, tip) for k, h, tip in names),
+            *((k, h, fmt, unit, tip) for k, h, tip in names[-1:] + names[:-1]),  # the total first: the panel may be too narrow for all
             *_present(rows, [("weight", "Neighbours", "g", "", "How many neighbours of the reference molecule have this "
-                             "energy by symmetry; one of them is listed.")])], sort=(3 + len(names), Qt.AscendingOrder))
+                             "energy by symmetry; one of them is listed.")])], sort=(4, Qt.AscendingOrder))
         t.set_bars("E_total", signed=True)
+        t.select_like(self.table, "rank")  # before connecting: the view stays where it is
         t.rowsSelected.connect(self._picked)
         self.table = _swap(self.table, t)
         lat = self.d["lattice"]
@@ -2091,13 +2126,13 @@ class PolarizabilityView(QWidget):
             ("aniso", "Anisotropy", ".3f", u, "How much the response depends on the direction; 0 for a sphere.")],
             filter_box=False)
         t.set_bars("iso", signed=False)
+        t.select_like(self.table, "atom")
         t.rowsSelected.connect(self._show)
+        t.rowsSelected.connect(lambda rs: rs and self.atomsSelected.emit([r["atom"] - 1 for r in rs]))
         self.table, self.molecule = _swap(self.table, t), rows[-1]
-        self._show([])
+        self._show(t.selected())
 
     def _show(self, rows):
-        if rows:
-            self.atomsSelected.emit([r["atom"] - 1 for r in rows])
         r = rows[-1] if rows else self.molecule
         w, v, iso, aniso = principal(r["_t"])
         u = "Å³" if self.unit.currentText() == "Å³" else "bohr³"
@@ -2360,7 +2395,7 @@ def view_for(output: dict) -> QWidget | None:
     if kind == "bond_indices":
         return BondIndicesView(parse_rgbi(read_log(path)))
     if kind == "eqc":
-        return EqcView(parse_eqc(read_log(path)))
+        return EqcView(parse_eqc(read_log(path)), output.get("fragments", ()), output.get("atoms", ()))
     if kind == "pda":
         from .results import read_pda
         return PdaView(read_pda(path))

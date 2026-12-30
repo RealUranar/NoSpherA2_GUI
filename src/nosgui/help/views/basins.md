@@ -13,6 +13,9 @@ flux, one basin per nucleus.
 - **[Localisation index](term:localisation-index)** (LI): electrons that stay on this atom.
 - **Delocalisation index** (DI): half the electrons this atom shares with all others; about 1 per single bond.
 
+With core potentials (ECPs) the line above the table names the core electrons they replace: they are counted in **Electrons** and
+not in LI and DI, and not in the ELI-D basins.
+
 **Colour atoms by QTAIM charge** colours the molecule (red negative, blue positive); selecting rows lights up atoms.
 
 ## Delocalisation
