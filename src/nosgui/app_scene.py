@@ -222,7 +222,7 @@ class SceneGlue:
         saying why there is none."""
         if self.scene.structure is None:
             return
-        if not idx and self._marked is not w:  # the marks shown are another table's, or those of picking
+        if not idx and not (self._marked and self._marked[0] is w):  # the marks shown are another table's, or those of picking
             return
         self.banner.clear("table")
         self._late.pop("marks", None)

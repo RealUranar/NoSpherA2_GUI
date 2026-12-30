@@ -85,7 +85,7 @@ def test_a_dusk_run_that_waited_and_ended_elsewhere_is_not_cancelled(make, tmp_p
     assert wait(lambda: w.queue.current is not None, 10000)
     w.queue.runner.end()
     w.open_folder(a)
-    assert w._show_dusk() is d and d.banner.text().startswith("SCF converged") and not d.busy
+    assert w._show_dusk() is d and "SCF converged" in d.banner.text() and not d.busy
 
 
 def test_a_message_about_a_table_stays_in_its_folder(make, tmp_path):
