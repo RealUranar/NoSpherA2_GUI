@@ -29,7 +29,7 @@ The structure on screen, the files the current task uses, and one entry per job 
 - **Right-click a job**: *Show in folder*, *Open log*, *Run again with these settings…*, *Copy command*, *Copy for
   methods* (a job that finished), and for a job that has ended (also a failed one) *Remove from this list*: it leaves the tree, the 3D view and the job list.
   Its files stay in their folder.
-- **Right-click a file**: *Show in folder*, *Remove from view*, *Open table or text*; a file under **Opened files**
+- **Right-click a file**: *Show in folder*, *Remove from view*, *Open table or text*, *Open as text*; a file under **Opened files**
   also has *Remove from this list*.
 
 ## One folder at a time
@@ -69,7 +69,8 @@ read it:
 - [Bond indices](help:view-bond-indices), [EQC bond energy](help:view-eqc),
   [interaction energies](help:view-interaction), [polarisabilities](help:view-polarizability)
 - [Laplacian along bonds](help:view-bond-profile), [fingerprint plot](help:view-fingerprint),
-  [form-factor table](help:view-tsc), [fractal plot](help:view-fractal), [tables read from a log](help:view-log)
+  [form-factor table](help:view-tsc), [fractal plot](help:view-fractal),
+  [Fukui values, contact plots and density lines](help:view-table), [tables read from a log](help:view-log)
 
 ## Where the files are
 

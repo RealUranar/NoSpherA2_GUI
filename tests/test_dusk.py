@@ -801,8 +801,10 @@ def test_options_dusk_accepts_pass(reads_all, monkeypatch):
 def test_x2c_is_refused_with_an_ecp_basis(reads_all):
     hi = Structure(np.array([1, 53]), np.array([[0, 0, 0], [0, 0, 3.0]]), None, Path("hi.xyz"))
     s = {"input": "hi.xyz", "method": "hf", "basis": "def2-svp", "spherical": True, "relativistic": "x2c"}
-    assert "X2C needs an all-electron basis, but def2-svp replaces the core of I by an ECP; choose an all-electron set or " \
-           "switch X2C off." in dusk.validate(s, hi)
+    for basis in ("def2-svp", "x2c-svpall"):  # one sentence, the same way out for both
+        assert dusk.validate({**s, "basis": basis}, hi) == [
+            "This version has no X2C basis set for elements beyond Kr (here I): switch X2C off and use def2-svp or def2-tzvp, whose ECPs "
+            "include the relativistic effects of the core."], basis
     hbr = Structure(np.array([1, 35]), np.array([[0, 0, 0], [0, 0, 2.67]]), None, Path("hbr.xyz"))
     assert dusk.validate({**s, "input": "hbr.xyz"}, hbr) == []  # def2 is all-electron up to Kr
 
@@ -960,3 +962,61 @@ def test_an_optimisation_with_d3bj_runs(app, tmp_path, monkeypatch):
     _run_panel(p)
     assert p.parsed["opt"] and "optimised in" in p.parsed["opt_message"] and p.parsed["dispersion"][0] == "D3BJ"
 
+
+def test_load_input_keeps_a_frozen_core_and_resets_what_the_file_lacks(app, tmp_path):
+    p, f = panel(tmp_path), tmp_path / "in.toml"
+    for n in (1, 2, 0, -1):
+        dusk.write_input(f, {"input": "water.xyz", "method": "ccsd", "basis": "cc-pvdz", "ccsd_frozen_core": n})
+        p.load_input(f)
+        assert p.settings()["ccsd_frozen_core"] == n
+    dusk.write_input(f, {"input": "water.xyz", "method": "casci", "basis": "sto-3g", "ci_active_orbitals": 4, "ci_active_electrons": 4,
+                         "ci_roots": 3, "ci_root": 2, "td_roots": 7, "td_root": 3})
+    p.load_input(f)
+    dusk.write_input(f, {"input": "water.xyz", "method": "fci", "basis": "sto-3g"})
+    p.load_input(f)
+    assert [x.value() for x in (p.ci_orb, p.ci_el, p.ci_roots, p.ci_root, p.td_roots, p.td_root)] == [0, 0, 1, 0, 5, 0]
+
+
+def test_a_saved_input_finds_its_molecule_from_another_folder(app, tmp_path):
+    p, other = panel(tmp_path), tmp_path / "other"
+    other.mkdir()
+    p.save_input(tmp_path / "here.toml")
+    assert dusk.read_input(tmp_path / "here.toml")["input"] == "water.xyz"
+    p.save_input(other / "there.toml")
+    q = dusk.DuskPanel()
+    q.load_input(other / "there.toml")
+    assert q.mol is not None and q.xyz == (tmp_path / "water.xyz").resolve()
+    s = water()
+    s.source = tmp_path / "part.fchk"
+    q.set_structure(s)  # taken from the 3D view: its .xyz is not written before Run
+    q.save_input(other / "view.toml")
+    p.load_input(other / "view.toml")
+    assert p.mol is not None and len(p.mol.z) == 3
+
+
+def test_td_dft_starts_with_a_functional_and_names_it(app, tmp_path):
+    from nosgui.runner import methods_sentence
+    p = panel(tmp_path, "tddft", "sto-3g")
+    p._changed()
+    assert p.settings()["td_functional"] == "pbe0"
+    job = p.jobs()[0]
+    assert job["title"].startswith("DUSK TDDFT(PBE0)/sto-3g") and "TDDFT(PBE0)/sto-3g" in p.produce.text() and p.steps[1][1].text() == "TDDFT(PBE0)/sto-3g"
+    assert "at the TDDFT(PBE0)/sto-3g level" in methods_sentence({"argv": job["argv"], "dusk_toml": job["toml"]})
+    p.method.set_key("hf")
+    assert p.jobs()[0]["title"].startswith("DUSK HF/sto-3g")
+
+
+def test_a_run_over_an_earlier_wavefunction_says_so_before(app, tmp_path):
+    p = panel(tmp_path, "hf")
+    assert "replaces" not in p.produce.text()
+    p.wavefunction().write_text("")
+    p._changed()
+    assert "It replaces the file of that name" in p.produce.text()
+
+
+def test_a_cancelled_run_is_no_failure(app, tmp_path):
+    p = panel(tmp_path, "hf")
+    p.show_results({"argv": ["-occ", "water.toml"], "cwd": tmp_path, "code": 62097, "status": "cancelled", "outputs": []})
+    assert p.banner.text() == "Cancelled."
+    p.show_results({"argv": ["-occ", "water.toml"], "cwd": tmp_path, "code": 3, "status": "failed", "outputs": []})
+    assert p.banner.text().startswith("The calculation failed")

@@ -99,9 +99,10 @@ def bare(method) -> str:
     return re.sub(r"^(df|ri)-", "", (method or "").strip().lower())
 
 
-def method_name(method) -> str:
+def method_name(method, functional=None) -> str:
+    """functional: a TDA or TD-DFT's (td_functional), without which the name does not say what is computed."""
     m = (method or "").lower()
-    return RECOMMENDED.get(m) or ("HF" if kind(m) == "hf" else m.upper())
+    return (RECOMMENDED.get(m) or ("HF" if kind(m) == "hf" else m.upper())) + (f"({method_name(functional)})" if functional else "")
 
 
 def double_hybrid(method) -> bool:
@@ -366,7 +367,8 @@ def validate(settings: dict, structure) -> list[str]:
         out.append(f"NoSpherA2 has no basis set '{basis}'.")
     elif miss := [z for z in zs if z not in have]:
         out.append(f"{basis} has no functions for {_symbols(miss)}; choose another basis set.")
-    if (heavy := [z for z in zs if z > 36]) and basis not in data()["ecp"]:
+    x2c = str(settings.get("relativistic", "none")).lower() == "x2c"  # _validate_env's sentence then
+    if (heavy := [z for z in zs if z > 36]) and basis not in data()["ecp"] and not x2c:
         out.append(f"{_symbols(heavy)} need{'s' * (len(heavy) == 1)} an ECP, which DUSK has only for "
                    f"{', '.join(ecp_sets())}; choose one of these.")
     if aux and (fit_used(method) or df_cc):
@@ -421,9 +423,9 @@ def _validate_env(settings, m, k, task, basis, zs) -> list[str]:
         if freq_analytic:
             out.append("Frequencies with X2C go by finite differences: freq_method must be fd or auto, not analytic.")
         ecp = data()["ecp"].get(basis, {})
-        if heavy := [z for z in zs if ecp.get(str(z))]:
-            out.append(f"X2C needs an all-electron basis, but {basis} replaces the core of {_symbols(heavy)} by an ECP; "
-                       "choose an all-electron set or switch X2C off.")
+        if heavy := [z for z in zs if ecp.get(str(z)) or z > 36 and basis not in data()["ecp"]]:
+            out.append(f"This version has no X2C basis set for elements beyond Kr (here {_symbols(heavy)}): switch X2C off and use "
+                       f"{' or '.join(ecp_sets())}, whose ECPs include the relativistic effects of the core.")
     jk, grid = str(settings.get("jk", "auto")).lower(), settings.get("cosx_grid")
     if jk not in ("auto", "cosx"):
         out.append("DUSK knows jk = auto or cosx.")
@@ -775,7 +777,7 @@ class ConvergencePlot(QtWidgets.QWidget):
                 p.drawEllipse(q, 2.5, 2.5)
         if not self.its:
             p.setPen(t["text_muted"])
-            p.drawText(r, QtCore.Qt.AlignCenter, "The SCF iterations appear here while DUSK runs.")
+            p.drawText(r, QtCore.Qt.AlignCenter, "The SCF iterations appear here once DUSK has written them, at the latest when it ends.")
         elif self.converged:
             q = self._xy(r, self.its[-1][0], max(self.its[-1][3], 10.0 ** lo), lo, hi, n)
             p.setPen(QtGui.QPen(t["success"], 2))
@@ -922,6 +924,7 @@ class DuskPanel(QtWidgets.QWidget):
     runRequested = QtCore.Signal(list)
     cancelRequested = QtCore.Signal()  # Run pressed while the page's job waits or runs (set_busy)
     busy = False
+    waiting = False  # its job has not started yet
     showRequested = QtCore.Signal(dict)
     nextRequested = QtCore.Signal(str, dict)
     structureChanged = QtCore.Signal(object)  # the molecule (Structure or None) after an .xyz was picked or set
@@ -1164,13 +1167,15 @@ class DuskPanel(QtWidgets.QWidget):
         self.td_func.addItem("Hartree-Fock", "hf")
         for k in functionals():
             self.td_func.addItem(RECOMMENDED.get(k, k.upper()), k)
+        self.td_func.setCurrentIndex(self.td_func.findData("pbe0"))  # with Hartree-Fock a TD-DFT is a TDHF or CIS
         self.td_solver = QtWidgets.QComboBox(objectName="duskTdSolver")
         for text, key in (("Automatic", "auto"), ("Dense (small molecules)", "dense"), ("Davidson (larger molecules)", "davidson")):
             self.td_solver.addItem(text, key)
         self._section(v, "td", "Excited states", [
             ("Excited states", self.td_roots, "How many excitations to compute."),
             ("Density of state", self.td_root, "The excitation whose density is written (0 = lowest)."),
-            ("Functional", self.td_func, "TDA and TD-DFT only: the functional of the ground state and the kernel."),
+            ("Functional", self.td_func, "TDA and TD-DFT only: the functional of the ground state and the kernel. With Hartree-Fock they are "
+             "TDHF and CIS."),
             ("Solver", self.td_solver, "Both give the same states. Dense builds the whole response matrix (fast for "
              "small molecules); Davidson finds the lowest states one by one. Automatic: dense up to 200 "
              "occupied-virtual pairs."),
@@ -1205,7 +1210,7 @@ class DuskPanel(QtWidgets.QWidget):
             ("Solvent model", self.solv_model, "How the continuum is treated; C-PCM is the usual choice, the others differ "
              "little for polar solvents."),
             (None, self.x2c, "Spin-free X2C: relativistic core contraction of heavy atoms with an all-electron basis (no "
-             "ECP). Energies only."),
+             "ECP). Up to Kr in this version; for heavier elements use def2-svp or def2-tzvp without X2C. Energies only."),
             (None, self.cosx, "Semi-numerical exchange: hybrid DFT and HF of large molecules much faster, with an error "
              "of about 1e-6 Eh."),
             ("COSX grid", self.cosx_grid, "Grid of the COSX exchange, 1 (coarse) to 5; an optimisation or frequencies "
@@ -1448,7 +1453,7 @@ class DuskPanel(QtWidgets.QWidget):
             if not (toml.is_file() and toml.read_text(encoding="utf-8", errors="replace") == format_input(s)):
                 kept = source.keep_own(toml)  # else one kept with Save input…: it stays unmarked, so a later run copies it
                 toml.write_text(text, encoding="utf-8")
-        tag = f"{method_name(s['method'])}/{s['basis']}"
+        tag = f"{method_name(s['method'], s.get('td_functional'))}/{s['basis']}"
         rel = lambda p: Path(p).name if Path(p).parent.resolve() == cwd.resolve() else str(p)
         argv = ["-occ", toml.name]
         if self.do_ff.isChecked():
@@ -1526,13 +1531,14 @@ class DuskPanel(QtWidgets.QWidget):
                 self.extra.pop(k)
         for x in w:
             x.blockSignals(False)
-        self.frozen.setCurrentIndex(max(self.frozen.findData(int(s.get("ccsd_frozen_core", -1))), 0))
+        if self.frozen.findData(n := int(s.get("ccsd_frozen_core", -1))) < 0:
+            self.frozen.addItem(f"{n} orbital{'s' * (n != 1)}", n)
+        self.frozen.setCurrentIndex(self.frozen.findData(n))
         self.local.setChecked(bool(s.get("ccsd_local")))
         self.ci_valence.setChecked(str(s.get("ci_virtuals", "" if s.get("ci_active_orbitals") else "valence")).lower() == "valence")
-        for key, wd in (("ci_active_orbitals", self.ci_orb), ("ci_active_electrons", self.ci_el), ("ci_roots", self.ci_roots),
-                        ("ci_root", self.ci_root), ("td_roots", self.td_roots), ("td_root", self.td_root)):
-            if key in s:
-                wd.setValue(int(s[key]))
+        for key, wd, default in (("ci_active_orbitals", self.ci_orb, 0), ("ci_active_electrons", self.ci_el, 0), ("ci_roots", self.ci_roots, 1),
+                                 ("ci_root", self.ci_root, 0), ("td_roots", self.td_roots, 5), ("td_root", self.td_root, 0)):
+            wd.setValue(int(s.get(key, default)))  # what DUSK takes for a key the file lacks
         self.task.setCurrentIndex(max(self.task.findData(str(s.get("task", "energy")).lower()), 0))
         self.opt_conv.setCurrentIndex(max(self.opt_conv.findData(str(s.get("opt_convergence", "normal")).lower()), 0))
         self.temp.setValue(float(s.get("freq_temperature", 298.15)))
@@ -1577,7 +1583,13 @@ class DuskPanel(QtWidgets.QWidget):
                 lost) + ".")
 
     def save_input(self, path):
-        write_input(path, self.settings())
+        s = self.settings()
+        if self.xyz is not None:  # the file must find its molecule from where it is saved
+            if self.unsaved is not None:
+                self._write_xyz()
+            here = Path(path).resolve().parent == self.xyz.resolve().parent
+            s["input"] = self.xyz.name if here else self.xyz.resolve().as_posix()
+        write_input(path, s)
 
     # -- results
     def update_from_log(self, text=""):
@@ -1613,7 +1625,9 @@ class DuskPanel(QtWidgets.QWidget):
             r = self.parsed = parse_scf_log(scf + "\n" + out)
             self.plot.set_data(r["iterations"], r["converged"])
             self._fill_tables()
-            if failed:
+            if job.get("status") == "cancelled":
+                self._banner("info", "Cancelled.")
+            elif failed:
                 self._banner("error", "The calculation failed: " + (r["error"] or job.get("error") or "see the log."))
             else:
                 tot = f"E = {r['total']:.8f} Eh" if r["total"] is not None else "no SCF energy in the log"
@@ -1635,6 +1649,8 @@ class DuskPanel(QtWidgets.QWidget):
             self.plot.setVisible(bool(r["iterations"]))
             self.levels.setVisible(d is not None)
             self.levels_title.setVisible(d is not None)
+        elif job.get("status") == "cancelled":
+            self._banner("info", f"Cancelled: {job.get('title') or argv[0]}")
         elif failed:
             self._banner("warning", f"{job.get('title') or argv[0]} failed: {job.get('error') or 'see the log.'}")
         for o in job.get("outputs", []):
@@ -1736,9 +1752,11 @@ class DuskPanel(QtWidgets.QWidget):
         """Another job runs: offer to start this one beside it."""
         self.now.setHidden(not busy)
 
-    def set_busy(self, busy):
-        """The page's job waits or runs: Run is Cancel until it has ended, as in the task panels."""
-        self.busy = busy
+    def set_busy(self, busy, waiting=""):
+        """The page's job waits (`waiting`: how that reads) or runs: Run is Cancel until it has ended, as in the task panels."""
+        if waiting or self.waiting:  # it waits, starts or left the queue before it ran
+            self._banner("info", waiting or ("Running…" if busy else "Cancelled."))
+        self.busy, self.waiting = busy, bool(waiting)
         self.run_btn.setText("&Cancel" if busy else "&Run")
         self.run_btn.setToolTip("Stop this run" if busy else "")
         self.run_btn.setEnabled(busy or not self.problems())
@@ -1856,11 +1874,15 @@ class DuskPanel(QtWidgets.QWidget):
         wfn = self.wavefunction()
         if self.xyz is not None:
             what = {"hf": "Hartree-Fock", "dft": "DFT", "correlated": "correlated", "ci": "CI", "td": "excited-state"}[k]
-            text = f"DUSK computes the {what} wavefunction of {self.xyz.name} with {method_name(m)}/{b}"
+            name = method_name(m, self.settings().get("td_functional"))
+            text = f"DUSK computes the {what} wavefunction of {self.xyz.name} with {name}/{b}"
             task = self.settings().get("task", "energy")
             if "opt" in task:
                 text += f" at its optimised geometry ({(self.toml_path() or self.xyz).stem}.opt.xyz)"
             text += f" and writes {wfn.name}." if wfn else "."
+            if wfn and wfn.is_file():
+                text += (" It replaces the file of that name there now: to keep both, save this input under another name and load it; the results "
+                         "are named after the input file.")
             if env_text := self._env_text(self.settings()):
                 text += f" With {env_text}."
             if "freq" in task:
@@ -1888,4 +1910,4 @@ class DuskPanel(QtWidgets.QWidget):
         for (head, status), st in zip(self.steps, states):
             if head.property("state") != st:
                 _set_prop(head, "state", st)
-        self.steps[1][1].setText(f"{method_name(m)}/{b}")
+        self.steps[1][1].setText(f"{method_name(m, self.settings().get('td_functional'))}/{b}")

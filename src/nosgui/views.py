@@ -21,10 +21,10 @@ from PySide6.QtWidgets import QSlider
 from .crystal import read_crystal, scatterer_ids
 from .cube import ANGSTROM
 from .decimals import DecimalSpinBox
-from .structure import ELEMENTS
+from .structure import BY_Z, ELEMENTS
 from .results import (basins_for, bond_elements, classify, critical_points_for, error_summary, json_labels, parse_dipoles,
                       parse_eqc, parse_ibo, parse_npa, parse_pair_energy, parse_rgbi, read_basins_json, read_bond_profile, read_face_values,
-                      read_fingerprint, read_fractal, read_interaction_energies, read_log, read_nbo, read_partition_log,
+                      read_columns, read_fingerprint, read_fractal, read_fukui, read_interaction_energies, read_log, read_nbo, read_partition_log,
                       read_polarizabilities, read_salted_distance, read_topology_json, read_xyzq, tensor, tsc_summary)
 from .results import CP_ENERGY, pair_energies_for
 
@@ -165,6 +165,8 @@ class _Proxy(QSortFilterProxyModel):
         va, vb = _value(ra.get(m.cols[a.column()][0])), _value(rb.get(m.cols[a.column()][0]))
         if va is None or vb is None:
             return va is None and vb is not None
+        if isinstance(va, str) and isinstance(vb, str):  # H2 before H10
+            va, vb = ([int(x) if i % 2 else x for i, x in enumerate(re.split(r"(\d+)", v))] for v in (va, vb))
         return va < vb
 
 
@@ -366,6 +368,14 @@ class AtomValuesView(QWidget):
         self.colourAtomsRequested.emit(self.values if on else None, self.scheme.currentText() if on else "", self.sequential)
 
 
+def _core_note(rows, key):
+    """A sentence when the charges add up to the core electrons of these atoms (a wavefunction of valence electrons only)."""
+    from .checks import missing_cores
+    total = sum(_value(r[key]) or 0 for r in rows)
+    return (f" The charges add up to {total:+.0f} e, just the core electrons of these atoms: the wavefunction seems to hold valence "
+            "electrons only, so every charge is too positive by its atom's core.") if missing_cores([r["label"] for r in rows], total) else ""
+
+
 class ChargesView(AtomValuesView):
     """Natural population analysis: one row per atom."""
     def __init__(self, npa, parent=None):
@@ -382,7 +392,7 @@ class ChargesView(AtomValuesView):
             cols.append(("spin_density", "Spin density", ".4f", "e",
                          "Excess of alpha over beta electrons on the atom; where the unpaired electron sits."))
         super().__init__(rows, cols, "Natural population analysis (NPA): how the electrons are shared out between the "
-                         "atoms. Blue bars: positive atoms, red bars: negative atoms.",
+                         "atoms. Blue bars: positive atoms, red bars: negative atoms." + _core_note(rows, "charge"),
                          colour=[("charge", "NPA charge / e")], bars=["charge"], totals=[c[0] for c in cols[1:]],
                          parent=parent)
 
@@ -408,9 +418,17 @@ def xyzq_view(d):
     cols = [*_charge_cols([s]), ("mu", "Dipole |μ|", ".4f", "e bohr", mu),
             *((f"mu{x}", f"μ{x}", ".4f", "e bohr", f"{x} component of the atomic dipole. {_DIPOLE_SIGN}") for x in "xyz"),
             *((f"q{k}", f"Q{k}", ".4f", "e bohr²", q.format(k)) for k in ("xx", "yy", "zz", "xy", "xz", "yz"))]
-    total = f" The whole molecule's dipole is {d['debye']:.3f} D." if d["debye"] is not None else ""
+    from .checks import element
     xyz = np.array([a["xyz"] for a in d["atoms"]]) * ANGSTROM
-    return AtomValuesView(rows, cols, f"{s} partition: the charge, dipole and quadrupole of every atom.{total}",
+    # from the centre of nuclear charge: the file's own dipole is from the origin, which an ion's depends on (and a
+    # neutral molecule's too, as far as the integrated charges miss zero)
+    z, q_at = np.array([ELEMENTS.get(element(a["label"]), (0,))[0] for a in d["atoms"]], float), np.array([a["charge"] for a in d["atoms"]])
+    total = ""
+    if z.sum():
+        dipole = q_at @ (xyz - z @ xyz / z.sum()) + np.sum([a["dipole"] for a in d["atoms"]], 0)
+        total = f" The whole molecule's dipole is {np.linalg.norm(dipole) * DEBYE:.3f} D" + (
+            ", measured from its centre of nuclear charge (the dipole of an ion depends on that point)." if abs(q_at.sum()) > 0.5 else ".")
+    return AtomValuesView(rows, cols, f"{s} partition: the charge, dipole and quadrupole of every atom.{total}{_core_note(rows, s)}",
                           colour=[(s, f"{s} charge / e")], bars=[s], totals=[s],
                           vectors=(xyz, np.array([a["dipole"] for a in d["atoms"]]), f"{s} atomic dipoles / e bohr"))
 
@@ -421,7 +439,7 @@ def partition_view(d):
     counted = ", ".join(f"{k} {v:.4f}" for k, v in d["electrons"].items())
     return AtomValuesView(d["atoms"], _charge_cols(s, ".3f"), "The same atoms' charges from different ways of dividing the "
                           "electron density between atoms; they differ, so compare charges of one scheme only."
-                          + (f" Electrons counted: {counted}." if counted else ""),
+                          + (f" Electrons counted: {counted}." if counted else "") + _core_note(d["atoms"], s[0]),
                           colour=[(k, f"{k} charge / e") for k in s], bars=s, totals=s)
 
 
@@ -504,8 +522,9 @@ class NboView(QTabWidget):
     def _orbitals(self, nbos, lab, spin):
         if not nbos:
             return _column(_note("This file has no natural bond orbitals."))
+        fock = any(n.get("energy") for n in nbos)  # without a Fock matrix NoSpherA2 writes 0 for every energy
         rows = [{**n, "kind": _TYPES.get(n["type"], n["type"]), "atoms": "-".join(lab(a) for a in n.get("centers", [])),
-                 "composition": _composition(n)} for n in nbos]
+                 "composition": _composition(n), **({} if fock else {"energy": None, "_text": {"energy": "–"}})} for n in nbos]
         t = DataTable(rows, [
             ("index", "#", "d", "", "Number of the orbital in NoSpherA2's list."),
             ("type", "Type", "", "", "BD bond, BD* antibond, LP lone pair, CR core, RY Rydberg, LV empty valence."),
@@ -523,7 +542,8 @@ class NboView(QTabWidget):
         t.set_keep(lambda r: not r["type"].startswith("RY"))
         self.orbitals = t
         return _column(_note("Natural bond orbitals: the molecule's electrons as bonds, lone pairs and cores. "
-                             "Rydberg orbitals are hidden; they hold almost no electrons."), ry, t)
+                             "Rydberg orbitals are hidden; they hold almost no electrons."
+                             + ("" if fock else " The wavefunction has no Fock matrix, so there are no orbital energies.")), ry, t)
 
     def _e2(self, e2, nbos, spin, transfer=None):
         if not e2 and (transfer or {}).get("e2_refused"):  # natural orbitals: E(2) refused, the reason given
@@ -533,6 +553,9 @@ class NboView(QTabWidget):
                                              "The NBO report (<name>.nbo_log) lists how many electrons each donation moves; "
                                              "choose the SCF .gbw of the same calculation as “SCF of the same calculation” "
                                              "to get their energies, E2(D), too.")))
+        if not e2 and nbos and not any(n.get("energy") for n in nbos):
+            return _column(_note("The wavefunction has no Fock matrix, so there are no donor-acceptor energies E(2). A converted file "
+                                 "can lack it: run the analysis on the file of the calculation itself, for example the .gbw."))
         if not e2:
             return _column(_note("No donor-acceptor interactions above the threshold in this file."))
         centers = {n["index"]: n.get("centers", []) for n in nbos}
@@ -558,9 +581,10 @@ class NboView(QTabWidget):
         if not nrt.get("present"):
             return _column(_note("No resonance (NRT) analysis in this file. Ask for NRT in the NBO settings to get "
                                  "resonance structures and bond orders."))
-        weights = sorted(nrt.get("weights", []), key=lambda w: -w["weight_percent"])
+        weights = sorted(nrt.get("weights", []), key=lambda w: (w.get("spin") or "", -w["weight_percent"]))
+        sets = {s: [w for w in weights if (w.get("spin") or "") == s] for s in dict.fromkeys(w.get("spin") or "" for w in weights)}
         rows = [{**w, "rank": i + 1, "changes": _tidy(w["changes"]) or "(reference structure)",
-                 "_atoms": _atoms(w["changes"])} for i, w in enumerate(weights)]
+                 "_atoms": _atoms(w["changes"])} for ws in sets.values() for i, w in enumerate(ws)]  # ranked within its spin
         spin = [("spin", "Spin", "", "")] if any(w.get("spin") for w in weights) else []
         w = DataTable(rows, [("rank", "Rank", "d", ""), ("structure", "Structure", "d", ""), *spin,
                              ("weight_percent", "Weight", ".2f", "%", "How much this Lewis structure contributes."),
@@ -571,6 +595,12 @@ class NboView(QTabWidget):
         w.rowsSelected.connect(lambda rs: self.atomsSelected.emit(sorted({a for r in rs for a in r["_atoms"]})))
         bonds = [{**b, "pair": f"{lab(b['atom1'])}-{lab(b['atom2'])}"} for b in nrt.get("bond_orders", [])
                  if not b.get("diagonal")]
+        if spin:  # each spin has its own bond orders: the bond's is their sum
+            sums = {}
+            for r in bonds:
+                t = sums.setdefault(r["pair"], {**r, "spin": "alpha + beta", "total": 0.0, "covalent": 0.0, "ionic": 0.0})
+                t.update({k: t[k] + (r.get(k) or 0.0) for k in ("total", "covalent", "ionic")})
+            bonds = [*sums.values(), *bonds]
         b = DataTable(bonds, [("pair", "Bond", "", ""), *spin,
                               ("total", "Bond order", ".3f", "", "Weighted average number of bonds between the two atoms."),
                               ("covalent", "Covalent part", ".3f", ""), ("ionic", "Ionic part", ".3f", "")],
@@ -580,8 +610,10 @@ class NboView(QTabWidget):
         split = QSplitter(Qt.Vertical)
         split.addWidget(_column(QLabel("Resonance structures, by weight"), w, margins=0))
         split.addWidget(_column(QLabel("Natural bond orders"), b, margins=0))
-        return _column(_note(f"{len(weights)} resonance structures; the leading one carries "
-                             f"{weights[0]['weight_percent']:.1f} %." if weights else "No structures."), split)
+        lead = lambda ws: f"{len(ws)} resonance structure{'s' * (len(ws) != 1)}; the leading one carries {ws[0]['weight_percent']:.1f} %."
+        return _column(_note("No structures." if not weights else lead(weights) if not spin else
+                             "The alpha and the beta electrons have their own resonance structures; the weights of each set add up to 100 %. "
+                             + " ".join(f"{s.capitalize()}: {lead(ws)}" for s, ws in sets.items())), split)
 
 
 class IboView(QWidget):
@@ -828,7 +860,8 @@ class BasinsView(QTabWidget):
             if any("contributions" in r for r in e):
                 titles = list(dict.fromkeys(k for r in e for c in r.get("contributions", []) for k in c if k != "from"))
                 self.contribution_cols = [("from_t", "From", "", "", "An atom (QTAIM) or a localised orbital (IBO, NLMO).")] + [
-                    (t, t, ".4f", "e", f"Electrons of the basin that belong to it in the {t} split.") for t in titles]
+                    (t, t, ".3f", "e", f"Electrons of the basin that belong to it in the {t} split.") for t in titles]
+                self.contribution_least = basins.get("contribution_threshold", 0.0001)
                 self.contributions = DataTable([], self.contribution_cols, filter_box=False)
                 self.contributions_note = _note("Select a basin to see which atoms and orbitals its electrons come from.")
                 self.eli.rowsSelected.connect(self._contributions)
@@ -859,7 +892,7 @@ class BasinsView(QTabWidget):
         self.contributions.set_rows([{**x, "from_t": _plus_one(x["from"])} for x in rows[-1].get("contributions", [])]
                                     if rows else [])
         self.contributions_note.setText(f"Where the electrons of {rows[-1]['label1']} come from, per split (contributors of "
-                                        "at least 0.0001 e)." if rows else "Select a basin to see where its electrons come from.")
+                                        f"at least {self.contribution_least:g} e)." if rows else "Select a basin to see where its electrons come from.")
 
     def _picked(self, rows):
         if not rows:
@@ -900,7 +933,8 @@ class CriticalPointsView(QWidget):
             rows.append({**c, **energy, "_dot": CP_COLOURS.get(c["kind"], "#888888"), "atoms_t": text, "_atoms": atoms,
                          "kind_t": "non-nuclear (3,-3)" if c.get("non_nuclear") else _CP_NAMES.get(c["kind"], c["kind"]),
                          "d_a": c["d_near"] / ANGSTROM if c.get("d_near") is not None else None,
-                         "path_a": path["length"] / ANGSTROM if path else None})
+                         "path_a": path["length"] / ANGSTROM if path else None,
+                         **({"_text": {"path_a": f"{path['length'] / ANGSTROM:.3f}, not to the nucleus"}} if path and path.get("gaps") else {})})
         cols = [("kind_t", "Kind", "", "", "Nuclear: on an atom. Bond: on the path between two bonded atoms. "
                                            "Ring: inside a ring. Cage: inside a cage of rings."),
                 ("atoms_t", "Atoms", "", "", "The two atoms a traced bond path links (C2–O1), the atom a nuclear point "
@@ -913,7 +947,8 @@ class CriticalPointsView(QWidget):
             ("ellipticity", "Ellipticity", ".3f", "", "How far the density across the bond is from round: near 0 for a "
              "single or triple bond, larger for a double bond or a strained ring."),
             ("path_a", "Bond path", ".3f", "Å", "Length of the ridge of density from atom to atom; longer than the distance "
-             "when the bond is bent."),
+             "when the bond is bent. “not to the nucleus”: an atom at its end lacks its core electrons (a core potential, ECP), so "
+             "the ridge stops beside the nucleus and the length is too short to compare."),
             ("d_a", "Distance to nearest atom", ".3f", "Å"),
             ("G", "Kinetic G", ".4f", "Eh/bohr³", "Kinetic energy density at the point: positive everywhere; larger "
              "where the electron density changes quickly."),
@@ -931,7 +966,12 @@ class CriticalPointsView(QWidget):
         self.table = DataTable(rows, cols)
         self.table.rowsSelected.connect(self._picked)
         n, b, r, c, s = poincare_hopf(cps)
-        ok = "satisfied: the set looks complete" if s == 1 else "not 1, so points are missing (or this is a crystal)"
+        bare = sorted({a for x in cps if x["kind"] == "bond" and x.get("bond_path") for a in x["atoms"]}
+                      - {a for x in cps if x["kind"] == "nuclear" for a in x["atoms"]})  # bonded, but without a nuclear point
+        ok = ("satisfied: the set looks complete" if s == 1 else
+              f"not 1. {', '.join(map(lab, bare))} {'has' if len(bare) == 1 else 'have'} no density maximum at the nucleus, as happens when a core "
+              f"potential (ECP) replaces the core electrons; with {'it' if len(bare) == 1 else 'them'} counted the sum is 1 and the set looks complete"
+              if bare and s + len(bare) == 1 else "not 1, so points are missing (or this is a crystal)")
         self.summary = QLabel(f"{n} nuclear, {b} bond, {r} ring, {c} cage. Poincaré-Hopf for a molecule: "
                               f"n - b + r - c = {n} - {b} + {r} - {c} = {s}, {ok}.", wordWrap=True)
         self.kind = QComboBox()
@@ -1623,15 +1663,17 @@ class TscView(QWidget):
         super().__init__(parent)
         path = Path(path)
         s = tsc_summary(path)
-        ids = {}
-        if cif and sc_hashed(s["scatterers"]):
+        from .checks import element
+        ids, z = {}, {}
+        if cif:
             try:
-                ids = scatterer_ids(read_crystal(cif))
+                c = read_crystal(cif)
+                ids, z = scatterer_ids(c) if sc_hashed(s["scatterers"]) else {}, dict(zip(c.labels, c.z))
             except (OSError, ValueError):
                 pass
         sc = [ids.get(x, x) for x in s["scatterers"]]
-        named = [re.match(r"[A-Z][a-z]?", x) for x in sc]
-        rows = [{"n": i + 1, "scatterer": x, "element": m[0] if m else ""} for i, (x, m) in enumerate(zip(sc, named))]
+        named = [BY_Z[int(z[x])][0] if z.get(x) in BY_Z else element(x) for x in sc]  # the CIF knows; a label is a guess
+        rows = [{"n": i + 1, "scatterer": x, "element": e or ""} for i, (x, e) in enumerate(zip(sc, named))]
         counts = Counter(r["element"] for r in rows if r["element"])
         refl = "an unknown number of" if s["reflections"] is None else f"{s['reflections']:,}"
         head = QLabel(f"<b>{path.name}</b>" + (f" ({s['title']})" if s["title"] else "") + f", {_size(path.stat().st_size)}")
@@ -2129,6 +2171,55 @@ class FractalView(QWidget):
         lay.addWidget(_plot_panel(p, self.summary, "fractal"), 1)
 
 
+def fukui_view(d):
+    """Fukui values per atom (results.read_fukui), one part per way of dividing the molecule into atoms."""
+    w = FukuiView()
+    names = {"hirshfeld": "Hirshfeld", "becke": "Becke", "tfvc": "TFVC", "mbis": "MBIS", "embis": "EMBIS"}
+    orbitals = f" HOMO: orbital {d['HOMO']}, LUMO: orbital {d['LUMO']}, counted from 1." if "HOMO" in d and "LUMO" in d else ""
+    cols = [("label", "Atom", "", "", "Element and number, as labelled in the 3D view."),
+            ("f_plus", "f+", ".4f", "", "Share of the LUMO on the atom: large where electrons are taken up (attack by a nucleophile)."),
+            ("f_minus", "f−", ".4f", "", "Share of the HOMO on the atom: large where electrons are given away (attack by an electrophile)."),
+            ("dual", "Dual descriptor", ".4f", "", "f+ minus f−: positive atoms rather take electrons up, negative ones rather give them away.")]
+    for k, rows in d["partitions"].items():
+        if rows:
+            name = names.get(k, k)
+            w.add(AtomValuesView(rows, cols, f"Fukui values summed over each atom ({name} partition).{orbitals} Compare atoms within one partition.",
+                                 colour=[("dual", "Dual descriptor"), ("f_plus", "Fukui f+"), ("f_minus", "Fukui f−")], bars=["dual"],
+                                 totals=["f_plus", "f_minus"], colour_text="Colour atoms by"), name)
+    return w
+
+
+MAX_DOTS = 20000
+
+
+def table_view(path):
+    """The plain .dat files with a table or plot of their own: Fukui values, NCI scatter points, densities along a line."""
+    if re.fullmatch(r".*fukui.*", path.stem):
+        return fukui_view(read_fukui(path))
+    if path.stem.endswith("_values"):
+        (kx, ky), d = read_columns(path)
+        d = d[:: len(d) // MAX_DOTS + 1]  # shortcut: at most this many dots, evenly picked: each one is painted singly
+        p = Plot("sign(λ2)ρ / e bohr⁻³", "Reduced density gradient", zoomable=True)
+        p.line(*d.T, join=False)
+        p.rule(x=0)
+        return PointsView(p, "Each dot is a grid point. Spikes that reach down to a small gradient are contacts: left (negative) attractive, "
+                             "near zero weak, right (positive) repulsive. The wheel zooms, dragging moves, a double-click shows everything.", "nci")
+    if re.match(r"(WFN_density|Density)_", path.stem):
+        names, d = read_columns(path)
+        if [n.upper() for n in names[:3]] != ["X", "Y", "Z"]:
+            return None
+        x = np.linalg.norm(d[:, :3] - d[0, :3], axis=1) / ANGSTROM
+        ends = [f"{e}{int(n) + 1}" for e, n in re.findall(r"_([A-Z][a-z]?)(\d+)", path.stem)]  # the file counts atoms from 0
+        whole = path.stem.startswith("WFN")
+        p = Plot("Distance along the line / Å", "Density / e bohr⁻³", zoomable=True)
+        for k, name in enumerate(names[3:]):
+            y = d[:, 3 + k]
+            p.line(x, y, "" if whole else name, k, tips=[f"{a:.3f} Å\n{'' if whole else name + ' '}{b:.4g} e bohr⁻³" for a, b in zip(x, y)])
+        return PointsView(p, f"The density along the line between {' and '.join(ends)}." if whole else
+                          f"The density of {' '.join(ends)} along the line, in each way of dividing the molecule into atoms.", "line")
+    return None
+
+
 def bond_profiles(path):
     """The view of one bond profile file with its siblings of the same run, atoms labelled from the run's log."""
     path = Path(path)
@@ -2156,6 +2247,20 @@ class ResultTabs(QTabWidget):
                 getattr(view, name).connect(getattr(self, name))
         self.addTab(view, title)
         return view
+
+
+class FukuiView(ResultTabs):
+    """One part per partition; a class of its own for F1."""
+
+
+class PointsView(QWidget):
+    """A plot of the plain columns of a .dat file, under its explanation."""
+    def __init__(self, plot, note, name):
+        super().__init__()
+        self.plot = plot
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(_plot_panel(plot, note, name))
 
 
 def log_labels(log, basins=None):
@@ -2229,6 +2334,11 @@ def view_for(output: dict) -> QWidget | None:
     if kind == "frequencies":
         from .results import read_freq_molden
         return FrequenciesView(read_freq_molden(path))
+    if kind == "table":
+        try:
+            return table_view(path)
+        except (OSError, ValueError):  # another program's file under such a name: it opens as its text
+            return None
     if kind == "tsc":
         return TscView(path, output.get("cif"))
     if kind == "charges":
@@ -2276,7 +2386,7 @@ def view_for(output: dict) -> QWidget | None:
         if pair:
             w.add(PairEnergyView(pair), "Interaction energy")
         if ibo["orbitals"]:  # NoSpherA2 writes <wavefunction stem>_IBO_<n>.cube beside the wavefunction the log read
-            wfn = (m := re.search(r'^Reading:\s+"(.+)" done', log, re.M)) and path.parent / m[1]
+            wfn = output.get("wfn") or (m := re.search(r'^Reading:\s+"(.+)" done', log, re.M)) and path.parent / m[1]  # a job knows it
             cubes = {n: max(hits, key=lambda p: p.stat().st_mtime) for n in ibo["drawn"]
                      if wfn and (hits := [p for p in wfn.parent.glob(f"*_IBO_{n}.cube*") if p.name.startswith(f"{wfn.stem}_IBO_")])}
             w.add(IboView(ibo, cubes), "Intrinsic bond orbitals")
@@ -2286,10 +2396,11 @@ def view_for(output: dict) -> QWidget | None:
                                                      "orbitals; negative means the atom gained electrons.")],
                 "Intrinsic atomic charges: the electrons shared out over the atoms' intrinsic atomic orbitals.",
                 colour=[("charge", "IAO charge / e")], bars=["charge"], totals=["charge"]), "IAO charges")
-        if cps:
-            w.add(CriticalPointsView(cps, labels), "Critical points")
-        if basins["qtaim"] or basins["eli"]:
-            w.add(BasinsView(basins, labels), "Basins")
+        parts = [(CriticalPointsView(cps, labels), "Critical points")] if cps else []
+        if basins["qtaim"] or basins["eli"]:  # a QTAIM or ELI-D report is about its basins: they come first
+            parts.insert(0 if path.suffix in (".qtaim_log", ".eli_log") else 1, (BasinsView(basins, labels), "Basins"))
+        for part in parts:
+            w.add(*part)
         return w
     return None
 

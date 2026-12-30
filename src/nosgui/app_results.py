@@ -196,7 +196,7 @@ class ResultsHost:
         for e in plan:
             if e["as"] == "table" and e["path"] not in seen:
                 seen.add(e["path"])
-                w = self.open_view(e["output"], quiet=True)
+                w = self.open_view(e["output"], quiet=True, text=e["output"]["kind"] == "table")
                 first = first or w
         if first is not None:
             self.results.setCurrentIndex(self.results.indexOf(first))
@@ -261,7 +261,7 @@ class ResultsHost:
         if o["kind"] == "tsc" and not o.get("cif") and str(self.shown_structure()).lower().endswith(".cif"):
             o = {**o, "cif": self.shown_structure()}  # ids it does not match stay ids
         try:
-            w = self._disorder_view(o["path"]) if o["kind"] == "disorder" else self.view_for(o)
+            w = None if o.get("as_text") else self._disorder_view(o["path"]) if o["kind"] == "disorder" else self.view_for(o)
         except Exception as e:  # a result file the parser cannot read: say so (quiet or not), keep the window
             self.banner.say(f"Could not read {Path(o['path']).name}: {e}", "error")
             return None
@@ -270,7 +270,7 @@ class ResultsHost:
             w = QtWidgets.QPlainTextEdit(readOnly=True, objectName="commandPreview")
             w.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont))
             w.setPlainText(body)
-            title = f"{title} (text: no table for this file)"
+            title = f"{title} (text)"
         if w is None:
             if not quiet:
                 self.banner.say(f"There is no table or plot for {Path(o['path']).name}, and it is not a text file.", "info")
@@ -616,6 +616,7 @@ class ResultsHost:
                 if key in self.scene.keys():
                     m.addAction("Remove from view", lambda: (self.scene.remove(key), self.tree.set_checked(o["path"], False)))
                 m.addAction("Open table or text", lambda: self.open_view(o, text=True))
+                m.addAction("Open as text", lambda: self.open_view({**o, "as_text": True}, text=True))  # the file itself, table or not
                 if it.parent() is self.tree.opened:
                     m.addAction(REMOVE, lambda: self._tree_remove(it))
         m.exec(self.tree.viewport().mapToGlobal(pos))

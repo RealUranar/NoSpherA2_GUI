@@ -130,3 +130,37 @@ def test_reflections_a_merge_left_out_are_a_warning(tmp_path):
         p.show_results([{"kind": "tsc", "path": EX / "tsc_tables/fixture.tsc", "label": "Merged table", "log": log}], True, "Took 1 s.")
         check = p.findChild(QtWidgets.QLabel, "tableCheck")
         assert (check and check.property("state")) == state
+
+
+def test_charges_that_show_missing_or_doubled_cores_are_a_warning(tmp_path):
+    def run(electrons, ecp, charges, counted):
+        log = tmp_path / "NoSpherA2.log"
+        log.write_text(f"Number of electrons: {electrons}\n" + (f"Number of ECP electrons: {ecp}\n" if ecp else "") +
+                       "Table of Charges in electrons\n      Atom Hirshfeld\n" + "".join(f"       {a}   {q}\n" for a, q in charges) +
+                       f"Total number of electrons:\n Hirshfeld:  {counted}\n")
+        return checks.table_check(EX / "tsc_tables/fixture.tsc", None, [log])
+    text, warn = run(70.0, 116, [("Hg1", 0.276), ("I2", -0.139), ("I3", -0.139)], 186.002)
+    assert not warn and text.endswith("186.002 electrons partitioned of 70 in the file plus 116 core electrons.")
+    text, warn = run(70.0, 0, [("Hg1", 60.276), ("I2", 27.861), ("I3", 27.861)], 70.002)
+    assert warn and "add up to +116 e" in text and "“def2 ECPs (ORCA)”" in text
+    text, warn = run(18.0, 0, [("O1", 1.761), ("C2", 1.940), ("H2a", 0.09), ("H2b", 0.09), ("C3", 1.941), ("H3a", 0.09), ("H3b", 0.09)], 18.004)
+    assert warn and "“Cores of an xTB calculation”" in text
+    text, warn = run(186.0, 116, [("Hg1", -59.8), ("I2", -28.1), ("I3", -28.1)], 301.998)
+    assert warn and "116 core electrons were added to a wavefunction that has them already" in text
+    text, warn = run(10.0, 0, [("N1", -0.5), ("H2", 0.375), ("H3", 0.375), ("H4", 0.375), ("H5", 0.375)], 10.0)
+    assert not warn, text  # an ion is no mistake
+
+
+def test_element_of_a_label():
+    assert [checks.element(l) for l in ("Ha", "H2a", "Hg1", "Ca1", "C1A", "Hb", "06a5b4")] == ["H", "H", "Hg", "Ca", "C", "H", None]
+
+
+def test_a_deformation_map_of_an_ecp_calculation_says_its_holes_are_not_real(tmp_path):
+    log = tmp_path / "NoSpherA2_cube.log"
+    p = W.WorkflowPanel(DEFS["maps"])
+    for text, cube, warns in (("116 core electrons: treating them as ECP atoms, as -ECP would.\n", "m_def", True), ("", "m_def", False),
+                              ("treating them as ECP atoms", "m_rho", False)):
+        log.write_text(text)
+        p.show_results([{"kind": "cube", "path": tmp_path / f"{cube}.cube", "label": "Map"}, {"kind": "log", "path": log, "label": "Log"}], True, "")
+        note = p.findChild(QtWidgets.QLabel, "tableCheck")
+        assert (note is not None) == warns and (not warns or note.text().startswith("Deformation density: this calculation used core"))

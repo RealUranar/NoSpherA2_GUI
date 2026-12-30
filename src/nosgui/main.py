@@ -982,6 +982,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             if kept := first.get("kept"):
                 self.banner.say(f"{first['argv'][1]} was not written by this program: your file is kept as {kept.name} beside it.", tag="kept")
             self._sync_panels()
+        else:  # no library, a bad folder: the window's banner says why
+            self.dusk._banner("warning", "Not started.")
 
     def _cancel_dusk(self):
         if j := next((j for j in self.queue.jobs if j["id"] == self.dusk_job and j["status"] in ("queued", "running")), None):
@@ -1013,7 +1015,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                                   "project": project, "then_beside": rest})
 
     def _poll_dusk(self):
-        if self.dusk is not None and any(j["argv"][:1] == ["-occ"] for j in self.queue.running_jobs()):
+        if self.dusk is not None and any(j["id"] == self.dusk_job for j in self.queue.running_jobs()):  # not a task's own DUSK step
             self.dusk.update_from_log()  # the panel reads NoSpherA2_OCC.log of its own run, from where it stopped
 
     # ---- running -----------------------------------------------------------------------------------------
@@ -1081,7 +1083,9 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         for p in [*self.panels.values(), *([self.dusk] if self.dusk is not None else [])]:
             p.set_queue_busy(self.queue.current is not None)
         if self.dusk is not None:
-            self.dusk.set_busy(self.dusk_job in busy)
+            n = busy.index(self.dusk_job) if self.dusk_job in busy else 0
+            self.dusk.set_busy(self.dusk_job in busy, "" if live.get(self.dusk_job, {}).get("status") != "queued" else
+                               "Waiting in the queue" + (f", {n} job{'s' * (n != 1)} ahead." if n else "."))
         for wid, id in self.panel_jobs.items():
             p, j = self.panels[wid], live.get(id)
             if j is None:
@@ -1168,6 +1172,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                 o["cif"] = cif  # a table's hashed scatterer ids are shown as this CIF's labels
             if o["kind"] == "tsc":
                 o["log"] = j.get("log")  # its charge table, for the check in step 4
+            if o["kind"] == "log" and "-wfn" in j["argv"][:-1]:
+                o["wfn"] = Path(j["cwd"], j["argv"][j["argv"].index("-wfn") + 1])  # the orbital cubes are named after it
             if p is not None and (decl := declared(p.wf, p.run_state or p.state(), o["path"])):
                 o["declared"] = decl["label"]  # the task's own words for it, in the Project tree as in step 4
         outs = self.points_once(outs)

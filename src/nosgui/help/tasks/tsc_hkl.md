@@ -33,7 +33,7 @@ one test 42 instead of 23).
 - **"0 asym atoms" or atoms that do not match**: the wavefunction is not at the geometry of the CIF; see
   [The CIF does not match the wavefunction](help:problems#the-cif-does-not-match-the-wavefunction).
 - **Heavy atoms computed with ECPs** (def2 basis sets beyond Kr in ORCA): choose the matching **Core potentials**
-  setting, or the cores are missing from the form factors.
+  setting, or the cores are missing from the form factors. Step 4 warns when the charges add up to the missing cores.
 - **Charge and multiplicity** must be those of the calculation; for a closed-shell neutral molecule leave them.
 - **It is slow**: *Quick check (accuracy 1)* shows in a minute that the files fit together; use Normal for the
   refinement itself.

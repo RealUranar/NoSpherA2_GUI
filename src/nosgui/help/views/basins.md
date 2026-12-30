@@ -29,7 +29,7 @@ Kohout's electron localisability indicator ([ELI-D](term:eli-d)): one basin per 
   up to the electrons of the molecule.
 - **Volume** and **ELI-D at attractor** (how localised the pair is).
 - With *Split each basin into atoms and orbitals*: select a basin to see which atoms (QTAIM) and which localised
-  orbitals its electrons come from. A bond basin split 50 / 50 between its atoms is non-polar.
+  orbitals its electrons come from (the smallest contributors are summed up as *(rest)*). A bond basin split 50 / 50 between its atoms is non-polar.
 - Selecting a row centres the 3D view on the basin's attractor.
 
 **ELI-D by spin** (open shells only): the same per spin, with the unpaired electrons of each basin.

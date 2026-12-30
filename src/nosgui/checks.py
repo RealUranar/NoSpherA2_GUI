@@ -50,18 +50,47 @@ def atom_count_note(wfn, cif) -> str | None:
             "molecule on a symmetry element, otherwise check both describe the same molecule.")
 
 
+# From this atomic number on, how many core electrons a calculation of the kind leaves out (NoSpherA2's constants.h,
+# ECP_electrons, _xTB and _pTB), under the name the tasks' "Core potentials" gives it
+_CORES = {"def2 ECPs (ORCA)": ((1, 0), (37, 28), (55, 46), (58, 28), (72, 60), (87, 78), (89, 60)),
+          "Cores of an xTB calculation": ((1, 0), (3, 2), (11, 10), (19, 18), (30, 28), (37, 36), (48, 46), (55, 54),
+                                          *((z, z - 3) for z in range(58, 72)), (72, 68), (80, 78), (87, 0)),
+          "Cores of a pTB calculation": ((1, 0), (5, 2), (13, 10), (31, 28), (49, 46), (72, 60), (81, 78), (87, 0))}
+
+
+def element(label) -> str | None:
+    """The element an atom label starts with; "Ha" and "Hb" are hydrogens. A guess: "Ca1" may be an alpha carbon."""
+    from nosgui.structure import ELEMENTS
+    m = re.match(r"[A-Z][a-z]?", label)
+    return m and (m[0] if m[0] in ELEMENTS else m[0][0])
+
+
+def missing_cores(labels, charge) -> str | None:
+    """The kind of calculation (a "Core potentials" choice) whose left-out core electrons are just what the summed
+    charge of these atoms is short of; None when it is not."""
+    from nosgui.structure import ELEMENTS
+    z = [ELEMENTS.get(element(l), (0,))[0] for l in labels]
+    for name, table in _CORES.items():
+        n = sum(next((c for first, c in reversed(table) if a >= first), 0) for a in z)
+        if n and abs(charge - n) < 0.5:
+            return name
+
+
 def charge_tables(text: str, partition=None) -> list[dict]:
     """Each "Table of Charges in electrons" of a run log: {"scheme", "sum" (charges, e), "partitioned", "electrons"
-    (the molecule's, from the last "Number of electrons:" before it, or None)}. A multi-column table (-all_charges) is
+    (the molecule's, from the last "Number of electrons:" before it, or None)}, with "ecp" (core electrons NoSpherA2 added
+    to them) and "missing" (missing_cores) where they apply. A multi-column table (-all_charges) is
     read in the run's partition (`partition`, e.g. "hirshfeld"), else Hirshfeld, else its first column."""
     if (at := text.find("Table of Charges in electrons")) < 0:
         return []
     # only from the electron count before the first table: a long log is split into lines in milliseconds, not 100
     text = text[e if (e := text.rfind("Number of electrons:", 0, at)) >= 0 else at:]
-    lines, out, electrons = text.splitlines(), [], None
+    lines, out, electrons, ecp = text.splitlines(), [], None, 0
     for i, l in enumerate(lines):
         if m := re.match(r"Number of electrons:\s+(\S+)", l):
-            electrons = float(m[1])
+            electrons, ecp = float(m[1]), 0
+        elif m := re.match(r"Number of ECP electrons:\s+(\d+)", l):
+            ecp = int(m[1])
         if l.strip() != "Table of Charges in electrons" or i + 1 >= len(lines):
             continue
         schemes = lines[i + 1].split()[1:]
@@ -69,10 +98,11 @@ def charge_tables(text: str, partition=None) -> list[dict]:
             continue
         want = _SCHEMES.get(partition or "", "Hirshfeld")
         col = schemes.index(want) if want in schemes else 0
-        total, partitioned, j = 0.0, None, i + 2
+        total, partitioned, j, labels = 0.0, None, i + 2, []
         while j < len(lines) and not lines[j].startswith("Total number of"):
             try:
                 total += float(lines[j].split()[1 + col])
+                labels.append(lines[j].split()[0])
             except (ValueError, IndexError):
                 break
             j += 1
@@ -85,7 +115,8 @@ def charge_tables(text: str, partition=None) -> list[dict]:
                     if (t := r.split()) and t[0].rstrip(":") in names:
                         partitioned = float(t[1])
         out.append({"scheme": _NAMES.get(schemes[col], schemes[col]), "sum": total, "partitioned": partitioned,
-                    "electrons": electrons})
+                    "electrons": electrons, **({"ecp": ecp} if ecp else {}),
+                    **({"missing": name} if not ecp and (name := missing_cores(labels, total)) else {})})
     return out
 
 
@@ -143,8 +174,15 @@ def table_check(tsc, cif=None, logs=(), partition=None) -> tuple[str, bool]:
                 s = f"{'Fragment %d: ' % k if many else ''}{t['scheme']} charges sum to {round(t['sum'], 3) + 0.0:+.3f} e"
                 if t["partitioned"] is not None:
                     s += f"; {t['partitioned']:.3f} electrons partitioned" + (
-                        f" of {t['electrons']:g}" if t["electrons"] is not None else "")
+                        f" of {t['electrons']:g}" + (f" in the file plus {t['ecp']} core electrons" if t.get("ecp") else "")
+                        if t["electrons"] is not None else "")
                 parts.append(s + ".")
+                if t.get("missing"):
+                    warnings.append(f"The charges add up to {t['sum']:+.0f} e, just the core electrons of these atoms: the wavefunction seems to "
+                                    f"hold valence electrons only. Set Core potentials (ECP) to “{t['missing']}” and run again.")
+                elif t.get("ecp") and abs(t["sum"] + t["ecp"]) < 0.5:
+                    warnings.append(f"The charges add up to {t['sum']:+.0f} e: {t['ecp']} core electrons were added to a wavefunction that has "
+                                    "them already. Set Core potentials (ECP) to Automatic and run again.")
         if warnings:
             parts, warn = warnings + parts, True
         if tables or warnings:

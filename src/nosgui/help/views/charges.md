@@ -10,8 +10,11 @@ Made by *Atomic charges*, *Natural bond orbitals*, *Full bonding analysis* and *
   **Rydberg** (small values are normal) and, for open shells, the **spin density**: where the unpaired electron sits.
 - **A density partition** (Hirshfeld, MBIS, TFVC, …) adds each atom's [dipole](term:atomic-dipole) |μ| and its
   components in e bohr, and the traceless quadrupole in e bohr²; the line above the table gives the molecule's dipole
-  in debye. The electrons count as negative: a dipole points away from where they are shifted, and a negative Qxx, Qyy
+  in debye. For an ion it is measured from the centre of nuclear charge, because the dipole of an ion depends on the point it
+  is measured from. The electrons count as negative: a dipole points away from where they are shifted, and a negative Qxx, Qyy
   or Qzz means they are stretched along that axis.
+- **The charges add up to the core electrons**: a file of valence electrons only (an xTB calculation, or one with core
+  potentials after a conversion) gives charges that are too positive by each atom's core. The line above the table then says so.
 - **Five schemes side by side** (*Full bonding analysis*): the same atoms divided five ways.
 
 Charges depend on the scheme: Hirshfeld charges are small, QTAIM and MBIS charges larger. Compare trends within one

@@ -11,4 +11,4 @@ Some tasks print their numbers into the log instead of a file of their own. The 
 - **Basins**: see [QTAIM and ELI-D basins](help:view-basins).
 
 When a task also wrote a JSON file of its results, that is read first. A log with none of these opens as plain text
-(right-click a file in the Project tree › *Open table or text*).
+(right-click a file in the Project tree › *Open table or text*); *Open as text* there shows the text of any log.

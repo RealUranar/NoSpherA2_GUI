@@ -2369,6 +2369,14 @@ class WorkflowPanel(QtWidgets.QWidget):
                 check.setTextFormat(QtCore.Qt.PlainText)
                 check.setProperty("state", "warning" if warn else "ok")
                 v.addWidget(check)
+        cubes, logs = [Path(o["path"]).stem for o in self.outputs if o["kind"] == "cube"], [o["path"] for o in self.outputs if o["kind"] == "log"]
+        from nosgui.results import read_log
+        if ok and any(s.endswith("_def") for s in cubes) and any("treating them as ECP atoms" in read_log(p) for p in logs if Path(p).is_file()):
+            note = QtWidgets.QLabel("Deformation density: this calculation used core potentials (ECPs). The free atoms subtracted from it have their "
+                                    "core electrons, so the map shows a deep hole at each heavy atom that is not real. The bonds can be read.",
+                                    objectName="tableCheck", wordWrap=True)
+            note.setProperty("state", "warning")
+            v.addWidget(note)
         self.offered = []
         if ok:
             for x in self.wf.get("next", []):

@@ -56,14 +56,15 @@ def2-TZVP. The electron count under the molecule leaves out the core electrons t
 
 **Settings of the method.** A box under the method holds the settings of its kind:
 
-- Correlated methods: the **frozen core**; for CCSD **Local CCSD** and its **LNO threshold** (1e-6 by default).
+- Correlated methods: the **frozen core** (a number of orbitals in a loaded file is kept); for CCSD **Local CCSD** and its **LNO threshold** (1e-6 by default).
   Local natural orbitals with a smaller occupation are left out: 1e-7 is closer to canonical CCSD and slower, 1e-5
   faster and rougher.
 - CI (CASCI, full CI): the active space (with **Valence orbitals** its empty orbitals are the antibonding partners of the bonds; the
   lowest Hartree-Fock ones are diffuse and describe bonds poorly), the **spin of the states** (singlet, triplet, quintet, or the lowest states
   of any spin), how many states, and the state whose density is written. The reference is always the closed-shell
   Hartree-Fock; a triplet state needs at least two active electrons with room to unpair.
-- Excited states: how many, the state whose density is written, the functional, triplets, the relaxed density, and
+- Excited states: how many, the state whose density is written, the functional (PBE0 to start with; with
+  Hartree-Fock, TD-DFT is TDHF and the Tamm-Dancoff form is CIS), triplets, the relaxed density, and
   the **solver**. Both solvers give the same states: *Dense* builds the whole response matrix (quick for small
   molecules), *Davidson* finds the lowest states one by one (for larger ones). *Automatic* chooses by size.
 
@@ -116,6 +117,8 @@ This box holds four options, each shown only for the methods that take it:
   a solvent go by finite differences.
 - **Scalar-relativistic X2C**: relativistic contraction of the core of **heavy atoms** in an **all-electron** basis
   set. With an ECP basis (def2 beyond Kr) the ECP already carries the relativistic effects, so X2C is refused there.
+  This version has no X2C basis set for elements beyond krypton: switch X2C off for those and use def2-SVP or def2-TZVP. (The
+  minimal set STO-3G does run with X2C, but is far too small for results.)
   Energies only: no optimisation or frequencies. The total energy shifts a lot (HBr: about -25 Eh), the valence
   density much less.
 - **COSX exchange**: semi-numerical exchange that makes **hybrid DFT** and Hartree-Fock of **large molecules** much
@@ -141,8 +144,12 @@ not started.
 
 Run stays disabled while the panel lists a problem (an impossible multiplicity, a basis set without functions for an
 element, …): fix what it says. **Show input file** shows what is sent to DUSK; **Save input…** keeps it, **Load
-input…** reads one back (lines DUSK does not read are left out, and the panel says which). The SCF is plotted while
-it runs.
+input…** reads one back (lines DUSK does not read are left out, and the panel says which). The SCF is plotted
+as soon as DUSK has written its iterations; this NoSpherA2 version often writes them only when the calculation ends.
+
+**A second method for the same molecule replaces the first one's files**, because they are named after the input file. The
+older entry in the Project tree then says that it was overwritten. To keep both, press **Save input…** and give another
+name, such as `water_pbe.toml`, then **Load input…** it: its results are `water_pbe.owf.fchk` and so on.
 
 Run writes the input as `<molecule>.toml` beside the molecule (after **Load input…**: into the file you loaded). If a
 file of that name is there that this program did not write, for example your own input or one kept with **Save
