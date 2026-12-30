@@ -189,8 +189,7 @@ def test_the_guide_keeps_its_place_when_its_width_changes(make):
     top = lambda: text.cursorForPosition(QtCore.QPoint(0, 0)).position()
     at, width = top(), text.width()
     w.resizeDocks([w.help_dock], [w.help_dock.width() - 40], QtCore.Qt.Horizontal)  # as when a first table opens
-    wait(lambda: False, 300)
-    assert text.width() < width and abs(top() - at) < 60  # about a line
+    assert wait(lambda: text.width() < width and text.place is None and abs(top() - at) < 60, 5000)  # about a line
 
 
 def test_a_gallery_example_does_not_bring_back_another_ones_maps(make, tmp_path, monkeypatch):
