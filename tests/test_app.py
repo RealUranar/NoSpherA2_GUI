@@ -202,7 +202,7 @@ def test_open_file_dispatch(make, cubes):
     assert w.results.count() == n + 2 and w.bottom.currentIndex() == 2
     w.open_path(DATA / "../conftest.py")
     assert w.banner.property("kind") == "warning" and "cannot open .py" in w.banner.text.text()
-    assert any("unit.xyz" in w.start.recent.item(i).text() for i in range(w.start.recent.count()))
+    assert any(r["path"].endswith("unit.xyz") for r in w._recent())  # the narrow start page shows the newest three
 
 
 def test_pick_mode_forwards_atoms(make):

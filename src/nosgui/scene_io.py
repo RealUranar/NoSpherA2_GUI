@@ -31,9 +31,9 @@ def _check_obj(path):
                     if i == 0 or -i > nv:
                         top = max(top, nv + 1)
                     top = max(top, i)
-    if not nv or top > nv:
+    if not nv or not top or top > nv:
         raise ValueError(f"{Path(path).name} is not a complete surface (.obj) file" + (
-            f": a face names vertex {top} of {nv}" if nv else ": it has no vertices"))
+            f": a face names vertex {top} of {nv}" if top else ": it has no triangles" if nv else ": it has no vertices"))
 
 
 def read_obj(path):

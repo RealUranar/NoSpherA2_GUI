@@ -1,6 +1,6 @@
 """The main window's glue around the 3D scene: structures, cubes and surfaces read off the GUI thread, the scene kept
 per structure between sessions, crystal contacts and Hirshfeld inputs, atoms picked for a task, DUSK's molecule."""
-import itertools, json
+import itertools, json, time
 import numpy as np
 import shiboken6
 from pathlib import Path
@@ -31,6 +31,7 @@ class SceneGlue:
         self._coloured = self._marked = None  # (table, its molecule's file, values, title, sequential) of the atom colours; (table, file, atoms) of the marks
         self._late = {}  # "marks", "arrows" -> what a table asked for while its molecule's file was being read
         self._calls, self._handing, self._reads = [], False, {}  # _reads: file -> the output it is being read for
+        self._opening = set()  # files the user opened that join "Open recent" once they could be read
         self._offered = None  # the panel the "files" banner was last made for
         self._own = {}  # _own_key of a structure file -> its atoms, the error, or None while it is read
         self.owner = {}  # scene key -> the structure file its output belongs to
@@ -63,6 +64,8 @@ class SceneGlue:
 
     def _structure_read(self, path, r, e, stamp=None):
         self.statusBar().clearMessage()
+        if e is None:
+            self._opened(path)
         if path != self._loading:  # a later file was asked for meanwhile
             return
         self.reading, pending, self._pending = None, self._pending, []
@@ -102,6 +105,11 @@ class SceneGlue:
         for o in pending:
             self.display(o)
         self.structureLoaded.emit(str(path))
+
+    def _opened(self, path):
+        if str(path) in self._opening:
+            self._opening.discard(str(path))
+            self._remember("recent_files", {"title": "Opened file", "path": str(path), "time": time.time()})
 
     def _drop_foreign(self):
         """A new structure: results of other structures leave the view (unticked); its own saved scene comes back

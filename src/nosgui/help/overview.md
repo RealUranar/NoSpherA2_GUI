@@ -7,7 +7,8 @@ New here? **Help › Tours › Your first task** runs one complete task with exa
 which task you need? [Which task do I need?](help:which-task) starts from your goal. A tour step that waits for you
 has **Skip this step**; **Esc** ends the tour.
 
-Moved or closed a panel? **View › Reset layout** puts them all back.
+Moved or closed a panel? **View › Reset layout** puts them all back. **View › Dark mode** switches between light and
+dark; **View › Follow the system's dark mode** leaves the choice to the system, as at first.
 
 ## How every task works
 

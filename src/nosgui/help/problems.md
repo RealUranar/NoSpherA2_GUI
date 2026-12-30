@@ -86,10 +86,11 @@ your current CIF. Check that the CIF has an atom loop with fractional coordinate
 ## An input file cannot be read
 
 **You see:** "NoSpherA2 stopped with an unhandled error: …", "This usually means one of the input files is
-malformed or an option is missing", "The CIF … is missing _cell_length_a …" or "No reflections read from …".
+malformed or an option is missing", "The CIF … is missing _cell_length_a …", "No reflections read from …", or
+"CIF ends inside an atom loop row, last line: …".
 
 **Do:** open each input in a text editor (or in this window's 3D view): a file cut short, an empty file or the wrong
-kind of file under a name that looks right are the usual causes. For DUSK, check the basis set and method names.
+kind of file under a name that looks right are the usual causes. Export or copy a file cut short again. For DUSK, check the basis set and method names.
 
 ## The density has no orbitals
 
@@ -224,7 +225,8 @@ Qt's X11 plugin cannot find and gives the `sudo dnf install` line for them.
 
 ## Special characters in a file name
 
-**You see:** "NoSpherA2 cannot take this argument (characters outside the ANSI code page)".
+**You see:** "NoSpherA2 cannot take this argument (characters outside the ANSI code page)"; next to Run, before the run,
+the letters and the path they are in.
 
 **Why:** on Windows NoSpherA2 takes file names in the system's code page; some characters (many accents outside your
 language, Greek, Chinese, emoji) do not fit.

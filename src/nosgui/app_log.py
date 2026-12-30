@@ -52,6 +52,7 @@ class LogPane:
             b = self.job_buttons[name] = QtWidgets.QPushButton(name)
             b.clicked.connect(fn)
             row.addWidget(b)
+        self.jobs.currentItemChanged.connect(self._job_buttons)
         row.addStretch()
         v.addWidget(self.jobs, 1)
         v.addLayout(row)
@@ -137,6 +138,7 @@ class LogPane:
             it.setIcon(1, theme.icon(STATUS_ICON.get(j["status"], "queue")))
             if sel and j["id"] == sel["id"]:
                 self.jobs.setCurrentItem(it)
+        self._job_buttons()
         self.tree.drop_unstarted({j["id"] for j in self.queue.jobs})
         self._tick()
         running = sum(j["status"] == "running" for j in self.queue.jobs)
@@ -146,6 +148,14 @@ class LogPane:
     def _selected_job(self):
         it = self.jobs.currentItem()
         return it.data(0, QtCore.Qt.UserRole) if it else None
+
+    def _job_buttons(self, *_):
+        """Each button under the job list only where it does something; else its tooltip says why not."""
+        s = (self._selected_job() or {}).get("status")
+        for name, on, why in (("Cancel", s in ("queued", "running"), "This job has ended"), ("Remove", s not in (None, "running"), "This job is running: cancel it first"),
+                              ("Run again…", s is not None, ""), ("Clear finished", any(j["status"] not in ("queued", "running") for j in self.queue.jobs), "No job has ended")):
+            self.job_buttons[name].setEnabled(on)
+            self.job_buttons[name].setToolTip("" if on else why if s or name == "Clear finished" else "Select a job first")
 
     def _job_cancel(self):
         if j := self._selected_job():

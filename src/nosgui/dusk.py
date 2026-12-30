@@ -20,6 +20,7 @@ from nosgui import source
 from nosgui.cube import ANGSTROM
 from nosgui.decimals import DecimalSpinBox
 from nosgui.structure import BY_Z, load_structure
+from nosgui.worker import letters_problem
 
 DATA = Path(__file__).with_name("dusk_data.json")
 HARTREE_EV, HARTREE_KJ = 27.211386245988, 2625.4996394799
@@ -927,6 +928,7 @@ class DuskPanel(QtWidgets.QWidget):
     cancelRequested = QtCore.Signal()  # Run pressed while the page's job waits or runs (set_busy)
     busy = False
     waiting = False  # its job has not started yet
+    exampleRequested = QtCore.Signal()
     showRequested = QtCore.Signal(dict)
     nextRequested = QtCore.Signal(str, dict)
     structureChanged = QtCore.Signal(object)  # the molecule (Structure or None) after an .xyz was picked or set
@@ -938,7 +940,7 @@ class DuskPanel(QtWidgets.QWidget):
         self.auto_cif = ""  # the CIF of the form factors as set_structure filled it in
         self.cwd = None  # the folder of the run started last: the form may show another molecule by now
         self.scf_text, self.scf_read = "", 0  # NoSpherA2_OCC.log as far as read
-        scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
+        scroll = self.scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self.body = QtWidgets.QWidget(objectName="duskPanel")
         scroll.setWidget(self.body)
@@ -947,7 +949,7 @@ class DuskPanel(QtWidgets.QWidget):
         outer.addWidget(scroll)
         self.lay = QtWidgets.QVBoxLayout(self.body)
         self.lay.setSpacing(8)
-        title = QtWidgets.QLabel("Quantum chemistry with DUSK", objectName="workflowTitle", wordWrap=True)
+        title = QtWidgets.QLabel("Run a quantum-chemical calculation (DUSK)", objectName="workflowTitle", wordWrap=True)
         f = title.font()
         f.setPointSizeF(f.pointSizeF() * 1.4)
         f.setBold(True)
@@ -955,6 +957,10 @@ class DuskPanel(QtWidgets.QWidget):
         self.lay.addWidget(title)
         self.lay.addWidget(_label("Compute a wavefunction for one molecule (Hartree-Fock, DFT, correlated or excited "
                                   "states), then use it for maps, form factors or bonding analysis.", "workflowWhen"))
+        ex = QtWidgets.QPushButton("Try with example data", objectName="exampleButton")
+        ex.setToolTip("Fills in a small bundled molecule (a working copy in your user folder).")
+        ex.clicked.connect(self.exampleRequested)
+        self.lay.addWidget(ex, 0, QtCore.Qt.AlignLeft)
         self.steps = []
         self._molecule(self._step(1, "Molecule"))
         self._method(self._step(2, "Method"))
@@ -1442,6 +1448,8 @@ class DuskPanel(QtWidgets.QWidget):
                 out.append(f"The CIF {self.cif.text().strip()} does not exist.")
             if self.hkl.text().strip() and not Path(self.hkl.text().strip()).is_file():
                 out.append(f"The reflection file {self.hkl.text().strip()} does not exist.")
+        if not out and (msg := letters_problem([a for j in self.jobs(write=False) for a in j["argv"]])):  # not the folder: the names are relative to it
+            out.append(msg)
         return out
 
     def jobs(self, write=True) -> list[dict]:
@@ -1682,6 +1690,13 @@ class DuskPanel(QtWidgets.QWidget):
         self.ran = True
         self._fill_files()
         self._changed()
+        if argv[:1] == ["-occ"] and job.get("status") != "cancelled":  # its follow-ups end while the user reads
+            QtCore.QTimer.singleShot(0, self._reveal_results)
+
+    def _reveal_results(self):
+        """Step 4's header at the top of the page, as in the task panels."""
+        QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.LayoutRequest)
+        self.scroll.verticalScrollBar().setValue(self.steps[3][0].mapTo(self.body, QtCore.QPoint(0, 0)).y() - 6)
 
     def _banner(self, kind_, text):
         self.banner.setText(text)
@@ -1756,13 +1771,14 @@ class DuskPanel(QtWidgets.QWidget):
         if wfn is None:
             return
         self.files_box.addWidget(QtWidgets.QLabel("<b>What next?</b>", objectName="nextTitle"))
+        from nosgui.workflow import NextButton
         offers = [("Draw maps of this wavefunction", "maps"), ("Bonding analysis of this wavefunction", "basins")]
         if wfn.with_suffix(".ci_dets").is_file():  # a CASCI or full CI: its determinants give meaningful weights
             offers.append(("Where the electrons sit (probability density analysis)", "pda"))
         if not self.parsed["opt"]:  # an optimised molecule no longer has the crystal's geometry
             offers.insert(0, ("Use this wavefunction for form factors", "tsc_hkl"))
         for text, wf in offers:
-            b = QtWidgets.QPushButton(text, objectName="nextButton")
+            b = NextButton(text, objectName="nextButton", toolTip=text)
             b.setStyleSheet("text-align: left; padding: 4px 8px;")
             b.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
             b.clicked.connect(lambda _=False, wf=wf: self.nextRequested.emit(wf, {"wfn": str(wfn)}))

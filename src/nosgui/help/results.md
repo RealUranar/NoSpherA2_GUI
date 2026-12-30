@@ -29,8 +29,8 @@ The structure on screen, the files the current task uses, and one entry per job 
 - **Right-click a job**: *Show in folder*, *Open log*, *Run again with these settings…*, *Copy command*, *Copy for
   methods* (a job that finished), and for a job that has ended (also a failed one) *Remove from this list*: it leaves the tree, the 3D view and the job list.
   Its files stay in their folder.
-- **Right-click a file**: *Show in folder*, *Remove from view*, *Open table or text*, *Open as text*; a file under **Opened files**
-  also has *Remove from this list*.
+- **Right-click a result**: *Show in folder*, *Remove from view*, *Open table or text*, *Open as text*; a file under **Opened files**
+  also has *Remove from this list*. Any other file has *Open* and *Show in folder*.
 
 ## One folder at a time
 
@@ -44,6 +44,7 @@ dialogs start there, and **Recent** on the start page shows only what belongs to
   its folder; nothing of it is drawn over what you look at now.
 - Files a run made in an earlier session are listed with the other files. To run one again with its settings, use
   **Recent** on the start page.
+- The list follows the folder: files that came or went show when you return to the window.
 - At most 200 files are listed; **Open file…** reaches the rest. Files in subfolders are not listed.
 
 ## Results belong to their structure

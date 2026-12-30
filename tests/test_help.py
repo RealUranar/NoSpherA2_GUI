@@ -103,6 +103,7 @@ def test_every_sample_error_log_is_explained():
     ("Can only write a .47 file when a contracted basis set is present. A primitive-only source", "this-analysis-needs-the-basis-set"),
     ("No wavefunction specified", "options-in-the-wrong-order"),
     ("Could not convert SCATTERER_IDS to labels: x", "a-table-cannot-be-relabelled"),
+    ("CIF ends inside an atom loop row, last line: H10", "an-input-file-cannot-be-read"),
     ("***SCF did not converge***", "the-calculation-did-not-converge"),
     ("NoSpherA2 stopped with an unhandled error: JsonBasisReader file stream: bad", "an-input-file-cannot-be-read"),
     ("remove: The process cannot access the file because it is being used by another process", "a-file-is-in-use"),

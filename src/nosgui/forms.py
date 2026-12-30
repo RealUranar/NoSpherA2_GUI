@@ -14,10 +14,10 @@ def one_file(syntax):
     return files[:1] == [True] and sum(files) == 1 and "..." not in ARG.sub("", syntax)
 
 
-def split_reps(text):
-    """Shell-style split, backslashes kept (Windows paths), an unquoted ';' starts a repetition.
+def split_reps(text, sep=";"):
+    """Shell-style split, backslashes kept (Windows paths), an unquoted ';' starts a repetition (sep="": it is a letter like any other).
     Returns a list of argument lists; [[]] for empty text."""
-    lex = shlex.shlex(text.replace("\\", "\\\\"), posix=True, punctuation_chars=";")
+    lex = shlex.shlex(text.replace("\\", "\\\\"), posix=True, punctuation_chars=sep)
     lex.whitespace_split = True
     lex.commenters = ""  # nothing on a NoSpherA2 command line is a comment; D:\run#2 is a path
     try:
@@ -26,7 +26,7 @@ def split_reps(text):
         tokens = text.split()
     reps = [[]]
     for t in tokens:
-        if set(t) == {";"}:
+        if sep and set(t) == {";"}:
             reps.append([])
         else:
             reps[-1].append(t)
@@ -53,7 +53,7 @@ def build_argv(chosen, extra=""):
         v = chosen[f["flag"]]
         for rep in split_reps(v) if isinstance(v, str) else [v]:
             group += [f["flag"], *rep]
-    return grid + head + mtc + split_args(extra) + shots + subs
+    return grid + head + mtc + split_reps(extra, "")[0] + shots + subs
 
 
 class FlagForm(QtWidgets.QWidget):
@@ -132,9 +132,11 @@ class FlagForm(QtWidgets.QWidget):
                 pick.clicked.connect(lambda _=False, e=edit, b=box, one=one_file(f["syntax"]): self._pick(e, b, one))
                 line.addWidget(pick)
             lay.addLayout(line)
-        desc = re.sub(r"`|\[([^\]]*)\]\([^)]*\)", lambda m: m[1] or "", f["desc"])  # strip markdown
+        desc = re.sub(r"`|\[([^\]]*)\]\([^)]*\)", lambda m: m[1] or "", f["desc"].replace("**", ""))  # strip markdown
         label = QtWidgets.QLabel(desc.split("\n")[0], toolTip=tip, wordWrap=True, objectName="hintLabel")
-        label.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+        policy = label.sizePolicy()  # its own, which keeps the height for the wrapped text
+        policy.setHorizontalPolicy(QtWidgets.QSizePolicy.Ignored)
+        label.setSizePolicy(policy)
         lay.addWidget(label)
         self.rows[f["flag"]] = (box, edit)
         return box, right
@@ -154,6 +156,16 @@ class FlagForm(QtWidgets.QWidget):
                 edit.setText(f"{text} {path}".strip())
             box.setChecked(True)
             self.changed.emit()
+
+    def clear(self):
+        """No option ticked, no value left."""
+        with QtCore.QSignalBlocker(self):
+            for box, edit in self.rows.values():
+                box.setChecked(False)
+                if edit:
+                    edit.clear()
+        self.search.clear()
+        self.changed.emit()
 
     def chosen(self):
         return {f: (e.text().strip() if e else "") for f, (b, e) in self.rows.items() if b.isChecked()}

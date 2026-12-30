@@ -111,7 +111,7 @@ TOURS = {
     ]},
     "crystal": {"title": "Looking at a crystal", "steps": [
         {"anchor": "scene", "before": "crystal", "title": "A crystal from its CIF",
-         "text": "This is the bundled example CIF, an epoxide, opened with **File › Open**. A CIF opens as "
+         "text": "This is a crystal opened from its CIF (**File › Open**). A CIF opens as "
                  "**complete molecules** in the frame of the unit cell: no task and no library needed."},
         {"anchor": "crystal", "before": "tab:display", "title": "The crystal controls",
          "text": "**Display › Molecule and crystal › Crystal**: the space group, what to show, disorder parts, "
@@ -162,9 +162,9 @@ TOURS = {
          "text": "Every task needs a density. Without ORCA or Gaussian, NoSpherA2's own **DUSK** computes the "
                  "wavefunction: a task can run it for you (**Density from** in its step 1), and this panel offers "
                  "every method. Click this card."},
-        {"anchor": "dusk:inputSlot", "title": "1 The molecule",
-         "text": "Choose an **.xyz** file, or open a structure in the 3D view and let DUSK use it. Then set the "
-                 "charge and multiplicity below it and check the electron count."},
+        {"anchor": "dusk:inputSlot", "wait": "molecule", "do": "dusk-example", "title": "1 The molecule",
+         "text": "Choose an **.xyz** file, open a structure in the 3D view and let DUSK use it, or click "
+                 "**Try with example data**. Then set the charge and multiplicity below it and check the electron count."},
         {"anchor": "dusk:card", "title": "2 The method",
          "text": "**Quick look** checks the setup in seconds. **Standard DFT for HAR** (r²SCAN/def2-TZVP) is the "
                  "usual choice for a refinement. The line under the methods says how many basis functions that is "
@@ -229,10 +229,11 @@ def _measure(m):
 ACTIONS = {"home": lambda m: m.go_home(), "example": _example, "crystal": _crystal,
            "tab:task": lambda m: m.side.setCurrentIndex(0), "tab:display": lambda m: m.side.setCurrentIndex(1),
            "bottom": lambda m: m.show_bottom(0), "bottom:results": lambda m: m.show_bottom(2),
-           "project": lambda m: m.project_dock.show(), "help": lambda m: m.show_help("overview"),
+           "project": lambda m: m.project_dock.show(), "dusk-example": lambda m: m.dusk.xyz or m.dusk_example(), "help": lambda m: m.show_help("overview"),
            "hbonds": lambda m: m.scene.set_hbonds(True), "measure": _measure, "select-row": _select_row,
            "colour": lambda m: (c := _colour_box(m)) is not None and c.setChecked(True)}
 CONDITIONS = {  # polled waits: the value at the start of the step is remembered, a new true value moves on
+    "molecule": lambda m: str(m.dusk.xyz or ""),
     "show:packing": lambda m: m.scene.crystal is not None and m.scene.show_mode == "packing",
     "style:ellipsoids": lambda m: m.scene.style == "ellipsoids",
     "hbonds": lambda m: m.scene.hbonds_on,
@@ -264,7 +265,8 @@ def anchor(m, name):
     if kind == "option":
         return p.rows[arg][1] if p is not None and arg in p.rows else None
     if kind == "panel":
-        return p.findChild(QtWidgets.QWidget, arg) if p is not None else None
+        found = p.findChildren(QtWidgets.QWidget, arg) if p is not None else []
+        return next((c for c in found if c.isVisibleTo(p)), found[0] if found else None)  # a source not chosen hides its slot
     if kind == "dusk":
         return m.dusk.findChild(QtWidgets.QWidget, arg) if m.dusk is not None else None
     if kind == "dock":

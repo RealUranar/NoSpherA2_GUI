@@ -188,18 +188,26 @@ class ProjectTree(QtWidgets.QTreeWidget):
     def set_folder(self, files, more, folder):
         """The files of the project folder under one node, but those listed already: a map or surface with its tick, any
         other opens by a double-click; more: how many are left out."""
-        if self.folder is not None:
-            self.invisibleRootItem().removeChild(self.folder)
-        self.folder = self._top("Files in the folder", "folder")
+        at, now = self.verticalScrollBar().value(), self.currentItem()
+        now = now.data(0, ROLE) if now is not None and now.parent() is self.folder is not None else None
+        now = now and str(now[1]["path"] if now[0] == "output" else now[1])  # the row selected stays selected
+        if self.folder is None:
+            self.folder = self._top("Files in the folder", "folder")
+        self.folder.takeChildren()
         self.folder.setToolTip(0, str(folder))
         self.blockSignals(True)
         for o in files:
             if self.items_for(o["path"]):
                 continue
             if o["kind"] in ("cube", "surface"):
-                self._output(self.folder, o, True).setText(0, Path(o["path"]).name)  # a list of files: the kind is in the tooltip
+                it = self._output(self.folder, o, True)
+                it.setText(0, Path(o["path"]).name)  # a list of files: the kind is in the tooltip
+                if str(o["path"]) == now:
+                    self.setCurrentItem(it)
                 continue
             it = QtWidgets.QTreeWidgetItem(self.folder, [Path(o["path"]).name])
+            if str(o["path"]) == now:
+                self.setCurrentItem(it)
             it.setToolTip(0, f"{o['label']}\n{o['path']}" + "\nDouble-click to open" * (o["kind"] != "other"))
             it.setFirstColumnSpanned(True)
             it.setData(0, ROLE, ("file", str(o["path"])))
@@ -210,6 +218,8 @@ class ProjectTree(QtWidgets.QTreeWidget):
         self.blockSignals(False)
         if not self.folder.childCount():
             self._hint(self.folder, "No other files the window can open" if files else "No file the window can open yet")
+        self.executeDelayedItemsLayout()  # the scroll bar's range counts the new rows
+        self.verticalScrollBar().setValue(at)
 
     def forget(self, keep):
         """Another project folder: its jobs (but the ids to keep), opened files and file list leave the tree."""

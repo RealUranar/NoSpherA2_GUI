@@ -76,8 +76,15 @@ def tsc_summary(path, count=True) -> dict:
             "title": info.get("TITLE", "")}
 
 
+def _json(path):
+    try:
+        return json.loads(read_text(path))
+    except ValueError:
+        raise ValueError(f"{Path(path).name} is not a JSON file (it may have been cut short).") from None
+
+
 def read_nbo(path) -> dict:
-    d = json.loads(read_text(path))
+    d = _json(path)
     if not isinstance(d, dict):
         raise ValueError(f"{Path(path).name} is not an NBO result (no JSON object).")
     return {"npa": d.get("npa", []), "nbos": d.get("nbos", []), "e2": d.get("e2", []), "nrt": d.get("nrt", {}),
@@ -228,11 +235,7 @@ FORMATS = {"nosphera2.topology": 1, "nosphera2.basins": 1, "nosphera2.pda": 1}  
 def _read_json(path, formats) -> dict:
     """A results JSON of one of `formats`, its version checked; ValueError with a plain message otherwise."""
     name = Path(path).name
-    try:
-        d = json.loads(read_text(path))
-    except ValueError:
-        raise ValueError(f"{name} is not a JSON file (it may have been cut short).") from None
-    d = _plain_topology(d)
+    d = _plain_topology(_json(path))
     if not isinstance(d, dict) or d.get("format") not in formats:
         raise ValueError(f"{name} is not a NoSpherA2 {' or '.join(f.split('.')[1] for f in formats)} result.")
     major = str(d.get("version", "")).split(".")[0]
@@ -775,7 +778,7 @@ def parse_scf(text: str) -> dict:
 def read_salted_distance(path) -> list[dict]:
     """<stem>_salted_distance.json of -SALTED_distance: per atom {atom (from 1), label ("C1"), element, nov0, kmax0,
     cosine, status, model (file name)}; nov0 is 0 inside the model's training span and towards 1 outside it."""
-    rows = json.loads(read_text(path))["atoms"]
+    rows = _json(path)["atoms"]
     return [{"atom": r["atom"], "label": f"{r['element']}{r['atom']}", "element": r["element"], "nov0": r["nov0"],
              "kmax0": r["kmax0"], "cosine": r["cosine"], "status": r["status"], "model": Path(r["model"]).name} for r in rows]
 
@@ -1129,11 +1132,17 @@ def read_freq_molden(path) -> dict:
     return {**d, "xyz": np.array(d["xyz"]), "modes": np.array(d["modes"]).reshape(len(d["freq"]), len(d["xyz"]), 3)}
 
 
+def natural(name):
+    """Sorts file names with their numbers as numbers: MO_6 before MO_10."""
+    return [(int(t), "") if t.isdecimal() else (-1, t) for t in re.split(r"(\d+)", name.lower())]
+
+
 def classify_outputs(folders, since: float) -> list[dict]:
+    """The files written since; not NoSpherA2's flags for Olex2 (*.obj.stage1)."""
     out, seen = [], set()
     for folder in folders:
-        for p in sorted(Path(folder).iterdir()):
-            if p.is_file() and p.stat().st_mtime >= since and p.resolve() not in seen:
+        for p in sorted(Path(folder).iterdir(), key=lambda p: natural(p.name)):
+            if p.is_file() and p.suffix != ".stage1" and p.stat().st_mtime >= since and p.resolve() not in seen:
                 seen.add(p.resolve())
                 kind, label = _classify(p)
                 out.append({"kind": kind, "path": p, "label": label})

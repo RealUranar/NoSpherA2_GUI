@@ -1,4 +1,4 @@
-# Quantum chemistry with DUSK
+# Run a quantum-chemical calculation (DUSK)
 
 DUSK is NoSpherA2's own quantum-chemistry code. It computes a [wavefunction](term:wavefunction) for one molecule,
 which every other task can then use. Start page › *Run a quantum-chemical calculation (DUSK)*.

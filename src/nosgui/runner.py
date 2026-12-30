@@ -585,6 +585,8 @@ class JobQueue(QtCore.QObject):
         j.update(record)
         j["status"] = "cancelled" if status == "cancelled" else "failed" if record["error"] or record["crashed"] or \
             record["code"] and not record["stopped"] else "stopped" if record["stopped"] else "done"
+        if j["status"] == "cancelled":  # what it had printed is no reason
+            j["error"] = None
         self._repoint({k: p for p, k in record.get("set_aside", {}).items() if p.exists() and not k.exists()}, j)  # put back
         self.mark_overwritten(j)
         self.ended.append(j)
