@@ -24,7 +24,7 @@ from nosgui.scene_framework import Framework
 from nosgui.scene_interact import Interact
 from nosgui.scene_io import Export, read_obj
 from nosgui.scene_looks import Looks
-from nosgui.scene_style import FONT, LAYER, MOL, SLICE, THEME, colormap, look, new_layer, partials
+from nosgui.scene_style import FONT, LAYER, MOL, SLICE, THEME, colormap, look, new_layer, partials, plain_layers
 from nosgui.scene_tools import STYLES, SURFACES, Tools, lines_mesh, part_of, polylines, segments
 from nosgui.scene_undo import step, tag, undoable
 from nosgui.structure import BY_Z, UNKNOWN, Structure, bonds
@@ -1553,7 +1553,8 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         """`key`, drawn anew from a rewritten file, takes the layers of `old`, the object before: the user's changes
         stay, but a field the new run asks for otherwise than the old one did (o["drawn"]) is as the new run wants it."""
         o = self.objs[key]
-        was, now, new = ({l["id"]: l for l in ls} for ls in (old["drawn"], o["drawn"], o["layers"]))
+        was, now = ({l["id"]: l for l in plain_layers(ls)} for ls in (old["drawn"] or o["drawn"], o["drawn"]))
+        new = {l["id"]: l for l in o["layers"]}
         ls = [l | {k: new[i][k] for k, v in now[i].items() if v != was[i].get(k, ...)} if (i := l["id"]) in now and i in was else l
               for l in old["layers"] if l["id"] in now or l["id"] not in was]
         for i, l in new.items():

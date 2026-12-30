@@ -6,8 +6,8 @@ reactive atoms. The per-atom values, summed for five ways of dividing the molecu
 
 ## Common problems
 
-- **The run stops because orbitals have a fractional occupation**: the file holds natural orbitals (CASSCF, MP2, CC).
-  These have no HOMO and LUMO. Use the wavefunction of a HF or DFT calculation of the molecule.
+- **No Fukui function is made, and the log names a fractional occupation**: the file holds natural orbitals (CASSCF,
+  MP2, CC) or a smeared SCF. These have no HOMO and LUMO. Use the wavefunction of a HF or DFT calculation of the molecule.
 - **A function is cut off**: the per-atom table says how much of each function the grid caught; if clearly less than
   all of it, raise **Margin around the molecule**.
 - **With a CIF it takes much longer**: maps in the crystal cost far more than for the molecule alone.

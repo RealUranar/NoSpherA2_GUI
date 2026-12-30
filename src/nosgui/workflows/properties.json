@@ -18,7 +18,7 @@
      "help": "One analysis per run; the list under Run shows where each puts its results.",
      "choices": [
        {"value": "dipoles", "label": "Atomic dipole moments", "flags": {"-wfn": "{wfn}", "-dipole_moments": ""},
-        "help": "Cuts the density into Hirshfeld atoms and gives the dipole moment of each, in atomic units, as a table in the run log. Shows how each atom's electrons are shifted; the dipole points the other way, from the negative to the positive end."},
+        "help": "Cuts the density into Hirshfeld atoms and gives the dipole moment of each, in atomic units, as a table in the run log. Shows how each atom's electrons are shifted; the dipole points the other way, from the negative to the positive end. The table under Results has it so; the run log itself counts the electrons as positive, so its numbers have the opposite sign."},
        {"value": "bonds", "label": "Laplacian along each bond (straight line)", "flags": {"-laplacian_bonds": "{wfn}"},
         "help": "For every pair of atoms close enough to count as bonded, the Laplacian of the density on the straight line between them, one text file per bond for plotting. Where it is negative, charge is concentrated: covalent bonds stay negative across the middle of the bond, ionic and closed-shell contacts turn positive there."},
        {"value": "paths", "label": "Density and Laplacian along each bond path", "flags": {"-laplacian_bond_paths": "{wfn}"},
@@ -26,7 +26,7 @@
      ]}
   ],
   "outputs": [
-    {"key": "dipoles", "pattern": "NoSpherA2.log", "kind": "log", "label": "Dipole moment of every atom, in the run log", "show_if": {"what": "dipoles"}},
+    {"key": "dipoles", "pattern": "NoSpherA2.log", "kind": "log", "label": "Dipole moment of every atom (in the run log with the opposite sign)", "show_if": {"what": "dipoles"}},
     {"key": "laplacian", "pattern": "{wfn.name}_bondwise_laplacian_*_*.dat", "kind": "table", "label": "Laplacian along each bond (atoms counted from 0 in the file name)", "show_if": {"what": "bonds"}},
     {"key": "paths", "pattern": "{wfn.name}_bond_path_*_*.dat", "kind": "table", "label": "Density and Laplacian along each bond path", "show_if": {"what": "paths"}},
     {"key": "path_log", "pattern": "NoSpherA2.log", "kind": "log", "label": "Length of each bond path against the straight distance, in the run log", "show_if": {"what": "paths"}}

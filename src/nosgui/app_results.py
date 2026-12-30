@@ -6,7 +6,7 @@ import shiboken6
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui.crystal import sites
-from nosgui.results import critical_points_for, esp_surface_values, parse_scf, read_face_values
+from nosgui.results import critical_points_for, cube_ending, esp_surface_values, parse_scf, read_face_values
 from nosgui.runner import copy_methods
 from nosgui.workflow import command_line
 
@@ -75,8 +75,8 @@ class ResultsHost:
         if on and key in self.scene.keys() and self.scene.stale(key):  # a rerun rewrote the file: draw it anew
             old = self.scene.objs[key]  # its layers (isovalues, colours, a second surface) are the user's: carry_layers
             look = o.get("look") or old.get("look") or {}
-            o = {**o, "look": look, "colour_by": o.get("colour_by") or look.get("colour_by") or old["drawn"][0]["colour_by"],
-                 "_old": {k: old[k] for k in ("layers", "active", "drawn")}}
+            o = {**o, "look": look, "colour_by": o.get("colour_by") or look.get("colour_by") or (old["drawn"] or old["layers"])[0]["colour_by"],
+                 "_old": users_look(old)}
             self.scene.remove(key)
             self.statusBar().showMessage(f"{path.name} was rewritten by the last run: the 3D view shows the new one.", 15000)
         look = o.get("look", {})  # how the task's definition wants it drawn (WorkflowPanel.display_plan)
@@ -106,8 +106,8 @@ class ResultsHost:
                     self.scene.add_points(key, [c["xyz"] for c in cps], [c["kind"] for c in cps], path=path, cps=cps)
                 if key in self.scene.keys():
                     self.scene.objs[key]["look"] = look
-                    if "_old" in o:
-                        self.scene.carry_layers(key, o["_old"])
+                    if old := o.pop("_old", None):
+                        self.scene.carry_layers(key, old)
             except Exception as e:  # unreadable file: say so, keep the window
                 self.tree.set_checked(o["path"], False)
                 return self.banner.say(f"Could not show {path.name}: {e}", "error")
@@ -148,6 +148,9 @@ class ResultsHost:
             for o in e.get("outputs", []):
                 key = self.keys.get(str(o["path"]) + ("#cp" if o["kind"] in POINTS else ""))
                 if key in self.scene.keys() and str(o["path"]) not in new:
+                    end = o["kind"] == "cube" and cube_ending(Path(o["path"]).stem)  # a DUSK job run again: its map has a new name
+                    if end and (twin := next((x for x in outs if x["kind"] == "cube" and cube_ending(Path(x["path"]).stem) == end), None)):
+                        twin["_old"] = users_look(self.scene.objs[key])
                     self.scene.remove(key)
                     self.tree.set_checked(o["path"], False)
         if (p := meta.get("panel")) is not None and not meta.get("then_task"):  # what this run asks for, before anything is redrawn
@@ -555,7 +558,7 @@ class ResultsHost:
         """A finished job or an opened file leaves the Project tree, the 3D view and the job list; its files stay."""
         d = it.data(0, QtCore.Qt.UserRole)
         for o in self.tree.remove_node(it):
-            if not self.tree.items_for(o["path"]) and (key := self.key(o)) in self.scene.keys():
+            if not self.tree.items_for(o["path"], own=True) and (key := self.key(o)) in self.scene.keys():
                 self.scene.remove(key)
         if d[0] == "job" and (j := next((x for x in self.queue.jobs if x["id"] == d[1]), None)):
             self.queue.jobs.remove(j)
@@ -609,6 +612,11 @@ def text_of(path, limit=400_000):
     except OSError:
         return None
     return None if b"\0" in data[:4096] else data.decode("utf-8", "replace")
+
+
+def users_look(obj):
+    """What SceneView.carry_layers needs of a scene object that is about to be replaced."""
+    return {k: obj[k] for k in ("layers", "active", "drawn")}
 
 
 def surface_values(o):

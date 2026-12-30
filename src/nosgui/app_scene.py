@@ -281,7 +281,7 @@ class SceneGlue:
         if e is not None:
             self.tree.set_checked(o["path"], False)
             return self.banner.say(f"Could not show {Path(o['path']).name}: {e}", "error")
-        items = self.tree.items_for(o["path"])
+        items = self.tree.items_for(o["path"], own=True)
         if items and all(it.checkState(0) != QtCore.Qt.Checked for it in items):
             return  # unticked while it was read
         if o["kind"] == "surface":

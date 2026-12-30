@@ -296,11 +296,12 @@ class ProjectTree(QtWidgets.QTreeWidget):
             it += 1
         self.blockSignals(False)
 
-    def items_for(self, path):
+    def items_for(self, path, own=False):
+        """The rows of a file; own: without those of runs whose file a later run wrote over."""
         it, out = QtWidgets.QTreeWidgetItemIterator(self), []
         while it.value():
             d = it.value().data(0, ROLE)
-            if d and d[0] == "output" and str(d[1]["path"]) == str(path):
+            if d and d[0] == "output" and str(d[1]["path"]) == str(path) and not (own and d[1].get("overwritten")):
                 out.append(it.value())
             it += 1
         return out

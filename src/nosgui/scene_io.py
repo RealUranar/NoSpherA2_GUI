@@ -9,7 +9,7 @@ import vtk
 from PySide6 import QtGui, QtWidgets
 
 from nosgui.cube import ANGSTROM
-from nosgui.scene_style import THEME, upgrade
+from nosgui.scene_style import THEME, plain_layers, upgrade
 
 SCENE_FORMATS = {".gltf": "glTF", ".glb": "glTF", ".obj": "Wavefront OBJ", ".wrl": "VRML", ".vrml": "VRML", ".pov": "POV-Ray",
                  ".x3d": "X3D"}
@@ -195,8 +195,7 @@ class Export:
                 continue
             d = dict(key=k, kind=o["kind"], visible=o["visible"])
             if o["kind"] in ("cube", "surface"):
-                d |= dict(path=o["path"], active=o["active"],
-                          layers=[{f: list(v) if isinstance(v, tuple) else v for f, v in deepcopy(l).items()} for l in o["layers"]])
+                d |= dict(path=o["path"], active=o["active"], layers=plain_layers(o["layers"]), drawn=o["drawn"] and plain_layers(o["drawn"]))
                 if o["kind"] == "surface":
                     d |= dict(title=o["title"], values=o["mesh"].cell_data["values"].tolist() if o["has_values"] else None)
             elif o["kind"] == "framework":
@@ -252,9 +251,11 @@ class Export:
                 if o["kind"] == "cube":
                     self.add_cube(k, o["path"])
                     self.set_layers(k, o["layers"], o.get("active"))
+                    self.objs[k]["drawn"] = o.get("drawn")  # None (an older scene): carry_layers then keeps every layer
                 elif o["kind"] == "surface":
                     self.add_surface(k, o["path"], values=o["values"], title=o["title"])
                     self.set_layers(k, o["layers"], o.get("active"))
+                    self.objs[k]["drawn"] = o.get("drawn")
                 elif o["kind"] == "framework":
                     self._framework_restore(k, o)
                 else:

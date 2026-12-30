@@ -1472,6 +1472,61 @@ def test_a_rerun_with_the_esp_too_colours_the_density(make):
 
 
 @needs_dll
+def test_a_rerun_after_a_folder_switch_keeps_the_users_look(make, tmp_path):
+    w = make()
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(), b.mkdir()
+    gbw = Path(shutil.copy(REPO / "tests/epoxide_gbw/epoxide.gbw", a))
+    w.open_folder(a, gbw)
+    assert wait(lambda: w.scene.structure is not None, 30000)
+    p = w.show_workflow("maps", carry={"inputs": {"wfn": str(gbw)}, "options": {}})
+    p.set_option("res", 0.5)
+    p.set_option("maps", ["rho", "esp"])
+    p.run_btn.click()
+    assert finished(w) and w.queue.jobs[0]["status"] == "done"
+    key = next(k for k in w.scene.keys() if k.endswith("_rho.cube"))
+    w.scene.edit(key, 0, iso=0.01, opacity=0.4, clim=(-0.03, 0.03))
+    w.open_folder(b)
+    assert wait(lambda: not w.scene.keys(), 10000)
+    w.open_folder(a)
+    assert wait(lambda: key in w.scene.keys(), 30000)
+    w._job_rerun(w.queue.jobs[0]).run_btn.click()
+    assert finished(w, 2) and w.queue.jobs[1]["status"] == "done"
+    l = w.scene.layers(key)[0]
+    assert (l["iso"], l["opacity"], list(l["clim"])) == (0.01, 0.4, [-0.03, 0.03]) and l["colour_by"].endswith("_esp.cube")
+
+
+def test_a_big_map_read_for_the_newer_result_is_shown_beside_an_overwritten_row(make, tmp_path):
+    w = make(library=None)
+    o = {"kind": "cube", "path": tmp_path / "t_rho.cube", "label": "Density"}
+    w.tree.add_opened({**o, "overwritten": "Maps"}, False)
+    assert w.tree.items_for(o["path"]) and not w.tree.items_for(o["path"], own=True)
+    w._reads[str(o["path"])] = o
+    drawn = []
+    w.display = lambda x: drawn.append(x)
+    w._loaded(o, None, None, w.switched)
+    assert drawn == [o]
+
+
+def test_a_map_of_a_dusk_job_run_again_takes_the_look_of_the_first(make, tmp_path):
+    from test_viewer import gauss, write_grid_cube
+    w = make(library=None)
+    first, new = ({"kind": "cube", "path": write_grid_cube(tmp_path / n, gauss(n=16, h=0.6)), "label": "Density"} for n in ("w.owf_rho.cube", "w_rerun1.owf_rho.cube"))
+    jobs = [{"id": i, "cwd": tmp_path, "title": "Maps", "status": "done", "outputs": [o]} for i, o in ((901, first), (902, new))]
+    w.queue.jobs += jobs
+    for j in jobs:
+        w.meta[j["id"]] = {"workflow": "dusk", "part": "Maps"}
+    key = w.display(first)
+    w.scene.edit(key, 0, iso=0.02, opacity=0.4)
+    w.replace_earlier(jobs[1], [new])
+    w.auto_show([new])
+    assert key not in w.scene.keys()
+    l = w.scene.layers(w.keys[str(new["path"])])[0]
+    assert (l["iso"], l["opacity"]) == (0.02, 0.4) and "_old" not in new
+    w.queue.jobs.clear()
+
+
+@needs_dll
 def test_a_rerun_of_the_esp_surface_shows_the_new_surface(make):
     w = make()
     p = w.show_workflow("esp_surface", example=True)
