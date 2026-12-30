@@ -1055,6 +1055,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             self.dusk.exampleRequested.connect(self.dusk_example)
             self.dusk.nextRequested.connect(lambda wid, inputs: self.show_workflow(wid, carry={"inputs": inputs, "options": {}}))
             self.dusk.cancelRequested.connect(self._cancel_dusk)
+            self.dusk.pickRequested.connect(lambda on, p=self.dusk: self._dusk_pick(p) if on else self.stop_pick())
+            self.dusk.pickedChanged.connect(lambda p=self.dusk: self.picking is p.picker and self._mark_picked())
             self._dusk_wire(self.dusk)
             self.dusk.set_queue_busy(self.queue.current is not None)
         if self.scene.structure is not None and self.dusk.xyz is None:

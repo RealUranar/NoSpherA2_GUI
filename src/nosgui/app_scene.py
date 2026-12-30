@@ -678,6 +678,12 @@ class SceneGlue:
         lay = panel.slot.parentWidget().layout()
         lay.insertWidget(lay.indexOf(panel.slot) + 1, self.dusk_use, 0, QtCore.Qt.AlignLeft)
 
+    def _dusk_pick(self, panel):
+        """Atoms for DUSK's scan: numbered as in its own molecule, which may not be written yet."""
+        if panel.mol is not None:
+            self._own[self._own_key(panel.xyz)] = panel.mol
+        self.start_pick(panel.picker)
+
     def _view_molecule(self):
         """DUSK's molecule from the view and how it was chosen: the selected atoms; else for a crystal the complete
         molecule(s) of its asymmetric unit (never a cell, packing or cluster) with one part of a disorder; else the
