@@ -329,7 +329,7 @@ class DisorderView(QWidget):
     def _colour(self):
         t = self.colour.currentText()
         v, sequential = self.colours.get(t, (None, False))
-        self.colourAtomsRequested.emit(v, t if v is not None else "", sequential)
+        self.colourAtomsRequested.emit(v, t.replace(" between the parts", "") if v is not None else "", sequential)  # short: the colour bar is narrow
 
     def _mark(self):
         over = self.cmp.laid_on() if self.over.isChecked() else None

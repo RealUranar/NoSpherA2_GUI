@@ -36,10 +36,11 @@ the distance is the one shown.
 ## Reading a map's value
 
 **Probe field values** (P): click on a surface; the values of every map shown (and of the map it is coloured by) at
-that point appear in the lower left corner, with the position in Å.
+that point appear in the lower left corner, with the position in Å, until Esc ends the tool.
 
 ## Atoms in a table
 
-Selecting rows in a result table (charges, basins, bond indices, critical points) lights up their atoms in 3D;
+Selecting rows in a result table (charges, basins, bond indices, critical points) lights up their atoms in 3D
+(Esc, a click into empty space or closing the table takes the marks away);
 **Colour atoms by charge** in a charges table colours them red (negative) to blue (positive), with a colour bar.
 See [results](help:results).

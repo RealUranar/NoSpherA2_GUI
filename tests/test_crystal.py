@@ -509,3 +509,26 @@ def test_a_cif_cut_off_inside_its_atom_list_is_refused(tmp_path):
         for read in (X.read_crystal, read_structure):
             with pytest.raises(ValueError, match="x.cif is not complete"):
                 read(p)
+
+
+def test_translations_of_more_than_one_digit_and_unquoted_operations():
+    for op, cell in ((1, (5, 1, 1)), (0, (-6, 0, 4)), (1, (1, 0, 0))):
+        assert X.parse_symmetry_code(X.symmetry_code(op, cell)) == (op, cell)
+    assert X.symmetry_code(1, (5, 1, 1)) == "2_(10,6,6)" and X.symmetry_code(1, (4, -5, 0)) == "2_905"
+    with pytest.raises(ValueError, match="needs quotes"):
+        X.parse_symop("x,")
+
+
+def test_only_the_neighbour_cells_that_matter_are_searched(tmp_path):
+    cube = lambda a: type("C", (), {"A": np.eye(3) * a})
+    assert len(X._near_cells(cube(40.0), 5.0)) == 1 and len(X._near_cells(cube(5.0), 5.0)) == 27
+    assert len(X._near_cells(type("C", (), {"A": np.diag([5.0, 40.0, 40.0])}), 5.0)) == 3
+
+
+def test_hydrogen_bonds_leave_out_parts_that_exclude_each_other():
+    from types import SimpleNamespace
+    from nosgui.structure import Structure
+    s = Structure(np.array([8, 1, 8]), np.array([[0, 0, 0], [0.97, 0, 0], [2.8, 0, 0]]) * ANGSTROM)
+    at = lambda *part: (setattr(s, "part", np.array(part)), SimpleNamespace(op=np.zeros(3, int), cell=np.zeros((3, 3), int)))[1]
+    assert len(X.hbonds(s, origin=at(1, 1, 1))) == len(X.hbonds(s, origin=at(1, 1, 0))) == len(X.hbonds(s)) == 1
+    assert X.hbonds(s, origin=at(1, 1, 2)) == []

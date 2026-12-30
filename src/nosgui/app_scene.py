@@ -10,6 +10,7 @@ from nosgui.app_results import face_values, surface_values
 from nosgui.crystal import cartesian, complete_molecules, molecule_part, part_choices, site_labels, sites
 from nosgui.dusk import xyz_text
 from nosgui.project import Call
+from nosgui.results import start_in
 from nosgui.structure import Structure, load_structure, same_atoms
 from nosgui.workflow import BUSY, ext_ok, required, sourced, visible
 
@@ -44,6 +45,8 @@ class SceneGlue:
         sc.crystalChanged.connect(self._view_changed)
         sc.atomSelectionChanged.connect(self._selection_changed)
         sc.atomSelectionChanged.connect(lambda _: self._dusk_offer())
+        sc.atomSelectionChanged.connect(lambda sel: sel or self._unmark())  # a click into empty space, Select none
+        sc.valuesDropped.connect(self._values_dropped)
         sc.pointPicked.connect(self.point_picked)
         sc.contactsChanged.connect(self._fill_contacts)
 
@@ -219,6 +222,8 @@ class SceneGlue:
         saying why there is none."""
         if self.scene.structure is None:
             return
+        if not idx and self._marked is not w:  # the marks shown are another table's, or those of picking
+            return
         self.banner.clear("table")
         self._late.pop("marks", None)
         at, self._marked = self._table_atoms(of, w) if idx else np.zeros(0), (w, of, idx) if idx else None
@@ -230,6 +235,19 @@ class SceneGlue:
         self.scene.highlight_atoms(marks)
         if idx and isinstance(at, np.ndarray) and not len(marks) and not quiet:
             self.statusBar().showMessage("The atoms of this row are not among those shown.", 8000)
+
+    def _unmark(self):
+        """The marks of a table's rows go; those of picking stay."""
+        self._late.pop("marks", None)
+        if self._marked is not None:
+            self._marked = None
+            self.scene.highlight_atoms([])
+
+    def _values_dropped(self):
+        """Another colouring was chosen under Display: the table's tick goes with its colours."""
+        if self._coloured:
+            w, self._coloured = self._coloured[0], None
+            self._untick(w, "colour")
 
     def _colour_table(self, w, of, values, title="", sequential=False):
         """A table's values as atom colours; None takes them away again, if they are still this table's."""
@@ -350,7 +368,7 @@ class SceneGlue:
         """File › Open session from image…: the scene kept in a PNG or TIFF picture exported with "Embed session".
         Its structure is read as any other (so a CIF brings its crystal), then objects, display and camera follow."""
         if not path:
-            path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Open session from image", "",
+            path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Open session from image", start_in(self),
                                                             "Pictures with a session (*.png *.tif *.tiff)")
         if not path:
             return

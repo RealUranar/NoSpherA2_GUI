@@ -100,7 +100,7 @@ def parse_symop(s):
     rot, tr = np.zeros((3, 3), int), np.zeros(3)
     parts = s.replace(" ", "").lower().split(",")
     if len(parts) != 3:
-        raise ValueError(f"'{s}' is not a symmetry operation")
+        raise ValueError(f"'{s}' is not a symmetry operation (one with spaces needs quotes in the file: 'x, y, z')")
     for r, p in enumerate(parts):
         for sign, coef, ax in re.findall(r"([+-]?)([\d./]*)\*?([xyz]?)", p):
             if not coef and not ax:
@@ -263,9 +263,9 @@ def parts(c):
 
 def sites(c):
     """The disordered sites, each {part: its atoms (asymmetric-unit indices)}: parts that stand in for one another.
-    The file's disorder assemblies when it names them; else atoms of two parts belong to one site when they are too
-    close to exist together or hang on the same ordered atom. Sites with the same parts at the same occupancies move
-    together and count as one; so does a piece found with one part only, with the site that has this part."""
+    The file's disorder assemblies when it names them all; else atoms of two parts belong to one site when they are too
+    close to exist together or hang on the same ordered atom, sites with the same parts at the same occupancies move
+    together and count as one, and so does a piece found with one part only, with the site that has this part."""
     if "_sites" in c.__dict__:
         return c._sites
     d = [int(i) for i in np.flatnonzero(c.part)]
@@ -276,7 +276,8 @@ def sites(c):
             i = root[i]
         return i
 
-    if d and all(c.assembly[i] for i in d):
+    named = bool(d) and all(c.assembly[i] for i in d)
+    if named:
         first = {}
         for i in d:
             root[i] = first.setdefault(c.assembly[i], i)
@@ -292,6 +293,9 @@ def sites(c):
     found = {}
     for i in d:
         found.setdefault(find(i), {}).setdefault(int(c.part[i]), []).append(i)
+    if named:
+        c._sites = [dict(sorted(s.items())) for s in found.values()]
+        return c._sites
     merged = {}
     for s in found.values():
         key = tuple((p, round(float(np.mean(c.occupancy[a])), 2)) for p, a in sorted(s.items())) if len(s) > 1 else None
@@ -345,16 +349,17 @@ def molecule_part(c, part=None):
 
 
 def symmetry_code(op, cell):
-    """ORTEP/Mercury code '2_655' for 0-based op and integer cell translation."""
-    return f"{op + 1}_{''.join(str(5 + int(t)) for t in cell)}"
+    """ORTEP/Mercury code '2_655' for 0-based op and integer cell translation; '2_(10,6,6)' where one digit is not enough."""
+    n = [5 + int(t) for t in cell]
+    return f"{op + 1}_" + ("".join(map(str, n)) if 0 <= min(n) and max(n) <= 9 else f"({','.join(map(str, n))})")
 
 
 def parse_symmetry_code(code):
-    """'2_655' -> (1, (1, 0, 0)); '.' and '8' (no translation) are allowed."""
+    """'2_655' and '2_(6,5,5)' -> (1, (1, 0, 0)); '.' and '8' (no translation) are allowed."""
     if code in (".", "?", ""):
         return 0, (0, 0, 0)
     op, _, t = code.partition("_")
-    return int(op) - 1, tuple(int(d) - 5 for d in (t or "555"))
+    return int(op) - 1, tuple(int(d) - 5 for d in (t.strip("()").split(",") if "," in t else t or "555"))
 
 
 @dataclass
@@ -433,6 +438,13 @@ def asymmetric_unit(c, part=None):
 _OFF = np.array([(i, j, k) for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)])
 
 
+def _near_cells(c, reach):
+    """The cell shifts (of _OFF) that can bring an atom closer than `reach` Å to one it is less than half a cell away
+    from along every axis: in a large cell only none."""
+    half = 0.5 / np.linalg.norm(np.linalg.inv(c.A), axis=1)
+    return _OFF[((_OFF == 0) | (half < reach)).all(1)]
+
+
 def complete_molecules(c, part=None):
     """Grow the asymmetric unit along bonds through symmetry until every molecule is whole.
     An image that is a lattice translate of an atom already present is never added: a finite molecule
@@ -442,6 +454,7 @@ def complete_molecules(c, part=None):
     cand_atom, cand_op = np.tile(idx, nop), np.repeat(np.arange(nop), len(idx))
     cand_f = _frac(c, cand_atom, cand_op, np.zeros((len(cand_atom), 3)))
     cand_r = _rcov(c.z[cand_atom])
+    off = _near_cells(c, 2.4 * cand_r.max(initial=0))  # all 27 for every atom took seconds for a protein
     atoms, ops, cells = list(idx), [0] * len(idx), [np.zeros(3, int)] * len(idx)
     pos = {a: [c.frac[a]] for a in idx}  # asu atom -> fractional positions present
     frontier = list(range(len(idx)))
@@ -450,7 +463,7 @@ def complete_molecules(c, part=None):
         for k in frontier:
             p = _frac(c, [atoms[k]], [ops[k]], [cells[k]])[0]
             base = -np.round(cand_f - p)
-            t = base[:, None] + _OFF[None]  # (m,27,3)
+            t = base[:, None] + off[None]  # (m, 1 to 27, 3)
             d = np.linalg.norm((cand_f[:, None] + t - p) @ c.A.T, axis=-1)
             ok = (d < 1.2 * (cand_r[:, None] + _rcov([c.z[atoms[k]]])[0])) & (d > MERGE_A)
             mine, his = c.part[atoms[k]], c.part[cand_atom]
@@ -662,8 +675,17 @@ def non_positive_definite(U):
 
 # ---------------------------------------------------------------- contacts
 
-def hbonds(structure, donors=("N", "O", "F"), max_HA_A=2.7, min_angle=110):
-    """(D, H, A, d_HA Å, angle D-H...A deg) for H covalently bound to a donor element."""
+def _exclusive(structure, origin, p):
+    """Which of the pairs p are atoms of two disorder parts of one place: those are never there together."""
+    i, j = p.T
+    part, op, cell = np.asarray(structure.part), np.asarray(origin.op), np.asarray(origin.cell)
+    same = (op[i] == op[j]) & (cell[i] == cell[j]).reshape(len(p), -1).all(1)
+    return same & (part[i] != 0) & (part[j] != 0) & (part[i] != part[j])
+
+
+def hbonds(structure, donors=("N", "O", "F"), max_HA_A=2.7, min_angle=110, origin=None):
+    """(D, H, A, d_HA Å, angle D-H...A deg) for H covalently bound to a donor element; the acceptors are the same
+    elements. origin: of a crystal's atoms, to leave out bonds between disorder parts that exclude each other."""
     sym = structure.symbols
     x = structure.xyz / ANGSTROM
     b = bonds(structure)
@@ -684,6 +706,8 @@ def hbonds(structure, donors=("N", "O", "F"), max_HA_A=2.7, min_angle=110):
                 ang = math.degrees(math.acos(np.clip(u @ w[k] / np.linalg.norm(u) / dha, -1, 1)))
                 if ang >= min_angle:
                     out.append((int(d), int(h), int(a), float(dha), ang))
+    if out and origin is not None and structure.part is not None:
+        out = [r for r, x in zip(out, _exclusive(structure, origin, np.array([r[1:3] for r in out]))) if not x]
     return out
 
 
@@ -694,11 +718,8 @@ def short_contacts(structure, origin, tolerance_A=0.0):
     mol = np.asarray(origin.mol)
     p = close_pairs(x, r + tolerance_A / 2)  # binned: an n x n table of a large packing does not fit in memory
     p = p[mol[p[:, 0]] != mol[p[:, 1]]]
-    if structure.part is not None and len(p):  # two disorder parts of one place are never there together
-        i, j = p.T
-        part, op, cell = np.asarray(structure.part), np.asarray(origin.op), np.asarray(origin.cell)
-        same = (op[i] == op[j]) & (cell[i] == cell[j]).reshape(len(p), -1).all(1)
-        p = p[~(same & (part[i] != 0) & (part[j] != 0) & (part[i] != part[j]))]
+    if structure.part is not None and len(p):
+        p = p[~_exclusive(structure, origin, p)]
     return [(int(i), int(j), float(d)) for (i, j), d in zip(p, np.linalg.norm(x[p[:, 0]] - x[p[:, 1]], axis=1))]
 
 

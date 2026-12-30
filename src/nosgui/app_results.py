@@ -189,6 +189,7 @@ class ResultsHost:
     def auto_show(self, outs):
         """For a job without a task definition (DUSK and its maps, All options): the density (coloured by the ESP when
         both were made), else the first map, surface or critical points; and the first table or plot in Results."""
+        self.scene.pick_point()  # the card of an earlier run's point goes
         if first := self._density_pair(outs) or next((o for o in outs if self.can_show(o)), None):
             self.display(first)
         for o in outs:
@@ -199,6 +200,7 @@ class ResultsHost:
         """A finished task as its definition says (WorkflowPanel.display_plan): the primary entry drawn with its look
         and selected in Display, every "table" entry opened in Results (the first one in front), without one the table of the
         "points" drawn; the rest stays listed."""
+        self.scene.pick_point()  # the card of an earlier run's point goes
         self._set_looks(plan)
         if p := next((e for e in plan if e["primary"]), None):
             self.display(p["output"])
@@ -510,7 +512,7 @@ class ResultsHost:
             self.owner[VECTORS] = self.shown_structure()
             if view is not None:
                 self._vectors_of = mine = id(view)
-                view.destroyed.connect(lambda *_: self._vectors_of == mine and self.show_vectors(None, None, ""))
+                view.destroyed.connect(lambda *_: self._vectors_of == mine and shiboken6.isValid(self.scene.undo) and self.show_vectors(None, None, ""))
         self._show_scene()
 
     # ---- disorder: two parts compared ------------------------------------------------------------------------------
@@ -593,7 +595,7 @@ class ResultsHost:
         self.owner[FRAMEWORK] = self.shown_structure()
         if view is not None and new:
             self._framework_of = mine = id(view)
-            view.destroyed.connect(lambda *_: self._framework_of == mine and self.show_framework(None))
+            view.destroyed.connect(lambda *_: self._framework_of == mine and shiboken6.isValid(self.scene.undo) and self.show_framework(None))
             self._show_scene()
 
     def _results_empty(self):

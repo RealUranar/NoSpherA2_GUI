@@ -20,6 +20,14 @@ def read_text(path) -> str:
         return b.decode("latin-1")
 
 
+def start_in(w, name=""):
+    """Where a file dialog of widget w starts: `name` in the main window's folder (none open: the last one used)."""
+    while w is not None and not hasattr(w, "project"):
+        w = w.parentWidget()
+    folder = w is not None and (w.project or w.settings.value("last_dir", ""))
+    return str(Path(folder, name)) if folder else name
+
+
 def read_log(path, limit=LOG_TAIL) -> str:
     """The last `limit` bytes of a log from a line start, newlines as read_text gives them: a 200 MB log of a long
     run does not freeze the window."""

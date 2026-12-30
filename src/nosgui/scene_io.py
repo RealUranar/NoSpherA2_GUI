@@ -115,6 +115,11 @@ class Export:
                  background="white" if publication else "shown") | kw
         return X.copy(self, **o)
 
+    def _copy_image(self):
+        """The menu's Copy image: says that it worked."""
+        q = self.copy_image()
+        self.notice.emit("info", f"Copied a {q.width()} x {q.height()} px picture.")
+
     def export_again(self):
         """Ctrl+Shift+S: the last picture saved from the export dialog once more, with the same settings, under the
         next numbered name; the dialog when none was saved yet."""
@@ -188,6 +193,10 @@ class Export:
     def _ask_export(self):
         """Asks for the file and writes it; returns what the window then says, None when cancelled."""
         from nosgui.scene_export import _ask_file
+        if not self.objs and (self.structure is None or not len(self.structure.z)):
+            text = "There is nothing in the 3D view to export."
+            self.notice.emit("info", text)
+            return text
         path = _ask_file(self, "Export 3D scene", "scene.gltf", SCENE_FORMATS)
         if not path:
             return None

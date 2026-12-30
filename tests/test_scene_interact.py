@@ -550,3 +550,13 @@ def test_hover_on_a_slice_gives_the_maps_own_value(w, tmp_path):
     i = int(np.argmin(np.linalg.norm(d.points - [4.0, 4.0, 0], axis=1)))  # far out: far below the colours' lower end
     v = ia.value(dict(key="rho", layer=w.objs["rho"].layer(field="axis")["id"], part="slice", actor="rho:slice", point=i, cell=0))
     assert v == pytest.approx(0.3 * np.exp(-(d.points[i] ** 2).sum()), abs=1e-6) and 0 <= v < low / 10
+
+
+def test_selecting_an_element_leaves_out_hidden_atoms(w):
+    w.set_structure(ethanol())
+    w.select_element("H")
+    n = len(w.selected)
+    w.set_hydrogens(False)  # the selection stays whole and the chip says so
+    assert len(w.selected) == n and f"{n} of them hidden" in w.interact.c_text.text()
+    w.select_element("H")
+    assert not w.selected

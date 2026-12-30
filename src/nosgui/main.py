@@ -524,6 +524,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                 self.style_menu.addAction(a)
         self.a_labels, self.a_save = sa["labels"], sa["save_image"]
         sa["escape"].triggered.connect(self.stop_pick)  # one Esc: the view's own also ends picking
+        sa["escape"].triggered.connect(self._unmark)  # and takes the marks of a table's rows
+        self.scene.themeChanged.connect(lambda: self.a_bg.setChecked(self.scene.bg == "dark"))  # undone: the tick follows
         tb = self.toolbar
         from nosgui.scene_panel import LookButton
         self.a_undo, self.a_redo = self.scene.undo.createUndoAction(self, "Undo"), self.scene.undo.createRedoAction(self, "Redo")
@@ -854,6 +856,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
     def keyPressEvent(self, e):
         if e.key() == QtCore.Qt.Key_Escape and self.picking:  # Esc nothing else took (the 3D view has its own)
             return self.stop_pick()
+        if e.key() == QtCore.Qt.Key_Escape:  # pressed in the table whose rows are marked
+            self._unmark()
         super().keyPressEvent(e)
 
     def show_expert(self):

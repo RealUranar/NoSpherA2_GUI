@@ -11,8 +11,10 @@ import vtk
 from PySide6 import QtCore, QtWidgets
 
 from nosgui import looks
+from nosgui.results import start_in
 from nosgui.scene_style import load_presets
 from nosgui.scene_tools import part_of
+from nosgui.scene_undo import step
 
 OUTLINE_MAX = 300_000  # cells: above this a silhouette, found again for every camera move, would slow the view
 LEGEND_FILES = "SVG drawing (*.svg);;PDF document (*.pdf)"
@@ -101,9 +103,10 @@ class Looks:
 
     def dark_background(self, on):
         """The menu's Dark 3D background: a background the look brings gives way to it (an undo step)."""
-        if self.theme["render"]["background"]:
-            self.set_theme(render={"background": None})
-        self.set_background("dark" if on else "light")
+        with step(self, "background", lambda: (self.theme, self.bg), lambda s: (setattr(self, "bg", s[1]), self._put_theme(s[0]))):
+            if self.theme["render"]["background"]:
+                self.set_theme(render={"background": None})
+            self.set_background("dark" if on else "light")
 
     def _software(self):
         return looks.software_gl(probe=looks.needs_gpu(self.theme))
@@ -273,7 +276,7 @@ class Looks:
     def _ask_save_legend(self):
         if not self.bars:
             return self.notice.emit("warning", "No colour bar is shown: colour a surface by a property first.")
-        path, kind = QtWidgets.QFileDialog.getSaveFileName(self, "Save colour bar", "colour-bar", LEGEND_FILES)
+        path, kind = QtWidgets.QFileDialog.getSaveFileName(self, "Save colour bar", start_in(self, "colour-bar"), LEGEND_FILES)
         if path:
             if not Path(path).suffix:
                 path += ".pdf" if "pdf" in kind else ".svg"

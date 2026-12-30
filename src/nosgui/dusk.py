@@ -19,6 +19,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from nosgui import source
 from nosgui.cube import ANGSTROM
 from nosgui.decimals import DecimalSpinBox
+from nosgui.results import start_in
 from nosgui.structure import BY_Z, load_structure
 from nosgui.worker import letters_problem
 
@@ -1307,7 +1308,7 @@ class DuskPanel(QtWidgets.QWidget):
         b = QtWidgets.QPushButton("…", objectName="browseButton")
         b.setAccessibleName(f"Choose {filt.split(' ')[0]} file")
         b.setFixedWidth(32)
-        b.clicked.connect(lambda: (p := QtWidgets.QFileDialog.getOpenFileName(self, "Choose file", "", filt)[0]) and edit.setText(p))
+        b.clicked.connect(lambda: (p := QtWidgets.QFileDialog.getOpenFileName(self, "Choose file", start_in(self), filt)[0]) and edit.setText(p))
         h.addWidget(edit, 1)
         h.addWidget(b)
         w.setFocusProxy(edit)
@@ -1799,12 +1800,12 @@ class DuskPanel(QtWidgets.QWidget):
         self.run_btn.setEnabled(busy or not self.problems())
 
     def _browse_xyz(self):
-        p, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Choose a molecule", "", "XYZ geometry (*.xyz)")
+        p, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Choose a molecule", start_in(self), "XYZ geometry (*.xyz)")
         if p:
             self.set_xyz(p)
 
     def _load_dialog(self):
-        p, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Load DUSK input", "", "DUSK input (*.toml)")
+        p, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Load DUSK input", start_in(self), "DUSK input (*.toml)")
         if p:
             try:
                 self.load_input(p)
@@ -1812,7 +1813,7 @@ class DuskPanel(QtWidgets.QWidget):
                 self.problem.setText(f"Could not read {Path(p).name}: {e}")
 
     def _save_dialog(self):
-        start = str(self.toml_path() or "dusk.toml")
+        start = str(self.toml_path() or start_in(self, "dusk.toml"))
         p, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save DUSK input", start, "DUSK input (*.toml)")
         if p:
             self.save_input(p)

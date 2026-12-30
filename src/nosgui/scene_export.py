@@ -15,6 +15,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui.cube import ANGSTROM
 from nosgui.decimals import DecimalSpinBox
+from nosgui.results import start_in
 
 MAX_EDGE = 8192  # pixels drawn along the longer edge (the size times the supersampling): what graphics cards take
 PROBE = 1024  # width of the transparent picture that finds the content for "Crop to content"
@@ -58,6 +59,13 @@ def _hide(view, bars, scale_bar, labels):
     return out
 
 
+def too_large(w, h, ss):
+    """The message for a picture no graphics card draws, else ""."""
+    return "" if max(w, h) * ss <= MAX_EDGE else (
+        f"A picture of {w} x {h} px drawn {ss} times larger is over {MAX_EDGE} px on its longer edge, more "
+        "than graphics cards take: choose a smaller size, a lower DPI or less supersampling.")
+
+
 class _Held(list):
     """Stands in for SceneView.notice while stage() blocks the view's signals: keeps what is emitted."""
     def emit(self, *args):
@@ -72,9 +80,8 @@ def stage(view, size=None, background="shown", ss=1, look=None, bars=True, scale
     its own) or "transparent". look: a look's name (view.look_names()), put on for the pictures only. The live view is not drawn meanwhile, and is as it
     was afterwards, its camera too: between shots, move the live camera (outlines are computed for it)."""
     (vw, vh), (w, h) = view_size(view), size or view_size(view)
-    if max(w, h) * ss > MAX_EDGE:
-        raise ValueError(f"A picture of {w} x {h} px drawn {ss} times larger is over {MAX_EDGE} px on its longer edge, more "
-                         "than graphics cards take: choose a smaller size, a lower DPI or less supersampling.")
+    if big := too_large(w, h, ss):
+        raise ValueError(big)
     white, clear = background == "white" if publication is None else publication, background == "transparent"
     dark, cam, hidden, p = white and view.bg != "light", view.camera_state(), [], None
     before = deepcopy(view._look_state()) if look else None
@@ -231,28 +238,39 @@ def next_name(path):
     return p
 
 
+def batch_files(view, path, what):
+    """{saved view or shown object: its file} of batch(); names that would share a file are numbered."""
+    path, out, used = Path(path), {}, set()
+    for name in view.views if what == "views" else [k for k, x in view.objs.items() if x["visible"]]:
+        safe, n = re.sub(r"[^\w.+-]+", "-", name).strip("-") or "view", 1  # what a file name takes
+        f = path.with_name(f"{path.stem}_{safe}{path.suffix}")
+        while f.name.lower() in used:
+            n += 1
+            f = path.with_name(f"{path.stem}_{safe}-{n}{path.suffix}")
+        used.add(f.name.lower())
+        out[name] = f
+    return out
+
+
 def batch(view, path, what, **o):
     """One picture per saved view (what = "views") or per shown object on its own ("objects"), as <stem>_<name><suffix>
     beside `path`; o as for save(). Returns the files. The camera and what is shown are as before afterwards."""
-    path, cam, out = Path(path), view.camera_state(), []
-    names = list(view.views) if what == "views" else [k for k, x in view.objs.items() if x["visible"]]
+    names, cam = batch_files(view, path, what), view.camera_state()
     muted, view._muted = view._muted, True
     try:
-        for name in names:
+        for name, file in names.items():
             if what == "views":
                 view.restore_view(name)
             else:
                 for k in names:
                     view.set_visible(k, k == name)
-            safe = re.sub(r"[^\w.+-]+", "-", name).strip("-") or "view"  # what a file name takes
-            out.append(path.with_name(f"{path.stem}_{safe}{path.suffix}"))
-            save(view, out[-1], **o)
+            save(view, file, **o)
     finally:
         for k in names if what == "objects" else ():
             view.set_visible(k, True)
         view.set_camera_state(cam)
         view._muted = muted
-    return out
+    return list(names.values())
 
 
 # ---- animations --------------------------------------------------------------------------------------------------
@@ -269,18 +287,19 @@ def frames(view, kind, n, size=None, mode=None, amplitude=0.3, **o):
         elif s is None or len(s.z) != len(v):
             raise ValueError(f"This vibration is one of {len(v)} atoms: it belongs to another structure than the one shown.")
         v, xyz = v * amplitude * ANGSTROM / (np.linalg.norm(v, axis=1).max() or 1.0), np.array(s.xyz, float)
+    # the mode's arrows would stay where the atoms were, and the atoms are see-through beside them
+    arrows = [k for k, x in view.objs.items() if kind == "vibration" and x["kind"] == "vectors" and x["visible"]]
     with stage(view, size=size, **o) as shot:
         c, pose = view.pl.camera, view.camera_state()
         try:
+            for k in arrows:
+                view.objs[k]["visible"] = False
+                view._draw(k)
             for i in range(n):
                 t = 2 * np.pi * i / n
                 if kind == "vibration":
                     s.xyz = xyz + np.sin(t) * v
                     view._draw_structure()
-                    for x in view.objs.values():  # the mode's arrows stay where the atoms were
-                        for name in x["actors"] if x["kind"] == "vectors" else ():
-                            if name in view.pl.actors:
-                                view.pl.actors[name].SetVisibility(False)
                 else:
                     c.SetPosition(pose["position"])
                     c.SetFocalPoint(pose["focal_point"])
@@ -289,7 +308,11 @@ def frames(view, kind, n, size=None, mode=None, amplitude=0.3, **o):
                 yield shot()
         finally:
             if kind == "vibration":
-                s.xyz = xyz  # stage() draws the scene again on its way out
+                s.xyz = xyz
+                view._draw_structure()
+            for k in arrows:
+                view.objs[k]["visible"] = True
+                view._draw(k)
 
 
 def write_animation(pictures, path, ms=50):
@@ -358,7 +381,7 @@ def copy(view, **o):
 # ---- windows -----------------------------------------------------------------------------------------------------
 def _ask_file(parent, title, start, kinds):
     """A save dialog over {suffix: description}; the chosen type's suffix is added to a name without one."""
-    path, kind = QtWidgets.QFileDialog.getSaveFileName(parent, title, start, ";;".join(f"{n} (*{e})" for e, n in kinds.items()))
+    path, kind = QtWidgets.QFileDialog.getSaveFileName(parent, title, start_in(parent, start), ";;".join(f"{n} (*{e})" for e, n in kinds.items()))
     if path and Path(path).suffix.lower() not in (*kinds, ".tiff", ".jpeg"):
         path += m[1] if (m := re.search(r"\*(\.\w+)", kind)) else next(iter(kinds))
     return path
@@ -376,7 +399,7 @@ class ExportDialog(QtWidgets.QDialog):
     view can be turned while it is open (Refresh preview)."""
     def __init__(self, view):
         super().__init__(view, windowTitle="Export image")
-        self.view, self.saved = view, None
+        self.view, self.saved, self._big, self._shaped = view, None, "", False
         self.preview = QtWidgets.QLabel(alignment=QtCore.Qt.AlignCenter, accessibleName="Preview", minimumSize=QtCore.QSize(480, 360))
         self.preview.setFrameShape(QtWidgets.QFrame.StyledPanel)
         self.preset = _combo("Preset", PRESETS, "Sizes of journal columns, a slide, or the 3D view as it is on screen")
@@ -439,6 +462,7 @@ class ExportDialog(QtWidgets.QDialog):
         self._timer = QtCore.QTimer(self, singleShot=True, interval=200, timeout=self._preview)  # one preview per burst of changes
         self.preset.currentTextChanged.connect(self._preset)
         self.unit.currentTextChanged.connect(self._unit)
+        self.aspect.currentTextChanged.connect(lambda _: setattr(self, "_shaped", False))  # the user's own from here on
         for sig in (self.width_.valueChanged, self.dpi.currentTextChanged, self.aspect.currentTextChanged):
             sig.connect(self._custom)
         for sig in (self.margin.valueChanged, self.background.currentTextChanged, self.look.currentTextChanged,
@@ -452,6 +476,9 @@ class ExportDialog(QtWidgets.QDialog):
     def _preset(self, name):
         if PRESETS[name]:
             width, unit, dpi, aspect = PRESETS[name]
+            if aspect is None and self._shaped:  # the shape of the preset before is not the user's choice
+                aspect = "As view"
+            self._shaped = aspect is not None
             for w in (self.width_, self.unit, self.dpi, self.aspect):
                 w.blockSignals(True)
             self.unit.setCurrentText(unit)
@@ -500,6 +527,9 @@ class ExportDialog(QtWidgets.QDialog):
         self.margin.setEnabled(o["crop"] is not None)
         cm = f"{w / dpi * 2.54:.2f}" + ("" if o["crop"] is not None else f" x {h / dpi * 2.54:.2f}") + f" cm at {dpi} DPI"
         self.size.setText(f"{w} px wide, as high as the content needs; {cm}" if o["crop"] is not None else f"{w} x {h} px; {cm}")
+        was, self._big = self._big, too_large(w, h, o["ss"]) if o["crop"] is None or w * o["ss"] > MAX_EDGE else ""
+        if self._big or was and self.note.text().endswith(was):  # said while it is so, also after a refused Save
+            self.note.setText(self._big)
         self._timer.start()
 
     # ---- preview -----------------------------------------------------------------------------------------------
@@ -535,6 +565,10 @@ class ExportDialog(QtWidgets.QDialog):
         if not path:
             return None
         o, what = self.options(), ("", "views", "objects")[self.what.currentIndex()]
+        old = [f.name for f in batch_files(self.view, path, what).values() if f.exists()] if what else []  # the dialog asked about `path` only
+        B = QtWidgets.QMessageBox
+        if old and B.question(self, "Replace pictures", f"Already in this folder: {', '.join(old)}. Replace?", B.Yes | B.No, B.No) != B.Yes:
+            return None
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
         try:
             if what:

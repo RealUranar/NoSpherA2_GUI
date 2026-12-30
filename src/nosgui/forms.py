@@ -2,6 +2,8 @@ import json, re, shlex
 from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
+from nosgui.results import start_in
+
 SCHEMA = json.loads((Path(__file__).with_name("flags.json")).read_text(encoding="utf-8"))
 FILE_ARG = re.compile(r"file|wfn|cif|hkl|tsc|npy|cube|xyz|toml|dir|<in>|<out>|<table>", re.I)
 ARG = re.compile(r"<[^<>]*>|\[[^\[\]]*\]")  # one argument in a syntax
@@ -143,7 +145,7 @@ class FlagForm(QtWidgets.QWidget):
 
     def _pick(self, edit, box, one=False):
         """one: the option takes one file, so the new one replaces it (what follows it stays); else it is added."""
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(self)
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Choose file", start_in(self))
         if path:
             path = f'"{path}"' if re.search(r"[\s;']", path) else path
             text = edit.text().strip()

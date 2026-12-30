@@ -987,8 +987,9 @@ def test_a_click_on_a_critical_point_shows_its_values(w):
     assert {"cp:pick", "cp:card"} <= names(w) and got[-1]["rho"] == b["rho"]
     text = w.pl.actors["cp:card"].GetText(3)
     assert text.startswith("Bond critical point (3,−1)") and f"ρ {b['rho']:.5g}" in text and "Bonded atoms #5–#6" in text
-    for part in ("∇²ρ", "Hessian eigenvalues", "Ellipticity", "G kinetic", "V potential", "H = G + V", "Gradient norm", "converged True"):
+    for part in ("∇²ρ", "Hessian eigenvalues", "Ellipticity", "G kinetic", "V potential", "H = G + V", "converged True"):
         assert part in text
+    assert "Gradient norm" not in text  # how the search ended, not a property of the point
     assert "K energy" not in text  # K = −H, shown as H
     from nosgui.cube import ANGSTROM
     assert f"bond path {1.8077550713935067 / ANGSTROM:.3f} Å, straight {1.8038131000765838 / ANGSTROM:.3f} Å" in text
@@ -1919,3 +1920,83 @@ def test_export_3d_scene_says_what_became_of_it(w, tmp_path, monkeypatch):
         assert "not saved" in w._ask_export() and said[-1][0] == "error"
     with pytest.raises(ValueError):  # it was glTF text under another name
         w.export_scene(tmp_path / "s.glb")
+
+
+def test_atoms_are_see_through_under_arrows(w):
+    w.set_structure(water())
+    solid = lambda: w.pl.actors["atoms"].prop.opacity
+    was = solid()
+    w.add_vectors("dip", None, np.eye(3), "Dipoles")
+    assert solid() < was  # an arrow starts inside its atom
+    w.set_visible("dip", False)
+    assert solid() == was
+    w.set_visible("dip", True)
+    w.remove("dip")
+    assert solid() == was
+
+
+def test_the_largest_atom_value_is_on_the_scale(w):
+    w.set_structure(water())
+    w.colour_atoms(np.array([-0.8, 0.1, 0.1]), "q")
+    lo, hi = w.pl.actors["atoms"].mapper.scalar_range
+    assert lo <= -0.8 and hi == -lo
+
+
+def test_the_panel_names_a_colouring_by_value_and_can_end_it(w):
+    w.set_structure(water())
+    dropped = []
+    w.valuesDropped.connect(lambda: dropped.append(1))
+    w.colour_atoms(np.array([-0.8, 0.4, 0.4]), "q")
+    assert w.m_colour.currentText() == "By value"
+    w.m_colour.setCurrentIndex(0)
+    assert w.atom_values is None and dropped == [1] and w.colouring == "element" and w.m_colour.count() == 3
+    w.m_colour.setCurrentIndex(1)
+    assert dropped == [1] and w.colouring == "fragment"
+
+
+def test_plane_controls_need_the_plane(w, tmp_path):
+    w.add_cube("rho", write_cube(tmp_path / "r.cube", np.ones((4, 4, 4)) * 0.01))
+    w.select("rho")
+    ws = (w.c_axis, w.c_handle, w.c_contours, w.c_interval, w.c_log)
+    assert not any(x.isEnabled() for x in ws)
+    w.c_slice.setChecked(True)
+    assert all(x.isEnabled() for x in ws)
+
+
+def test_axes_measurements_clip_and_background_are_undone(w):
+    w.set_structure(water())
+    bg = w.bg
+    for do, get in ((lambda: w.set_axes(not w.axes_on), lambda: w.axes_on), (lambda: w.set_scale_bar(not w.scale_bar_on), lambda: w.scale_bar_on),
+                    (lambda: w.add_measurement([0, 1]), lambda: [m["atoms"] for m in w.meas]), (lambda: w.set_clip(True), lambda: bool(w.clip)),
+                    (lambda: w.dark_background(bg != "dark"), lambda: w.bg)):
+        old, n = get(), w.undo.count()
+        do()
+        new = get()
+        assert new != old and w.undo.count() == n + 1
+        w.undo.undo()
+        assert get() == old
+        w.undo.redo()
+        assert get() == new
+    w.remove_measurement(0)
+    w.undo.undo()
+    assert [m["atoms"] for m in w.meas] == [[0, 1]] and "clip" not in w.undo.undoText()
+
+
+def test_two_atoms_on_one_site_alone_are_drawn(w):
+    w.set_structure(Structure(np.array([26, 27]), np.full((2, 3), 3.0)))  # a CIF with Fe1 and Co1 on one site
+    assert "atoms" in names(w) and "bonds" not in names(w)
+
+
+def test_the_probe_text_goes_with_its_tool(w):
+    w.set_structure(water())
+    w.set_mode("probe")
+    w.pl.add_text("rho 0.1", name="probe")
+    w.set_mode("select")
+    assert "probe" not in names(w)
+
+
+def test_actions_that_have_nothing_to_act_on_are_grey(w):
+    a = w.actions()
+    assert not any(a[k].isEnabled() for k in ("view_a", "view_c*", "select_all", "crystal_hbonds"))
+    w.set_structure(water())
+    assert a["select_all"].isEnabled() and not a["view_a"].isEnabled()

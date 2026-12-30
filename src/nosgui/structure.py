@@ -51,6 +51,7 @@ _DENSE = 2000  # above this many atoms bonds() bins atoms into cells instead of 
 
 def bonds(s):
     p = close_pairs(s.xyz, np.array([BY_Z.get(int(z), UNKNOWN)[2] for z in s.z]) * ANGSTROM * 1.2)
+    p = p[np.linalg.norm(s.xyz[p[:, 0]] - s.xyz[p[:, 1]], axis=1) > 0.1]  # two atoms on one site: a bond without length
     if s.part is not None and len(p):
         a, b = s.part[p[:, 0]], s.part[p[:, 1]]
         p = p[(a == b) | (a == 0) | (b == 0)]

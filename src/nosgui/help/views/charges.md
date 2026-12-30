@@ -27,5 +27,5 @@ scheme, never values across schemes.
 - **Select rows**: their atoms light up in 3D.
 - **Colour atoms by charge**: red negative, blue positive, with a colour bar; with several schemes choose one beside it.
 - **Show dipole arrows**: each atomic dipole as an arrow on its atom, from its negative to its positive end. The
-  electrons are shifted the other way.
+  electrons are shifted the other way. The atoms are see-through while arrows are shown.
 - Right-click › **Export CSV…** for a spreadsheet.

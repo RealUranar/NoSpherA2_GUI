@@ -51,7 +51,8 @@ below.
 ### Several pictures at once
 
 Under **Save** choose **Each saved view** (one picture per named view) or **Each object alone** (one per shown
-cube or surface, the others hidden). The files are named after what you type: `fig_top.png`, `fig_rho.png`.
+cube or surface, the others hidden). The files are named after what you type: `fig_top.png`, `fig_rho.png`. The window asks before it
+replaces any of them.
 
 ### A figure you can open again
 
