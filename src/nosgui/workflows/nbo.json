@@ -63,7 +63,7 @@
      "help": "How many cores the search uses. Lower it to keep the computer usable while the job runs."}
   ],
   "outputs": [
-    {"key": "nbo", "pattern": "{wfn.stem}.native.nbo.json", "kind": "nbo", "label": "NBO results for the charge, orbital and resonance tables of the app", "show_if": {"what": ["nbo", "nrt"]}},
+    {"key": "nbo", "pattern": "{wfn.stem}.native.nbo.json", "kind": "nbo", "label": "NBO tables: charges, orbitals, donor-acceptor energies, resonance", "show_if": {"what": ["nbo", "nrt"]}},
     {"key": "report", "pattern": "{wfn.stem}.nbo_log", "kind": "table", "label": "Report: orbitals, natural charges, donor-acceptor energies", "show_if": {"what": ["nbo", "nrt"]}},
     {"key": "nbo_cubes", "pattern": "{wfn.stem}_NBO_*.cube", "kind": "cube", "label": "Bond orbital pictures", "show_if": {"what": "cubes", "draw_as": "nbo"}},
     {"key": "nlmo_cubes", "pattern": "{wfn.stem}_NLMO_*.cube", "kind": "cube", "label": "Localised orbital pictures", "show_if": {"what": "cubes", "draw_as": "nlmo"}},

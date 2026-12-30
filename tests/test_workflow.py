@@ -1080,3 +1080,11 @@ def test_atoms_typed_before_the_molecule_is_known_are_read_again(tmp_path):
     p.add_picked_atom(0)
     assert [r["atoms"] for r in p.values["frag"]] == [[2, 0], [3]]
     p.close()
+
+
+def test_an_example_that_uses_no_salted_model_needs_none(monkeypatch):
+    monkeypatch.setattr(W.SRC, "example_model", lambda: None)  # NoSpherA2's test model is not on this computer
+    p = W.WorkflowPanel(DEFS["interaction_energy"])
+    assert p.example() is not None
+    p.load_example(W.EXAMPLES)
+    assert not p.files["salted_model"] and p.problems() == []

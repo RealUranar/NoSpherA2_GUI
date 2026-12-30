@@ -367,6 +367,8 @@ def validate(settings: dict, structure) -> list[str]:
         out.append(f"NoSpherA2 has no basis set '{basis}'.")
     elif miss := [z for z in zs if z not in have]:
         out.append(f"{basis} has no functions for {_symbols(miss)}; choose another basis set.")
+    elif structure is not None and (up := (electrons(structure, charge, basis) + mult - 1) // 2) > (n := basis_functions(structure, basis)):
+        out.append(f"{up} alpha electrons do not fit into {n} basis functions: choose a lower multiplicity or a larger basis set.")
     x2c = str(settings.get("relativistic", "none")).lower() == "x2c"  # _validate_env's sentence then
     if (heavy := [z for z in zs if z > 36]) and basis not in data()["ecp"] and not x2c:
         out.append(f"{_symbols(heavy)} need{'s' * (len(heavy) == 1)} an ECP, which DUSK has only for "
@@ -933,6 +935,7 @@ class DuskPanel(QtWidgets.QWidget):
         super().__init__(parent)
         self.mol, self.xyz, self.toml, self.extra, self.unsaved = None, None, None, {}, None
         self.started, self.outlog, self.files, self.ran = None, "", [], False
+        self.auto_cif = ""  # the CIF of the form factors as set_structure filled it in
         self.cwd = None  # the folder of the run started last: the form may show another molecule by now
         self.scf_text, self.scf_read = "", 0  # NoSpherA2_OCC.log as far as read
         scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
@@ -1210,7 +1213,8 @@ class DuskPanel(QtWidgets.QWidget):
             ("Solvent model", self.solv_model, "How the continuum is treated; C-PCM is the usual choice, the others differ "
              "little for polar solvents."),
             (None, self.x2c, "Spin-free X2C: relativistic core contraction of heavy atoms with an all-electron basis (no "
-             "ECP). Up to Kr in this version; for heavier elements use def2-svp or def2-tzvp without X2C. Energies only."),
+             "ECP). Up to Kr in this version; for heavier elements use def2-svp or def2-tzvp without X2C. Frequencies go by finite "
+             "differences, which takes longer."),
             (None, self.cosx, "Semi-numerical exchange: hybrid DFT and HF of large molecules much faster, with an error "
              "of about 1e-6 Eh."),
             ("COSX grid", self.cosx_grid, "Grid of the COSX exchange, 1 (coarse) to 5; an optimisation or frequencies "
@@ -1381,9 +1385,9 @@ class DuskPanel(QtWidgets.QWidget):
                 s["ccsd_local"] = True
                 s.setdefault("lno_threshold", 10.0 ** -self.lno.value())  # a loaded value the box cannot show stays
         if k == "ci":
-            if self.ci_orb.value():
+            if m == "casci" and self.ci_orb.value():
                 s.update(ci_active_orbitals=self.ci_orb.value(), ci_active_electrons=self.ci_el.value())
-                if m == "casci" and self.ci_valence.isChecked() and library_reads("ci_virtuals"):
+                if self.ci_valence.isChecked() and library_reads("ci_virtuals"):
                     s["ci_virtuals"] = "valence"
             s.update(ci_roots=self.ci_roots.value(), ci_root=self.ci_root.value(), ci_multiplicity=self.ci_mult.currentData())
         if k == "td":
@@ -1482,22 +1486,37 @@ class DuskPanel(QtWidgets.QWidget):
             return self.set_xyz(src, s, note)
         self.set_xyz(Path(folder or src.parent) / f"{src.stem}_dusk.xyz", s, note)
         self.unsaved = s
+        if src.suffix.lower() == ".cif" and not self.cif.text().strip():
+            self.auto_cif = str(src)
+            self.cif.setText(self.auto_cif)
 
     def _write_xyz(self):
         s, self.unsaved = self.unsaved, None
         write_xyz(s, self.xyz)
 
     def set_xyz(self, path, structure=None, note=""):
-        self.xyz, self.toml, self.unsaved = Path(path), None, None
+        """path None: a loaded input file that names no molecule."""
+        old, was = self.xyz, self.mol
+        self.xyz, self.toml, self.unsaved = path and Path(path), None, None
         try:
-            self.mol = structure or load_structure(path)
-            msg = None
-        except (OSError, ValueError) as e:
+            self.mol = structure or (load_structure(path) if path else None)
+            msg = None if path else "The input file names no molecule: choose one."
+        except FileNotFoundError:
+            self.mol, msg = None, f"{self.xyz.name} is not there: choose the molecule."
+        except OSError as e:
+            self.mol, msg = None, f"{self.xyz.name} cannot be read: {e.strerror or e}."
+        except ValueError as e:
             self.mol, msg = None, str(e)
+        if old is not None and self.xyz != old:
+            if self.cif.text() == self.auto_cif:  # it was the CIF of the molecule before
+                self.cif.clear()
+            if was is None or self.mol is None or sorted(was.z) != sorted(self.mol.z):  # not the same molecule moved (<name>.opt.xyz)
+                self.charge.setValue(0)
+                self.mult.setValue(1)
         n = len(self.mol.z) if self.mol is not None else 0
         crystal = self.mol is not None and self.mol.cell is not None
         self.slot_label.setText(msg or (f"{self.xyz.name} · {note}" if note else f"{self.xyz.name} · {n} atoms") + (" (atoms as in the crystal file: complete the molecule first)" if crystal else ""))
-        self.slot_label.setToolTip(str(self.xyz))
+        self.slot_label.setToolTip(str(self.xyz or ""))
         self._changed()
         self.structureChanged.emit(self.mol)
 
@@ -1511,8 +1530,7 @@ class DuskPanel(QtWidgets.QWidget):
         path = Path(path)
         dropped = sorted(set(s) - toml_keys())
         self.extra = {k: v for k, v in s.items() if k not in dropped}
-        xyz = Path(s.get("input", ""))
-        self.set_xyz(xyz if xyz.is_absolute() else path.parent / xyz)
+        self.set_xyz(path.parent / s["input"] if s.get("input") else None)  # an absolute one stays as it is
         self.toml = path
         w = [self.charge, self.mult, self.method, self.basis, self.df, self.grid, self.threads]
         for x in w:
@@ -1632,8 +1650,10 @@ class DuskPanel(QtWidgets.QWidget):
                 self._banner("error", "The calculation failed: " + (r["error"] or job.get("error") or "see the log."))
             else:
                 tot = f"E = {r['total']:.8f} Eh" if r["total"] is not None else "no SCF energy in the log"
+                for x, e in [*r["correlation"].items()][:1]:  # a correlated method's own total: DUSK writes it before the parts
+                    tot = f"E({x}) = {e:.8f} Eh"
                 imag = sum(f < 0 for _, f, _ in r["frequencies"])
-                self._banner("warning" if imag else "success", (f"Geometry {r['opt_message']}. " if r["opt_message"] else "")
+                self._banner("warning" if imag else "success", (f"{job['title']} · " if job.get("title") else "") + (f"Geometry {r['opt_message']}. " if r["opt_message"] else "")
                              + f"SCF converged in {len(r['iterations'])} iterations, {tot}"
                              + (f" · {imag} imaginary frequenc{'y' if imag == 1 else 'ies'}: not a minimum" if imag else "")
                              + (f" · {job['ended'] - job['started']:.1f} s" if job.get("ended") and job.get("started") else ""))
@@ -1840,6 +1860,7 @@ class DuskPanel(QtWidgets.QWidget):
                            (self.disp, "dispersion" in env, "env"), (self.solvent, "solvent" in env, "env"),
                            (self.eps, solvent and self.solvent.currentData() == "custom", "env"),
                            (self.solv_model, solvent, "env"), (self.x2c, "relativistic" in env, "env"),
+                           (self.ci_orb, m == "casci", "ci"), (self.ci_el, m == "casci", "ci"), (self.ci_valence, m == "casci", "ci"),
                            (self.cosx, "jk" in env, "env"), (self.cosx_grid, "jk" in env and self.cosx.isChecked(), "env")):
             w.setVisible(on)
             if label := self.sections[box].layout().labelForField(w):
@@ -1851,7 +1872,8 @@ class DuskPanel(QtWidgets.QWidget):
         self.lno.setEnabled(m == "ccsd" and self.local.isChecked())
         self.fresh.setVisible(k in ("hf", "dft") and "opt" not in (self.task.currentData() or ""))
         if self.mol is not None:
-            self.electrons.setText(spin_text(electrons(self.mol, self.charge.value(), b), self.mult.value()))
+            self.electrons.setText(spin_problem(self.mol, self.charge.value(), self.mult.value(), b)
+                                   or spin_text(electrons(self.mol, self.charge.value(), b), self.mult.value()))
         else:
             self.electrons.setText("")
         mult = self.mult.value()

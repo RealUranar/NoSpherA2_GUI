@@ -298,7 +298,7 @@ def test_xyzq_and_partition_charges():
     assert p["schemes"] == ["Becke", "Hirshfeld", "TFVC", "MBIS", "EMBIS"] and len(p["atoms"]) == 7
     assert p["atoms"][0] == {"label": "O1", "element": "O", "atom": 1, "Becke": -0.058, "Hirshfeld": -0.199,
                              "TFVC": -1.02, "MBIS": -0.365, "EMBIS": -0.414}  # counted from 1, like the other tables
-    assert p["electrons"]["Becke"] == 24.000371
+    assert p["electrons"]["Becke"] == 24.000371 and p["electrons"]["TFVC"] == 23.99751  # the log spells it TVFC
     with pytest.raises(ValueError, match="not a complete .xyzq"):
         read_xyzq(DATA / "npa.log")
     with pytest.raises(ValueError, match="No table of charges"):
@@ -662,3 +662,14 @@ def test_basin_logs_give_pairs_contributions_and_spin():
 
 def test_bond_elements_of_a_run_along_the_bond_paths():
     assert bond_elements("Bond path 0 (6) - 1 (1): BPL 2.0562 GPL 2.0551\nBond path 0 (6) - 2 (8): BPL 2.9\n") == {0: 6, 1: 1, 2: 8}
+
+
+def test_an_unhandled_error_starts_with_its_reason():
+    from nosgui.help import for_error
+    out = ("banner\n    [EQC] Rahm & Hoffmann, J. Am. Chem. Soc. 137 (2015) 10282\n\nNoSpherA2 stopped with an unhandled error: charge and "
+           "multiplicity do not fit the number of electrons\n\tThis usually means one of the input files is malformed or an option is "
+           "missing.\n\tThe last thing that was read is at the end of NoSpherA2.log.\n")
+    assert error_summary(out).startswith("charge and multiplicity do not fit the number of electrons. This usually means")
+    assert for_error(error_summary(out)) == "problems#dusk-refuses-the-input"
+    assert for_error(error_summary(out.replace("charge and multiplicity do not fit the number of electrons", "stoi"))) == \
+        "problems#an-input-file-cannot-be-read"

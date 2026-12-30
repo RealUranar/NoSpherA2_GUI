@@ -10,7 +10,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from nosgui import theme, tour
 from nosgui.app_log import LogPane
 from nosgui.app_project import ProjectFolder
-from nosgui.app_results import VIEWABLE, ResultsHost, job_wavefunction
+from nosgui.app_results import VIEWABLE, ResultsHost, eqc_fragments, job_wavefunction
 from nosgui.app_scene import SceneGlue
 from nosgui.forms import SCHEMA, FlagForm, build_argv
 from nosgui.help import HelpPane, context as help_context, for_error, shortcut_table
@@ -21,7 +21,7 @@ from nosgui.results import classify
 from nosgui.runner import JobQueue
 from nosgui.start import GALLERY, StartPage
 from nosgui.views import view_for
-from nosgui.workflow import WorkflowPanel, command_line, declared, input_problem, load_workflows, output_label
+from nosgui.workflow import WorkflowPanel, command_line, declared, input_problem, load_workflows, output_label, visible
 
 ONE_SHOT = {f["flag"] for f in SCHEMA if f["one_shot"]}
 DUSK_CARD = {"id": "dusk", "title": "Run a quantum-chemical calculation (DUSK)", "group": "Tools", "order": 5,
@@ -928,8 +928,9 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
 
     def _show_inputs(self, p):
         """The Project tree's inputs: the files the task will use (a refused one stays only in its slot)."""
+        st = p.state()
         self.tree.set_inputs({i["label"]: p.files[i["key"]] for i in p.wf["inputs"]
-                              if p.files[i["key"]] and not input_problem(i, p.files[i["key"]])})
+                              if p.files[i["key"]] and visible(p.wf, i, st) and not input_problem(i, p.files[i["key"]])})
 
     def _panel_structure(self, p, path):
         """The task's own structure in the 3D view (structureRequested). None: a molecule another task put there
@@ -1202,6 +1203,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                 o["cif"] = cif  # a table's hashed scatterer ids are shown as this CIF's labels
             if o["kind"] == "tsc":
                 o["log"] = j.get("log")  # its charge table, for the check in step 4
+            if o["kind"] == "eqc":  # its log names no atoms
+                o["fragments"], o["atoms"] = eqc_fragments(j), meta.get("atoms", [])
             if o["kind"] == "log" and "-wfn" in j["argv"][:-1]:
                 o["wfn"] = Path(j["cwd"], j["argv"][j["argv"].index("-wfn") + 1])  # the orbital cubes are named after it
             if p is not None and (decl := declared(p.wf, p.run_state or p.state(), o["path"])):

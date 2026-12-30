@@ -1,6 +1,6 @@
 """The main window's results: what a job made shown in the 3D view, as a table or plot in the Results tab, and the
 Project tree's clicks and menus."""
-import os, re, subprocess
+import itertools, os, re, subprocess
 from pathlib import Path
 import numpy as np
 import shiboken6
@@ -193,15 +193,17 @@ class ResultsHost:
 
     def show_plan(self, plan, meta=None):
         """A finished task as its definition says (WorkflowPanel.display_plan): the primary entry drawn with its look
-        and selected in Display, every "table" entry opened in Results (the first one in front); the rest stays listed."""
+        and selected in Display, every "table" entry opened in Results (the first one in front), without one the table of the
+        "points" drawn; the rest stays listed."""
         self._set_looks(plan)
         if p := next((e for e in plan if e["primary"]), None):
             self.display(p["output"])
             if meta is not None:
                 meta["drew"] = str(p["path"])  # see replace_earlier
         first, seen = None, set()
+        shown = "table" if any(e["as"] == "table" for e in plan) else "points"
         for e in plan:
-            if e["as"] == "table" and e["path"] not in seen:
+            if e["as"] == shown and e["path"] not in seen:
                 seen.add(e["path"])
                 w = self.open_view(e["output"], quiet=True, text=e["output"]["kind"] == "table")
                 first = first or w
@@ -659,6 +661,16 @@ def job_wavefunction(j):
     a = j.get("argv", [])
     p = Path(j["cwd"], a[a.index("-wfn") + 1]) if "-wfn" in a[:-1] else None
     return p if p is not None and p.is_file() else None
+
+
+def eqc_fragments(j):
+    """The atoms (0-based) of each fragment of an EQC job's command line, "-eqc_frag 0,2-4 0 2 1,5-7 0 2"."""
+    a = j["argv"]
+    if "-eqc_frag" not in a:
+        return []
+    ends = lambda part: [int(x) for x in part.split("-")]
+    rows = itertools.takewhile(lambda x: re.fullmatch(r"-?\d[\d,-]*", x), a[a.index("-eqc_frag") + 1:])
+    return [[i for part in atoms.split(",") for i in range(ends(part)[0], ends(part)[-1] + 1)] for atoms in list(rows)[::3]]
 
 
 def xcw_files(j):

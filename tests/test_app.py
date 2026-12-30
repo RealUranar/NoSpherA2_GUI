@@ -1606,3 +1606,22 @@ def test_what_a_cif_lacks_is_said_when_it_is_opened(make, tmp_path):
     (tmp_path / "w.xyz").write_text("1\n\nO 0 0 0\n")
     w.load_structure(tmp_path / "w.xyz")
     assert wait(lambda: len(w.scene.structure.z) == 1) and not w.banner.isVisibleTo(w)  # it spoke of the CIF
+
+
+def test_the_tree_names_no_input_the_task_does_not_use(make, tmp_path):
+    w = make()
+    (tmp_path / "m.salted").write_text("x")
+    p = w.show_workflow("interaction_energy", example=True)
+    p.set_input("salted_model", str(tmp_path / "m.salted"))  # as the example does where NoSpherA2's test model is
+    names = lambda: [w.tree.inputs.child(i).text(0) for i in range(w.tree.inputs.childCount())]
+    assert names() == ["crystal.job"]
+
+
+@needs_dll
+def test_a_critical_points_run_opens_its_table(make):
+    w = make()
+    p = w.show_workflow("basins", example=True)
+    p.set_values({**p.values(), "analysis": "topology"})
+    p.run_btn.click()
+    assert finished(w) and w.queue.jobs[0]["status"] == "done"
+    assert w.results.count() == 1 and w.results.widget(0).tabText(0) == "Critical points"

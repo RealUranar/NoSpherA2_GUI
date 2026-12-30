@@ -327,6 +327,8 @@ class XcwMonitor(QWidget):
                 self.model.done = self._step_times()
                 if len(self.model.done) > self._had:  # the new step's files are there
                     self._look_until = 0.0
+            if self.timer.isActive() and self.selected() and not self.buttons["table"].isEnabled():  # its files may be there now
+                self._details(self.selected())
             ending = self.stop_btn.isChecked() and self._after is not None
             p = self.model.progress(self.stop_at.isChecked(), ending)
             if (self.status_text(), p) != self._shown:  # the 250 ms ticks of a pending stop change nothing most times
@@ -787,6 +789,7 @@ class XcwMonitor(QWidget):
             self.details.setText(self.details.text() + "<br><i>" + (
                 "No files for this step: NoSpherA2 reached it with a halved step after a step that did not converge, and "
                 "keeps files only of the steps in the settings." if extra else
+                "The files of this step are being written." if self.timer.isActive() and sel is [*m.rows.values()][-1] else
                 f"No files for this step in {self.folder.name}: {wfn.name} is not there (any more).") + "</i>")
 
     def _tabs(self):

@@ -16,7 +16,7 @@ CI, excited states), to see the energies and orbitals, or one wavefunction for s
   it when you press Run). The button **Use the molecule shown in the 3D view** appears below it only when the view
   shows another structure, disorder part or selection than the panel has.
 - Set the **charge** and the [multiplicity](term:multiplicity): 1 for a closed shell, 2 for one unpaired electron.
-  The line below counts the electrons; check it.
+  The line below counts the electrons; check it. Choosing another molecule sets them back to 0 and 1.
 
 For a refinement the molecule must sit exactly where the CIF puts it, hydrogens included.
 
@@ -59,7 +59,7 @@ def2-TZVP. The electron count under the molecule leaves out the core electrons t
 - Correlated methods: the **frozen core** (a number of orbitals in a loaded file is kept); for CCSD **Local CCSD** and its **LNO threshold** (1e-6 by default).
   Local natural orbitals with a smaller occupation are left out: 1e-7 is closer to canonical CCSD and slower, 1e-5
   faster and rougher.
-- CI (CASCI, full CI): the active space (with **Valence orbitals** its empty orbitals are the antibonding partners of the bonds; the
+- CI (CASCI, full CI): for CASCI the active space (with **Valence orbitals** its empty orbitals are the antibonding partners of the bonds; the
   lowest Hartree-Fock ones are diffuse and describe bonds poorly), the **spin of the states** (singlet, triplet, quintet, or the lowest states
   of any spin), how many states, and the state whose density is written. The reference is always the closed-shell
   Hartree-Fock; a triplet state needs at least two active electrons with room to unpair.
@@ -119,7 +119,7 @@ This box holds four options, each shown only for the methods that take it:
   set. With an ECP basis (def2 beyond Kr) the ECP already carries the relativistic effects, so X2C is refused there.
   This version has no X2C basis set for elements beyond krypton: switch X2C off for those and use def2-SVP or def2-TZVP. (The
   minimal set STO-3G does run with X2C, but is far too small for results.)
-  Energies only: no optimisation or frequencies. The total energy shifts a lot (HBr: about -25 Eh), the valence
+  Frequencies with X2C go by finite differences, which takes longer. The total energy shifts a lot (HBr: about -25 Eh), the valence
   density much less.
 - **COSX exchange**: semi-numerical exchange that makes **hybrid DFT** and Hartree-Fock of **large molecules** much
   faster, with an energy error of about 1e-6 Eh on water. The **COSX grid** (1 to 5) is chosen automatically: 1 for a
@@ -134,7 +134,7 @@ reads these keys (`dispersion`, `solvent`, `relativistic`, `jk`); with an older 
 Tick what should run on the result:
 
 - **density and ESP maps** (grid spacing and margin below it),
-- **form factors for refinement**: give the CIF, and the `.hkl` or a d_min; the table is made in the same run,
+- **form factors for refinement**: give the CIF (filled in when the molecule came from one), and the `.hkl` or a d_min; the table is made in the same run,
 - **bonding analysis** (QTAIM and ELI-D basins).
 
 Maps and the bonding analysis start only when DUSK finished and wrote a new wavefunction; after a failure they are
@@ -159,7 +159,8 @@ that line if you changed the file by hand and want it kept.
 
 ## 4 Results
 
-- The green line: iterations, the energy in Eh (hartree), time.
+- The green line: method, basis set and molecule of the run, iterations, the energy in Eh (hartree; for a correlated method, CI or
+  an excited state its own total energy, not that of the SCF), time.
 - The **convergence plot** of the SCF (energy change and the DIIS error per iteration), the **energies** (switch the
   unit; correlated methods add their correlation energy), the **natural occupations** of correlated, CI and excited
   states, the **states** of CI and the **excitations** of CIS/TD-DFT with their oscillator strengths as a table and a

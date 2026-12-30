@@ -40,7 +40,7 @@ def test_data_table_sorts_numbers_filters_and_copies(tmp_path):
     assert t.visible_rows()[-1]["x"] == pytest.approx(-81.0)
     assert t.model.headerData(1, Qt.Horizontal, Qt.ToolTipRole) == "tip"
     t.set_filter("b")
-    assert column(t, "name") == ["b"]
+    assert [r["name"] for r in t.visible_rows()] == ["b"] and "Total" not in t.tsv()  # no sum of rows that are not shown
     t.set_filter("")
     t.select_row(1)
     assert t.tsv(selected=True) == "Name\tCharge / e\nb\t9.0\n"
@@ -353,7 +353,7 @@ def test_bond_indices_view():
     assert rows[0]["bond"] == "N1-B2" and rows[0]["total"] == 1.186  # strongest first
     v.pairs.select_row(0)
     assert atoms[-1] == [0, 1]
-    assert v.groups.visible_rows()[0]["bond"] == "G0 (NH3) – G1 (BH3)"
+    assert v.groups.visible_rows()[0]["bond"] == "G1 (NH3) – G2 (BH3)"  # counted from 1, like the atoms
     v.groups.select_row(0)
     assert atoms[-1] == [0, 1, 2, 3, 4, 5, 6, 7]
 
@@ -667,3 +667,58 @@ def test_critical_points_name_the_atom_without_its_core():
     assert "Hg1 has no density maximum" in v.summary.text() and "points are missing" not in v.summary.text()
     assert v.table.proxy.index(2, v.table.column("path_a")).data() == "1.842, not to the nucleus"
     assert "points are missing" in views.CriticalPointsView(cps[1:3]).summary.text()  # not explained by the bare atom alone
+
+
+def test_a_change_of_unit_or_part_keeps_the_selection():
+    v = view("interaction_energies.txt")
+    points = spy(v.pointSelected)
+    v.table.select_row(1)
+    rank, n = v.table.selected()[0]["rank"], len(points)
+    v.unit.setCurrentText("kcal/mol")
+    assert [r["rank"] for r in v.table.selected()] == [rank] and len(points) == n  # and the camera stays
+    p = view("polarizabilities.dat")
+    p.table.select_row(1)
+    label = p.table.selected()[0]["label"]
+    p.part.setCurrentIndex(1)
+    assert [r["label"] for r in p.table.selected()] == [label] and f"<b>{label}</b>, Own dipole" in p.card.text()
+
+
+def test_the_interaction_view_fits_the_results_panel():
+    v = view("interaction_energies.txt")
+    v.resize(700, 500)
+    v.grab()  # lays it out
+    assert v.cutoff.y() > v.framework.geometry().bottom()  # one row of all controls was wider than the panel
+    heads = v.table.headings()
+    assert heads[4].startswith("Total") and v.table.proxy.sortColumn() == 4
+
+
+def test_the_eqc_table_names_the_atoms_of_the_fragments():
+    from nosgui.app_results import eqc_fragments
+    f = eqc_fragments({"argv": ["-eqc", "ethane.gbw", "-eqc_frag", "0,2-4", "-1", "2", "1,5-7", "0", "2", "-eqc_method", "hf"]})
+    assert f == [[0, 2, 3, 4], [1, 5, 6, 7]]
+    v = views.view_for({"kind": "eqc", "path": DATA / "ethane.eqc_log", "fragments": f, "atoms": ["C1", "C2", *(f"H{i}" for i in range(3, 9))]})
+    assert column(v.fragments, "atoms") == ["", "C1, H3, H4, H5", "C2, H6, H7, H8"]
+    atoms = spy(v.atomsSelected)
+    v.fragments.select_row(2)
+    assert atoms == [[1, 5, 6, 7]]
+    assert "Atoms" not in view("ethane.eqc_log").fragments.headings()  # opened on its own: the log has none
+
+
+def test_tables_of_an_ecp_molecule_say_which_electrons_they_leave_out():
+    said = lambda w: " ".join(l.text() for l in w.findChildren(QLabel))
+    npa = [{"atom": i + 1, "element": e, "charge": q, "core": c, "valence": v, "rydberg": 0.0, "total": t} for i, (e, q, c, v, t) in
+           enumerate([("Hg", 0.84022, 8.0, 11.16, 19.15978), ("I", -0.42011, 18.0, 7.42, 25.42011), ("I", -0.42011, 18.0, 7.42, 25.42011)])]
+    assert "60 core electrons of Hg and 28 core electrons of each I are not counted in the Core" in said(views.ChargesView(npa))
+    row = lambda l, n, **k: {"label": l, "electrons": n, "volume": 1.0, "maximum": 1.0, "x": 0.0, "y": 0.0, "z": 0.0, **k}
+    q = [row("Hg0", 79.5896, charge=0.4104, li=18.4141, di=1.1755), row("I1", 53.19, charge=-0.19, li=24.4795, di=0.7104)]
+    v = views.BasinsView({"qtaim": q, "eli": [row("Hg0 core", 18.9), row("I1 core", 25.2)]})
+    assert "60 core electrons of Hg and 28 core electrons of I are counted in Electrons, but not in DI and LI" in said(v)
+    assert "28 core electrons of I are not counted here" in said(v)
+    assert "ECP" not in said(view("npa.log").widget(0)) + said(view("epoxide.eli_log"))
+
+
+def test_labels_without_an_element_are_not_called_hashed(tmp_path):
+    (tmp_path / "x.tsc").write_text((DATA / "labels.tsc").read_text().replace("O1", "o1"))
+    v = views.TscView(tmp_path / "x.tsc")
+    said = " ".join(l.text() for l in v.findChildren(QLabel))
+    assert "Elements: C 2, H 4, not known 1" in said and "hashed" not in said

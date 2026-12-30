@@ -1020,3 +1020,71 @@ def test_a_cancelled_run_is_no_failure(app, tmp_path):
     assert p.banner.text() == "Cancelled."
     p.show_results({"argv": ["-occ", "water.toml"], "cwd": tmp_path, "code": 3, "status": "failed", "outputs": []})
     assert p.banner.text().startswith("The calculation failed")
+
+
+def test_the_result_names_its_run_and_the_methods_own_energy(app, tmp_path):
+    p = panel(tmp_path, "casci")
+    title = p.jobs(write=False)[0]["title"]
+    (tmp_path / dusk.SCF_LOG).write_text(log("casci"))
+    p.show_results({"argv": ["-occ", "water.toml"], "cwd": tmp_path, "title": title, "outputs": []})
+    assert p.banner.text().startswith("DUSK CASCI/def2-svp: water.xyz · SCF converged") and "E(casci) = -76.02731902 Eh" in p.banner.text()
+
+
+def test_full_ci_has_no_active_space(app, tmp_path):
+    p = panel(tmp_path, "casci", "sto-3g")
+    p.ci_orb.setValue(4), p.ci_el.setValue(4)
+    assert p.settings()["ci_active_orbitals"] == 4 and not p.ci_orb.isHidden()
+    p.method.set_key("fci")
+    p._changed()
+    assert p.ci_orb.isHidden() and p.ci_el.isHidden() and p.ci_valence.isHidden() and not p.ci_roots.isHidden()
+    assert not {"ci_active_orbitals", "ci_active_electrons", "ci_virtuals"} & set(p.settings())
+
+
+def test_another_molecule_starts_neutral_and_the_same_one_keeps_its_charge(app, tmp_path):
+    (tmp_path / "oh.xyz").write_text(dusk.xyz_text(oh()))
+    p = dusk.DuskPanel()
+    p.charge.setValue(-1)
+    p.set_xyz(tmp_path / "oh.xyz")  # the first molecule: what was set before stays
+    p.set_xyz(tmp_path / "oh.xyz")  # chosen again, as after a refinement
+    p.set_xyz(shutil.copy(tmp_path / "oh.xyz", tmp_path / "oh.opt.xyz"))  # the same molecule, moved
+    assert p.charge.value() == -1 and p.electrons.text() == "10 electrons, closed shell"
+    p.mult.setValue(3)
+    p.set_xyz(shutil.copy(WATER_XYZ, tmp_path / "water.xyz"))
+    assert (p.charge.value(), p.mult.value()) == (0, 1)
+    (tmp_path / "c.toml").write_text('[scf]\ninput = "oh.xyz"\nmethod = "hf"\ncharge = -1\n')
+    p.load_input(tmp_path / "c.toml")
+    assert p.charge.value() == -1
+    p.charge.setValue(0)
+    assert p.electrons.text().startswith("9 electrons cannot have multiplicity 1")
+
+
+def test_the_cif_of_the_molecule_is_the_form_factors_cif(app, tmp_path):
+    p = dusk.DuskPanel()
+    for name in ("a.cif", "b.cif"):  # it follows the molecule
+        s = water()
+        s.source = tmp_path / name
+        p.set_structure(s)
+        assert p.cif.text() == str(tmp_path / name)
+    p.cif.setText("mine.cif")
+    s.source = tmp_path / "a.cif"
+    p.set_structure(s)
+    assert p.cif.text() == "mine.cif"  # the user's own stays
+    p.cif.clear()
+    p.set_structure(s)
+    p.set_xyz(shutil.copy(WATER_XYZ, tmp_path / "water.xyz"))
+    assert p.cif.text() == ""  # not the crystal of this one
+
+
+def test_a_loaded_input_without_its_molecule_says_so(app, tmp_path):
+    p = dusk.DuskPanel()
+    for line, said in (('input = "nothere.xyz"', "nothere.xyz is not there: choose the molecule."), ("", "The input file names no molecule: choose one.")):
+        (tmp_path / "x.toml").write_text(f'[scf]\n{line}\nmethod = "hf"\n')
+        p.load_input(tmp_path / "x.toml")
+        assert p.slot_label.text() == said and p.structure() is None and p.problems()
+
+
+def test_too_many_alpha_electrons_for_the_basis_are_refused():
+    s = {"input": "water.xyz", "method": "hf", "spherical": True}
+    assert dusk.validate({**s, "basis": "sto-3g", "multiplicity": 5}, water()) == []  # 7 alpha electrons, 7 functions
+    assert dusk.validate({**s, "basis": "sto-3g", "multiplicity": 9}, water()) == [
+        "9 alpha electrons do not fit into 7 basis functions: choose a lower multiplicity or a larger basis set."]

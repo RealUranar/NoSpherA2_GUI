@@ -15,6 +15,8 @@ Made by *Atomic charges*, *Natural bond orbitals*, *Full bonding analysis* and *
   or Qzz means they are stretched along that axis.
 - **The charges add up to the core electrons**: a file of valence electrons only (an xTB calculation, or one with core
   potentials after a conversion) gives charges that are too positive by each atom's core. The line above the table then says so.
+- **Core potentials (ECPs)**: the core electrons they replace are not in the wavefunction, so the electron counts of a
+  heavy atom are smaller by them (its charge is not). The line above the table names them.
 - **Five schemes side by side** (*Full bonding analysis*): the same atoms divided five ways.
 
 Charges depend on the scheme: Hirshfeld charges are small, QTAIM and MBIS charges larger. Compare trends within one

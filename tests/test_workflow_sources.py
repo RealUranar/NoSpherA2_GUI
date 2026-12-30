@@ -185,7 +185,7 @@ def test_dusk_writes_its_input_and_says_when_it_reuses_the_wavefunction(tmp_path
                                                 "converged in 1 iterations, E = -323.1\n")
     p.show_results([], True, "Took 1 s.")
     row = [l.text() for l in p.findChildren(QtWidgets.QLabel, "outputLabel")][0]
-    assert row.startswith("Wavefunction calculated with DUSK (r2SCAN/def2-SVP): converged in 1 iterations, E = -323.100000 Eh")
+    assert row.startswith("Wavefunction calculated with DUSK (r2SCAN/def2-SVP, density fitting): converged in 1 iterations, E = -323.100000 Eh")
     p.run_btn.click()  # nothing changed: the SCF is not run again
     assert jobs[1]["before"] == [] and p.reused
     p.show_results([], True, "Took 1 s.")
@@ -433,7 +433,7 @@ def test_source_example_runs_and_shows_its_results(wid, src, tmp_path):
     from nosgui.views import view_for  # every table opens as it does for a wavefunction file
     assert all(view_for(e["output"]) is not None for e in plan if e["as"] == "table" and e["path"].endswith(("_log", ".json", ".xyzq")))
     if src == "dusk":
-        assert "Wavefunction calculated with DUSK (r2SCAN/def2-SVP): converged in" in \
+        assert "Wavefunction calculated with DUSK (r2SCAN/def2-SVP, density fitting): converged in" in \
             p.findChildren(QtWidgets.QLabel, "outputLabel")[0].text()
     for x, carry in p.offered:  # every suggestion leads to a task that only lacks what its button says
         q = W.WorkflowPanel(DEFS[carry["target"]])

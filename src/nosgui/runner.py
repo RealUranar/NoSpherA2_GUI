@@ -175,9 +175,9 @@ def methods_sentence(rec):
     nos = f"NoSpherA2 ({', '.join(lib)})" if lib else "NoSpherA2"
     from nosgui.dusk import method_name
     if (toml := rec.get("dusk_toml")) is not None:
-        m = dict(re.findall(r'^\s*(method|basis|td_functional)\s*=\s*"([^"]*)"', toml, re.M))
+        m = dict(re.findall(r'^\s*(method|basis|td_functional|df-basis)\s*=\s*"([^"]*)"', toml, re.M))
         level = f" at the {method_name(m['method'], m.get('td_functional'))}/{m['basis']} level" if "method" in m and "basis" in m else ""
-        return f"The wavefunction was computed{level} with DUSK in {nos}."
+        return f"The wavefunction was computed{level} with DUSK in {nos}{', with density fitting (' + m['df-basis'] + ')' if m.get('df-basis') else ''}."
     table = makes_table(argv)
     parts = []
     if model := arg("-SALTED"):  # -wfn is then only the molecule the density was predicted for
@@ -186,7 +186,7 @@ def methods_sentence(rec):
                      + f"from an electron density predicted by the SALTED model {Path(model).name}"
                      + (f" for {Path(w).name}" if (w := arg("-wfn")) else ""))
     elif opts.get("source") == "dusk" and opts.get("dusk_method") and opts.get("dusk_basis"):
-        parts.append(f"from a {method_name(opts['dusk_method'])}/{opts['dusk_basis']} wavefunction computed with DUSK")
+        parts.append(f"from a {method_name(opts['dusk_method'])}/{opts['dusk_basis']} wavefunction computed with DUSK (density fitting)")
     elif w := arg("-wfn"):
         parts.append(f"from the wavefunction {Path(w).name}")
     predicted = table and model  # its table holds the model's own atoms: partition and grid accuracy do not enter

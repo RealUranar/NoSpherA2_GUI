@@ -2419,7 +2419,10 @@ class WorkflowPanel(QtWidgets.QWidget):
         none here (or it is SALTED's and NoSpherA2's test model is not on this computer)."""
         src = self.source()
         ex = self.wf.get("example") if src == "file" else self.wf.get("source_examples", {}).get(src)
-        return ex if ex and (not self._example_model_slots(ex) or SRC.example_model()) else None
+        if not ex or SRC.example_model():
+            return ex
+        st = {**{k: default(o) for k, o in self.opts.items()}, **ex.get("options", {}), "source": src}  # as the example sets the panel
+        return None if any(visible(self.wf, i, st) for i in self.wf["inputs"] if i["key"] in self._example_model_slots(ex)) else ex
 
     def _example_model_slots(self, ex):
         """The SALTED model slots the example leaves to NoSpherA2's test model (28 MB, not bundled)."""
@@ -2440,7 +2443,7 @@ class WorkflowPanel(QtWidgets.QWidget):
                       for c in o["columns"]} for row in v]
             options[k] = v
         inputs = {k: str(folder / name) for k, name in ex["inputs"].items()}
-        inputs.update({k: str(SRC.example_model()) for k in self._example_model_slots(ex)})
+        inputs.update({k: str(SRC.example_model() or "") for k in self._example_model_slots(ex)})
         self._fill(inputs, options, results=False)
         self._preset_values = dict(self.values)  # the example's own values are its starting point, not a modification
         self._sync_preset()
@@ -2608,7 +2611,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         names ={v: t.split(" (")[0] for t, v in SRC.DUSK_METHODS + SRC.DUSK_BASES}
         log = wfn.parent / "NoSpherA2_OCC.log"
         scf = parse_scf(read_log(log)) if log.is_file() else {}
-        how = f"{names[st['dusk_method']]}/{names[st['dusk_basis']]}"
+        how = f"{names[st['dusk_method']]}/{names[st['dusk_basis']]}, density fitting"
         if scf.get("toml") != wfn.name.removesuffix(".owf.fchk") + ".toml" or scf.get("energy") is None:  # the log of another calculation
             text = f"Wavefunction calculated with DUSK ({how})"
         else:

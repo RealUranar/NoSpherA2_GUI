@@ -405,7 +405,7 @@ def test_the_methods_sentence_says_only_what_the_record_holds():
            "library_sha256": "ab" * 32, "task": {"title": "Form factors for a refinement", "options": {
                "source": "dusk", "dusk_method": "r2scan", "dusk_basis": "def2-tzvp", "partition": "hirshfeld"}}}
     assert methods_sentence(tsc) == ("Aspherical form factors were computed with NoSpherA2 (library SHA-256 "
-                                     "abababababababab), from a r²SCAN/def2-tzvp wavefunction computed with DUSK, "
+                                     "abababababababab), from a r²SCAN/def2-tzvp wavefunction computed with DUSK (density fitting), "
                                      "Hirshfeld partition, integration accuracy 2.")
     # no task (All options): no Hirshfeld claim without the task's choice, the file named instead of DUSK
     bare = {"title": "All options", "argv": ["-wfn", "x/m.gbw", "-cif", "m.cif", "-dmin", "0.8", "-mbis", "-twin", "1 0 0"]}
@@ -413,6 +413,8 @@ def test_the_methods_sentence_says_only_what_the_record_holds():
                                       "MBIS partition, with twin laws.")
     scf = {"title": "DUSK", "argv": ["-occ", "m.toml"], "dusk_toml": '[scf]\nmethod = "pbe0"\nbasis = "def2-svp"\n'}
     assert methods_sentence(scf) == "The wavefunction was computed at the PBE0/def2-svp level with DUSK in NoSpherA2."
+    scf["dusk_toml"] += 'df-basis = "def2-universal-jkfit"\n'
+    assert methods_sentence(scf).endswith("with DUSK in NoSpherA2, with density fitting (def2-universal-jkfit).")
 
 
 def test_a_run_that_ends_well_without_writing_its_log_has_failed(tmp_path, monkeypatch):
