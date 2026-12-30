@@ -73,8 +73,10 @@ class ResultsHost:
             self.banner.say(f"{path.name} was made for {other.name}, not for {Path(cur).name} shown now: it may not line "
                             "up with these atoms.", "info", f"Show {other.name}", lambda: self.open_path(other), "foreign")
         if on and key in self.scene.keys() and self.scene.stale(key):  # a rerun rewrote the file: draw it anew
-            old = self.scene.objs[key]  # its layers (isovalues, colours, a second surface) are the user's: kept
-            o = {**o, "colour_by": o.get("colour_by") or old["colour_by"], "_layers": (old["layers"], old["active"])}
+            old = self.scene.objs[key]  # its layers (isovalues, colours, a second surface) are the user's: carry_layers
+            look = o.get("look") or old.get("look") or {}
+            o = {**o, "look": look, "colour_by": o.get("colour_by") or look.get("colour_by") or old["drawn"][0]["colour_by"],
+                 "_old": {k: old[k] for k in ("layers", "active", "drawn")}}
             self.scene.remove(key)
             self.statusBar().showMessage(f"{path.name} was rewritten by the last run: the 3D view shows the new one.", 15000)
         look = o.get("look", {})  # how the task's definition wants it drawn (WorkflowPanel.display_plan)
@@ -90,8 +92,6 @@ class ResultsHost:
                     self._load_async(o)  # shows it when read; the tick follows now
                 elif o["kind"] == "cube":
                     self.scene.add_cube(key, path, colour_by=o.get("colour_by") or look.get("colour_by"), iso=look.get("iso"), **how)
-                    if "_layers" in o:
-                        self.scene.set_layers(key, *o["_layers"])
                 elif o["kind"] == "surface":
                     m, values, title = mesh or (None, *surface_values(o))
                     try:
@@ -104,6 +104,10 @@ class ResultsHost:
                 elif o["kind"] in POINTS:
                     cps = points_of(o)
                     self.scene.add_points(key, [c["xyz"] for c in cps], [c["kind"] for c in cps], path=path, cps=cps)
+                if key in self.scene.keys():
+                    self.scene.objs[key]["look"] = look
+                    if "_old" in o:
+                        self.scene.carry_layers(key, o["_old"])
             except Exception as e:  # unreadable file: say so, keep the window
                 self.tree.set_checked(o["path"], False)
                 return self.banner.say(f"Could not show {path.name}: {e}", "error")
@@ -146,20 +150,33 @@ class ResultsHost:
                 if key in self.scene.keys() and str(o["path"]) not in new:
                     self.scene.remove(key)
                     self.tree.set_checked(o["path"], False)
+        if (p := meta.get("panel")) is not None and not meta.get("then_task"):  # what this run asks for, before anything is redrawn
+            self._set_looks(p.display_plan(outs))
+        else:
+            self._density_pair(outs)
         for o in outs:
             key = self.keys.get(str(o["path"]))
             if key in self.scene.keys() and self.scene.objs[key]["visible"] and self.scene.stale(key):
                 self.display(o)
 
-    def auto_show(self, outs):
-        """For a job without a task definition (DUSK and its maps, All options): the density (coloured by the ESP when
-        both were made), else the first map, surface or critical points; and the first table or plot in Results."""
+    def _density_pair(self, outs):
+        """The density among the cubes of a run, to be coloured by the ESP when both were made; None without one."""
         cubes = [o for o in outs if o["kind"] == "cube"]
         rho = next((o for o in cubes if re.search(r"_rho(_WFN)?\.cubeb?$", str(o["path"]))), None)
         esp = next((o for o in cubes if re.search(r"_esp\.cubeb?$", str(o["path"]))), None)
         if rho and esp:
-            self.display({**rho, "colour_by": str(esp["path"])})
-        elif first := rho or next((o for o in outs if self.can_show(o)), None):
+            rho["colour_by"] = str(esp["path"])
+        return rho
+
+    def _set_looks(self, plan):
+        for e in plan:  # "Show" on any of them later draws it the same way
+            e["output"]["look"] = {k: e[k] for k in ("colour_by", "values", "iso", "range", "cmap", "centre", "both_signs", "opacity", "style", "colours",
+                                                        "layers") if k in e}
+
+    def auto_show(self, outs):
+        """For a job without a task definition (DUSK and its maps, All options): the density (coloured by the ESP when
+        both were made), else the first map, surface or critical points; and the first table or plot in Results."""
+        if first := self._density_pair(outs) or next((o for o in outs if self.can_show(o)), None):
             self.display(first)
         for o in outs:
             if o["kind"] in VIEWABLE - {"table"} and self.open_view(o, quiet=True):
@@ -168,9 +185,7 @@ class ResultsHost:
     def show_plan(self, plan):
         """A finished task as its definition says (WorkflowPanel.display_plan): the primary entry drawn with its look
         and selected in Display, every "table" entry opened in Results (the first one in front); the rest stays listed."""
-        for e in plan:  # "Show" on any of them later draws it the same way
-            e["output"]["look"] = {k: e[k] for k in ("colour_by", "values", "iso", "range", "cmap", "centre", "both_signs", "opacity", "style", "colours",
-                                                        "layers") if k in e}
+        self._set_looks(plan)
         if p := next((e for e in plan if e["primary"]), None):
             self.display(p["output"])
         first, seen = None, set()

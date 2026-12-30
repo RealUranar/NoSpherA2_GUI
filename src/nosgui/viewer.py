@@ -17,6 +17,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui import looks
 from nosgui.cube import ANGSTROM, Cube, read_cube
+from nosgui.decimals import DecimalValidator
+from nosgui.results import cube_ending
 from nosgui.scene_crystal import CrystalTools, read_cif_crystal
 from nosgui.scene_framework import Framework
 from nosgui.scene_interact import Interact
@@ -63,31 +65,34 @@ CP_SURFACE = 0.3  # surface opacity while critical points are shown: the points 
 SURF, DIVERGING, NCI_CMAP = THEME["material"], THEME["cmap_diverging"], colormap(THEME["cmap_nci"])
 
 
-def preset(path):
-    """(kind, isovalue, title) from a cube's file name; 'other' when nothing matches."""
+def preset(path, fourier=False):
+    """(kind, isovalue, title) from a cube's file name; 'other' when nothing matches. The ending NoSpherA2 writes says
+    it alone (helicene_rho is no ELI, nci_dimer_IBO_3 no NCI surface); without one the name's words, else any part of it. fourier: the
+    title line names an Olex2 map (load_grids), which is in e/Å³ whatever its name."""
     name = Path(path).stem.lower()
-    for kind, (pat, iso, title) in (*looks.patterns(), *PRESETS.items()):  # the newer kinds first: _s_rho is no rho
-        if re.search(pat, name):
-            return kind, iso, title
-    return "other", 0.05, _prop(path)
+    end = cube_ending(name)
+    kinds = (*looks.patterns(), *PRESETS.items())  # the newer kinds first: _s_rho is no rho
+    tries = (("", end),) if end else ((r"(?:^|[^a-z0-9])", name), ("", name))
+    hits = [(kind, iso, title) for at, text in tries for kind, (pat, iso, title) in kinds if re.search(f"{at}(?:{pat})", text)]
+    kind, iso, title = hits[0] if hits else ("other", 0.05, _prop(path))
+    if fourier:
+        return "fourier", looks.DATA_PRESETS["fourier"]["iso"], looks.DATA_PRESETS["fourier"]["title"] if kind == "def" else "ρ (e/Å³)"
+    return kind, iso, title
 
 
-def start_iso(kind):
-    """(customary isovalue, the largest share of the cube's largest value it may start at) of a kind of data: a
-    kind named in looks.py keeps its isovalue (LOL 0.55 of at most 1), the others start at half the maximum at most."""
-    if kind in PRESETS or kind == "other":
-        return PRESETS.get(kind, (0, 0.05))[1], 0.5
-    return looks.DATA_PRESETS[kind]["iso"], 0.9
+def iso_cap(kind):
+    """The largest share of the cube's largest value its isovalue may start at: a kind named in looks.py keeps its
+    isovalue (LOL 0.55 of at most 1), the others start at half the maximum at most."""
+    return 0.5 if kind in PRESETS or kind == "other" else 0.9
 
 
 def default_iso(o, l):
-    """The customary isovalue of layer l for this cube's kind of data, as add_cube starts it (start_iso): what
-    "Reset to default" gives and the slider's tooltip names."""
+    """The customary isovalue of layer l for this cube's kind of data, as add_cube starts it: what "Reset to default"
+    gives and the slider's tooltip names."""
     top = dict.get(o, "top")
     if top is None:
         top = o["top"] = float(np.abs(o["grid"]["values"]).max())
-    iso, cap = start_iso(o["preset"])
-    return max(min(MAPPED_ISO if o["preset"] == "rho" and l["colour_by"] else iso, cap * top), 10.0**LO)
+    return max(min(MAPPED_ISO if o["preset"] == "rho" and l["colour_by"] else o["iso0"], iso_cap(o["preset"]) * top), 10.0**LO)
 
 
 def _prop(path):
@@ -234,6 +239,7 @@ def load_grids(path):
     fine = make_grid(refine(c.values, f), c.origin, c.axes / f) if f > 1 else g
     g.field_data["h"] = [np.linalg.norm(c.axes, axis=1).max()]
     fine.field_data["h"] = [np.linalg.norm(c.axes, axis=1).max() / f]
+    fine.field_data["fourier"] = [int(bool(re.search("fourier.*olex2", c.comment, re.I)))]  # "... fourier synthesis map created by Olex2"
     return c, g, fine
 
 
@@ -253,6 +259,13 @@ def stamp(path):
     """(path, mtime, size): a cube read under this key is the file's current content."""
     st = Path(path).stat()
     return str(path), st.st_mtime_ns, st.st_size
+
+
+def surface_stamps(path):
+    """The stamps of a surface file and of the .dat its per-face values are read from (app_results.face_values)."""
+    p = Path(path)
+    dat = p.with_name("Hirshfeld_surface.dat") if p.stem.startswith("Hirshfeld_surface") else p.with_suffix(".dat")
+    return {stamp(f) for f in (p, dat) if f.is_file()}
 
 
 def _same_frame(a, b):
@@ -594,11 +607,13 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         return not n or s is None or n in (len(s.z), len(self.crystal.labels) if self.origin is not None else len(s.z))
 
     def stale(self, key):
-        """True when the file a cube object was drawn from has changed since."""
+        """True when the file a cube or a surface was drawn from has changed since."""
         o = self.objs[key]
-        if o["kind"] != "cube" or o.get("stamp") is None:
+        if o["kind"] not in ("cube", "surface") or o.get("stamp") is None:
             return False
         try:
+            if o["kind"] == "surface":
+                return not surface_stamps(o["path"]) <= o["stamp"]
             # a colouring cube is current while the grid read for its file as it is now is the one drawn from
             return stamp(o["path"]) != o["stamp"] or any(self._grids.get(stamp(p), (None,) * 3)[2] is not g
                                                          for p, g in o["maps"].items())
@@ -625,8 +640,8 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         fit = not self.objs
         if self.structure is None:
             self.set_structure(Structure(c.atoms_z, c.atoms_xyz, source=Path(path)))
-        kind, iso0, title = preset(path)
-        custom, top = looks.data_preset(kind) if kind not in PRESETS else {}, start_iso(kind)[1]  # a kind named in looks.py
+        kind, iso0, title = preset(path, fine.field_data["fourier"][0])
+        custom, top = looks.data_preset(kind) if kind not in PRESETS else {}, iso_cap(kind)  # a kind named in looks.py
         a = np.abs(v)
         signed = bool(v.min() < 0 < v.max())
         if signed:
@@ -641,15 +656,19 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             colour_by = sib
         if iso is None:
             iso = MAPPED_ISO if colour_by and kind == "rho" else iso0
+        level = 3 * float(v.std()) if kind == "fourier" else iso0  # above the noise of this map: 3 sigma
         thr = 0.02 * max(abs(slim[0]), abs(slim[1])) if signed else slim[0]
         self._new(key, fit, kind="cube", path=str(path), stamp=st, natoms=len(c.atoms_z), grid=g, fine=fine, preset=kind, title=title,
-                  slim0=slim, slog0=slog, signed=signed, box=self._data_box(fine, thr), maps={}, active=0,
-                  layers=[new_layer(id=n, iso=max(min(iso, top * float(a.max())), 10.0**LO), pm=bool(v.min() < 0) and kind != "nci")
+                  iso0=level, slim0=slim, slog0=slog, signed=signed, box=self._data_box(fine, thr), maps={}, active=0,
+                  layers=[new_layer(id=n, iso=max(min(level if iso == iso0 else iso, top * float(a.max())), 10.0**LO), pm=bool(v.min() < 0) and kind != "nci")
                           | custom | {**l, "colour_by": None} for n, l in enumerate(ls)])
         for n, by in enumerate([colour_by, *(l.get("colour_by") for l in ls[1:])]):
             if by:  # part of adding it: not a step to undo; an isovalue asked for is not swapped for the customary one
                 own = {"iso": self.objs[key].layer(n)["iso"]} if n == 0 or "iso" in ls[n] else {}
                 self._apply(key, n, colour_by=str(by), **own)
+        o = self.objs[key]
+        o["drawn"] = deepcopy(o["layers"])  # as asked for, before the user's changes (carry_layers)
+        o["drawn"][0]["iso"] = iso  # not cut to this map's own values
         self._release()
 
     @staticmethod
@@ -679,6 +698,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                   has_values=values is not None, maps={}, active=0,
                   layers=[new_layer("surf", id=n, colour_by="own", cmap=cmap, clim=clim and list(clim)) | custom | l
                           for n, l in enumerate(ls)])
+        self.objs[key].update(stamp=surface_stamps(obj_path), drawn=deepcopy(self.objs[key]["layers"]))
 
     def add_vectors(self, key, xyz_bohr, vectors, title=""):
         """Arrows (e.g. atomic dipoles) from xyz (bohr; None: the shown structure's atoms in file order, every copy of
@@ -1039,7 +1059,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                 a.mapper.scalar_range = a.mapper.lookup_table.scalar_range = clim
         bar = f"{key}:{'surf' if surf else '+'}{sfx}"  # where _draw_layer puts it
         if mapped and l["visible"] != (bar in self.bars):
-            self._bar(bar, acts[-1][1] if l["visible"] else None, o["title"] if surf else preset(l["colour_by"])[2])
+            self._bar(bar, acts[-1][1] if l["visible"] else None, self.bar_title(o, l))
         self._restyled(key, o, l, acts, fields)
         return True
 
@@ -1054,6 +1074,18 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         if clim is not None and c is not None and clim[0] < c < clim[1]:
             return looks.pinned(l["cmap"] or self.theme[auto], clim[0], clim[1], c, l["reversed"])
         return colormap(l["cmap"] or self.theme[auto], l["reversed"])
+
+    @staticmethod
+    def bar_title(o, l):
+        """The title, in atomic units, of the colour bar of layer l."""
+        if l["type"] != "iso" or not l["colour_by"]:
+            return o["title"]
+        cf = o["maps"].get(l["colour_by"])
+        return preset(l["colour_by"], cf is not None and cf.field_data["fourier"][0])[2]
+
+    def bar_factor(self, o, l):
+        """What the numbers of layer l's colour bar are times the data's (the unit theme["bar"] chooses)."""
+        return looks.bar_unit(self.bar_title(o, l), self.theme["bar"])[0]
 
     @staticmethod
     def _clim(o, l, v):
@@ -1130,7 +1162,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             clim = clim or self._clim(o, l, m["mapped"])
             a = self._mesh(key, part + sfx, m, scalars="mapped", cmap=self._cmap(l, "cmap_nci" if nci else "cmap_diverging", clim),
                            clim=clim, nan_color=self.theme["nan"], show_scalar_bar=False, **kw)
-            self._bar(f"{key}:+{sfx}", a, preset(by)[2])
+            self._bar(f"{key}:+{sfx}", a, self.bar_title(o, l))
 
     def _drag(self, key, normal, origin):
         """The plane while its handle is dragged: a thinned-out cube is cut and handed to the actor already shown; no
@@ -1261,6 +1293,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                 self.theme.update(before)
                 self._show_theme()
                 raise
+        self._sync()  # the contour interval's unit
         self.themeChanged.emit()
         self.pl.render()
 
@@ -1343,8 +1376,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.c_title.setStyleSheet("font-weight: bold")
         self.c_iso = QtWidgets.QSlider(QtCore.Qt.Horizontal, minimum=0, maximum=STEPS)
         self.c_iso_box = QtWidgets.QLineEdit(maximumWidth=80)
-        v = QtGui.QDoubleValidator(10.0**LO, 10.0**HI, 8)
-        v.setLocale(QtCore.QLocale.c())  # float() parses it; a German locale would accept "0,05"
+        v = DecimalValidator(10.0**LO, 10.0**HI, 8)
         self.c_iso_box.setValidator(v)
         iso = QtWidgets.QHBoxLayout()
         iso.addWidget(self.c_iso, 1)
@@ -1365,8 +1397,9 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.c_axis.addItems(["x", "y", "z", "free"])
         self.c_contours = QtWidgets.QCheckBox("Contour lines")
         self.c_interval = QtWidgets.QLineEdit(maximumWidth=70, placeholderText="auto")
-        self.c_interval.setValidator(v)
-        self.c_interval.setToolTip("Interval between two contour lines; empty: automatic. Negative contours are dotted.\n"
+        self.c_interval.setValidator(DecimalValidator(10.0**LO, 1e6, 8))  # in any unit
+        self.c_interval.setToolTip("Interval between two contour lines, in the unit of the slice's colour bar; empty: automatic.\n"
+                                   "Negative contours are dotted.\n"
                                    "Logarithmic: the lowest line, 0.002 gives ±0.002, 0.004, 0.008, 0.02, …")
         self.c_every = QtWidgets.QLabel("every")
         self.c_log = QtWidgets.QCheckBox("logarithmic")
@@ -1403,8 +1436,13 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.c_nuclear.toggled.connect(lambda on: self._edit(self.sel, nuclear=on))
         self.c_paths.toggled.connect(lambda on: self._edit(self.sel, paths=on))
         self.c_interval.editingFinished.connect(
-            lambda: self._typed(interval=float(self.c_interval.text()) if self.c_interval.text() else None))
+            lambda: self._typed(interval=float(self.c_interval.text()) / self._interval_unit() if self.c_interval.text() else None))
         self._sync()
+
+    def _interval_unit(self):
+        """The contour interval's box shows the data's number times this: the unit of the slice's colour bar."""
+        o = self.objs.get(self.sel)
+        return looks.bar_unit(o["title"], self.theme["bar"])[0] if o is not None and o["kind"] == "cube" else 1.0
 
     def _pick_colour(self, i):
         """Colour by: another cube for an isosurface; for a surface that brings colours, these or none."""
@@ -1510,6 +1548,18 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                     l[k] = tuple(l[k])
         o["layers"], o["active"] = ls, active if any(l["id"] == active for l in ls) else ls[0]["id"]
         self.edit(key)
+
+    def carry_layers(self, key, old):
+        """`key`, drawn anew from a rewritten file, takes the layers of `old`, the object before: the user's changes
+        stay, but a field the new run asks for otherwise than the old one did (o["drawn"]) is as the new run wants it."""
+        o = self.objs[key]
+        was, now, new = ({l["id"]: l for l in ls} for ls in (old["drawn"], o["drawn"], o["layers"]))
+        ls = [l | {k: new[i][k] for k, v in now[i].items() if v != was[i].get(k, ...)} if (i := l["id"]) in now and i in was else l
+              for l in old["layers"] if l["id"] in now or l["id"] not in was]
+        for i, l in new.items():
+            if i not in was:
+                ls.append(l | {"id": 1 + max((x["id"] for x in ls), default=-1)})
+        self.set_layers(key, ls, old["active"])
 
     def _maps(self, o):
         """Load the cubes this cube's layers are coloured by: o["maps"] {path: refined grid}. One on the cube's own
@@ -1668,7 +1718,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             self.c_slice.setChecked(o["slice"])
             self.c_axis.setCurrentText(o["axis"])
             self.c_contours.setChecked(o["contours"])
-            self.c_interval.setText(f"{o['interval']:g}" if o["interval"] else "")
+            self.c_interval.setText(f"{o['interval'] * self._interval_unit():g}" if o["interval"] else "")
             log = clog(o, l) if (l := o.layer(field="axis")) else False
             self.c_log.setChecked(log)
             self.c_handle.setChecked(o["handle"])

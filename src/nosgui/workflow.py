@@ -40,6 +40,7 @@ import contextlib, copy, fnmatch, functools, json, os, re, shlex, shutil, subpro
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from nosgui.decimals import DecimalSpinBox
 from nosgui.forms import build_argv
 from nosgui.runner import copy_methods
 from nosgui.scene_style import partials
@@ -1462,7 +1463,7 @@ class WorkflowPanel(QtWidgets.QWidget):
             row.addWidget(w, 1)
             return w.setChecked
         if t in ("int", "float"):
-            w = name(QtWidgets.QSpinBox() if t == "int" else QtWidgets.QDoubleSpinBox())
+            w = name(QtWidgets.QSpinBox() if t == "int" else DecimalSpinBox())
             if t == "float":
                 step = o.get("step", 0.1)
                 w.setLocale(QtCore.QLocale.c())  # the same decimal point as the command line

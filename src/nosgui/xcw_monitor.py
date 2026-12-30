@@ -9,9 +9,10 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QLocale, QTimer, Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QSplitter,
+from PySide6.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QSplitter,
                                QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
+from .decimals import DecimalSpinBox
 from .views import DataTable, Plot, _note, ask_save_figure
 
 ROW = ("lam", "crit", "goof", "r1", "energy", "pert", "target", "crit_all", "r1_all", "wr2", "wr2_all", "a2")
@@ -372,7 +373,7 @@ class XcwMonitor(QWidget):
         v.setContentsMargins(6, 6, 6, 6)
         self.status = QLabel(wordWrap=True, objectName="xcwStatus")
         self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.target = QDoubleSpinBox(decimals=2, minimum=0.0, maximum=1000.0, singleStep=0.1, value=1.0, prefix="Target GooF ")
+        self.target = DecimalSpinBox(decimals=2, minimum=0.0, maximum=1000.0, singleStep=0.1, value=1.0, prefix="Target GooF ")
         self.target.setLocale(QLocale.c())  # the same decimal point as the plots and the sentence
         self.target.setToolTip("A reference line for the goodness of fit. NoSpherA2 itself has no target: it runs the "
                                "lambda steps of its settings unless you tick “Stop when the target is reached”.")

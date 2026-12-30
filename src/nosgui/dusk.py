@@ -18,6 +18,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui import source
 from nosgui.cube import ANGSTROM
+from nosgui.decimals import DecimalSpinBox
 from nosgui.structure import BY_Z, load_structure
 
 DATA = Path(__file__).with_name("dusk_data.json")
@@ -1110,7 +1111,7 @@ class DuskPanel(QtWidgets.QWidget):
         self.opt_conv = QtWidgets.QComboBox(objectName="duskOptConvergence")
         for key, text in (("normal", "Normal"), ("tight", "Tight (for frequencies of floppy molecules)"), ("loose", "Loose (a quick pre-optimisation)")):
             self.opt_conv.addItem(text, key)
-        self.temp = QtWidgets.QDoubleSpinBox(decimals=2, minimum=1.0, maximum=5000.0, value=298.15, suffix=" K", objectName="duskFreqTemperature")
+        self.temp = DecimalSpinBox(decimals=2, minimum=1.0, maximum=5000.0, value=298.15, suffix=" K", objectName="duskFreqTemperature")
         self._section(v, "task", "Geometry and frequencies", [
             ("Calculation", self.task, "Optimise: DUSK moves the atoms to the nearest energy minimum first; the density "
              "and every file are then for that geometry (<name>.opt.xyz). Frequencies: harmonic vibrations at the "
@@ -1186,7 +1187,7 @@ class DuskPanel(QtWidgets.QWidget):
         for name, eps in SOLVENTS:
             self.solvent.addItem(f"{name} (ε {eps:g})", name)
         self.solvent.addItem("Other: give the dielectric constant", "custom")
-        self.eps = QtWidgets.QDoubleSpinBox(decimals=3, minimum=1.001, maximum=1000.0, value=78.355, objectName="duskEpsilon")
+        self.eps = DecimalSpinBox(decimals=3, minimum=1.001, maximum=1000.0, value=78.355, objectName="duskEpsilon")
         self.solv_model = QtWidgets.QComboBox(objectName="duskSolventModel")
         for key, text in SOLVENT_MODELS:
             self.solv_model.addItem(text, key)
@@ -1216,15 +1217,15 @@ class DuskPanel(QtWidgets.QWidget):
         v.addWidget(self.produce)
         v.addWidget(QtWidgets.QLabel("<b>Afterwards</b>", objectName="groupHeading"))
         self.do_maps = QtWidgets.QCheckBox("Then compute &density and ESP maps", objectName="followMaps")
-        self.res = QtWidgets.QDoubleSpinBox(decimals=2, minimum=0.02, maximum=1.0, value=0.1, singleStep=0.05, suffix=" Å", objectName="mapsResolution")
+        self.res = DecimalSpinBox(decimals=2, minimum=0.02, maximum=1.0, value=0.1, singleStep=0.05, suffix=" Å", objectName="mapsResolution")
         self.res.setToolTip("Grid spacing of the cubes; 0.1 Å is fine for pictures, 0.05 Å for numbers.")
-        self.radius = QtWidgets.QDoubleSpinBox(decimals=1, minimum=1.0, maximum=20.0, value=3.0, singleStep=0.5, suffix=" Å", objectName="mapsRadius")
+        self.radius = DecimalSpinBox(decimals=1, minimum=1.0, maximum=20.0, value=3.0, singleStep=0.5, suffix=" Å", objectName="mapsRadius")
         self.radius.setToolTip("How far the grid reaches beyond the atoms.")
         self.maps_box = self._follow_box([("Grid spacing", self.res), ("Margin around the molecule", self.radius)])
         self.do_ff = QtWidgets.QCheckBox("Then compute &form factors for refinement", objectName="followFormFactors")
         self.cif = QtWidgets.QLineEdit(objectName="ffCif", placeholderText="crystal structure .cif")
         self.hkl = QtWidgets.QLineEdit(objectName="ffHkl", placeholderText="reflections .hkl, or use d_min")
-        self.dmin = QtWidgets.QDoubleSpinBox(decimals=2, minimum=0.3, maximum=5.0, value=0.8, suffix=" Å", objectName="ffDmin")
+        self.dmin = DecimalSpinBox(decimals=2, minimum=0.3, maximum=5.0, value=0.8, suffix=" Å", objectName="ffDmin")
         self.dmin.setToolTip("Without an .hkl file: all reflections down to this resolution.")
         self.ff_box = self._follow_box([("CIF", self._with_browse(self.cif, "CIF (*.cif)")),
                                         ("HKL", self._with_browse(self.hkl, "Reflections (*.hkl)")), ("Resolution limit (d_min)", self.dmin)])

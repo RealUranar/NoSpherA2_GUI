@@ -13,6 +13,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from shiboken6 import isValid
 
 from nosgui.cube import ANGSTROM
+from nosgui.decimals import DecimalSpinBox, DecimalValidator
 from nosgui.scene_tools import STYLES, SURFACES, part_of
 from nosgui.scene_undo import step
 from nosgui.structure import ELEMENTS, UNKNOWN
@@ -105,8 +106,7 @@ class RangeEditor(QtWidgets.QFrame):
         self.sym.setToolTip("Automatic, with 0 in the middle")
         self.sym.setVisible(not self.slice)  # a slice's automatic range follows the sign of its data
         (self.fixed if fixed else self.sym if not self.slice and l["symmetric"] else self.auto).setChecked(True)
-        val = QtGui.QDoubleValidator()
-        val.setLocale(QtCore.QLocale.c())  # float() reads it
+        val = DecimalValidator()
         self.lo = QtWidgets.QLineEdit(accessibleName="Lowest value of the colour range", validator=val, maximumWidth=90)
         self.hi = QtWidgets.QLineEdit(accessibleName="Highest value of the colour range", validator=val, maximumWidth=90)
         self.keep = QtWidgets.QPushButton("Keep this range", toolTip="Fix the range shown now")
@@ -126,6 +126,7 @@ class RangeEditor(QtWidgets.QFrame):
         self.keep.clicked.connect(self.keep_range)
 
     def shown(self):
+        """The ends as the bar shows them: in its unit, not the data's."""
         return self.view.bars[self.bar].GetLookupTable().GetRange()
 
     def show_range(self):
@@ -148,6 +149,8 @@ class RangeEditor(QtWidgets.QFrame):
             except ValueError:
                 ends = None
             o = self.view.objs[self.key]
+            f = self.view.bar_factor(o, o.layer(self.layer))
+            ends = ends and [x / f for x in ends]
             log = self.slice and (o["slog0"] if o.layer(self.layer)["slog"] is None else o.layer(self.layer)["slog"])
             bad = ends is None or not ends[0] < ends[1] or bool(log and ends[0] <= 0)
             self.note.setText("The range needs two numbers, the first one smaller" + (", both above 0." if log else "."))
@@ -274,7 +277,7 @@ class Interact(QtCore.QObject):
         self.c_select.setMenu(self.select_menu(self.c_select))
         self.c_style = QtWidgets.QComboBox(accessibleName="Style of the selected atoms")
         self.c_style.addItems(["As the molecule", *STYLE_NAMES])
-        self.c_size = QtWidgets.QDoubleSpinBox(minimum=0.2, maximum=4.0, singleStep=0.1, value=1.0, prefix="× ",
+        self.c_size = DecimalSpinBox(minimum=0.2, maximum=4.0, singleStep=0.1, value=1.0, prefix="× ",
                                                accessibleName="Size of the selected atoms",
                                                toolTip="Size of the selected atoms, times their usual radius")
         self.c_colour = QtWidgets.QPushButton("Colour…", toolTip="A colour for the selected atoms")
@@ -533,7 +536,8 @@ class Interact(QtCore.QObject):
         o = v.objs[t["key"]]
         if (val := self.value(t)) is not None and np.isfinite(val):
             bar = v.bars.get(self._mapped(t))
-            return f"{bar.GetTitle() if bar is not None else o['title']}: {val:.4g}\n{t['key']}"
+            f = v.bar_factor(o, o.layer(t["layer"])) if bar is not None else 1.0
+            return f"{bar.GetTitle() if bar is not None else o['title']}: {f * val:.4g}\n{t['key']}"
         if t["part"] in ("+", "-"):
             return f"{t['key']}: isovalue {'−' if t['part'] == '-' else ''}{o.layer(t['layer'])['iso']:.4g}"
         return t["key"]

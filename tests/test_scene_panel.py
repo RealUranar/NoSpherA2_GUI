@@ -532,3 +532,30 @@ def test_an_energy_framework_has_a_row_with_its_colour_and_only_opacity_to_set(w
     w.restore(st)
     o = w.objs["Energy framework"]
     assert (o["component"], o["opacity"], len(o["pairs"])) == ("E_disp", 0.4, 2) and ll.item("obj", "Energy framework") is not None
+
+
+def test_the_range_boxes_and_the_contour_interval_are_in_the_unit_of_the_bar(w, mo, tmp_path):
+    insp = Inspector(w)
+    w.add_cube("rho", write_grid_cube(tmp_path / "s_rho.cube", 0.3 * gauss()), colour_by=write_grid_cube(tmp_path / "s_def.cube", 0.1 * gauss()))
+    insp.set_unit(True)
+    f, l = looks.BOHR**-3, w.layers("rho")[0]
+    lo, hi = w.bars["rho:+"].GetLookupTable().GetRange()
+    assert insp.hi.text() == f"{hi:.4g}" and hi == pytest.approx(f * w.pl.actors["rho:+"].mapper.scalar_range[1])
+    insp.keep.click()
+    insp.lo.setText("-0.5")
+    insp.hi.setText("0.5")
+    insp.hi.editingFinished.emit()
+    assert l["clim"] == pytest.approx([-0.5 / f, 0.5 / f]) and w.bars["rho:+"].GetLookupTable().GetRange() == pytest.approx((-0.5, 0.5))
+    s = w.add_layer("rho", "slice")
+    w.c_interval.setText("0.05")
+    w.c_interval.editingFinished.emit()
+    assert w.objs["rho"].layer(s)["interval"] == pytest.approx(0.05 / f) and w.c_interval.text() == "0.05"
+    insp.set_unit(False)
+    assert w.objs["rho"].layer(s)["interval"] == pytest.approx(0.05 / f) and w.c_interval.text() == f"{0.05 / f:g}"
+
+
+def test_an_olex2_map_shows_its_unit_and_has_nothing_to_switch(w):
+    from nosgui.workflow import EXAMPLES
+    insp = Inspector(w)
+    w.add_cube("suc", EXAMPLES / "sucrose_residual/sucrose_diff.cube")
+    assert insp.unit.isVisibleTo(insp) and insp.unit.text() == "e/Å³" and not insp.unit.isEnabled() and w.iso_unit == 1.0

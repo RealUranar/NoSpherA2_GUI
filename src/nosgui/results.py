@@ -934,6 +934,11 @@ _NAMED = {  # extension or whole name -> (kind, label)
 _REPORTS = {".eli_log": "ELI-D report", ".qtaim_log": "QTAIM report", ".nbo_log": "NBO report"}
 
 
+def cube_ending(stem):
+    """The ending NoSpherA2 gave a cube's name ("_rho", "_MO_3"); None for a file somebody else named."""
+    return next((m[0] for pattern, _ in _CUBES if (m := re.search(f"(?:{pattern})$", stem, re.I))), None)
+
+
 def _label(stem, patterns):
     for pattern, label in patterns:
         m = re.fullmatch(r"(?:.*?)" + pattern if pattern.startswith("_") else pattern, stem)
