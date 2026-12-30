@@ -29,7 +29,7 @@ class DisorderView(QWidget):
         self.choices = [(p, n) for p, n in X.part_choices(self.c) if len(X.sites(self.c)[D.locate(self.c, p)[0]]) > 1]
         if len(self.choices) < 2:
             raise ValueError("it has no site with two disorder parts to compare")
-        self.own, self.cmp, self.colours, self.titles, self.wfns = {}, None, {}, set(), ("", "")
+        self.own, self.cmp, self.colours, self.wfns = {}, None, {}, ("", "")
         self.kelvin = D.temperature(self.c)
         self.a, self.b = QComboBox(accessibleName="First part"), QComboBox(accessibleName="Second part")
         self.a.addItems([n for _, n in self.choices])
@@ -37,11 +37,10 @@ class DisorderView(QWidget):
         self.colour.setToolTip("Colours the atoms in the 3D view by a value of this comparison; show “all parts” to see both.")
         self.lines = QCheckBox("Join matching atoms")
         self.lines.setToolTip("A dashed line in the 3D view from each atom to the one that stands in for it")
-        self.over = QCheckBox("Lay the second over the first")
+        self.over = QCheckBox("Lay second over first")
         top = QHBoxLayout()
-        for w in (QLabel("Compare"), self.a, QLabel("with"), self.b, QLabel("Colour by"), self.colour, self.lines, self.over):
-            top.addWidget(w)
-        top.addStretch(1)
+        for w in (QLabel("Compare"), self.a, QLabel("with"), self.b, QLabel("Colour by"), self.colour):
+            top.addWidget(w, isinstance(w, QComboBox))
 
         self.method, self.basis = QComboBox(accessibleName="Method"), QComboBox(accessibleName="Basis set")
         for box, items in ((self.method, source.DUSK_METHODS), (self.basis, source.DUSK_BASES)):
@@ -56,16 +55,24 @@ class DisorderView(QWidget):
                             "the difference of the two densities. A wavefunction that is already there is used again.")
         self.files = QPushButton("Use my own wavefunctions…")
         self.files.setToolTip("One wavefunction file per part, calculated at the crystal's coordinates (for example with ORCA)")
+        self.dusk = QPushButton("Use DUSK instead", visible=False)
+        self.dusk.setToolTip("Puts your own wavefunctions aside: DUSK calculates both parts with the method and basis set chosen here")
         self.diff = QPushButton("Show density difference")
         self.diff.setToolTip("Second part minus first, on one grid. Most of it is the atoms' movement, not a change of their bonding.")
         self.tsc = QPushButton("Form factors…")
         self.tsc.setToolTip("Opens the form-factor task with one wavefunction per part filled in, for a refinement (HAR) with disorder")
-        calc = QHBoxLayout()
-        for w in (self.method, self.basis, self.charge, self.mult, self.points, self.run, self.files, self.diff, self.tsc):
-            calc.addWidget(w)
-        calc.addStretch(1)
-        self.state = _note("")
-        self.summary = QLabel(wordWrap=True, textInteractionFlags=Qt.TextSelectableByMouse)
+        calc, act, draw = QHBoxLayout(), QHBoxLayout(), QHBoxLayout()  # short rows: the Results pane is about 550 pixels wide
+        self.state, made = _note(""), QHBoxLayout()
+        for row, ws in ((calc, (self.dusk, self.method, self.basis, self.charge, self.mult)), (act, (self.run, self.points, self.files)),
+                        (draw, (self.lines, self.over, self.diff)), (made, (self.tsc,))):
+            for w in ws:
+                row.addWidget(w, isinstance(w, QComboBox))
+        for box in (self.a, self.b, self.colour, self.method, self.basis):  # as wide as there is room, not as their longest entry
+            box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            box.setMinimumContentsLength(5)
+        act.addStretch(1)
+        draw.addStretch(1)
+        made.insertWidget(0, self.state, 1)
         self.tabs = QTabWidget()
         self.overview = QWidget()
         self.grid = QGridLayout(self.overview)
@@ -73,8 +80,9 @@ class DisorderView(QWidget):
         lay.setContentsMargins(6, 6, 6, 6)
         lay.addLayout(top)
         lay.addLayout(calc)
-        lay.addWidget(self.state)
-        lay.addWidget(self.summary)
+        lay.addLayout(act)
+        lay.addLayout(draw)
+        lay.addLayout(made)
         lay.addWidget(self.tabs, 1)
 
         self.a.currentIndexChanged.connect(self._fill_second)
@@ -88,6 +96,7 @@ class DisorderView(QWidget):
         self.over.toggled.connect(lambda on: (on and self.lines.setChecked(False), self._mark()))
         self.run.clicked.connect(self._run)
         self.files.clicked.connect(self._files)
+        self.dusk.clicked.connect(lambda: self.use_files({}))
         self.diff.clicked.connect(self._show_difference)
         self.tsc.clicked.connect(self._form_factors)
         # the most occupied part first
@@ -184,15 +193,17 @@ class DisorderView(QWidget):
 
     def set_busy(self, waiting, failed=""):
         """waiting: runs of a comparison still to come; the buttons rest meanwhile."""
-        for w in (self.run, self.files, self.method, self.basis, self.charge, self.mult, self.points):
+        for w in (self.run, self.files, self.dusk, self.method, self.basis, self.charge, self.mult, self.points):
             w.setEnabled(not waiting)
         own = any(p in self.own for p in self.parts())
-        for w in (self.method, self.basis, self.charge, self.mult):
+        for w in (self.method, self.basis):  # charge and multiplicity: the form factors need them for the user's files too
             w.setEnabled(not waiting and not own)
+            w.setVisible(not self.own)
+        self.dusk.setVisible(bool(self.own))
         half = self._half_own()
         if half is not None:
             self.run.setEnabled(False)
-        self.run.setText("Calculate charges of both parts" if own else "Calculate both parts")
+        self.run.setText("Calculate charges" if own else "Calculate both parts")
         have = self.got["a"]["q"] is not None and self.got["b"]["q"] is not None
         if waiting:
             text = f"Calculating: {waiting} run{'s' * (waiting != 1)} to go. The tables fill in by themselves."
@@ -237,15 +248,15 @@ class DisorderView(QWidget):
                          f"{names[0]}.")
         notes.append("The energies are of single molecules at the coordinates as refined: small errors in bond lengths, above all of "
                      "hydrogen, change them by many kJ/mol, and the neighbours in the crystal are left out. Do not read an occupancy from them.")
-        self.grid.addWidget(_note(" ".join(notes)), len(rows) + 1, 0, 1, 4)
-        self.grid.setRowStretch(len(rows) + 2, 1)
+        self.grid.addWidget(_note(" ".join(notes)), len(rows) + 2, 0, 1, 4)
+        self.grid.setRowStretch(len(rows) + 3, 1)
         self.grid.setColumnStretch(3, 1)
         move = [] if rms is None else [f"{len(k.pairs)} atoms of {names[0]} have a counterpart in {names[1]}; the non-hydrogen ones lie "
                                        f"{rms:.2f} Å apart (rms)" + (f", {rest:.2f} Å once laid over each other" if rest is not None else "") + "."]
         for atoms, name in ((k.only_a, names[0]), (k.only_b, names[1])):
             if atoms:
                 move.append(f"Only in {name}: {', '.join(lab[i] for i in atoms)}.")
-        self.summary.setText(" ".join(move))
+        self.grid.addWidget(QLabel(" ".join(move), wordWrap=True, textInteractionFlags=Qt.TextSelectableByMouse), len(rows) + 1, 0, 1, 4)
 
         val = lambda v, i: None if v is None or np.isnan(v[i]) else float(v[i])
         minus = lambda x, y: None if x is None or y is None else y - x
@@ -306,7 +317,6 @@ class DisorderView(QWidget):
         if ga["q"] is not None and gb["q"] is not None:
             both = np.where(np.isnan(ga["q"]) | (np.isin(np.arange(len(c.z)), list(k.partner.values())) & (c.part != 0)), gb["q"], ga["q"])
             self.colours |= {"Charge difference / e": (k.difference(ga["q"], gb["q"]), False), f"{ga['scheme']} charge / e": (both, False)}
-        self.titles |= set(self.colours)
         was = self.colour.currentText()
         with QSignalBlocker(self.colour):
             self.colour.clear()
@@ -374,7 +384,14 @@ class DisorderView(QWidget):
         self.refresh()
 
     def _form_factors(self):
-        """The multi-wavefunction form-factor task, one row per part: the ordered atoms and every site's part as calculated."""
+        """The multi-wavefunction form-factor task, one row per part: the ordered atoms and every site's part as calculated.
+        "note": the atoms of the CIF that neither wavefunction holds."""
         rows = [{"wfn": str(w), "parts": ",".join(map(str, sorted({0, *X.conformer(self.c, p)}))), "mult": str(self.mult.value()),
                  "charge": str(self.charge.value()), "ecp": "0"} for p, w in zip(self.parts(), self.wfns)]
-        self.taskRequested.emit("tsc_disorder", {"inputs": {"cif": str(self.c.source)}, "options": {"mode": "one_cif", "frag": rows}})
+        left = {}
+        for i in np.setdiff1d(np.arange(len(self.c.z)), np.concatenate([m.atom for m in self.cmp.mol.values()])):
+            left.setdefault(int(self.c.part[i]), []).append(self.c.labels[i])
+        names = "; ".join(f"{', '.join(ls[:8])}{', …' * (len(ls) > 8)} ({f'PART {p}' if p else 'in no PART'})" for p, ls in sorted(left.items()))
+        note = f"Not covered by the two wavefunctions: {names}. Add a row with a wavefunction of its own for them, or the table lacks these atoms."
+        self.taskRequested.emit("tsc_disorder", {"inputs": {"cif": str(self.c.source)}, "options": {"mode": "one_cif", "frag": rows},
+                                                 "note": note if left else ""})

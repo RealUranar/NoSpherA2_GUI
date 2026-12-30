@@ -4,7 +4,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import numpy as np
 import pytest
 import pyvista as pv
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtTest import QTest
 
 from nosgui import crystal as X, disorder as D
@@ -380,6 +380,8 @@ def test_an_atom_of_an_unrelated_structure_is_refused(make, tmp_path):
     (tmp_path / "bad.xyz").write_text("5\n\nC 0 0 0\n")
     p.set_input("mol", str(tmp_path / "bad.xyz"))  # nothing to compare with: the number in the file shown, with a warning
     assert wait(lambda: p.labels_of is None)
+    assert w.picking is None and "bad.xyz" in w.banner.text.text()  # its message took the place of the picking one
+    w.start_pick(p)
     w.scene.click_atom(1)
     assert p.values["atoms"] == [0, 1] and "bad.xyz cannot be read here" in w.banner.text.text()
     p.set_input("mol", str(tmp_path / "own.xyz"))
@@ -393,3 +395,229 @@ def test_nothing_to_compare_says_so(make, tmp_path):
     w = make()
     assert not w.compare_parts()
     assert not w._disorder_views()
+
+
+def charges(path, s, q):
+    """A table of charges (-partition's .xyzq) of the atoms of s."""
+    path.write_text(f"{len(q)}\nMBIS\n" + "".join(f"{l} {x} {y} {z} {v}" + " 0" * 9 + "\n" for l, (x, y, z), v in
+                                                zip(s.labels, s.xyz / D.ANGSTROM, q)))
+    return path
+
+
+def closed(w, v):
+    w.results.removeTab(w.results.indexOf(v), delete=True)
+    QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+
+
+def test_a_tables_values_and_rows_find_its_own_atoms_in_a_disordered_crystal(make, tmp_path):
+    s, o = X.complete_molecules(c := crystal(tmp_path, CF3), 2)
+    order = [7, 0, 3, 1, 4, 2, 6, 5]
+    own = Structure(s.z[order], s.xyz[order])
+    X.write_xyz(own, tmp_path / "wfn.xyz")
+    names, q = [c.labels[a] for a in o.atom[order]], np.arange(8) / 10 - 0.3
+    w = make()
+    w.load_structure(tmp_path / "x.cif")
+    assert wait(lambda: w.scene.crystal is not None)
+    v = w.open_view({"kind": "charges", "path": charges(tmp_path / "a.xyzq", own, q), "structure": str(tmp_path / "wfn.xyz")})
+    v.colour.setChecked(True)
+    for part, n in ((None, 8), (2, 8), (1, 5)):  # every part drawn, its own part alone, another part: the ordered atoms
+        w.scene.set_crystal_view(part=part)  # the colours follow
+        assert wait(lambda: w.scene.atom_values is not None) and v.colour.isChecked()
+        got = {l: x for l, x in zip(w.scene.atom_labels(), w.scene.atom_values) if not np.isnan(x)}
+        assert got == pytest.approx({l: x for l, x in zip(names, q) if l in w.scene.atom_labels()}) and len(got) == n
+    w.scene.set_crystal_view(part=None)
+    v.atomsSelected.emit([names.index("F2B")])
+    assert [w.scene.atom_labels()[i] for i in w.scene.halo] == ["F2B"]
+
+
+def test_a_table_does_not_act_on_another_molecule(make, tmp_path):
+    (tmp_path / "own.xyz").write_text("3\n\nO 0 0 0\nH 0.76 0.59 0\nH -0.76 0.59 0\n")
+    (tmp_path / "turned.xyz").write_text("3\n\nH 0.76 0.59 0\nH -0.76 0.59 0\nO 0 0 0\n")
+    (tmp_path / "other.xyz").write_text("3\n\nN 3 9 0\nC 4.2 9 0\nH 5.3 9 0\n")
+    w = make()
+
+    def show(name):
+        w.load_structure(tmp_path / name)
+        assert wait(lambda: w.shown_structure() == str((tmp_path / name).resolve()))
+    show("own.xyz")
+    v = w.open_view({"kind": "charges", "path": charges(tmp_path / "a.xyzq", load_structure(tmp_path / "own.xyz"), [-0.8, 0.5, 0.3])})
+    v.colour.setChecked(True)
+    assert list(w.scene.atom_values) == [-0.8, 0.5, 0.3]
+    show("turned.xyz")  # the same molecule in another order
+    assert list(w.scene.atom_values) == [0.5, 0.3, -0.8] and v.colour.isChecked()
+    v.atomsSelected.emit([0])
+    assert w.scene.halo == [2]
+    show("other.xyz")  # as many atoms
+    assert w.scene.atom_values is None and not v.colour.isChecked()
+    v.atomsSelected.emit([0])
+    assert w.scene.halo == [] and "This table was made for own.xyz. other.xyz, shown now" in w.banner.text.text()
+    w.banner.hide()
+    v.colour.setChecked(True)
+    assert w.scene.atom_values is None and not v.colour.isChecked() and w.banner.button.text() == "Show own.xyz"
+    w.banner.button.click()
+    assert wait(lambda: w.shown_structure() == str((tmp_path / "own.xyz").resolve()))
+    v.colour.setChecked(True)
+    assert w.scene.atom_values is not None
+
+
+def test_colours_and_marks_go_with_their_table(make, tmp_path):
+    (tmp_path / "own.xyz").write_text("3\n\nO 0 0 0\nH 0.76 0.59 0\nH -0.76 0.59 0\n")
+    w = make()
+    w.load_structure(tmp_path / "own.xyz")
+    assert wait(lambda: w.scene.structure is not None)
+    s = w.scene.structure
+    a, b = (w.open_view({"kind": "charges", "path": charges(tmp_path / f"{n}.xyzq", s, q)}) for n, q in (("a", [-0.8, 0.4, 0.4]), ("b", [-0.6, 0.3, 0.3])))
+    a.colour.setChecked(True)
+    b.colour.setChecked(True)  # one table at a time
+    assert not a.colour.isChecked() and w.scene.atom_values[0] == -0.6
+    a.atomsSelected.emit([1])
+    closed(w, a)
+    assert w.scene.atom_values is not None and w.scene.halo == []  # b's colours stay, a's mark goes
+    b.atomsSelected.emit([0])
+    again = w.open_view({"kind": "charges", "path": tmp_path / "b.xyzq"})  # a rerun: the table is replaced
+    QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+    assert w.scene.atom_values is None and w.scene.halo == [] and not again.colour.isChecked()
+
+
+def test_dipole_arrows_start_at_the_tables_own_atoms(make, tmp_path):
+    from nosgui.views import dipoles_view
+    (tmp_path / "own.xyz").write_text("2\n\nO 0 0 0\nH 0.97 0 0\n")
+    (tmp_path / "turned.xyz").write_text("2\n\nH 0.97 0 0\nO 0 0 0\n")
+    (tmp_path / "other.xyz").write_text("2\n\nN 3 9 0\nC 4.2 9 0\n")
+    w = make()
+    v = dipoles_view([{"element": "O", "atom": 1, "dipole": [0, 0, 1]}, {"element": "H", "atom": 2, "dipole": [0, 0.1, 0]}])
+    w.view_for = lambda o: v
+    w.load_structure(tmp_path / "turned.xyz")
+    assert wait(lambda: w.scene.structure is not None)
+    w.open_view({"kind": "log", "path": tmp_path / "x.log", "structure": str(tmp_path / "own.xyz")})
+    v.arrows.setChecked(True)
+    assert wait(lambda: "Atomic dipole arrows" in w.scene.keys(), 20000) and v.arrows.isChecked()  # once own.xyz has been read
+    assert not w.banner.isVisibleTo(w) and np.allclose(w.scene.objs["Atomic dipole arrows"]["xyz"][0], 0)
+    v.arrows.setChecked(False)
+    w.load_structure(tmp_path / "other.xyz")
+    assert wait(lambda: w.scene.structure.z[0] == 7)
+    v.arrows.setChecked(True)
+    assert "Atomic dipole arrows" not in w.scene.keys() and not v.arrows.isChecked() and "made for own.xyz" in w.banner.text.text()
+
+
+def test_a_comparison_paints_only_its_own_crystal(make, tmp_path):
+    crystal(tmp_path, TWO)
+    other = tmp_path / "other.cif"
+    other.write_text(HEAD.format(ops="") + "".join(f"C{n} C {0.1 * n + .05} 0.8 0.8 1 . .\n" for n in range(6)))
+    w = make()
+    w.load_structure(tmp_path / "x.cif")
+    assert wait(lambda: w.scene.crystal is not None)
+    v = w.compare_parts()
+    v.colour.setCurrentText("Occupancy")
+    assert np.nanmax(w.scene.atom_values) == 0.7
+    w.load_structure(other)
+    assert wait(lambda: w.shown_structure() == str(other.resolve()))
+    assert w.scene.atom_values is None and v.colour.currentIndex() == 0
+    v.colour.setCurrentText("Occupancy")
+    assert w.scene.atom_values is None and v.colour.currentIndex() == 0 and "made for x.cif" in w.banner.text.text()
+    v.atomsSelected.emit([0, 2])
+    assert w.scene.halo == []
+    again = tmp_path / "again.cif"  # another refinement of the same crystal: its occupancies are its own
+    again.write_text((tmp_path / "x.cif").read_text())
+    w.load_structure(again)
+    assert wait(lambda: w.shown_structure() == str(again.resolve())) and not w.banner.isVisibleTo(w)  # the message on other.cif is out of date
+    v.colour.setCurrentText("Occupancy")
+    v.atomsSelected.emit([0, 2])
+    assert w.scene.atom_values is None and w.scene.halo == [] and "not for again.cif" in w.banner.text.text()
+
+
+def test_a_row_chosen_while_the_tables_file_is_read_is_marked_afterwards(make, tmp_path):
+    for n in ("own", "wfn"):
+        (tmp_path / f"{n}.xyz").write_text("2\n\nO 0 0 0\nH 0.97 0 0\n")
+    w = make()
+    w.load_structure(tmp_path / "own.xyz")
+    assert wait(lambda: w.scene.structure is not None)
+    v = w.open_view({"kind": "charges", "path": charges(tmp_path / "a.xyzq", w.scene.structure, [-0.4, 0.4]), "structure": str(tmp_path / "wfn.xyz")})
+    v.atomsSelected.emit([0])
+    v.atomsSelected.emit([1])  # the last one counts
+    assert wait(lambda: w.scene.halo != [], 20000) and w.scene.halo == [1]
+
+
+def test_marks_are_the_atoms_in_the_field_and_a_second_click_takes_one_out(make, tmp_path):
+    (tmp_path / "own.xyz").write_text("4\n\nO 0 0 0\nH 0.76 0.59 0\nH -0.76 0.59 0\nC 0 -1.4 0\n")
+    w = make()
+    p, edit = pick_task(w, tmp_path / "own.xyz")
+    edit.setText("C4")
+    b = p.findChild(QtWidgets.QPushButton, "pickButton")
+    b.click()
+    assert w.picking is p and b.isChecked() and w.scene.halo == [3]  # what is there already
+    for i in (0, 1, 3):
+        w.scene.click_atom(i)
+    assert edit.text() == "O1, H2" and w.scene.halo == [0, 1]
+    w.scene.select_atoms([1, 2])
+    w.banner.extra.click()  # "Use selection" only adds
+    assert edit.text() == "O1, H2, H3" and w.scene.halo == [0, 1, 2]
+    edit.setText("H3")
+    assert w.scene.halo == [2]
+    edit.setText("")
+    assert w.scene.halo == []
+    b.click()
+    assert w.picking is None and not b.isChecked() and not w.banner.isVisibleTo(w)
+
+
+def test_picking_ends_with_its_message_and_with_its_task(make, tmp_path):
+    (tmp_path / "own.xyz").write_text("2\n\nO 0 0 0\nH 0.97 0 0\n")
+    w = make()
+    p, edit = pick_task(w, tmp_path / "own.xyz")
+    b = p.findChild(QtWidgets.QPushButton, "pickButton")
+    closing = next(x for x in w.banner.findChildren(QtWidgets.QToolButton) if x.accessibleName() == "Close the message")
+    for end in (closing.click, w.contacts_table, lambda: w.show_workflow("maps"), lambda: w.show_workflow("dusk"), w.show_expert):
+        w.show_workflow("pick")
+        b.click()
+        assert w.picking is p and b.isChecked() and w.banner.isVisibleTo(w)
+        end()
+        if w.scene.structure is not None:
+            w.scene.click_atom(1)
+        assert w.picking is None and not b.isChecked() and edit.text() == "" and w.scene.halo == []
+
+
+def test_atoms_no_wavefunction_covers_are_named_with_the_form_factors(make, tmp_path):
+    crystal(tmp_path, [*CF3, ("O9", "O", 15, 15, 15, 1, ".", ".")])
+    w = make()
+    w.load_structure(tmp_path / "x.cif")
+    assert wait(lambda: w.scene.crystal is not None)
+    v = w.compare_parts()
+    v._form_factors()
+    assert w.current_panel().wf["id"] == "tsc_disorder" and w.task_banner.isVisibleTo(w)
+    assert "O9 (in no PART); F1C, F2C, F3C (PART 3). Add a row" in w.task_banner.text.text()
+    crystal(tmp_path, [a for a in CF3 if a[7] != 3])
+    v = w.compare_parts()
+    v._form_factors()
+    assert not w.task_banner.isVisibleTo(w)
+
+
+def test_own_wavefunctions_keep_charge_and_multiplicity_and_lead_back_to_dusk(tmp_path):
+    from nosgui.disorder_view import DisorderView
+    crystal(tmp_path, CF3)
+    v = DisorderView(tmp_path / "x.cif")
+    v.own = {2: str(tmp_path / "a.gbw"), 1: str(tmp_path / "b.gbw")}
+    v.refresh()
+    assert v.charge.isEnabled() and v.mult.isEnabled() and not v.method.isEnabled() and v.dusk.isVisibleTo(v)
+    v.dusk.click()
+    assert not v.own and v.method.isEnabled() and v.method.isVisibleTo(v) and not v.dusk.isVisibleTo(v)
+
+
+@pytest.mark.skipif("Segoe UI" not in QtGui.QFontDatabase.families(), reason="the widths are those of the Windows font")
+@pytest.mark.parametrize("dark", [False, True])  # its buttons are wider
+def test_the_comparison_fits_the_results_pane(make, tmp_path, request, dark):
+    crystal(tmp_path, TWO)
+    request.addfinalizer(lambda font=app.font(): app.setFont(font))
+    app.setFont(QtGui.QFont("Segoe UI", 9))
+    w = make()
+    if dark:
+        request.addfinalizer(lambda: w._set_dark(False))
+        w._set_dark(True)
+    w.resize(1600, 1000)
+    w.show()
+    w.load_structure(tmp_path / "x.cif")
+    assert wait(lambda: w.scene.crystal is not None)
+    v = w.compare_parts()
+    assert wait(lambda: w.bottom_dock.height() >= 0.4 * w.height(), 5000)
+    page = w.results.stack.currentWidget()
+    for b in (v.run, v.files, v.diff, v.tsc, v.over, v.points, v.colour, v.mult):
+        assert b.mapTo(page, b.rect().bottomRight()).x() <= page.viewport().width(), b.text()

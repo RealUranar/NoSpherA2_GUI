@@ -377,7 +377,7 @@ _atom_site_aniso_beta_12
 C1 0.004 0.003 0.002 0.0001 0 0
 """)
     c = X.read_crystal(p)
-    assert len(c.rot) == 1 and c.warnings and c.spacegroup is None
+    assert len(c.rot) == 1 and "shown as P1" in c.notes[0] and c.spacegroup is None
     assert c.z.tolist() == [6, 8] and c.occupancy.tolist() == [1.0, 0.5] and c.part.tolist() == [1, 0]
     U = X.adp_cartesian(c)
     assert U[0, 0, 0] == pytest.approx(0.004 / (2 * np.pi ** 2 / 25))
@@ -457,3 +457,55 @@ def test_contacts_of_a_packing_are_found_without_a_table_of_all_pairs(monkeypatc
             if np.linalg.norm(w) <= 2.7 and np.degrees(np.arccos(u @ w / np.linalg.norm(u) / np.linalg.norm(w))) >= 110:
                 want.add((int(dn), int(h), a))
     assert {(dn, h, a) for dn, h, a, _, _ in hb} == want and len(hb) == len(want)
+
+
+SITES = """data_{name}
+_cell_length_a 5
+_cell_length_b 6
+_cell_length_c 7
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+_symmetry_space_group_name_H-M '{group}'
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+C1 C 0.1 0.1 0.1 1
+H1 H ? ? ? 0.7
+O1 O 0.3 0.1 0.1 0.5
+"""
+
+
+def test_atoms_without_a_position_are_left_out_and_named(tmp_path):
+    p = tmp_path / "x.cif"
+    for mark in ("?", "."):
+        p.write_text(SITES.format(name="a", group="P 1").replace("? ? ?", " ".join([mark] * 3)))
+        c = X.read_crystal(p)
+        assert c.labels == ["C1", "O1"] and c.z.tolist() == [6, 8] and c.occupancy.tolist() == [1, 0.5]
+        assert "no position in the file: H1." in c.notes[0] and c.warnings == [] and len(read_structure(p).z) == 2
+    from nosgui.checks import cif_atoms
+    assert cif_atoms(p) == 2
+    p.write_text(SITES.format(name="a", group="P 1").replace("? ? ?", "0.2 ? 0.1"))
+    with pytest.raises(ValueError, match="not a number"):  # half a position is a damaged file
+        read_structure(p)
+
+
+def test_missing_operations_and_more_structures_are_said(tmp_path):
+    p = tmp_path / "x.cif"
+    p.write_text(SITES.format(name="one", group="P 21/c") + SITES.format(name="two", group="P 1"))
+    c = X.read_crystal(p)
+    assert "no symmetry operations, although its space group is P 21/c" in c.warnings[0]
+    assert "data_one, the first of 2 structures" in c.notes[0]
+
+
+def test_a_cif_cut_off_inside_its_atom_list_is_refused(tmp_path):
+    p, text = tmp_path / "x.cif", SITES.format(name="a", group="P 1").replace("? ? ?", "0.2 0.2 0.2").rstrip()
+    for n in range(1, 6):
+        p.write_text(" ".join(text.split(" ")[:-n]))
+        for read in (X.read_crystal, read_structure):
+            with pytest.raises(ValueError, match="x.cif is not complete"):
+                read(p)

@@ -10,7 +10,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from nosgui import theme, tour
 from nosgui.app_log import LogPane
 from nosgui.app_project import ProjectFolder
-from nosgui.app_results import VIEWABLE, ResultsHost
+from nosgui.app_results import VIEWABLE, ResultsHost, job_wavefunction
 from nosgui.app_scene import SceneGlue
 from nosgui.forms import SCHEMA, FlagForm, build_argv
 from nosgui.help import HelpPane, context as help_context, for_error, shortcut_table
@@ -64,6 +64,7 @@ def _git_hash():
 
 class Banner(QtWidgets.QFrame):
     """One message in plain words, with up to two buttons."""
+    gone = QtCore.Signal(str)  # the tag of a message the user closed or another one replaced
 
     def __init__(self):
         super().__init__(objectName="banner", visible=False, minimumWidth=200)
@@ -74,7 +75,7 @@ class Banner(QtWidgets.QFrame):
         self.extra.clicked.connect(lambda: self.extra_action and self.extra_action())
         close = QtWidgets.QToolButton(autoRaise=True, icon=self.style().standardIcon(QtWidgets.QStyle.SP_TitleBarCloseButton))
         close.setAccessibleName("Close the message")
-        close.clicked.connect(self.hide)
+        close.clicked.connect(lambda: (self.hide(), self.gone.emit(self.tag)))
         self.buttons = QtWidgets.QWidget()
         row = QtWidgets.QHBoxLayout(self.buttons)
         row.setContentsMargins(0, 0, 0, 0)
@@ -103,7 +104,7 @@ class Banner(QtWidgets.QFrame):
     def say(self, text, kind="info", button="", action=None, tag="", extra=None):
         """extra: (text, action) of a second button."""
         self.text.setText(text)
-        self.action, self.tag = action, tag
+        old, self.action, self.tag = self.tag, action, tag
         self.button.setText(button)
         self.button.setVisible(bool(button))
         self.extra_action = extra and extra[1]
@@ -112,6 +113,8 @@ class Banner(QtWidgets.QFrame):
         self.extra.setEnabled(True)
         theme.set_prop(self, "kind", kind)
         self.show()
+        if old != tag:
+            self.gone.emit(old)
 
     def clear(self, tag):
         if self.tag == tag:
@@ -549,6 +552,9 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.home_link.clicked.connect(self.go_home)
         self.help.taskRequested.connect(lambda wid, ex: self.show_workflow(wid, example=ex))
         self.pages.currentChanged.connect(self._help_follow)
+        # picking ends with its message and with its task's page: no click goes into a field nobody sees
+        self.pages.currentChanged.connect(lambda _: self.picking not in (None, self.pages.currentWidget()) and self.stop_pick())
+        self.banner.gone.connect(lambda tag: tag == "pick" and self.stop_pick())
         self.empty_open.clicked.connect(self.open_dialog)
         self.form.changed.connect(self._update_expert)
         self.extra.textChanged.connect(self._update_expert)
@@ -850,7 +856,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         p.cancelRequested.connect(lambda: self._cancel_panel(p))
         p.inputChanged.connect(lambda key, path: p is self.current_panel() and self._show_inputs(p))
         p.structureRequested.connect(lambda path: (self._panel_structure(p, path), self._atom_labels(p)))
-        p.pickRequested.connect(lambda key: self.start_pick(p))
+        p.pickRequested.connect(lambda key: self.start_pick(p) if key else self.stop_pick())
+        p.pickedChanged.connect(lambda: p is self.picking and self._mark_picked())
         p.nextRequested.connect(lambda carry: self.show_workflow(carry["target"], carry=carry))
         p.backRequested.connect(self.go_home)
         p.showRequested.connect(self.show_output)
@@ -909,6 +916,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             if self.scene.structure is not None and self.shown_structure() in self._task_structures and not self.reading:
                 self.save_scene()
                 self.scene.set_structure(None)
+                self._recolour()
                 self._drop_foreign()
                 self.tree.set_structure(None)
                 self._task_hints()
@@ -1155,7 +1163,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                 self.load_structure(opt["path"])
         cif =next((v for v in meta.get("inputs", {}).values() if v and str(v).lower().endswith(".cif")), None)
         for o in outs:
-            o["structure"], o["since"] = meta.get("structure"), j["started"]
+            o["structure"], o["since"], o["molecule"] = meta.get("structure"), j["started"], job_wavefunction(j)
             if cif and o["kind"] == "tsc":
                 o["cif"] = cif  # a table's hashed scatterer ids are shown as this CIF's labels
             if o["kind"] == "tsc":

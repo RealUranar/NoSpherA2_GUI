@@ -1024,3 +1024,57 @@ def test_an_xcw_folder_with_an_earlier_fit_warns_and_still_runs(tmp_path):
     assert xcw_overwrites({"id": "xcw"}, tmp_path) == "" == xcw_overwrites({"id": "xcw"}, None)
     (tmp_path / "NA2_0000000.fchk").write_text("")
     assert "another working folder" in xcw_overwrites({"id": "xcw"}, tmp_path) and xcw_overwrites({"id": "maps"}, tmp_path) == ""
+
+
+def test_a_range_typed_backwards_is_the_same_range():
+    assert W.parse_atoms("N1, H4-H2, 6-5", ["N1", "H2", "H3", "H4", "B5", "B6"]) == ([0, 1, 2, 3, 4, 5], [])
+
+
+def test_atoms_typed_before_the_molecule_is_known_are_read_again(tmp_path):
+    from PySide6.QtTest import QTest
+    own = ["O1", "C2", "H3", "H4"]
+    d = {**TOY, "outputs": [], "options": [{"key": "one", "label": "One", "type": "atoms", "flag": "-hirsh"}, *ROWS["options"]]}
+    p = W.WorkflowPanel(W.validate(copy.deepcopy(d)))
+    p.show()
+    edit, t = p.findChild(QtWidgets.QLineEdit, "option_one"), p.findChild(QtWidgets.QTableWidget, "option_frag")
+
+    def cell(r, text):
+        t.setCurrentCell(r, 0)
+        t.editItem(t.item(r, 0))
+        w = t.viewport().findChildren(QtWidgets.QLineEdit)[-1]  # the one of the cell before may still wait for its deletion
+        w.selectAll()
+        QTest.keyClicks(w, text)
+        QTest.keyClick(w, QtCore.Qt.Key_Return)
+        QtWidgets.QApplication.processEvents()
+    add = p.findChild(QtWidgets.QPushButton, "addRowButton")
+    add.click()
+    cell(0, "C3")
+    QTest.keyClicks(edit, "C3")
+    add.click()  # keeps what was typed above
+    cell(1, "H2a")
+    assert t.item(0, 0).text() == "C3"
+    p.set_atom_labels(own, "own.xyz")
+    assert edit.text() == t.item(0, 0).text() == "C3" and t.item(1, 0).text() == "H2a"
+    assert "C3 is not an atom" in p.errors["one"] and "C3, H2a is not an atom" in p.errors["frag"]
+    cell(0, "C2")
+    cell(1, "h4")
+    assert not p.errors["frag"] and [r["atoms"] for r in p.values["frag"]] == [[1], [3]]
+    p.pick_buttons["frag"].click()
+    assert p.picked_atoms() == [3]
+    t.setCurrentCell(0, 0)  # picking goes on in the row selected now
+    p.add_picked_atom(0, toggle=True)
+    p.add_picked_atom(1, toggle=True)
+    assert p.picked_atoms() == [0] and [r["atoms"] for r in p.values["frag"]] == [[0], [3]]
+    cell(1, "C9")
+    t.setCurrentCell(0, 0)
+    p.add_picked_atom(1, toggle=True)  # leaves the refused label of the other row, and its error
+    assert t.item(1, 0).text() == "C9" and "C9 is not an atom" in p.errors["frag"] and t.item(0, 0).text() == "O1, C2"
+    cell(1, "H3")
+    add.click()
+    cell(2, "H4")
+    t.setCurrentCell(0, 0)
+    p.findChild(QtWidgets.QPushButton, "removeRowButton").click()  # picking goes on in the row selected now, the former second
+    assert t.currentRow() == 0 and p.picked_atoms() == [2]
+    p.add_picked_atom(0)
+    assert [r["atoms"] for r in p.values["frag"]] == [[2, 0], [3]]
+    p.close()

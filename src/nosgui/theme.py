@@ -107,7 +107,7 @@ QTableCornerButton::section { background: $surface; border: none; border-bottom:
 QPushButton { background: $surface; color: $text; border: 1px solid $field_border; border-radius: ${radius}px;
     padding: 5px 14px; }
 QPushButton:hover { background: $surface_alt; }
-QPushButton:pressed { background: $accent_soft; }
+QPushButton:pressed, QPushButton:checked { background: $accent_soft; }
 QPushButton:focus { border: 2px solid $focus; padding: 4px 13px; }
 QPushButton:disabled { color: $text_disabled; background: $bg; border-color: $divider; }
 QPushButton[primary="true"], #runButton { background: $accent; color: $on_accent; border-color: $accent; font-weight: 600; }

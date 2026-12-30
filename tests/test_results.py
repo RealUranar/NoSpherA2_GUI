@@ -629,3 +629,12 @@ def test_pda_arrangements_and_bonds(tmp_path):
         (tmp_path / "bad.pda.json").write_text(text)
         with pytest.raises(ValueError, match="bad.pda.json"):
             read_pda(tmp_path / "bad.pda.json")
+
+
+@pytest.mark.parametrize("name", ["ids.tscb", "labels.tscb", "ids.tsc", "labels.tsc"])
+def test_a_form_factor_table_cut_short_is_refused(name, tmp_path):
+    raw = (DATA / name).read_bytes()
+    p = tmp_path / name
+    p.write_bytes(raw[:len(raw) // 2])
+    with pytest.raises(ValueError, match="complete"):
+        tsc_summary(p)

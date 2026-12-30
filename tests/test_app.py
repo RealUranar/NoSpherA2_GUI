@@ -1544,3 +1544,43 @@ def test_a_rerun_of_the_esp_surface_shows_the_new_surface(make):
         assert o["mesh"].n_cells == faces and o["has_values"]
         drawn.append(faces)
     assert drawn[0] != drawn[1]
+
+
+def test_the_contacts_table_follows_the_view(make, tmp_path):
+    w = make()
+    open_cif(w, cif(tmp_path))
+    sc = w.scene
+    sc.set_hbonds(True)
+    sc.set_crystal_view("cluster", wait=True)
+    t, many = w.contacts_table(), len(sc.contacts)
+    t.selectRow(0)
+    sc.set_crystal_view("molecules", wait=True)
+    assert t.rowCount() == len(sc.contacts) < many
+    for i in range(t.rowCount()):
+        t.selectRow(i)
+        lab, names = sc.atom_labels(), t.item(i, 1).text()
+        assert all(lab[k] in names for k in sc.selected_atoms()) and len(sc.selected_atoms()) == 3
+    (tmp_path / "w.xyz").write_text("3\n\nO 0 0 0\nH 0.76 0.59 0\nH -0.76 0.59 0\n")
+    w.load_structure(tmp_path / "w.xyz")
+    assert wait(lambda: len(sc.structure.z) == 3) and w.results.indexOf(t) < 0  # nothing to list: closed
+
+
+def test_what_a_cif_lacks_is_said_when_it_is_opened(make, tmp_path):
+    w = make()
+    path = cif(tmp_path)
+    lines, out, skip = path.read_text(errors="replace").splitlines(), [], False
+    for l in lines:  # without the loop of symmetry operations
+        if l.strip() in ("_symmetry_equiv_pos_as_xyz", "_space_group_symop_operation_xyz"):
+            out.pop() if out[-1].strip() == "loop_" else None
+            skip = True
+            continue
+        skip = skip and l.strip() != "" and not l.startswith(("_", "loop_"))
+        if not skip and "_symop_id" not in l and "_pos_site_id" not in l:
+            out.append(l)
+    path.write_text("\n".join(out))
+    open_cif(w, path)
+    assert len(w.scene.crystal.rot) == 1 and w.banner.isVisibleTo(w)
+    assert "lists no symmetry operations, although its space group is" in w.banner.text.text() and "shown as P1" in w.scene.x_info.text()
+    (tmp_path / "w.xyz").write_text("1\n\nO 0 0 0\n")
+    w.load_structure(tmp_path / "w.xyz")
+    assert wait(lambda: len(w.scene.structure.z) == 1) and not w.banner.isVisibleTo(w)  # it spoke of the CIF

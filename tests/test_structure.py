@@ -1,4 +1,5 @@
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -210,3 +211,14 @@ def test_an_xyz_with_a_byte_order_mark_or_lines_after_its_atoms_is_read(tmp_path
     (tmp_path / "w.xyz").write_bytes(b"\xef\xbb\xbf2\ncomment\nO 0 0 0\nH 0 0 0.96\n\nmore\n")  # as PowerShell 5 writes UTF-8
     s = load_structure(tmp_path / "w.xyz")
     assert s.z.tolist() == [8, 1] and np.allclose(s.xyz[1], [0, 0, 0.96 * ANGSTROM])
+
+
+def test_a_wfn_cut_short_is_refused(tmp_path):
+    text = (Path(__file__).parents[1] / "src/nosgui/examples/copper_complex/test.wfn").read_text()
+    p = tmp_path / "x.wfn"
+    p.write_text(text)
+    assert len(read_structure(p).z) == 18
+    for n in (300, len(text) // 2):  # after three atoms, and after the last atom
+        p.write_text(text[:n])
+        with pytest.raises(ValueError, match="x.wfn is not a complete wfn file"):
+            read_structure(p)
