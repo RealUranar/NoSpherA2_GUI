@@ -336,7 +336,9 @@ def _run_panel(p):
     from nosgui.results import classify_outputs
     import time
     p.started = time.time()
-    for j in p.jobs():
+    jobs = p.jobs()
+    p.cwd = jobs[0]["cwd"]
+    for j in jobs:
         t0 = time.time()
         r = run_worker(j["cwd"], j["argv"])
         assert r.returncode == 0, r.stdout + r.stderr + Path(j["cwd"], j["argv"][-1]).read_text(errors="replace")
@@ -408,7 +410,7 @@ def test_presets_run(app, tmp_path):
 
 def test_scf_log_is_read_from_where_the_last_poll_stopped(app, tmp_path):
     p = panel(tmp_path)
-    p.started = 1
+    p.started, p.cwd = 1, tmp_path
     text = log("pbe_df").encode()
     f = tmp_path / dusk.SCF_LOG
     f.write_bytes(text[:300])
@@ -489,6 +491,53 @@ def test_optimisation_is_offered_only_with_a_library_that_has_it(app, tmp_path, 
     q = dusk.DuskPanel()
     q.load_input(toml)
     assert (q.task.currentData(), q.opt_conv.currentData(), q.temp.value()) == ("opt+freq", "tight", 350)
+
+
+@pytest.mark.parametrize("name", ["PBE0", "pbe1pbe", "gga_x_pbe,gga_c_pbe"])
+def test_a_loaded_td_functional_is_kept_and_a_missing_one_is_dusks_default(app, tmp_path, name):
+    p = panel(tmp_path)
+    dusk.write_input(tmp_path / "td.toml", {"input": "water.xyz", "method": "tda", "basis": "sto-3g", "td_functional": name})
+    p.load_input(tmp_path / "td.toml")
+    assert p.settings()["td_functional"] == name.lower()  # as DUSK reads it
+    dusk.write_input(tmp_path / "td.toml", {"input": "water.xyz", "method": "tda", "basis": "sto-3g"})
+    p.load_input(tmp_path / "td.toml")  # over the one of the file before
+    assert p.settings()["td_functional"] == "hf"
+
+
+def test_run_keeps_a_copy_of_the_users_own_input(app, tmp_path):
+    p, toml = panel(tmp_path, "hf"), tmp_path / "water.toml"
+    own = '# my own notes\n[scf]\ninput = "water.xyz"\nmethod = "pbe"\nbasis = "sto-3g"\n'
+    toml.write_text(own)
+    assert p.jobs()[0]["kept"] == tmp_path / "earlier_water_1.toml"
+    assert (tmp_path / "earlier_water_1.toml").read_text() == own and dusk.read_input(toml)["method"] == "hf"
+    p.method.set_key("pbe")
+    assert p.jobs()[0]["kept"] is None  # the panel's own file of the run before
+    toml.write_text(own)
+    p.load_input(toml)
+    assert p.jobs()[0]["kept"] == tmp_path / "earlier_water_2.toml"  # a loaded one too, and never over an earlier copy
+    p.save_input(toml)
+    assert p.jobs()[0]["kept"] is None  # the same settings: nothing is lost
+
+
+def test_results_are_the_jobs_whatever_the_form_shows(app, tmp_path, monkeypatch):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(), b.mkdir()
+    p = panel(a, "hf")
+    p._emit_run()
+    j = {"argv": ["-occ", "water.toml", "-out", "water_dusk.log"], "cwd": a, "method": "hf",
+         "outputs": [{"kind": "wavefunction", "path": a / "water.owf.fchk"}]}
+    p.set_xyz(shutil.copy(WATER_XYZ, b / "other.xyz"))  # the next run is prepared meanwhile
+    p.method.set_key("ccsd")
+    p._changed()
+    (b / "other.owf.fchk").write_text("an earlier run's")
+    (a / dusk.SCF_LOG).write_text(log("pbe_df"))
+    p.update_from_log()
+    assert p.parsed["iterations"]
+    read = []
+    monkeypatch.setattr(dusk, "orbital_energies", lambda f: read.append(Path(f)) or {"homo": -0.4, "lumo": None})
+    monkeypatch.setattr(p.levels, "set_data", lambda d: None)
+    p.show_results(j)
+    assert read == [a / "water.owf.fchk"] and not p.levels.isHidden()
 
 
 def test_can_opt_looks_into_the_library(tmp_path, monkeypatch):

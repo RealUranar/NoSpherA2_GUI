@@ -967,9 +967,13 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
     def _run_dusk(self, jobs):
         """The DUSK job now; the jobs on its wavefunction once it ended well and wrote that file anew (_job_finished)."""
         first, *then = jobs
+        self.banner.clear("kept")
         if id := self._queue(first["cwd"], first["argv"], first.get("title") or "DUSK", now=first.get("now", False)):
-            self.meta[id].update({"dusk": True, "workflow": "dusk", "inputs": {}, "then": then})
+            self.meta[id].update({"dusk": True, "workflow": "dusk", "inputs": {}, "then": then, "toml": first.get("toml"),
+                                  "method": first.get("method")})
             self.dusk_job = id
+            if kept := first.get("kept"):
+                self.banner.say(f"{first['argv'][1]} was not written by this program: your file is kept as {kept.name} beside it.", tag="kept")
             self._sync_panels()
 
     def _cancel_dusk(self):
@@ -1183,7 +1187,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         if j["status"] != "cancelled" and not (task and ok):  # cancelled: the user was there; after DUSK's SCF the task follows
             self.notify(j["title"], job_note(j["status"], ok, secs))
         if here and meta.get("dusk") and self.dusk is not None and not (self.dusk.started and j["started"] < self.dusk.started - 1):
-            self.dusk.show_results(j)  # not a run the panel has since been started again over
+            self.dusk.show_results({**j, "method": meta.get("method")})  # not a run the panel has since been started again over
         if p is not None and not (task and ok):
             p.record = j.get("record")
             p.show_results(outs, ok, msg if not task or msg == "Cancelled." else f"{meta['step'].rstrip('…')} failed: {msg}")

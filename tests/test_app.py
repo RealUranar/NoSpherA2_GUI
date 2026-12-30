@@ -625,8 +625,7 @@ def test_dusk_log_poll_passes_no_text_and_only_runs_for_the_dusk_job(make, tmp_p
     o = w.show_workflow("dusk")
     o.set_xyz(REPO / "tests/ccsd_water/water.xyz")
     shutil.copy(DATA / "dusk_pbe_df.log", tmp_path / "NoSpherA2_OCC.log")
-    o.toml = tmp_path / "water.toml"
-    o.started = 1
+    o.started, o.cwd = 1, tmp_path
     w.queue.current = {"id": 99, "cwd": tmp_path, "argv": ["-occ", "water.toml"]}
     w.meta[99] = {"dusk": True}
     for _ in range(60):
@@ -1107,6 +1106,37 @@ def test_dusk_follow_ups_belong_to_the_optimised_geometry_and_keep_each_others_p
     q.runner.end(0)
     assert wait(lambda: q.jobs[2]["status"] == "done", 10000)
     assert w.keys[str(cube)] in w.scene.keys()  # the bonding analysis did not take the maps' cube out
+
+
+@needs_dll
+def test_a_dusk_job_run_again_has_its_own_settings_and_files(make, tmp_path, monkeypatch):
+    from test_runner import FakeRunner
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    w = make()
+    (tmp_path / "water.toml").write_text("# mine\n")
+    d = w.show_workflow("dusk")
+    d.set_xyz(_water(tmp_path))
+    d.do_maps.setChecked(True)
+    q, wfn = w.queue, tmp_path / "water.owf.fchk"
+    for m in ("hf", "pbe"):
+        d.method.set_key(m)
+        d.run_btn.click()
+        assert ("earlier_water_1.toml" in w.banner.text.text()) == (m == "hf")
+        q.runner.end(-1)  # its maps do not follow
+    assert (tmp_path / "earlier_water_1.toml").read_text() == "# mine\n"
+    newer = (tmp_path / "water.toml").read_text()
+    wfn.write_text("pbe's")
+    w.jobs.setCurrentItem(w.jobs.topLevelItem(0))
+    w.job_buttons["Run again…"].click()
+    j = q.jobs[-1]
+    assert wait(lambda: j["status"] == "running", 5000)
+    assert j["title"] == q.jobs[0]["title"] and j["argv"] == ["-occ", "water_rerun1.toml", *q.jobs[0]["argv"][2:]]
+    assert 'method = "hf"' in (tmp_path / "water_rerun1.toml").read_text() and (tmp_path / "water.toml").read_text() == newer
+    (tmp_path / "water_rerun1.owf.fchk").write_text("hf's")
+    q.runner.end(0)
+    assert wait(lambda: q.jobs[-1]["argv"][:2] == ["-wfn", "water_rerun1.owf.fchk"], 5000)  # the maps of this one's
+    assert w._job_rerun(j) and q.jobs[-1]["argv"][1] == "water_rerun2.toml" and w.meta[q.jobs[-1]["id"]]["then"][0]["argv"][1] == "water_rerun2.owf.fchk"
+    assert wfn.read_text() == "pbe's"
 
 
 @needs_dll

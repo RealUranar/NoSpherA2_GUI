@@ -144,6 +144,12 @@ element, …): fix what it says. **Show input file** shows what is sent to DUSK;
 input…** reads one back (lines DUSK does not read are left out, and the panel says which). The SCF is plotted while
 it runs.
 
+Run writes the input as `<molecule>.toml` beside the molecule (after **Load input…**: into the file you loaded). If a
+file of that name is there that this program did not write, for example your own input or one kept with **Save
+input…**, it is first copied to `earlier_<molecule>_1.toml` in the same folder, and a message at the top says so. A
+file this program wrote starts with the line `# Written by the NoSpherA2 GUI` and is replaced without a copy: remove
+that line if you changed the file by hand and want it kept.
+
 ## 4 Results
 
 - The green line: iterations, the energy in Eh (hartree), time.
