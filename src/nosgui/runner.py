@@ -151,8 +151,8 @@ def methods_sentence(rec):
     nos = f"NoSpherA2 ({', '.join(lib)})" if lib else "NoSpherA2"
     from nosgui.dusk import method_name
     if (toml := rec.get("dusk_toml")) is not None:
-        m = dict(re.findall(r'^\s*(method|basis)\s*=\s*"([^"]*)"', toml, re.M))
-        level = f" at the {method_name(m['method'])}/{m['basis']} level" if len(m) == 2 else ""
+        m = dict(re.findall(r'^\s*(method|basis|td_functional)\s*=\s*"([^"]*)"', toml, re.M))
+        level = f" at the {method_name(m['method'], m.get('td_functional'))}/{m['basis']} level" if "method" in m and "basis" in m else ""
         return f"The wavefunction was computed{level} with DUSK in {nos}."
     table = makes_table(argv)
     parts = []

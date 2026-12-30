@@ -627,10 +627,14 @@ def test_dusk_log_poll_passes_no_text_and_only_runs_for_the_dusk_job(make, tmp_p
     shutil.copy(DATA / "dusk_pbe_df.log", tmp_path / "NoSpherA2_OCC.log")
     o.started, o.cwd = 1, tmp_path
     w.queue.current = {"id": 99, "cwd": tmp_path, "argv": ["-occ", "water.toml"]}
-    w.meta[99] = {"dusk": True}
+    w.meta[99], w.dusk_job = {"dusk": True}, 99
     for _ in range(60):
         w._poll_dusk()
     assert o.outlog == "" and o.parsed["iterations"]
+    w.queue.current = {"id": 97, "cwd": tmp_path, "argv": ["-occ", "alanine_hf.toml"]}  # a task's own DUSK step in this folder
+    (tmp_path / "NoSpherA2_OCC.log").write_text("")
+    w._poll_dusk()
+    assert o.parsed["iterations"]
     w.queue.current = {"id": 98, "cwd": tmp_path, "argv": ["-wfn", "water.owf.fchk", "-rho"], "title": "Maps"}
     w.meta[98] = {"dusk": True}
     w._job_started(w.queue.current)
@@ -902,7 +906,7 @@ def test_any_text_file_opens_as_text_and_a_table_once(make, tmp_path):
     f = tmp_path / "x_nci.mtl"
     f.write_text("newmtl a\nKd 1 0 0\n")
     w.show_output({"kind": "other", "path": f, "label": f.name})
-    assert w.results.count() == 1 and "no table" in w.results.tabText(0)
+    assert w.results.count() == 1 and w.results.tabText(0) == "x_nci.mtl (text)"
     w.open_path(DATA / "epoxide.xyzq")
     w.open_path(DATA / "epoxide.xyzq")
     assert w.results.count() == 2
@@ -936,6 +940,19 @@ def test_a_planned_table_that_cannot_be_read_says_so(make, tmp_path):
     w.show_plan([{"key": "t", "path": str(bad), "as": "table", "label": "Table", "primary": False,
                   "output": {"kind": "nbo", "path": bad, "label": "Table"}}])
     assert "x.nbo.json" in w.banner.text.text()
+
+
+def test_a_planned_table_without_a_view_opens_as_text_and_any_log_can(make, tmp_path):
+    w = make(library=None)
+    f = tmp_path / "p.dat.rho"
+    f.write_text("0 0 0 1.5\n")
+    w.show_plan([{"key": "t", "path": str(f), "as": "table", "label": "Density at each point", "primary": False,
+                  "output": {"kind": "table", "path": f, "label": "Density at each point"}}])
+    assert w.results.count() == 1 and "1.5" in w.results.widget(0).toPlainText()
+    log = shutil.copy(DATA / "epoxide.eli_log", tmp_path / "e.eli_log")
+    o = {"kind": "log", "path": Path(log), "label": "ELI-D table"}
+    assert hasattr(w.open_view(o), "atomsSelected")
+    assert "atoms numbered from 0" in w.open_view({**o, "as_text": True}, text=True).toPlainText()
 
 
 def test_a_plan_with_two_layers_draws_two_surfaces(make, tmp_path):
@@ -1154,10 +1171,15 @@ def test_a_page_opened_while_a_job_runs_offers_start_now_and_dusks_run_is_its_ca
     d.set_xyz(_water(tmp_path))
     d.run_btn.click()
     assert len(w.queue.jobs) == 2 and d.run_btn.text() == "&Cancel" and d.run_btn.isEnabled()
+    assert d.banner.text() == "Waiting in the queue, 1 job ahead."
     w.run_current()  # Ctrl+Enter never cancels, and queues no second copy
     assert len(w.queue.jobs) == 2
     d.run_btn.click()  # Cancel: the waiting job leaves the queue
-    assert len(w.queue.jobs) == 1 and d.run_btn.text() == "&Run"
+    assert len(w.queue.jobs) == 1 and d.run_btn.text() == "&Run" and d.banner.text() == "Cancelled."
+    d.run_btn.click()
+    w.queue.cancel(w.queue.current["id"])
+    w.queue.runner.end(1)
+    assert wait(lambda: w.queue.current is not None, 10000) and d.banner.text() == "Running…"
     assert w.expert_run.text() == "&Run" and ("Alt+R / Alt+C", "Run / cancel (in the panel)") in SHORTCUTS
 
 
