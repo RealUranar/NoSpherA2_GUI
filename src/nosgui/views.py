@@ -26,13 +26,14 @@ from .results import (basins_for, bond_elements, classify, critical_points_for, 
                       parse_eqc, parse_ibo, parse_npa, parse_pair_energy, parse_rgbi, read_basins_json, read_bond_profile, read_face_values,
                       read_columns, read_fingerprint, read_fractal, read_fukui, read_interaction_energies, read_log, read_nbo, read_partition_log,
                       read_polarizabilities, read_salted_distance, read_topology_json, read_xyzq, tensor, tsc_summary)
-from .results import CP_ENERGY, pair_energies_for
+from .results import CP_ENERGY, pair_energies_for, start_in
+from .scene_style import THEME
 
 BOHR3 = ANGSTROM ** 3  # bohr³ per Å³
 DEBYE = 2.541746473  # D per e bohr
 HARTREE = {"kJ/mol": 2625.4996394799, "kcal/mol": 627.5094740631, "Hartree": 1.0, "eV": 27.211386245988}  # per Eh
 ENERGY_FMT = {"kJ/mol": ".2f", "kcal/mol": ".3f", "Hartree": ".6f", "eV": ".4f"}
-CP_COLOURS = {"nuclear": "#8a8a8a", "bond": "#2ca02c", "ring": "#d62728", "cage": "#1f77b4"}  # as in viewer.py
+CP_COLOURS = THEME["cp"]  # those of the 3D view
 NEGATIVE, POSITIVE = QColor(214, 39, 40, 90), QColor(31, 119, 180, 90)  # translucent: readable on light and dark
 
 
@@ -302,7 +303,7 @@ class DataTable(QWidget):
         m.exec(self.view.viewport().mapToGlobal(pos))
 
     def _export(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Export table", "table.csv", "CSV (*.csv)")
+        path, _ = QFileDialog.getSaveFileName(self, "Export table", start_in(self, "table.csv"), "CSV (*.csv)")
         if path:
             save_or_say(self, path, self.export_csv)
 
@@ -905,7 +906,7 @@ class BasinsView(QTabWidget):
 
     def _picked(self, rows):
         if not rows:
-            return
+            return self.atomsSelected.emit([])  # the marks go
         self.atomsSelected.emit(sorted({a for r in rows for a in (r["atoms"] if "atoms" in r else _atoms(r["label"], 0))}))
         r = rows[-1]
         if _value(r.get("x")) is not None:
@@ -997,10 +998,9 @@ class CriticalPointsView(QWidget):
         lay.addWidget(self.table, 1)
 
     def _picked(self, rows):
-        if rows:
-            self.atomsSelected.emit(sorted({a for r in rows for a in r["_atoms"]}))
-            if rows[-1].get("xyz"):
-                self.pointSelected.emit(list(rows[-1]["xyz"]))
+        self.atomsSelected.emit(sorted({a for r in rows for a in r["_atoms"]}))
+        if rows and rows[-1].get("xyz"):
+            self.pointSelected.emit(list(rows[-1]["xyz"]))
 
     def select_point(self, xyz):
         """The row of the point at xyz (bohr) selected and scrolled to, quietly (a click in 3D chose it); False if no
@@ -1619,7 +1619,7 @@ def save_figure(w, path):
 
 def ask_save_figure(w, name="plot", folder=None):
     """Save dialog for `w`; the chosen file type gives the format when the name has no suffix."""
-    start = str(Path(folder) / name) if folder else name
+    start = str(Path(folder) / name) if folder else start_in(w, name)
     path, kind = QFileDialog.getSaveFileName(w, "Save image", start, IMAGE_FILES)
     if path and not Path(path).suffix:
         m = re.search(r"\*(\.\w+)", kind)

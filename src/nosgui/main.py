@@ -492,6 +492,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                 self.style_menu.addAction(a)
         self.a_labels, self.a_save = sa["labels"], sa["save_image"]
         sa["escape"].triggered.connect(self.stop_pick)  # one Esc: the view's own also ends picking
+        sa["escape"].triggered.connect(self._unmark)  # and takes the marks of a table's rows
+        self.scene.themeChanged.connect(lambda: self.a_bg.setChecked(self.scene.bg == "dark"))  # undone: the tick follows
         tb = self.toolbar
         from nosgui.scene_panel import LookButton
         self.a_undo, self.a_redo = self.scene.undo.createUndoAction(self, "Undo"), self.scene.undo.createRedoAction(self, "Redo")

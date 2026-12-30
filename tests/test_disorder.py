@@ -180,6 +180,11 @@ def test_compare_parts_from_cif_to_table_and_map(make, tmp_path):
     assert np.nanmax(w.scene.atom_values) == pytest.approx(max(v.cmp.shift.values()))
     v.lines.setChecked(True)
     assert "part-lines" in w.scene.pl.actors
+    assert w.scene.atom_title == "Distance / Å"  # fits the narrow colour bar
+    w.scene.set_crystal_view("cell")  # the lines join the atoms the file lists: not in the whole cell
+    assert wait(lambda: "building" not in w.scene.pl.actors) and "part-lines" not in w.scene.pl.actors
+    w.scene.set_crystal_view("molecules")
+    assert "part-lines" in w.scene.pl.actors
     v.method.setCurrentIndex(v.method.findData("hf"))
     v.basis.setCurrentIndex(v.basis.findData("sto-3g"))
     v.points.setChecked(True)
@@ -477,6 +482,9 @@ def test_colours_and_marks_go_with_their_table(make, tmp_path):
     again = w.open_view({"kind": "charges", "path": tmp_path / "b.xyzq"})  # a rerun: the table is replaced
     QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
     assert w.scene.atom_values is None and w.scene.halo == [] and not again.colour.isChecked()
+    again.colour.setChecked(True)
+    w.scene.m_colour.setCurrentIndex(0)  # Display > Colour: Element
+    assert w.scene.atom_values is None and not again.colour.isChecked() and w._coloured is None
 
 
 def test_dipole_arrows_start_at_the_tables_own_atoms(make, tmp_path):
@@ -621,3 +629,22 @@ def test_the_comparison_fits_the_results_pane(make, tmp_path, request, dark):
     page = w.results.stack.currentWidget()
     for b in (v.run, v.files, v.diff, v.tsc, v.over, v.points, v.colour, v.mult):
         assert b.mapTo(page, b.rect().bottomRight()).x() <= page.viewport().width(), b.text()
+
+
+def test_named_assemblies_stay_apart_at_the_same_occupancies(tmp_path):
+    half = [a[:5] + (0.5, "A" if a[0].startswith("O1") else "B", a[7]) if a[7] != "." else a for a in TWO]
+    assert X.sites(crystal(tmp_path, half)) == [{1: [2], 2: [3]}, {1: [4], 2: [5]}]
+
+
+def test_a_window_deleted_with_arrows_shown_ends_quietly(make, tmp_path, monkeypatch):
+    import shiboken6, sys
+    (tmp_path / "own.xyz").write_text("2\n\nO 0 0 0\nH 0.97 0 0\n")
+    w, said = make(), []
+    w.load_structure(tmp_path / "own.xyz")
+    assert wait(lambda: w.scene.structure is not None)
+    w.show_vectors(None, [[0, 0, 1], [0, 0, 0.5]], "Dipoles", own := QtWidgets.QWidget(w))
+    for hook in ("excepthook", "unraisablehook"):
+        monkeypatch.setattr(sys, hook, lambda *a: said.append(a))
+    shiboken6.delete(w.scene.undo)
+    shiboken6.delete(own)
+    assert said == []

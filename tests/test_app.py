@@ -1606,3 +1606,59 @@ def test_what_a_cif_lacks_is_said_when_it_is_opened(make, tmp_path):
     (tmp_path / "w.xyz").write_text("1\n\nO 0 0 0\n")
     w.load_structure(tmp_path / "w.xyz")
     assert wait(lambda: len(w.scene.structure.z) == 1) and not w.banner.isVisibleTo(w)  # it spoke of the CIF
+
+
+def test_file_dialogs_start_in_the_open_folder(make, tmp_path):
+    from nosgui.results import start_in
+    w = make()
+    w.open_folder(tmp_path)
+    assert start_in(w.scene, "a.png") == str(Path(w.project) / "a.png")
+    assert start_in(None, "a.png") == "a.png"
+
+
+def test_marks_of_a_tables_rows_go(make, tmp_path):
+    (tmp_path / "own.xyz").write_text(XYZ)
+    w = make()
+    w.load_structure(tmp_path / "own.xyz")
+    assert wait(lambda: w.scene.structure is not None)
+    from nosgui.views import CriticalPointsView
+    t = CriticalPointsView([{"kind": "bond", "xyz": [0, 0, 0], "rho": 0.3, "laplacian": -1.0, "atoms": [0, 1]}])
+    got = []
+    t.atomsSelected.connect(got.append)
+    t._picked([])
+    assert got == [[]]
+    w._marked = t
+    w.scene.highlight_atoms([0, 1])
+    w.scene.actions()["escape"].trigger()
+    assert w.scene.halo == [] and w._marked is None
+    w._marked = t
+    w.scene.highlight_atoms([0, 1])
+    w.scene.select_atoms([0])
+    w.scene.select_atoms([])  # a click into empty space
+    assert w.scene.halo == []
+
+
+def test_every_line_of_the_crystals_text_is_readable(make, tmp_path):
+    w = make()
+    w.show()
+    w.side.setCurrentIndex(1)
+    i = w.scene.x_info
+    for p in (REPO / "tests/epoxide_gbw/epoxide.cif", SUCROSE):  # the second has another line: atoms drawn as cubes
+        w.load_structure(shutil.copy(p, tmp_path))
+        assert wait(lambda: w.shown_structure() and w.shown_structure().endswith(p.name) and w.scene.crystal is not None)
+        assert wait(lambda: i.isVisible() and i.height() >= i.heightForWidth(i.width()), 5000)
+    assert "\n" in i.text()
+
+
+def test_the_background_tick_follows_undo_and_the_next_result_ends_the_card(make):
+    w = make()
+    w.a_bg.trigger()
+    assert w.scene.bg == "dark" and w.a_bg.isChecked()
+    w.scene.undo.undo()
+    assert w.scene.bg == "light" and not w.a_bg.isChecked()
+    w.scene.add_points("cp", [[0, 0, 0]], ["bond"], cps=[{"kind": "bond", "xyz": [0, 0, 0], "rho": 0.3, "laplacian": -1.0, "atoms": []}])
+    for show in (w.auto_show, w.show_plan):
+        w.scene.pick_point("cp", 0)
+        assert w.scene._cp_pick
+        show([])
+        assert w.scene._cp_pick is None
