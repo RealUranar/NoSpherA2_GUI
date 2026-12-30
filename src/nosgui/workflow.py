@@ -987,9 +987,9 @@ def shown_outputs(d, state):
     outs, names = [], set()
     for o in d["outputs"]:
         if holds(d, o.get("show_if", {}), state) and not lacks(o, state):
-            if "if_taken" in o and output_name(o, d, state) in names:
+            if "if_taken" in o and os.path.normcase(output_name(o, d, state)) in names:  # Windows: Orca_rho.cube is orca_rho.cube
                 o = {**o, "pattern": o["if_taken"]}
-            names.add(output_name(o, d, state))
+            names.add(os.path.normcase(output_name(o, d, state)))
             outs.append(o)
     return outs
 
@@ -1344,6 +1344,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.checks, self.reused, self._source_seen = {}, False, "file"  # check boxes per item; see _emit_run, _fit_source
         self.mol_own, self._cifmol = False, (None, None)  # see cif_mode, cif_molecule
         self._fitted, self._cif_run, self._example = {}, None, None  # see _fit_source, _stale_table, _sync_preset
+        self._places_seen = None  # the inputs shown in step 1, see _changed
         self.scroll = scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         body = QtWidgets.QWidget(objectName="workflowPanel")
@@ -2996,6 +2997,9 @@ class WorkflowPanel(QtWidgets.QWidget):
             label.setEnabled(s != "todo")
         self._sync_preset()
         self._summarise()
+        if not self._batch and (places := [i["key"] for i in self.wf["inputs"] if visible(self.wf, i, state)]) != self._places_seen:
+            self._places_seen = places
+            self.inputChanged.emit("", "")  # a setting brought or took a file's place: the host's list and offer of files follow
         if not self._batch and (path := self.structure()) != self._structure:
             self._structure = path
             self.structureRequested.emit(path)

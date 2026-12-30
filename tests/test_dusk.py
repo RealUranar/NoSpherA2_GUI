@@ -1058,6 +1058,21 @@ def test_another_molecule_starts_neutral_and_the_same_one_keeps_its_charge(app, 
     assert p.electrons.text().startswith("9 electrons cannot have multiplicity 1")
 
 
+def test_the_charge_is_that_of_the_ion_or_input_it_was_set_for(app, tmp_path):
+    p = dusk.DuskPanel()
+    for s in (oh(), water()):  # two selections of one crystal: both are salt_dusk.xyz
+        s.source = tmp_path / "salt.cif"
+        p.set_structure(s)
+        if len(s.z) == 2:
+            p.charge.setValue(-1)
+    assert p.charge.value() == 0
+    (tmp_path / "c.toml").write_text('[scf]\ninput = "gone.xyz"\nmethod = "hf"\ncharge = -1\n')
+    p.load_input(tmp_path / "c.toml")
+    (tmp_path / "oh.xyz").write_text(dusk.xyz_text(oh()))
+    p.set_xyz(tmp_path / "oh.xyz")  # "gone.xyz is not there: choose the molecule."
+    assert p.charge.value() == -1
+
+
 def test_the_cif_of_the_molecule_is_the_form_factors_cif(app, tmp_path):
     p = dusk.DuskPanel()
     for name in ("a.cif", "b.cif"):  # it follows the molecule

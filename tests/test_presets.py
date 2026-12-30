@@ -308,6 +308,18 @@ def test_a_broken_file_in_the_preset_folder_is_skipped_and_named_once(scope, con
     assert P.unreadable_note("eqc") == ""  # gone once the file is
 
 
+@pytest.mark.parametrize("wid, key", [("eqc", "frags"), ("tsc_disorder", "frag")])
+def test_table_rows_survive_the_check_of_their_own_values(scope, wid, key):
+    p = W.WorkflowPanel(DEFS[wid])
+    p.load_example(W.EXAMPLES)
+    p.findChild(QtWidgets.QTableWidget, f"option_{key}").item(1, [c["key"] for c in p.opts[key]["columns"]].index("charge")).setText("-1")
+    rows = p.values[key]
+    assert len(rows) == 2 and rows[1]["charge"] == "-1"  # the table gives text
+    assert p.set_values(p.values) == [] and p.values[key] == rows  # as "Run again with these settings" does
+    p.save_preset("Mine")
+    assert p.current_preset() == "Mine" and p.values[key] == rows
+
+
 def test_a_hostile_preset_is_checked_down_to_each_cell_and_applies_cleanly(scope, tmp_path):
     d = DEFS["eqc"]
     hostile = {"workflow": "eqc", "name": "Hostile", "schema": 1, "note": {"x": 1}, "values": {
