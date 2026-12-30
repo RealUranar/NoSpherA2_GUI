@@ -321,7 +321,9 @@ class Interact(QtCore.QObject):
             return
         sym = v.structure.symbols
         els = list(dict.fromkeys(sym[i] for i in sel))
-        self.c_text.setText(f"{len(sel)} atom{'s' if len(sel) > 1 else ''} selected ({', '.join(els[:5])}{', …' if len(els) > 5 else ''})")
+        gone = int((~v.visible_mask()[sel]).sum())  # hydrogens switched off: still selected, so that DUSK gets a whole molecule
+        self.c_text.setText(f"{len(sel)} atom{'s' if len(sel) > 1 else ''} selected ({', '.join(els[:5])}{', …' if len(els) > 5 else ''})"
+                            + (f", {gone} of them hidden" if gone else ""))
         over = [v.atom_over.get(i, {}) for i in sel]
 
         def own(k, default):  # what all of them have, else the default

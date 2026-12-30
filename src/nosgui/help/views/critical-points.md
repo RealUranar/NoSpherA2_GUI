@@ -47,9 +47,9 @@ Selecting a row lights up its atoms, centres the view on the point and marks it 
 Click a critical point in the 3D view to see all its values on a card in the upper right corner: its kind in words
 with the signature, the bonded atoms and bond path (or the nearest atoms), the position in Å, ρ, ∇²ρ, the three
 Hessian eigenvalues, the ellipticity and, where the file has them, the energy densities G, V and H = G + V
-(hartree/bohr³), |V|/G, H/ρ, at a bond point the bond energy estimate E = V/2 in hartree and kJ/mol, and every other
-value NoSpherA2 wrote for the point. The point's row is selected in the critical
-points table if that is open. Clicking empty space takes the card away. A log without a results JSON gives fewer
+(hartree/bohr³), |V|/G, H/ρ, at a bond point the bond energy estimate E = V/2 in hartree and kJ/mol, and the other
+values NoSpherA2 wrote for the point. The point's row is selected in the critical
+points table if that is open. Clicking empty space takes the card away, and so does the next result. A log without a results JSON gives fewer
 values (kind, position, ρ and ∇²ρ).
 
 In **Display**, *nuclear critical points too* shows or hides the points on the nuclei.

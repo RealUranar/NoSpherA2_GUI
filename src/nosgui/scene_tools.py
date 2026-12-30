@@ -2,6 +2,7 @@
 
 A mixin of viewer.SceneView: every tool is a plain method (tests call those); mouse and keys only route to them.
 """
+import re
 from copy import deepcopy
 
 import numpy as np
@@ -184,6 +185,8 @@ class Tools:
     def set_mode(self, mode):
         """'select', 'distance', 'angle', 'dihedral' (clicks build measurements until Esc) or 'probe'."""
         self.mode, self.pending = mode if mode in MODES else "select", []
+        if self.mode != "probe":
+            self.pl.remove_actor("probe", reset_camera=False, render=False)  # the text goes with its tool
         self._draw_selection()
         self._check_actions()
         self.modeChanged.emit(self.mode)
@@ -204,7 +207,8 @@ class Tools:
         self.pl.render()
 
     def select_element(self, symbol, add=False):
-        self.select_atoms([i for i, s in enumerate(self._symbols()) if s == symbol], add)
+        vis = self.visible_mask()
+        self.select_atoms([i for i, s in enumerate(self._symbols()) if s == symbol and vis[i]], add)
 
     def select_all(self):
         self.select_atoms(np.flatnonzero(self.visible_mask()))
@@ -393,6 +397,13 @@ class Tools:
         self.colouring = mode
         self._redraw_atoms()
 
+    def _pick_colouring(self, i):
+        """A colouring chosen in the panel takes the place of the values (charges, ...) the atoms are coloured by."""
+        if self.atom_values is not None:
+            self.colour_atoms()
+            self.valuesDropped.emit()
+        self.set_colouring(COLOURINGS[i])
+
     def set_element_colour(self, symbol, colour=None):
         """Override (or with None restore) one element's colour."""
         with step(self, "element colour", lambda: self.elem_colours, lambda d: (setattr(self, "elem_colours", d), self._redraw_atoms())):
@@ -506,23 +517,35 @@ class Tools:
         lab = self.atom_labels()
         m = dict(atoms=atoms, kind=kind, value=v, text=f"{v:.3f} Å" if kind == "distance" else f"{v:.1f}°",
                  label="–".join(lab[i] for i in atoms))
-        self.meas.append(m)
-        self._draw_measurements()
-        self.measurementsChanged.emit()
-        self.pl.render()
+        with step(self, "measurement", self._meas_at, self._put_meas):
+            self.meas.append(m)
+            self._show_meas()
         return m
 
     def measurements(self):
         return [dict(m) for m in self.meas]
 
     def remove_measurement(self, i):
-        del self.meas[i]
-        self._draw_measurements()
-        self.measurementsChanged.emit()
-        self.pl.render()
+        with step(self, "removed measurement", self._meas_at, self._put_meas):
+            del self.meas[i]
+            self._show_meas()
 
     def clear_measurements(self):
-        self.meas = []
+        with step(self, "cleared measurements", self._meas_at, self._put_meas):
+            self.meas = []
+            self._show_meas()
+
+    def _meas_at(self):
+        """The measurements with their atoms by site, as _atom_look: an undo step never means another atom."""
+        at = self._sites()
+        return [{**m, "atoms": [at[i] for i in m["atoms"]]} for m in self.meas]
+
+    def _put_meas(self, s):
+        at = {k: i for i, k in enumerate(self._sites())}
+        self.meas = [{**m, "atoms": [at[k] for k in m["atoms"]]} for m in s if all(k in at for k in m["atoms"])]
+        self._show_meas()
+
+    def _show_meas(self):
         self._draw_measurements()
         self.measurementsChanged.emit()
         self.pl.render()
@@ -741,6 +764,7 @@ class Tools:
         self.pl.render()
 
     # ---- extras ----------------------------------------------------------------------------------------------
+    @undoable("axes", "axes_on")
     def set_axes(self, on):
         """Orientation gizmo in the corner, clickable: a click on an axis end looks along it (needs the on-screen
         interactor). Where this OpenGL cannot make it, the plain triad."""
@@ -754,6 +778,7 @@ class Tools:
         self._check_actions()
         self.pl.render()
 
+    @undoable("scale bar", "scale_bar_on")
     def set_scale_bar(self, on):
         self.scale_bar_on = bool(on)
         if not hasattr(self, "_sb"):
@@ -802,6 +827,10 @@ class Tools:
     def set_clip(self, on, normal=None, origin=None):
         """Clip plane for surfaces only (the molecule stays whole); default: through the view centre, facing the
         viewer, so the near half is cut away and the inside of a density shows."""
+        with step(self, "clip plane", lambda: self.clip, lambda c: self._put_clip(bool(c), **(c or {}))):
+            self._put_clip(on, normal, origin)
+
+    def _put_clip(self, on, normal=None, origin=None):
         c = self.pl.camera
         self.clip = None if not on else dict(
             normal=[float(x) for x in (normal if normal is not None else c.GetDirectionOfProjection())],
@@ -921,7 +950,7 @@ class Tools:
             "clip": ("Clip surfaces", "slice", "K", True, self.set_clip),
             "save_image": ("Export image…", "save-image", "Ctrl+Alt+S", False, lambda _: self._ask_save_image()),
             "export_again": ("Export image again", None, "Ctrl+Shift+S", False, lambda _: self.export_again()),
-            "copy_image": ("Copy image", None, "Ctrl+Shift+C", False, lambda _: self.copy_image()),
+            "copy_image": ("Copy image", None, "Ctrl+Shift+C", False, lambda _: self._copy_image()),
             "export_scene": ("Export 3D scene…", None, "", False, lambda _: self._ask_export()),
             "crystal_hbonds": ("Hydrogen bonds", None, "", True, self.set_hbonds),
             "crystal_contacts": ("Short contacts", None, "", True, self.set_contacts),
@@ -999,8 +1028,10 @@ class Tools:
         for k, a in self._actions.items():
             if k.startswith(("crystal_show_", "crystal_codes")):
                 a.setEnabled(self.crystal is not None)
-        if "crystal_cell" in self._actions:  # nothing to show or hide without a cell
-            self._actions["crystal_cell"].setEnabled(self.structure is not None and self.structure.cell is not None)
+            elif k == "crystal_cell" or re.fullmatch(r"view_[abc]\*?", k):  # nothing to show or look along without a cell
+                a.setEnabled(self.structure is not None and self.structure.cell is not None)
+            elif k.startswith(("select_", "invert_", "hide_", "show_", "crystal_hbonds", "crystal_contacts")):
+                a.setEnabled(self.structure is not None)
         if hasattr(self, "m_style"):
             self._sync_mol()
 
@@ -1046,7 +1077,7 @@ class Tools:
             s.sliderReleased.connect(lambda s=s, fn=fn: (fn(s.value() / 100), self.settle()))
             s.valueChanged.connect(lambda v, s=s, fn=fn: None if s.isSliderDown() else fn(v / 100))
         self.m_labels.currentIndexChanged.connect(self._labels_combo)
-        self.m_colour.currentIndexChanged.connect(lambda i: self.set_colouring(COLOURINGS[i]))
+        self.m_colour.currentIndexChanged.connect(self._pick_colouring)
         self.m_h.toggled.connect(self.set_hydrogens)
         self.m_meas = QtWidgets.QListWidget(maximumHeight=110, visible=False)
         self.m_meas.setAccessibleName("Measurements")
@@ -1116,7 +1147,10 @@ class Tools:
         self.m_atom.setToolTip("" if self.m_atom.isEnabled() else "Only for Ball and stick and Space filling, and not while critical points are shown")
         self.m_bond.setValue(round(self.bond_scale * 100))
         self.m_labels.setCurrentIndex(1 + LABEL_MODES.index(self.label_mode) if self.labels_on else 0)
-        self.m_colour.setCurrentIndex(COLOURINGS.index(self.colouring) if self.colouring in COLOURINGS else 0)
+        by = "atoms" in self.bars  # coloured by charge or the like: listed only then, any other choice ends it
+        if by != (self.m_colour.count() > len(COLOURINGS)):
+            self.m_colour.addItem("By value") if by else self.m_colour.removeItem(len(COLOURINGS))
+        self.m_colour.setCurrentIndex(len(COLOURINGS) if by else COLOURINGS.index(self.colouring) if self.colouring in COLOURINGS else 0)
         self.m_h.setChecked(self.hydrogens)
         for w in ws:
             w.blockSignals(False)

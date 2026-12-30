@@ -108,12 +108,12 @@ def _legend_size(window, rows):
 
 
 CP_CARD_NAMES = {"G": "G kinetic energy density", "V": "V potential energy density", "K": "K energy density (−H)",
-                 "L": "L = −¼∇²ρ", "gradient_norm": "Gradient norm", "V_over_G": "|V|/G", "H_over_rho": "H/ρ"}
+                 "L": "L = −¼∇²ρ", "V_over_G": "|V|/G", "H_over_rho": "H/ρ"}
 
 
 def cp_card(c, label=lambda i: f"#{i + 1}"):
     """The text a click on a critical point shows: every value its row (read_topology_json, parse_critical_points)
-    has. label: 0-based atom -> its label."""
+    has, but for how the search went. label: 0-based atom -> its label."""
     sig = {"nuclear": "(3,−3)", "bond": "(3,−1)", "ring": "(3,+1)", "cage": "(3,+3)"}.get(c["kind"], "")
     kind = "Non-nuclear attractor" if c.get("non_nuclear") else f"{c['kind'].capitalize()} critical point"
     lines = [f"{kind} {sig}"]
@@ -141,7 +141,7 @@ def cp_card(c, label=lambda i: f"#{i + 1}"):
         lines.append("Hessian eigenvalues " + ", ".join(f"{v:.4g}" for v in c["hessian"]) + " e/bohr⁵")
     if c.get("ellipticity") is not None:
         lines.append(f"Ellipticity {c['ellipticity']:.4f}")
-    more = dict(c.get("more") or {})
+    more = {k: v for k, v in (c.get("more") or {}).items() if k not in ("gradient_norm", "seed")}
     if isinstance(more.get("G"), float) and isinstance(more.get("V"), float):
         g, v = more.pop("G"), more.pop("V")
         more.pop("K", None)  # K = −H: shown as H
@@ -320,6 +320,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
     selectionChanged = QtCore.Signal(str)  # key of the scene object whose controls are shown
     atomSelectionChanged = QtCore.Signal(list)  # selected atoms (0-based) after any change
     measurementsChanged = QtCore.Signal()
+    valuesDropped = QtCore.Signal()  # another colouring was chosen while the atoms were coloured by values
     probed = QtCore.Signal(dict)
     modeChanged = QtCore.Signal(str)
     crystalChanged = QtCore.Signal()  # a new crystal view was built
@@ -431,6 +432,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             v = v[self.origin.atom]
         self.atom_values, self.atom_title, self.atom_seq = v, title, sequential  # NaN: no value, grey
         self._draw_structure()
+        self._check_actions()  # the panel's Colour names them
         self.pl.render()
 
     def _cp_on(self):
@@ -513,10 +515,11 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         m = self._material()  # atoms shine a little more than surfaces in the soft material; another one is kept
         look = dict(m, specular=0.35 if m == looks.MATERIALS["soft"] else m["specular"], reset_camera=False, render=False)
         thin = self._cp_on()
-        atom_look = dict(look, opacity=0.35) if thin else look
+        arrows = any(o["kind"] == "vectors" and o["visible"] for o in self.objs.values())  # they start inside the atoms
+        atom_look = dict(look, opacity=0.35) if thin or arrows else look
         if not vis.any():
             self.atoms_actor = None
-        elif self.style == "ellipsoids" and not thin and (a := self._draw_ellipsoids(vis, rgb, look)) is not None:
+        elif self.style == "ellipsoids" and not thin and (a := self._draw_ellipsoids(vis, rgb, atom_look)) is not None:
             self.atoms_actor = a
         elif self.atom_values is None:
             pts["rgb"] = rgb[vis]
@@ -524,9 +527,10 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                                                 name="atoms", **atom_look)
         else:
             pts["q"] = self.atom_values[vis]
+            top = _top(self.atom_values if self.atom_seq else np.abs(self.atom_values))  # a few atoms: the largest is on the scale
             a = self.atoms_actor = self.pl.add_mesh(pts.glyph(scale="r", orient=False, geom=sphere), scalars="q",
                                                     cmap=self.theme["cmap_atoms" if self.atom_seq else "cmap_diverging"],
-                                                    clim=(0.0, _top(self.atom_values)) if self.atom_seq else _symmetric(self.atom_values),
+                                                    clim=(0.0 if self.atom_seq else -top, top),
                                                     nan_color=self.theme["nan"], show_scalar_bar=False, name="atoms", **atom_look)
             self._bar("atoms", a, self.atom_title or "value")
         b = self._bonds
@@ -554,7 +558,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
                 else:  # a tube whose two halves may differ in width: then capped, the wider half would stand open
                     self.pl.add_mesh(seg.tube(scalars="r", absolute=True, n_sides=20 if fine else 8, capping=bool(np.ptp(seg["r"]))),
                                      scalars="rgb", rgb=True, name="bonds", pickable=False,
-                                     **(atom_look if self._paths_on() else look))
+                                     **(atom_look if arrows or self._paths_on() else look))
         if self.halo:
             h = pv.PolyData(np.asarray(s.xyz, float)[self.halo])
             h["r"] = r[self.halo] * 1.5 + 0.35
@@ -852,7 +856,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             self._cp_pick = None
         if release:
             self._release()
-        if o["kind"] in ("points", "electrons"):
+        if o["kind"] in ("points", "electrons", "vectors"):
             self._cp_follow()  # back to the chosen style
             for k, x in self.objs.items():  # the legend is one for all: the points still shown bring theirs back
                 if x["kind"] == "points" and x["visible"]:
@@ -938,7 +942,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             self._draw_framework(key, o)
         else:
             self._draw_points(key, o)
-        if o["kind"] in ("points", "electrons"):
+        if o["kind"] in ("points", "electrons", "vectors"):
             self._cp_follow()
 
     def _draw_vectors(self, key, o):
@@ -1736,6 +1740,8 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
               self.c_log, self.c_handle)
         for w in ws:
             w.setEnabled(cube)
+        for w in (self.c_axis, self.c_handle, self.c_contours, self.c_interval, self.c_log):
+            w.setEnabled(cube and o["slice"])  # nothing to see of them without the plane
         coloured = o is not None and o["kind"] == "surface" and (o["has_values"] or "rgb" in o["mesh"].point_data)
         self.c_cb.setEnabled(cube or coloured)
         points = o is not None and o["kind"] == "points"
