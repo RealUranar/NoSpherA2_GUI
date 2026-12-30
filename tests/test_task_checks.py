@@ -271,6 +271,10 @@ def test_two_files_that_do_not_belong_together(tmp_path):
     assert said(p) == "Ready to run."
     made = [W.declared(p.wf, p.state(), tmp_path / n)["label"] for n in ("orca_rho.cube", "orca_2_rho.cube")]
     assert made == ["Density of the first wavefunction", "Density of the second wavefunction"]
+    if os.name == "nt":  # one file name in Windows
+        (tmp_path / "B/orca.gbw").rename(tmp_path / "B/Orca.gbw")
+        p.set_input("wfn2", tmp_path / "B/Orca.gbw")
+        assert W.declared(p.wf, p.state(), tmp_path / "Orca_2_rho.cube")["label"] == "Density of the second wavefunction"
 
 
 @needs_dll

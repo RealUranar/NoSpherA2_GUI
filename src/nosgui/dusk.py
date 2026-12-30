@@ -1519,9 +1519,11 @@ class DuskPanel(QtWidgets.QWidget):
         if old is not None and self.xyz != old:
             if self.cif.text() == self.auto_cif:  # it was the CIF of the molecule before
                 self.cif.clear()
-            if was is None or self.mol is None or sorted(was.z) != sorted(self.mol.z):  # not the same molecule moved (<name>.opt.xyz)
-                self.charge.setValue(0)
-                self.mult.setValue(1)
+        # not the same molecule moved (<name>.opt.xyz); the ions of one crystal share a path; without a molecule before, the
+        # charge is the one set by hand or by the loaded input whose molecule was not there
+        if was is not None and (self.mol is None or sorted(was.z) != sorted(self.mol.z)):
+            self.charge.setValue(0)
+            self.mult.setValue(1)
         n = len(self.mol.z) if self.mol is not None else 0
         crystal = self.mol is not None and self.mol.cell is not None
         self.slot_label.setText(msg or (f"{self.xyz.name} · {note}" if note else f"{self.xyz.name} · {n} atoms") + (" (atoms as in the crystal file: complete the molecule first)" if crystal else ""))

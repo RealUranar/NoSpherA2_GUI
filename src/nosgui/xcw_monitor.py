@@ -327,7 +327,7 @@ class XcwMonitor(QWidget):
                 self.model.done = self._step_times()
                 if len(self.model.done) > self._had:  # the new step's files are there
                     self._look_until = 0.0
-            if self.timer.isActive() and self.selected() and not self.buttons["table"].isEnabled():  # its files may be there now
+            if self.timer.isActive() and self.selected() and not self.buttons["density"].isEnabled():  # its files (the table first) may be there now
                 self._details(self.selected())
             ending = self.stop_btn.isChecked() and self._after is not None
             p = self.model.progress(self.stop_at.isChecked(), ending)

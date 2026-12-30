@@ -1616,6 +1616,13 @@ def test_the_tree_names_no_input_the_task_does_not_use(make, tmp_path):
     p.set_input("salted_model", str(tmp_path / "m.salted"))  # as the example does where NoSpherA2's test model is
     names = lambda: [w.tree.inputs.child(i).text(0) for i in range(w.tree.inputs.childCount())]
     assert names() == ["crystal.job"]
+    p = w.show_workflow("hirshfeld_surface", example=True)
+    p.set_input("salted_model", str(tmp_path / "m.salted"))
+    assert names() == ["asu.xyz", "pack.xyz"]
+    p.set_option("esp_from", "salted")
+    assert names() == ["asu.xyz", "pack.xyz", "m.salted"]
+    p.set_option("esp_from", "file")
+    assert names() == ["asu.xyz", "pack.xyz"]
 
 
 @needs_dll
