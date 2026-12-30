@@ -28,9 +28,9 @@ class SceneGlue:
 
     def _init_glue(self):
         self.file_labels, self._made, self._meshes, self._contacts_tab = [], set(), {}, None
-        self._coloured = self._marked = None  # (table, its molecule's file, values, title, sequential) of the atom colours; the table of the marks
+        self._coloured = self._marked = None  # (table, its molecule's file, values, title, sequential) of the atom colours; (table, file, atoms) of the marks
         self._late = {}  # "marks", "arrows" -> what a table asked for while its molecule's file was being read
-        self._calls, self._handing, self._handed, self._reads = [], False, None, {}  # _reads: file -> the output it is being read for
+        self._calls, self._handing, self._reads = [], False, {}  # _reads: file -> the output it is being read for
         self._offered = None  # the panel the "files" banner was last made for
         self._own = {}  # _own_key of a structure file -> its atoms, the error, or None while it is read
         self.owner = {}  # scene key -> the structure file its output belongs to
@@ -122,6 +122,8 @@ class SceneGlue:
         self._dusk_offer()
         self._task_hints()
         self._recolour(quiet=True)
+        if self._marked and not self.picking:  # the row is still selected: its atoms are lit again where they are now
+            self._mark_table(*self._marked, quiet=True)
         self._mark_picked()
 
     # ---- atoms of a task -------------------------------------------------------------------------------------
@@ -204,20 +206,21 @@ class SceneGlue:
     def _table_refused(self, text, of):
         self.banner.say(text, "warning", f"Show {Path(of).name}", lambda: self.load_structure(of), "table")
 
-    def _mark_table(self, w, of, idx):
-        """Rows chosen in a table: a halo around their atoms. idx: 0-based atoms of the table's own molecule."""
+    def _mark_table(self, w, of, idx, quiet=False):
+        """Rows chosen in a table: a halo around their atoms. idx: 0-based atoms of the table's own molecule. quiet: without
+        saying why there is none."""
         if self.scene.structure is None:
             return
         self.banner.clear("table")
         self._late.pop("marks", None)
-        at, self._marked = self._table_atoms(of, w) if idx else np.zeros(0), w if idx else None
+        at, self._marked = self._table_atoms(of, w) if idx else np.zeros(0), (w, of, idx) if idx else None
         if at is None:
-            self._late["marks"] = lambda: shiboken6.isValid(w) and self._mark_table(w, of, idx)
-        elif isinstance(at, str):
+            self._late["marks"] = lambda: shiboken6.isValid(w) and self._mark_table(w, of, idx, quiet)
+        elif isinstance(at, str) and not quiet:
             self._table_refused(at, of)
         marks = np.flatnonzero(np.isin(at, idx)) if isinstance(at, np.ndarray) else []
         self.scene.highlight_atoms(marks)
-        if idx and isinstance(at, np.ndarray) and not len(marks):
+        if idx and isinstance(at, np.ndarray) and not len(marks) and not quiet:
             self.statusBar().showMessage("The atoms of this row are not among those shown.", 8000)
 
     def _colour_table(self, w, of, values, title="", sequential=False):
@@ -270,7 +273,7 @@ class SceneGlue:
         if self._coloured and self._coloured[0] is w:
             self._coloured = None
             self.scene.colour_atoms()
-        if self._marked is w:
+        if self._marked and self._marked[0] is w:
             self._marked = None
             self.scene.highlight_atoms([])
 
@@ -388,7 +391,8 @@ class SceneGlue:
         path = Path(o["path"])
         if "_old" in (first := self._reads.get(str(path), {})):
             o = {**first, **{k: v for k, v in o.items() if v}}
-        self.banner.say(f"Loading {path.name}…", "info", tag="loading")
+        if not self.picking:  # another message would end it, and the map may be a finished job's; the status bar says it too
+            self.banner.say(f"Loading {path.name}…", "info", tag="loading")
         self.statusBar().showMessage(f"Loading {path.name}…")
         if o["kind"] == "cube":
             old = o.get("_old", {}).get("layers", ())  # a rewritten cube takes its old layers over (display)
@@ -632,9 +636,15 @@ class SceneGlue:
             self.banner.extra.setEnabled(bool(sel))
 
     # ---- DUSK's molecule --------------------------------------------------------------------------------------
+    @property
+    def dusk_use(self):
+        """The button of the page shown now: every folder keeps a DUSK page of its own."""
+        return self.dusk.use_view
+
     def _dusk_wire(self, panel):
         panel.structureChanged.connect(self._dusk_structure)
-        self.dusk_use = QtWidgets.QPushButton("Use the molecule shown in the 3D view", visible=False)
+        panel.handed = None  # _view_choice when it got its molecule
+        panel.use_view = QtWidgets.QPushButton("Use the molecule shown in the 3D view", visible=False)
         self.dusk_use.setToolTip("Uses the selected atoms, or the whole molecule of the structure shown; written as an "
                                 ".xyz file next to its source when you press Run.")
         self.dusk_use.clicked.connect(self._dusk_use_view)
@@ -699,7 +709,7 @@ class SceneGlue:
         if self.dusk is not None:
             s, mine = self.scene.structure, self.dusk.structure()
             self.dusk_use.setVisible(s is not None and (mine is None or Path(mine.source) != Path(s.source)
-                                                       or self._view_choice() != self._handed))
+                                                       or self._view_choice() != self.dusk.handed))
 
     def _dusk_inputs(self):
         """The Project tree's Inputs while the DUSK panel is shown: its molecule, not the last task's files."""
@@ -727,6 +737,6 @@ class SceneGlue:
             self.tree.set_structure(s.source, len(s.z))
             self.file_labels = s.labels
             self._recolour(quiet=True)
-        self._handed = self._view_choice()
+        self.dusk.handed = self._view_choice()
         self._dusk_offer()
         self._dusk_inputs()

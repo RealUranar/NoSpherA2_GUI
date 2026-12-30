@@ -1616,6 +1616,7 @@ class DuskPanel(QtWidgets.QWidget):
         All of it comes from the job ("method": the one it ran), never from the form, which may have moved on."""
         argv, failed = job.get("argv", []), bool(job.get("code") or job.get("crashed"))
         if argv[:1] == ["-occ"]:
+            self.waiting = False  # it ran, maybe while another folder was shown: set_busy must not call it cancelled
             cwd, self.files = Path(job["cwd"]), []  # "What next?" offers this job's wavefunction, not an earlier one's
             try:
                 out = Path(job["log"]).read_text(errors="replace") if job.get("log") else self.outlog

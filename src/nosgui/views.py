@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QAbstractTableModel, QMarginsF, QPoint, QPointF, QRectF, QSizeF, QSortFilterProxyModel, Qt, QTimer, Signal
+from PySide6.QtCore import QAbstractTableModel, QMarginsF, QPoint, QPointF, QRectF, QSignalBlocker, QSizeF, QSortFilterProxyModel, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QPageSize, QPainter, QPalette, QPdfWriter,
                            QPen, QPixmap, QShortcut)
 from PySide6.QtSvg import QSvgGenerator
@@ -2256,11 +2256,21 @@ class ResultTabs(QTabWidget):
     outputRequested = Signal(object)
 
     def add(self, view, title):
+        if hasattr(view, "colourAtomsRequested"):
+            view.colourAtomsRequested.connect(lambda v, *_: v is not None and self._one_colouring(view))
         for name in ("atomsSelected", "pointSelected", "colourAtomsRequested", "vectorsRequested", "outputRequested"):
             if hasattr(view, name):
                 getattr(view, name).connect(getattr(self, name))
         self.addTab(view, title)
         return view
+
+    def _one_colouring(self, view):
+        """The atoms have one colour each: the tick box of another part goes off, without asking for anything."""
+        for i in range(self.count()):
+            box = getattr(self.widget(i), "colour", None)
+            if box is not None and self.widget(i) is not view:
+                with QSignalBlocker(box):
+                    box.setChecked(False)
 
 
 class FukuiView(ResultTabs):
