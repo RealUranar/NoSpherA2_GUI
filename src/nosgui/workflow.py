@@ -2110,7 +2110,7 @@ class WorkflowPanel(QtWidgets.QWidget):
             if isinstance(ext(now), dict) and not matches(path, ext(now)) and \
                     (to := next((c for c in o["choices"] if isinstance(ext(c), dict) and matches(path, ext(c))), None)):
                 self.set_option(k, to["value"])
-                note = note or f"Ready. “{o['label']}” is now “{to['label']}”."
+                note = note or f"Ready. “{o['label']}” was set to “{to['label']}”."
         self.slots[key].note = note
         self._touched()
         self._changed()
@@ -2249,11 +2249,13 @@ class WorkflowPanel(QtWidgets.QWidget):
         if self._batch or not self.preset_combo:
             return
         c, modified = self.preset_combo, self.values != self._preset_values
-        name, at = "Example settings", c.findText("Example settings", QtCore.Qt.MatchStartsWith)
+        name, mark = "Example settings", QtCore.Qt.UserRole + 1  # found by its mark: a preset of the user may have that name
+        at = c.findData(True, mark)
         example = self._preset is None and self._preset_values is self._example
         with QtCore.QSignalBlocker(c):
             if example and at < 0:
                 c.insertItem(1, name)
+                c.setItemData(1, True, mark)
             elif at >= 0 and not example:
                 c.removeItem(at)
         idx = 1 if example else max(c.findData(self._preset or ""), 0)

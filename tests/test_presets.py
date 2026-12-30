@@ -362,7 +362,8 @@ def test_free_text_cannot_smuggle_options(scope, tmp_path):
     assert "would be read as an option" in panel.errors["aux_names"]
 
 
-def test_example_values_are_not_a_modification():
+def test_example_values_are_not_a_modification(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOSGUI_SETTINGS", str(tmp_path / "s.ini"))  # a preset is saved
     wid = next(w for w, d in sorted(DEFS.items()) if d["example"].get("options") and P.list_presets(w))
     p = W.WorkflowPanel(DEFS[wid])
     p.load_example(W.EXAMPLES)
@@ -374,6 +375,9 @@ def test_example_values_are_not_a_modification():
     p._choose(c.itemData(0))
     assert c.currentText() == "Default settings" and p.values == {k: W.default(o) for k, o in p.opts.items()}
     assert c.findText("Example settings") < 0
+    p.save_preset("Example settings")  # the user's own preset of that name stays in the list
+    p.apply_preset()
+    assert c.findData("Example settings") > 0 and c.currentText() == "Default settings"
 
 
 def test_reset_says_that_files_are_kept(toy):

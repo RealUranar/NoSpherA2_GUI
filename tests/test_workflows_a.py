@@ -115,7 +115,7 @@ def test_table_tools_refuse_what_would_do_nothing_or_the_wrong_thing(tmp_path):
     p.set_option("task", "to_text")
     assert any("needs a .tscb file" in s for s in p.problems()), p.argv()
     p.set_input("table", tmp_path / "b/tsc_tables/fixture.tsc")  # the only way this file can go
-    assert p.values["task"] == "to_binary" and p.problems() == [] and p.slots["table"].state.text() == "Ready. “Task” is now “Text to binary”."
+    assert p.values["task"] == "to_binary" and p.problems() == [] and p.slots["table"].state.text() == "Ready. “Task” was set to “Text to binary”."
     p = panel("tsc_tools", tmp_path / "c", task="merge")
     assert "Choose the second table to merge." in p.problems(), p.argv()
 
