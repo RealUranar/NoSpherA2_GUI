@@ -781,7 +781,7 @@ class ConvergencePlot(QtWidgets.QWidget):
                 p.drawEllipse(q, 2.5, 2.5)
         if not self.its:
             p.setPen(t["text_muted"])
-            p.drawText(r, QtCore.Qt.AlignCenter, "The SCF iterations appear here once DUSK has written them, at the latest when it ends.")
+            p.drawText(r, QtCore.Qt.AlignCenter, "The SCF iterations appear here while DUSK runs.")
         elif self.converged:
             q = self._xy(r, self.its[-1][0], max(self.its[-1][3], 10.0 ** lo), lo, hi, n)
             p.setPen(QtGui.QPen(t["success"], 2))

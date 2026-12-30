@@ -129,7 +129,8 @@ def cif_parts(path):
 
 @_once
 def orbital_head(path):
-    """{"alpha", "beta": how many orbitals (a closed shell: beta 0), "cartesian": it has Cartesian d or f shells} from the
+    """{"alpha", "beta": how many orbitals (a closed shell: beta 0), "cartesian": it has Cartesian d or f shells, other than
+    those NoSpherA2 writes for a spherical basis set and reads back as such (its first line is TITLE)} from the
     lines of a .fchk before its coefficients or the header of a .wfn (alpha is then all of them); None for other files."""
     ext, out, types = Path(path).suffix.lower(), {"alpha": 0, "beta": 0, "cartesian": False}, False
     if ext not in (".fchk", ".fch", ".wfn"):
@@ -137,9 +138,10 @@ def orbital_head(path):
     with open(path, errors="replace") as f:
         if ext == ".wfn":
             return {**out, "alpha": next(int(m[1]) for l in itertools.islice(f, 40) if (m := re.search(r"(\d+)\s+MOL ORBITALS", l)))}
+        own = next(f, "").strip() == "TITLE"
         for l in f:
             if types and l[:1] == " ":
-                out["cartesian"] |= any(int(t) > 1 for t in l.split())  # NoSpherA2 and Gaussian: pure shells are negative
+                out["cartesian"] |= not own and any(int(t) > 1 for t in l.split())  # NoSpherA2 and Gaussian: pure shells are negative
                 continue
             types = l.startswith("Shell types")
             if m := re.match(r"(Alpha|Beta) Orbital Energies\s+R\s+N=\s+(\d+)", l):

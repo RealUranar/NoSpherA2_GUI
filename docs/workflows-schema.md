@@ -138,7 +138,7 @@ definition can emit so a test can check them.
 
 ### Outputs (`outputs[]`)
 
-`{"key"?, "pattern", "kind", "label", "show_if"?}` (`key`: a short unique name that `display` refers to; give every
+`{"key"?, "pattern", "kind", "label", "show_if"?, "if_taken"?}` (`if_taken`: the pattern when an earlier output already has that file name; `key`: a short unique name that `display` refers to; give every
 output one). `pattern` is a file name relative to the working folder with
 `{key}`/`{key.stem}` placeholders and `*` for "a number" (`{wfn.stem}_MO_*.{format}`); an option's value can
 choose the extension (`format` is `"cube"` or `"cubeb"`). `kind` is one of `results.classify_outputs`' kinds:

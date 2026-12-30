@@ -29,9 +29,9 @@ The numbers at the bond critical points themselves (G, V, H, |V|/G and a bond en
   (*Fast preview*), 0.1 Å for figures.
 - **Electrons are missing at the edge**: for anions and heavy atoms raise **Margin around the molecule**.
 - **With a CIF it takes much longer**: maps in the crystal cost about 30 times as much as for the molecule alone.
-- **Deep red holes at heavy atoms in the deformation density**: the calculation used core potentials (ECPs), so the core
-  electrons are missing from the density but not from the free atoms that are subtracted. Only the bonds and the space between the
-  atoms can be read; use an all-electron calculation for the cores.
+- **Sharp spots at the nuclei of heavy atoms in the deformation density**: the calculation used core potentials (ECPs). NoSpherA2
+  adds the missing core electrons from tabulated free atoms, which is not exact right at the nucleus. The bonds and the space
+  between the atoms can be read; use an all-electron calculation for the cores.
 - **With a CIF the surface is cut open**: the map then covers one unit cell, and a molecule that reaches over a cell
   face is cut there; the rest of it is on the other side of the cell.
 - **Which orbital is which in an open shell**: the alpha orbitals come first, then the beta ones. With 49 of each,

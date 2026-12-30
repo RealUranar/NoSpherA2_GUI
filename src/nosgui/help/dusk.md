@@ -145,7 +145,7 @@ not started.
 Run stays disabled while the panel lists a problem (an impossible multiplicity, a basis set without functions for an
 element, …): fix what it says. **Show input file** shows what is sent to DUSK; **Save input…** keeps it, **Load
 input…** reads one back (lines DUSK does not read are left out, and the panel says which). The SCF is plotted
-as soon as DUSK has written its iterations; this NoSpherA2 version often writes them only when the calculation ends.
+while DUSK runs, one point for each iteration.
 
 **A second method for the same molecule replaces the first one's files**, because they are named after the input file. The
 older entry in the Project tree then says that it was overwritten. To keep both, press **Save input…** and give another

@@ -33,7 +33,7 @@
   "outputs": [
     {"key": "diff", "pattern": "{wfn2.stem}_diff.cube", "kind": "cube", "label": "Difference: first minus second density"},
     {"key": "rho", "pattern": "{wfn.stem}_rho.cube", "kind": "cube", "label": "Density of the first wavefunction"},
-    {"key": "rho2", "pattern": "{wfn2.stem}_rho.cube", "kind": "cube", "label": "Density of the second wavefunction"},
+    {"key": "rho2", "pattern": "{wfn2.stem}_rho.cube", "if_taken": "{wfn2.stem}_2_rho.cube", "kind": "cube", "label": "Density of the second wavefunction"},
     {"key": "log", "pattern": "NoSpherA2.log", "kind": "log", "label": "How many electrons moved, in the run log"}
   ],
   "display": [

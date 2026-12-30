@@ -67,7 +67,7 @@ SPEC = {
     "choice": ({"value", "label"}, {"flags", "help", "show_if", "needs"}),
     "column": ({"key", "label"}, {"type", "flag", "ext", "help", "default", "base", "sep", "ranges", "choices", "minus",
                                   "once", "every"}),
-    "output": ({"pattern", "kind", "label"}, {"show_if", "key", "needs"}),
+    "output": ({"pattern", "kind", "label"}, {"show_if", "key", "needs", "if_taken"}),
     "next": ({"text", "workflow"}, {"carry", "options", "show_if", "needs"}),
     "example": ({"folder", "inputs"}, {"options", "test", "differs", "verified"}),
     "requires": ({"any", "message"}, set()),
@@ -559,7 +559,7 @@ def input_warning(d, state, atoms_of=lambda path: None):
                     "kept. To have both, rename one of the input files.")
     for k, i in given.items():
         if (s := i.get("spherical")) and (s is True or holds(d, s, state)) and (orbital_head(state[k]) or {}).get("cartesian"):
-            return (f"{Path(state[k]).name} has Cartesian d or f shells (every .fchk written by “Convert” has), and this needs spherical "
+            return (f"{Path(state[k]).name} has Cartesian d or f shells, and this needs spherical "
                     "ones: it will probably fail. Use the .gbw or .molden of the same calculation.")
     first = None
     for k in d.get("same_atoms", []):
@@ -678,15 +678,12 @@ def _orbital_check(value, d, state):
 
 
 def _nbo_label_check(value, d, state):
-    """NoSpherA2 compares the labels as text; its own list the atom with the lower number first."""
+    """NoSpherA2 skips a label it does not know with a line in its log."""
     atom = r"([A-Z][a-z]?)(\d+)"
     for tok in value.split(","):
         if m := re.fullmatch(f"{atom}[:-]{atom}", tok):
             (a, i), (b, j) = sorted(((m[1], int(m[2])), (m[3], int(m[4]))), key=lambda x: x[1])
             return f"{tok}: name the type of orbital first, for example BD:{a}{i}-{b}{j} for the bond."
-        if (m := re.fullmatch(rf"([^:]+):({atom}(?:-{atom})+)", tok)) and \
-                (ats := m[2].split("-")) != (up := sorted(ats, key=lambda a: int(re.search(r"\d+", a)[0]))):
-            return f"{tok}: the atom with the lower number comes first: {m[1]}:{'-'.join(up)}."
 
 
 def _other_atom_check(value, d, state):
@@ -986,7 +983,15 @@ def output_name(o, d, state):
 
 
 def shown_outputs(d, state):
-    return [o for o in d["outputs"] if holds(d, o.get("show_if", {}), state) and not lacks(o, state)]
+    """The outputs of this state; one whose file name an earlier one has goes by its "if_taken", if it has that."""
+    outs, names = [], set()
+    for o in d["outputs"]:
+        if holds(d, o.get("show_if", {}), state) and not lacks(o, state):
+            if "if_taken" in o and output_name(o, d, state) in names:
+                o = {**o, "pattern": o["if_taken"]}
+            names.add(output_name(o, d, state))
+            outs.append(o)
+    return outs
 
 
 def expected_outputs(d, state):
@@ -2649,14 +2654,6 @@ class WorkflowPanel(QtWidgets.QWidget):
                 check.setTextFormat(QtCore.Qt.PlainText)
                 check.setProperty("state", "warning" if warn else "ok")
                 v.addWidget(check)
-        cubes, logs = [Path(o["path"]).stem for o in self.outputs if o["kind"] == "cube"], [o["path"] for o in self.outputs if o["kind"] == "log"]
-        from nosgui.results import read_log
-        if ok and any(s.endswith("_def") for s in cubes) and any("treating them as ECP atoms" in read_log(p) for p in logs if Path(p).is_file()):
-            note = QtWidgets.QLabel("Deformation density: this calculation used core potentials (ECPs). The free atoms subtracted from it have their "
-                                    "core electrons, so the map shows a deep hole at each heavy atom that is not real. The bonds can be read.",
-                                    objectName="tableCheck", wordWrap=True)
-            note.setProperty("state", "warning")
-            v.addWidget(note)
         self.offered = []
         if ok:
             for x in self.wf.get("next", []):

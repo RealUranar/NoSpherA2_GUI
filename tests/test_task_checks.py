@@ -180,10 +180,10 @@ def test_orbital_numbers_against_the_file(tmp_path):
     assert checks.orbital_head(EX / "copper_complex/test.wfn")["alpha"] > 0
 
 
-def test_nbo_labels_need_a_type_and_the_lower_atom_first():
+def test_nbo_labels_need_a_type():
     ok = lambda s: W.CHECKS["nbo_labels"](s, None, None)
-    assert not any(map(ok, ("12,13", "lewis", "LP:O1", "BD:C2-C5,BD*:O1-C2", "LP:O1,7")))
-    assert "BD:C2-C5" in ok("LP:O1,BD:C5-C2") and "BD:O1-C2" in ok("BD:C2-O1") and "BD:C2-C5" in ok("C5:C2")
+    assert not any(map(ok, ("12,13", "lewis", "LP:O1", "BD:C2-C5,BD*:O1-C2", "BD:C5-C2", "LP:O1,7")))
+    assert "BD:C2-C5" in ok("C5:C2")
 
 
 def test_an_xyz_needs_its_coefficients(tmp_path):
@@ -245,6 +245,9 @@ def test_npa_needs_a_basis_set_and_spherical_shells(tmp_path):
     assert said(p) == "Ready to run."
     p.set_input("wfn", str(fchk(tmp_path / "cart.fchk", "0 2")))
     assert "cart.fchk has Cartesian d or f shells" in said(p) and p.run_btn.isEnabled()  # a warning, no block
+    (own := tmp_path / "own.fchk").write_text("TITLE" + (tmp_path / "cart.fchk").read_text()[1:])  # as “Convert” writes it
+    p.set_input("wfn", str(own))
+    assert said(p) == "Ready to run."
 
 
 def test_two_files_that_do_not_belong_together(tmp_path):
@@ -265,9 +268,9 @@ def test_two_files_that_do_not_belong_together(tmp_path):
         (tmp_path / d).mkdir()
         shutil.copy(a, tmp_path / d / "orca.gbw")
     p = panel("density_difference", wfn=tmp_path / "A/orca.gbw", wfn2=tmp_path / "B/orca.gbw")
-    assert "both get the name orca_rho.cube" in said(p)
-    made = W.declared(p.wf, p.state(), tmp_path / "A/orca_rho.cube")
-    assert made["label"] == "Density of the second wavefunction"  # what the file holds
+    assert said(p) == "Ready to run."
+    made = [W.declared(p.wf, p.state(), tmp_path / n)["label"] for n in ("orca_rho.cube", "orca_2_rho.cube")]
+    assert made == ["Density of the first wavefunction", "Density of the second wavefunction"]
 
 
 @needs_dll

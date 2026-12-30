@@ -35,7 +35,7 @@
     {"key": "orbitals", "label": "Orbitals to draw", "type": "text", "required": true, "match": "[A-Za-z0-9:*,()-]+", "check": "nbo_labels",
      "placeholder": "e.g. 12,13 or lewis or LP:O1",
      "show_if": {"what": "cubes"},
-     "help": "Numbers as the orbital table of an earlier run lists them (the report file), 'lewis' for every bond and lone pair, or a type and an atom joined by ':' such as LP:O1 (lone pairs of O1) or BD*:C2-C5 (the antibond between C2 and C5; the atom with the lower number comes first). Separate several with commas."},
+     "help": "Numbers as the orbital table of an earlier run lists them (the report file), 'lewis' for every bond and lone pair, or a type and an atom joined by ':' such as LP:O1 (lone pairs of O1) or BD*:C2-C5 (the antibond between C2 and C5). Separate several with commas."},
     {"key": "draw_as", "label": "Draw them as", "type": "choice", "default": "nbo", "emit_default": true,
      "show_if": {"what": "cubes"},
      "help": "The bond orbitals themselves are strictly localised. The localised molecular orbitals (NLMOs) include each bond's small delocalisation tails, which is what donor-acceptor energies are about.",

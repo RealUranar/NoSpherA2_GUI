@@ -162,14 +162,3 @@ def test_charges_that_show_missing_or_doubled_cores_are_a_warning(tmp_path):
 
 def test_element_of_a_label():
     assert [checks.element(l) for l in ("Ha", "H2a", "Hg1", "Ca1", "C1A", "Hb", "06a5b4")] == ["H", "H", "Hg", "Ca", "C", "H", None]
-
-
-def test_a_deformation_map_of_an_ecp_calculation_says_its_holes_are_not_real(tmp_path):
-    log = tmp_path / "NoSpherA2_cube.log"
-    p = W.WorkflowPanel(DEFS["maps"])
-    for text, cube, warns in (("116 core electrons: treating them as ECP atoms, as -ECP would.\n", "m_def", True), ("", "m_def", False),
-                              ("treating them as ECP atoms", "m_rho", False)):
-        log.write_text(text)
-        p.show_results([{"kind": "cube", "path": tmp_path / f"{cube}.cube", "label": "Map"}, {"kind": "log", "path": log, "label": "Log"}], True, "")
-        note = p.findChild(QtWidgets.QLabel, "tableCheck")
-        assert (note is not None) == warns and (not warns or note.text().startswith("Deformation density: this calculation used core"))
