@@ -79,7 +79,7 @@ same). Write them into the file by hand; a loaded file keeps them.
 
 **Spherical basis functions** are always used: DUSK refuses Cartesian ones, so the panel does not offer the choice.
 
-**Geometry and frequencies** (Hartree-Fock and DFT only). The box offers four choices under **Calculation**:
+**Geometry and frequencies** (Hartree-Fock and DFT only). The box offers under **Calculation**:
 
 - **Density at this geometry** (the default): the atoms stay where they are.
 - **Optimise the geometry first**: DUSK moves the atoms to the nearest energy minimum (a quasi-Newton RFO optimiser
@@ -90,6 +90,8 @@ same). Write them into the file by hand; a loaded file keeps them.
 - **Frequencies and thermochemistry**: harmonic frequencies at the geometry as given. **Temperature** appears only
   with frequencies (298.15 K by default, ideal gas at 1 atm).
 - **Optimise, then frequencies**: both, in that order.
+- **Reaction path to a second structure**, **Transition states out of this minimum**, **Explore** and **Relaxed
+  scan**: see [Reactions](help:dusk#reactions).
 
 Frequencies are only meaningful at a geometry optimised with the same method and basis set; a molecule taken from a
 crystal structure is usually not at a minimum. DUSK uses its analytic Hessian where it has one (Hartree-Fock, LDA,
@@ -98,6 +100,31 @@ N atoms). Correlated, CI and excited-state methods cannot be optimised: DUSK has
 
 The box appears only when the NoSpherA2 library in use supports it (it needs a build with the `-occ` key `task`);
 with an older library it is hidden.
+
+### Reactions
+
+Four calculations of the same box look at how the molecule changes (Hartree-Fock and DFT only). They need hundreds of
+energies with their gradients, so start with a small basis set. They write no wavefunction: for maps of a structure,
+use it as the molecule of a new calculation.
+
+- **Reaction path to a second structure**: the way from your molecule to the **Second structure** (an `.xyz`): minima
+  and [transition states](term:transition-state) between them, and the barrier. Both files need **the same atoms in the
+  same order**: the order says which atom goes where, and the panel says which one does not fit. Both ends are optimised
+  first. More **starting paths** look for other ways, at a higher cost.
+- **Transition states out of this minimum**: only your molecule is needed, best optimised before. DUSK turns every bond
+  that can turn and pushes close atoms together, and lists what it finds up to the **highest barrier**. Rotations of CH3
+  and the like are left out unless you tick **Show trivial ones too**.
+- **Explore**: both, with frequencies and free energies of every structure found. The second structure can stay empty.
+- **Relaxed scan**: a distance (2 atoms), an angle (3) or a dihedral (4) is set to each value from **From** to **To**
+  and everything else optimised. Press **Pick in 3D** and click the atoms in order, or type them (`C1, N2`).
+
+None of the searches is exhaustive, and a transition state is proven only by frequencies: exactly one imaginary one.
+The results open as an [energy profile](help:view-reaction) or a [curve](help:view-scan). *Reaction path* under the
+examples on the start page shows one without a calculation.
+
+These choices appear only when the NoSpherA2 library in use reads their keys (`xyz_end`, `ts_max_barrier`,
+`scan_atoms`). Other keys of DUSK for them (`path_images`, `path_workers`, `ts_directions` …) can be written into the
+input file by hand; a loaded file keeps them.
 
 ### Environment and corrections
 

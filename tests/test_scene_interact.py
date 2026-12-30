@@ -461,7 +461,7 @@ def test_gallery_has_a_card_per_kind_of_data_whose_files_are_bundled():
     from nosgui.project import EXAMPLES
     from nosgui.workflow import load_workflows
     wfs = {d["id"]: d for d in load_workflows()}
-    assert [g["id"] for g in GALLERY] == ["density", "esp", "nci", "hirshfeld", "critical", "packing", "residual"]
+    assert [g["id"] for g in GALLERY] == ["density", "esp", "nci", "hirshfeld", "critical", "packing", "residual", "reaction"]
     for g in GALLERY:
         assert "example" in wfs[g["task"]] if "task" in g else (EXAMPLES / g["folder"] / g["file"]).is_file(), g["id"]
     p = StartPage(list(wfs.values()))

@@ -63,12 +63,14 @@ leave the box unticked for a picture you pass on.
 
 ## Animations
 
-**Animation…** in the export window, or **Animate…** under a table of vibrations ([DUSK](help:dusk) frequencies):
+**Animation…** in the export window, or **Animate…** under a table of vibrations ([DUSK](help:dusk) frequencies), a
+[reaction path](help:view-reaction) or a scan:
 
 - **Turntable**: once around the vertical of the view.
 - **Rock**: 20° to each side and back.
 - **Vibration**: the atoms move along the selected mode (the largest step is 0.3 Å; the structure itself is not
   changed).
+- **Reaction path** or **Relaxed scan**: through the structures and back; bonds are drawn as they form and break.
 
 Set the number of frames, how long one loop takes and the width, **Play** it in the window, then **Save…** as
 **GIF**, **animated PNG** (`.apng`, keeps transparency) or **WebP**. **MP4** video is offered when the program

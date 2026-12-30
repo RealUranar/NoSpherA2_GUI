@@ -31,6 +31,7 @@ All under `src/nosgui/`. "Pure" means no Qt.
 | `crystal.py` | CIF symmetry, packing, molecules, ADPs (pure numpy). |
 | `cube.py` | Cube reader (text and binary) and `ANGSTROM`. |
 | `dusk.py` | DUSK panel: `-occ` TOML input, method/basis lists from `dusk_data.json` (`tools/gen_dusk.py`), logs and outputs. |
+| `reaction.py`, `reaction_view.py` | Reaction paths, transition states and scans of DUSK (`.path.json`, `.scan.json`): pure reader, and the views of kinds `reaction` and `scan`. |
 | `xcw.py` | Settings editor for `-do_XCW`. |
 | `tour.py`, `help.py` | Tours as data with a spotlight overlay; help pages, glossary popovers, error-to-page mapping, Help pane. |
 | `theme.py` | Style sheet, light/dark palette, line icons (`icons/`). |
