@@ -14,6 +14,7 @@ from PIL import Image, PngImagePlugin
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui.cube import ANGSTROM
+from nosgui.decimals import DecimalSpinBox
 
 MAX_EDGE = 8192  # pixels drawn along the longer edge (the size times the supersampling): what graphics cards take
 PROBE = 1024  # width of the transparent picture that finds the content for "Crop to content"
@@ -379,7 +380,7 @@ class ExportDialog(QtWidgets.QDialog):
         self.preview = QtWidgets.QLabel(alignment=QtCore.Qt.AlignCenter, accessibleName="Preview", minimumSize=QtCore.QSize(480, 360))
         self.preview.setFrameShape(QtWidgets.QFrame.StyledPanel)
         self.preset = _combo("Preset", PRESETS, "Sizes of journal columns, a slide, or the 3D view as it is on screen")
-        self.width_ = QtWidgets.QDoubleSpinBox(accessibleName="Width", decimals=2, minimum=0.5, maximum=MAX_EDGE)
+        self.width_ = DecimalSpinBox(accessibleName="Width", decimals=2, minimum=0.5, maximum=MAX_EDGE)
         self.unit = _combo("Unit of the width", ("px", "cm", "in"))
         self.dpi = _combo("Resolution in DPI", ("96", "150", "300", "600"),
                           "Dots per inch, stored in the file: 300 for pictures, 600 for line drawings; type any other value")
@@ -581,7 +582,7 @@ class AnimationDialog(QtWidgets.QDialog):
         for i, k in enumerate(kinds.values()):
             self.kind.setItemData(i, k)
         self.n = QtWidgets.QSpinBox(accessibleName="Frames", minimum=2, maximum=360, value=24 if mode is not None else 36)
-        self.seconds = QtWidgets.QDoubleSpinBox(accessibleName="Seconds per loop", minimum=0.2, maximum=60, decimals=1, suffix=" s",
+        self.seconds = DecimalSpinBox(accessibleName="Seconds per loop", minimum=0.2, maximum=60, decimals=1, suffix=" s",
                                                 value=1.0 if mode is not None else 4.0)
         self.width_ = QtWidgets.QSpinBox(accessibleName="Width", minimum=64, maximum=4096, suffix=" px", value=min(view_size(view)[0], 800),
                                          toolTip="The height follows the shape of the 3D view")

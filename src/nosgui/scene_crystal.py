@@ -15,6 +15,7 @@ from PySide6 import QtCore, QtWidgets
 
 from nosgui import crystal as X
 from nosgui.cube import ANGSTROM
+from nosgui.decimals import DecimalSpinBox
 from nosgui.scene_style import THEME
 from nosgui.scene_tools import PALETTE, lines_mesh, segments
 from nosgui.scene_undo import undoable
@@ -498,7 +499,7 @@ class CrystalTools:
         v.setContentsMargins(0, 0, 0, 0)
         v.addLayout(n)
         v.addWidget(self.x_whole)
-        self.x_radius = QtWidgets.QDoubleSpinBox(minimum=1.0, maximum=20.0, singleStep=0.5, decimals=1, suffix=" Å")
+        self.x_radius = DecimalSpinBox(minimum=1.0, maximum=20.0, singleStep=0.5, decimals=1, suffix=" Å")
         self.x_radius.setToolTip("Molecules with an atom closer than this to the central molecule")
         self.x_part = QtWidgets.QComboBox()
         self.x_part.setToolTip("Disorder: which PART is shown with the ordered atoms (with its share of the molecules).\n"

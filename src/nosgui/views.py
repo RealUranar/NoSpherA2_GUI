@@ -16,10 +16,11 @@ from PySide6.QtSvg import QSvgGenerator
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QListWidget, QMenu, QPushButton, QSplitter, QStyledItemDelegate,
                                QTableView, QTabWidget, QVBoxLayout, QWidget)
-from PySide6.QtWidgets import QDoubleSpinBox, QSlider
+from PySide6.QtWidgets import QSlider
 
 from .crystal import read_crystal, scatterer_ids
 from .cube import ANGSTROM
+from .decimals import DecimalSpinBox
 from .structure import ELEMENTS
 from .results import (basins_for, bond_elements, classify, critical_points_for, error_summary, json_labels, parse_dipoles,
                       parse_eqc, parse_ibo, parse_npa, parse_pair_energy, parse_rgbi, read_basins_json, read_bond_profile, read_face_values,
@@ -1860,7 +1861,7 @@ class InteractionView(QWidget):
         self.scale = QSlider(Qt.Horizontal, minimum=1, maximum=50, value=10)
         self.scale.setFixedWidth(120)
         self.scale.setToolTip("Thickness of the cylinders; the line at the bottom of the 3D view gives the radius per 10 kJ/mol.")
-        self.cutoff = QDoubleSpinBox(minimum=0.0, maximum=1000.0, singleStep=1.0, decimals=1, suffix=" kJ/mol")
+        self.cutoff = DecimalSpinBox(minimum=0.0, maximum=1000.0, singleStep=1.0, decimals=1, suffix=" kJ/mol")
         self.cutoff.setToolTip("Pairs whose energy is smaller than this (either sign) get no cylinder.")
         for w, name in ((self.framework, "Show energy framework"), (self.component, "Energy shown by the framework"),
                         (self.scale, "Thickness of the framework cylinders"), (self.cutoff, "Leave out pairs weaker than")):
