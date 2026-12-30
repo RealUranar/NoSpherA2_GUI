@@ -846,17 +846,16 @@ def tensor(six) -> np.ndarray:
 
 def parse_dipoles(log: str) -> list[dict]:
     """-dipole_moments: [{atom (1-based), element, dipole [x y z] in a.u. (e bohr)}]. Only in the log: keyed on the
-    "  0 (O) |  x,  y,  z" rows under " atom   |  dipole moment x, ..." (atoms counted from 0 there). Electrons count as
-    negative, as in .xyzq; logs without the line that says so had them positive and are turned round here."""
+    "  0 (O) |  x,  y,  z" rows under " atom   |  dipole moment x, ..." (atoms counted from 0 there). NoSpherA2
+    counts the electrons as positive in this table alone: turned round here, so that it agrees with .xyzq."""
     rows = []
     lines = log.splitlines()
     i = next((i for i, l in enumerate(lines) if "|  dipole moment x" in l), None)
-    sign = 1 if i and "electrons negative" in lines[i - 1] else -1
     for l in lines[i + 2:] if i is not None else []:
         m = re.match(rf"\s*(\d+) \((\w+)\) \|\s*({_NUM}),\s*({_NUM}),\s*({_NUM})\s*$", l)
         if not m:
             break
-        rows.append({"atom": int(m[1]) + 1, "element": m[2], "dipole": [sign * x for x in _floats(m.groups()[2:])]})
+        rows.append({"atom": int(m[1]) + 1, "element": m[2], "dipole": [-x for x in _floats(m.groups()[2:])]})
     return rows
 
 

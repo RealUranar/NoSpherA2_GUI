@@ -36,9 +36,9 @@
        {"value": "to_binary", "label": "Text to binary", "flags": {"-tscb": "{table}"}, "show_if": {"table": {"ext": [".tsc"]}},
         "help": "Writes a .tscb with the same name next to the table. Give a .tsc file."},
        {"value": "merge", "label": "Merge tables", "flags": {"-merge": "{table} {table2} [{table3}]"},
-        "help": "Checks that all tables list the same reflections (Friedel mates count as the same), then joins their atoms; an atom in several tables is taken from the last. If the reflections differ, the run stops and says how many."},
+        "help": "Joins the atoms of tables made for the same reflections. A reflection that one of them lacks is left out, and the result says how many were; an atom in several tables is taken from the first."},
        {"value": "merge_nocheck", "label": "Merge, no reflection check", "flags": {"-merge_nocheck": "{table} {table2} [{table3}]"},
-        "help": "The same, but skips the check. Only when you know the reflection lists match and the check gets in the way."},
+        "help": "Joins the rows as they stand, without comparing the reflections. Only when you know that the lists are the same, in the same order."},
        {"value": "labels", "label": "Add atom labels", "flags": {"-tsc_labels": "{table} {cif}"},
         "help": "Rows in a table are keyed by atom numbers, because labels can repeat across disorder parts. The copy uses the labels of the CIF instead, which is easier to read."}
      ]},

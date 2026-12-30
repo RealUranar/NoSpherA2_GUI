@@ -7,5 +7,6 @@ Text tables (`.tsc`) open in an editor and suit older Olex2 versions; binary one
 
 - **Relabelling refuses a table**: writing a copy keyed by atom names needs a table that carries atom IDs; tables
   from old builds do not ([what to do](help:problems#a-table-cannot-be-relabelled)).
-- **Merging stops because the tables do not list the same reflections**: the message gives the counts. Make the tables
-  again with the same reflection file or the same resolution. A reflection and its Friedel mate count as the same.
+- **Merging leaves reflections out**: only those that every table has are written. If the result says that some were
+  left out, make the tables again with the same reflection file or the same resolution. A reflection and its Friedel
+  mate count as the same.

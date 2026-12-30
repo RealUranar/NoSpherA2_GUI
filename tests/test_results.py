@@ -388,11 +388,8 @@ def test_polarizabilities():
 
 def test_dipoles_from_the_log():
     assert "  0 (O) |   9.095873e-02,  -6.979635e-02,  -1.453471e-01" in text("dipoles.log")
-    d = parse_dipoles(text("dipoles.log"))  # electrons counted as positive then: turned round, as .xyzq and new logs have it
+    d = parse_dipoles(text("dipoles.log"))  # electrons counted as positive there: turned round, as .xyzq has it
     assert len(d) == 7 and d[0] == {"atom": 1, "element": "O", "dipole": [-0.09095873, 0.06979635, 0.1453471]}
-    new = parse_dipoles("Hirshfeld atomic dipoles [e bohr], electrons negative: from the - to the + end\n"
-                        " atom   |  dipole moment x,        y,         z\n======\n  0 (O) |  -9.095873e-02,   6.979635e-02,   1.453471e-01\n")
-    assert new == d[:1]
     assert d[6]["element"] == "H" and parse_dipoles(text("npa.log")) == []
 
 
