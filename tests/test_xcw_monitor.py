@@ -231,6 +231,14 @@ def test_a_step_without_files_says_why_and_the_mark_label_hides_no_point(tmp_pat
     assert "halved step" in w.details.text() and not w.buttons["density"].isEnabled()
     w.select(3)  # λ 2: a step of the settings whose files are gone
     assert "NA2_2000000.wfn is not there" in w.details.text()
+    w.timer.start(3600000)  # while the run goes: the newest step's files are on their way
+    w.redraw()
+    assert "are being written" in w.details.text()
+    for ext in (".wfn", ".tscb"):
+        (tmp_path / f"retry/NA2_2000000{ext}").write_text("x")
+    w.refresh()  # no new line in the log
+    assert "being written" not in w.details.text() and w.buttons["table"].isEnabled()
+    w.timer.stop()
     w = XcwMonitor(folder(tmp_path, "printF"))
     w.resize(700, 400)
     for i in (5, 0):  # the last point (the curve's end) and the first one (the top left)
