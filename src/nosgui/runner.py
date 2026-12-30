@@ -157,7 +157,9 @@ def methods_sentence(rec):
     table = makes_table(argv)
     parts = []
     if model := arg("-SALTED"):  # -wfn is then only the molecule the density was predicted for
-        parts.append(f"from an electron density predicted by the SALTED model {Path(model).name}"
+        # the Hirshfeld surface itself is cut from spherical atoms: only its potential is the model's
+        parts.append(("with the electrostatic potential " if "-hirshfeld_surface" in argv else "")
+                     + f"from an electron density predicted by the SALTED model {Path(model).name}"
                      + (f" for {Path(w).name}" if (w := arg("-wfn")) else ""))
     elif opts.get("source") == "dusk" and opts.get("dusk_method") and opts.get("dusk_basis"):
         parts.append(f"from a {method_name(opts['dusk_method'])}/{opts['dusk_basis']} wavefunction computed with DUSK")

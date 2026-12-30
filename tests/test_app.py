@@ -1308,6 +1308,35 @@ def test_after_a_restart_a_folder_without_a_structure_does_not_show_another_fold
     w = make()
     wait(lambda: False, 500)
     assert w.project == str(b) and w.reading is None and w.shown_structure() is None
+    (a / "two.xyz").write_text(XYZ)
+    w.open_folder(a)
+    assert w.reading == a / "one.xyz"
+    w.close()  # before the file is read: it is still the folder's
+    w = make()
+    assert wait(lambda: w.shown_structure() == str(a / "one.xyz"), 30000)
+
+
+def test_the_scf_of_a_wavefunction_whose_log_another_calculation_wrote_over_is_not_shown_as_its_own(make, tmp_path):
+    w = make()
+    log = tmp_path / "NoSpherA2_OCC.log"
+    log.write_text("DUSK SCF of m_pbe_sto-3g.toml: pbe, sto-3g\n   1   -1.0   0.0   1.0\n")
+    w.queue.ended = [{"argv": ["-occ", "m_pbe_sto-3g.toml"], "cwd": tmp_path, "title": "PBE", "log": tmp_path / "x.log", "started": 1, "ended": 2, "outputs": []}]
+    row = lambda name: {"kind": "wavefunction", "path": tmp_path / name, "label": "", "scf_log": log}
+    w.show_output(row("m_hf_sto-3g.owf.fchk"))
+    assert not w.results.count() and "“PBE” ran later" in w.banner.text.text()
+    w.show_output(row("m_pbe_sto-3g.owf.fchk"))
+    assert w.results.count() == 1 and not w.banner.isVisibleTo(w)
+
+
+def test_the_log_of_a_job_says_so_while_a_later_one_writes_over_it(make, tmp_path):
+    w = make()
+    log = tmp_path / "NoSpherA2.log"
+    log.write_text("the later run's")
+    old = {"argv": [], "cwd": tmp_path, "title": "first", "log": log, "started": 1, "ended": 2, "outputs": []}
+    w.queue.ended = [old]
+    w.queue.running_jobs = lambda: [{"argv": [], "cwd": tmp_path, "title": "second", "log": log, "started": 3}]
+    assert w.open_view({"kind": "log", "path": log, "label": "Log", "job": old}, text=True) is None and "“second” ran later" in w.banner.text.text()
+    del w.queue.running_jobs
 
 
 @needs_dll

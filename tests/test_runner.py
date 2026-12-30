@@ -471,3 +471,6 @@ def test_the_methods_sentence_names_the_salted_model():
     qtaim = {"title": "QTAIM", "argv": ["-qtaim", "a.xyz", "-SALTED", "m/Combo_v5", "-acc", "1"]}
     assert methods_sentence(qtaim) == ("“QTAIM” was run with NoSpherA2, from an electron density predicted by the SALTED model Combo_v5, "
                                        "integration accuracy 1.")
+    surface = {"title": "Surface", "argv": ["-hirshfeld_surface", "a.xyz", "b.xyz", "-SALTED", "m/Combo_v5"]}
+    assert methods_sentence(surface) == ("“Surface” was run with NoSpherA2, with the electrostatic potential from an electron density predicted by "
+                                         "the SALTED model Combo_v5.")

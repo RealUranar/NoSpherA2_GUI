@@ -6,7 +6,7 @@ import shiboken6
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui.crystal import sites
-from nosgui.results import critical_points_for, esp_surface_values, read_face_values
+from nosgui.results import critical_points_for, esp_surface_values, parse_scf, read_face_values
 from nosgui.runner import copy_methods
 from nosgui.workflow import command_line
 
@@ -184,10 +184,10 @@ class ResultsHost:
 
     def newer_instead(self, o):
         """True for an output whose file a later run wrote over: says so and offers that run's result, instead of showing
-        its data under the old title."""
+        its data under the old title. A job's log, no output of it, carries the job ("job"), which has the mark."""
         for j in self.queue.running_jobs():  # a long fit writes over the earlier one hours before it ends
             self.queue.mark_overwritten(j)
-        if not o.get("overwritten"):
+        if not (by := o.get("job", o).get("overwritten")):
             self.banner.clear("overwritten")
             return False
         self.tree.mark_overwritten()
@@ -197,7 +197,7 @@ class ResultsHost:
         def show():
             self.banner.clear("overwritten")
             self.show_output(new) if new else self.open_path(p, remember=False)
-        self.banner.say(f"“{o.get('declared') or o.get('label') or p.name}” of this run is gone: “{o['overwritten']}” ran later in the same folder "
+        self.banner.say(f"“{o.get('declared') or o.get('label') or p.name}” of this run is gone: “{by}” ran later in the same folder "
                         f"and wrote over {p.name}.", "info", "Open the newer result", show, "overwritten")
         return True
 
@@ -212,7 +212,12 @@ class ResultsHost:
             if o["kind"] not in VIEWABLE and not o.get("scf_log"):
                 return
         if o.get("scf_log"):  # the wavefunction a task's DUSK stage made: its SCF convergence in Results
-            return self.open_view({"kind": "scf", "path": o["scf_log"], "label": f"SCF convergence of {Path(o['path']).name}"})
+            log, name = Path(o["scf_log"]), Path(o["path"]).name
+            scf = {"kind": "scf", "path": log, "label": f"SCF convergence of {name}"}
+            if log.is_file() and parse_scf(text_of(log, None) or "").get("toml") != name.removesuffix(".owf.fchk") + ".toml":
+                scf["overwritten"] = next((j["title"] for j in [*self.queue.running_jobs(), *reversed(self.queue.ended)]
+                                           if j["argv"][:1] == ["-occ"] and Path(j["cwd"]) == log.parent), "Another DUSK calculation")
+            return self.open_view(scf)
         self.open_view(o, quiet=self.can_show(o), text=True)
 
     def open_view(self, o, quiet=False, text=False):
@@ -350,19 +355,21 @@ class ResultsHost:
                 o["group"], o["group_note"] = f"λ = {lam:g}", f"GooF {r['goof']:.2f}" if r else ""
 
     def _xcw_difference(self, j, outs):
-        """The map of xcw_step's difference job names its lambda; the density of the copied reference is lambda 0's again."""
+        """The map of xcw_step's difference job names its lambda; the densities of its two copies are the steps' own again."""
         cube = getattr(self, "_xcw_draw", {}).get(j["id"])
         if cube is None or not cube.stem.endswith("_diff"):
             return
-        twin = cube.with_name(cube.name.replace("_diff", "_rho"))
-        try:
-            twin.unlink(missing_ok=True)
-        except OSError:
-            pass
+        twins = [cube.with_name(cube.name.replace("_diff", "_rho")), cube.with_name(cube.name.split("_minus_")[0] + "_copy_rho.cube")]
+        for twin in twins:
+            try:
+                twin.unlink(missing_ok=True)
+            except OSError:
+                pass
         for some in (outs, j["outputs"]):
-            some[:] = [o for o in some if Path(o["path"]).name != twin.name]
+            some[:] = [o for o in some if Path(o["path"]).name not in {t.name for t in twins}]
         for o in outs:
             if Path(o["path"]).name == cube.name:
+                o["look"] = {"iso": 0.003}
                 o["label"] = f"Density change, λ = {int(cube.name.split('_')[1]) / 1e6:g}"
 
     def _xcw_progress(self, id, text, frac):
@@ -382,10 +389,13 @@ class ResultsHost:
         cube = getattr(self, "_xcw_draw", {}).pop(j["id"], None)
         if cube is None or j["status"] != "done" or not self._here(self.meta.get(j["id"], {})):
             return
-        for o in j["outputs"]:  # auto_show drew the step's density; the difference job is shown by its difference
+        for o in j["outputs"]:
             if o["kind"] == "cube":
-                mine = Path(o["path"]).resolve() == cube.resolve()
-                self.display({**o, "look": {"iso": 0.003}} if mine and cube.stem.endswith("_diff") else o, mine)
+                self.display(o, Path(o["path"]).resolve() == cube.resolve())
+        if cube.stem.endswith("_diff"):  # not under the step's density
+            rho = cube.with_name(cube.name.split("_minus_")[0] + "_rho.cube")
+            if self.keys.get(str(rho)) in self.scene.keys():
+                self.display({"kind": "cube", "path": rho}, False)
         self.show_bottom(2)  # back to the monitor the step was chosen in
 
     def xcw_step(self, w, action, path):
@@ -397,14 +407,16 @@ class ResultsHost:
         if action.startswith("next:"):
             return self.show_workflow(action[5:], carry={"inputs": {"wfn": str(p)}, "options": {}})
         ref = p.with_name("NA2_0000000.wfn")
-        # NoSpherA2 names the difference after the reference alone: a copy of that per step gives each step its own map
+        # NoSpherA2 names the difference after the reference alone: a copy of that per step gives each step its own map. It
+        # writes both densities too: the step is copied as well, so that its own _rho.cube, a result of its own, stays
         copy = p.with_name(f"{p.stem}_minus_{ref.stem.removeprefix('NA2_')}.wfn")
         cube = p.with_name(f"{p.stem}_rho.cube" if action == "density" else f"{copy.stem}_diff.cube")
-        extra, stage = (["-rho"], ()) if action == "density" else (["-density_difference", copy.name], [(ref, copy)])
+        wfn, extra, stage = (p, ["-rho"], ()) if action == "density" else \
+            (own := p.with_name(f"{p.stem}_copy.wfn"), ["-density_difference", copy.name], [(ref, copy), (p, own)])
         what = "Density" if action == "density" else "Density change against λ = 0"
         if action == "density" and cube.is_file() and cube.stat().st_mtime >= p.stat().st_mtime:
             return self.display({"kind": "cube", "path": cube})
-        if id := self._queue(p.parent, ["-wfn", p.name, *extra, "-resolution", "0.2", "-radius", "2", "-out", "xcw_maps.log"],
+        if id := self._queue(p.parent, ["-wfn", wfn.name, *extra, "-resolution", "0.2", "-radius", "2", "-out", "xcw_maps.log"],
                              f"{what} of XCW step {p.stem}", stage=stage):
             self.meta[id].update({"workflow": None, "inputs": {}})
             self._xcw_draw = {**getattr(self, "_xcw_draw", {}), id: cube}
@@ -544,8 +556,7 @@ class ResultsHost:
             j = next((x for x in self.queue.jobs if x["id"] == d[1]), None)
             if j is not None:  # None: taken out of the job list ("Clear finished"), its node stayed
                 m.addAction("Show in folder", lambda: show_in_folder(j["cwd"]))
-                m.addAction("Open log", lambda: self.open_view({"kind": "log", "path": j["log"], "label": "Log",
-                                                              "overwritten": j.get("overwritten")}) if j.get("log") else None)
+                m.addAction("Open log", lambda: self.open_view({"kind": "log", "path": j["log"], "label": "Log", "job": j}) if j.get("log") else None)
                 m.addAction("Run again with these settings…", lambda: self._job_rerun(j))
                 m.addAction("Copy command", lambda: QtWidgets.QApplication.clipboard().setText(command_line(j["argv"])))
                 if j["status"] in ("done", "stopped") and j.get("record"):
