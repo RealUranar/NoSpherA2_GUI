@@ -36,7 +36,8 @@ as cubes: check them in your refinement.
 
 **Disorder** chooses which PART is shown together with the ordered atoms; its share of the molecules (the occupancy)
 stands beside it. A second disordered site then shows its most occupied part. The same choice is used when you make the
-Hirshfeld-surface inputs or hand the molecule to DUSK. Atoms of two parts are never drawn as bonded to each other.
+Hirshfeld-surface inputs or hand the molecule to DUSK or another task. With **all parts** shown these take the most
+occupied part, because one molecule cannot hold them all; the text beside the molecule names the part. Atoms of two parts are never drawn as bonded to each other.
 
 - **show the other parts faintly**: the chosen part stays the molecule you work with, the others are only hinted at.
 - **Molecule › Colour › Disorder part**: one colour per part, the ordered atoms grey.
@@ -59,7 +60,8 @@ alone it shows
 - **Show density difference**: second part minus first. Most of it shows that the atoms moved.
 
 **Use my own wavefunctions…** takes one file per part instead, for example from ORCA, calculated at the crystal's
-coordinates. **Form factors…** hands both wavefunctions to the task for a refinement with disorder.
+coordinates. Give both files: a wavefunction of yours is not compared with one DUSK made with another method.
+**Form factors…** hands both wavefunctions to the task for a refinement with disorder.
 
 **Colour by** paints a value of the comparison on the atoms, **Join matching atoms** draws a line from each atom to its
 counterpart, and **Lay the second over the first** moves the second molecule onto the first, which shows a difference in

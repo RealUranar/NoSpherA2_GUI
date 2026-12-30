@@ -643,28 +643,40 @@ def atom_numbers(o, v):
 
 
 def atoms_text(v, labels=()):
-    """What the user sees: structure labels (C1, O3), or 1-based numbers without a structure."""
-    return ", ".join(labels[i] if i < len(labels) else str(i + 1) for i in v)
+    """What the user sees: structure labels (C1, O3), or 1-based numbers without a structure and for a label two atoms have."""
+    return ", ".join(labels[i] if i < len(labels) and labels.count(labels[i]) == 1 else str(i + 1) for i in v)
 
 
 def parse_atoms(text, labels=(), most=None):
     """'C1, O3', '1,3' or '2-4' -> (0-based indices, the tokens that are no atom)."""
-    by_label = {s.lower(): n for n, s in enumerate(labels)}
+    by_label, lower = {}, {}
+    for n, s in enumerate(labels):
+        by_label.setdefault(s, []).append(n)
+        lower.setdefault(s.lower(), []).append(n)
     out, bad = [], []
 
     def one(s):
-        if s.lower() in by_label:
-            return by_label[s.lower()]
+        if hit := by_label.get(s) or lower.get(s.lower()):
+            return hit[0] if len(hit) == 1 else None  # two atoms have this label (not_atoms says so)
         m = re.fullmatch(r"([A-Za-z]{0,2})(\d+)", s)
         if m and int(m[2]) >= 1 and not (labels and (m[1] or int(m[2]) > len(labels))):
             return int(m[2]) - 1
     for tok in (t for t in re.split(r"[,\s;]+", text) if t):
-        ends = [one(s) for s in tok.split("-", 1)] if re.fullmatch(r"[^-]+-[^-]+", tok) else [one(tok)]
+        ends = [one(s) for s in tok.split("-", 1)] if re.fullmatch(r"[^-]+-[^-]+", tok) and tok not in by_label else [one(tok)]
         if None in ends:
             bad.append(tok)
         else:
             out += [i for i in range(ends[0], ends[-1] + 1) if i not in out]
     return out, bad
+
+
+def not_atoms(o, bad, labels):
+    """The sentence for tokens parse_atoms refused."""
+    twice = next((s for s in bad if sum(s.lower() == x.lower() for x in labels) > 1), None)
+    if twice:
+        nums = [str(n + 1) for n, x in enumerate(labels) if x.lower() == twice.lower()]
+        return f"“{o['label']}”: {len(nums)} atoms are called {twice}. Pick the atom in 3D, or type its number ({' or '.join(nums)})."
+    return f"“{o['label']}”: {', '.join(bad)} is not an atom (type labels like C1, or numbers counted from 1)."
 
 
 def value_text(o, v):
@@ -1167,7 +1179,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.finished = None  # time of the last successful run while nothing changed since
         self._clock = QtCore.QTimer(self, interval=10_000, timeout=self._changed)  # keeps "Finished 12 s ago" true
         self._tick = QtCore.QTimer(self, interval=1000, timeout=self._changed)  # the running time
-        self.labels, self.examples_root, self.blocked_reason = [], examples_root, None
+        self.labels, self.labels_of, self.examples_root, self.blocked_reason = [], None, examples_root, None
         self.checks, self.reused, self._source_seen = {}, False, "file"  # check boxes per item; see _emit_run, _fit_source
         self.mol_own, self._cifmol = False, (None, None)  # see cif_mode, cif_molecule
         self.scroll = scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
@@ -1552,7 +1564,7 @@ class WorkflowPanel(QtWidgets.QWidget):
                     else:
                         cells[c["key"]] = text.strip()
                 out.append(cells)
-            self.errors[key] = f"“{o['label']}”: {', '.join(bad)} is not an atom (type labels like C1, or numbers counted from 1)." if bad else None
+            self.errors[key] = not_atoms(o, bad, self.labels) if bad else None
             return out
 
         def changed(*_):
@@ -1775,6 +1787,8 @@ class WorkflowPanel(QtWidgets.QWidget):
             spec = self.slots["xyz"].spec
             drop = {spec["missing"], path and input_problem(spec, path)}
             out = [problem] * bool(problem) + [p for p in out if p not in drop]
+        if msg := self._atom_problem():
+            out.append(msg)
         if self.folder.text().strip() and not Path(self.folder.text().strip()).is_dir():
             out.append("The working folder under Advanced settings does not exist.")
         elif not out and self.cwd() is None:
@@ -1787,6 +1801,19 @@ class WorkflowPanel(QtWidgets.QWidget):
         if self.blocked_reason:
             out.append(self.blocked_reason)
         return out
+
+    def _atom_problem(self):
+        """An atom beyond the task's own molecule (picked or typed for another one): the sentence, or ""."""
+        if not self.labels or not self.labels_of or self.labels_of != self.structure():
+            return ""
+        st = self.state()
+        for k, o in self.opts.items():
+            cols = [c["key"] for c in o.get("columns", []) if c.get("type") == "atoms"]
+            if (cols or o["type"] == "atoms") and visible(self.wf, o, st):
+                at = [i for r in self.values[k] for c in cols for i in r.get(c, [])] if cols else self.values[k]
+                if max(at, default=-1) >= len(self.labels):
+                    return f"Atom {max(at) + 1} does not exist: {Path(self.labels_of).name} has {len(self.labels)} atoms."
+        return ""
 
     def _spin_problem(self):
         """With DUSK as the source: the molecule's electrons against charge and multiplicity, which DUSK would refuse
@@ -1815,13 +1842,37 @@ class WorkflowPanel(QtWidgets.QWidget):
         """The folder holding the example folders; "Try with example data" then loads from there, not a temp copy."""
         self.examples_root = path and Path(path)
 
-    def set_atom_labels(self, labels):
-        """Labels of the structure in the 3D view (C1, O3, ...): atoms are shown by these, typed as these or numbers."""
-        self.labels = list(labels or [])
+    def set_atom_labels(self, labels, of=None):
+        """Labels of the atoms (C1, O3, ...): they are shown by these, typed as these or numbers. of: the structure file they
+        name one by one, when it is the task's own (structure()): an atom beyond it is then a problem."""
+        labels = list(labels or [])
+        if (labels, of) == (self.labels, self.labels_of):
+            return
+        first = of and not self.labels_of  # until now the labels were another structure's
+        was, self.labels, self.labels_of = self.labels, labels, of
         for k, o in self.opts.items():
-            if o["type"] == "atoms" or any(c.get("type") == "atoms" for c in o.get("columns", [])):
-                with QtCore.QSignalBlocker(self.findChild(QtWidgets.QWidget, f"option_{k}")):
+            cols = [n for n, c in enumerate(o.get("columns", [])) if c.get("type") == "atoms"]
+            if not cols and o["type"] != "atoms":
+                continue
+            w = self.findChild(QtWidgets.QWidget, f"option_{k}")
+            if first and not cols and w.isModified():  # typed before the task had its molecule: the name counts, not that structure's index
+                w.textChanged.emit(w.text())
+                continue
+            # words refused so far stay in their field and are read again: the new labels may know them
+            words = lambda text, v: ", ".join(filter(None, [atoms_text(v, labels), *parse_atoms(text, was)[1]]))
+            bad = self.errors.get(k)
+            with QtCore.QSignalBlocker(w):
+                if not bad:
                     self.setters[k](self.values[k])
+                elif cols:
+                    for r, cells in enumerate(self.values[k]):
+                        for n in cols:
+                            w.item(r, n).setText(words(w.item(r, n).text(), cells[o["columns"][n]["key"]]))
+                else:
+                    w.setText(words(w.text(), self.values[k]))
+            if bad:
+                w.cellChanged.emit(0, cols[0]) if cols else w.textChanged.emit(w.text())
+        self._changed()
 
     def set_input(self, key, path, note=""):
         """note: shown in the slot in place of "Ready." (what a file made for it holds)."""
@@ -2400,7 +2451,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         if t == "atoms":
             value, bad = parse_atoms(text, self.labels)
             if bad:
-                err = f"“{o['label']}”: {', '.join(bad)} is not an atom (type labels like C1, or numbers counted from 1)."
+                err = not_atoms(o, bad, self.labels)
         elif t == "repeat":
             value = [s for s in re.split(r"[,\s;]+", text) if s]
             if bad := [s for s in value if not re.fullmatch(o.get("match", r"\S+"), s)]:

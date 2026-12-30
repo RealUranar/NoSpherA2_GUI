@@ -79,6 +79,20 @@ def close_pairs(xyz, r):
     return p[np.lexsort((p[:, 1], p[:, 0]))]
 
 
+def same_atoms(a, b, tol=0.1 * ANGSTROM):
+    """For every atom of structure a: the nearest atom of b of the same element within tol (bohr), or -1."""
+    ax, bx = np.asarray(a.xyz, float), np.asarray(b.xyz, float)
+    order = np.argsort(bx[:, 0])
+    bx, bz, out = bx[order], np.asarray(b.z)[order], np.full(len(ax), -1)
+    lo, hi = np.searchsorted(bx[:, 0], ax[:, 0] - tol), np.searchsorted(bx[:, 0], ax[:, 0] + tol, "right")
+    for n in np.flatnonzero(hi > lo):  # few candidates each: sorted along x
+        k = slice(lo[n], hi[n])
+        d = np.where(bz[k] == a.z[n], np.linalg.norm(bx[k] - ax[n], axis=1), np.inf)
+        if d.min() <= tol:
+            out[n] = order[lo[n] + d.argmin()]
+    return out
+
+
 def _z(symbol):
     """Element of a label or type symbol such as 'C12', 'H3a', 'Fe3+', 'CL'."""
     m = re.match(r"([A-Za-z])([a-z]?)", symbol)

@@ -50,7 +50,7 @@ The panel also offers `display_plan`, `set_job_state`, `structureRequested` and 
 ## Contracts that matter
 
 - **Units.** The scene, cubes and all geometry are in bohr; anything shown to a user is in angstrom (`cube.ANGSTROM` = bohr per angstrom).
-- **Atom indices** are 0-based inside the program; labels are element plus 1-based position in the file (`C1`). `workflow.py` converts to the base a flag needs (and shows labels or 1-based numbers to the user). For crystals, picked atoms map back to the asymmetric unit through `crystal.Origin`, so tasks always get file indices.
+- **Atom indices** are 0-based inside the program; labels are element plus 1-based position in the file (`C1`), or the CIF's own for the atoms of a crystal shown. `workflow.py` converts to the base a flag needs (and shows labels or 1-based numbers to the user). A picked atom becomes the atom of the task's own structure at the same place (`SceneGlue._take_atoms`, `structure.same_atoms`), not the index in the file shown; when the task's file is the CIF shown, picked atoms map back to the asymmetric unit through `crystal.Origin`.
 - **Worker isolation.** The library's cout redirect, working directory and globals are process-wide and a crash in an OpenMP region cannot be caught, so nothing calls the library in the GUI process. Even structure conversion (`.gbw`) goes through the worker.
 - **One job at a time.** `JobQueue` has one `Runner`; a failed or cancelled job does not stop the queue. NoSpherA2 writes fixed file names next to its input, so parallel jobs in one folder would collide.
 - **Argument order** comes only from `forms.build_argv` (plain options, `-mtc_*`, extra text, the one-shot flag, its sub-options); do not assemble argv elsewhere.

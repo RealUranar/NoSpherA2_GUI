@@ -466,11 +466,11 @@ class CrystalTools:
     # ---- Hirshfeld-surface inputs ----------------------------------------------------------------------------
     def hirshfeld_inputs(self, folder, radius=4.0):
         """Write asu.xyz (the whole molecule) and pack.xyz (the molecules with an atom within `radius` Å of it,
-        without the molecule itself) into folder; returns (asu, pack). Disorder: the selected part, else part 1."""
+        without the molecule itself) into folder; returns (asu, pack). Disorder: the part of crystal.molecule_part."""
         c = self.crystal
         if c is None:
             raise ValueError("No crystal structure is shown.")
-        part = self.part if self.part is not None else next((p for p, _ in X.part_choices(c)), None)
+        part = X.molecule_part(c, self.part)
         n = len(X.complete_molecules(c, part)[0].z)
         s, _ = X.cluster(c, radius, part=part)
         folder = Path(folder)
