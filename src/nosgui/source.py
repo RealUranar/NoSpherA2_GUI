@@ -1,7 +1,7 @@
 """Where a task's density comes from when it is not a wavefunction file: calculated now by DUSK (NoSpherA2's own SCF,
 `-occ <stem>_<method>_<basis>.toml`, a stage run before the task) or predicted by a SALTED model (`-SALTED <model>` on the task's own
 command). Pure, no Qt; workflow.py builds the panel and the command from it."""
-import dataclasses, hashlib, json, os, re
+import dataclasses, hashlib, json, os, re, shutil
 from pathlib import Path
 
 # (label, value) for the [scf] keys; each value was run on alanine (methods, def2-SVP) or water (bases, PBE0), and
@@ -10,7 +10,7 @@ DUSK_METHODS = [("r2SCAN", "r2scan"), ("PBE0", "pbe0"), ("PBE", "pbe"), ("B3LYP"
                 ("Hartree-Fock", "hf")]
 DUSK_BASES = [("def2-SVP", "def2-svp"), ("def2-TZVP", "def2-tzvp"), ("cc-pVDZ", "cc-pvdz"), ("cc-pVTZ", "cc-pvtz"),
               ("STO-3G (only for a quick test)", "sto-3g")]
-MARK = "# Written by the NoSpherA2 GUI"  # a stage's toml without it is the user's own and is never overwritten
+MARK = "# Written by the NoSpherA2 GUI"  # a toml without it is the user's own: a stage never overwrites it, the DUSK panel keeps a copy
 
 
 def dusk_name(xyz, method, basis, charge, mult) -> str:
@@ -41,6 +41,16 @@ def foreign_toml(stage) -> bool:
     """The stage's toml is there and this app did not write it:writing ours would destroy it."""
     p = stage["path"]
     return p.is_file() and not p.read_text(encoding="utf-8", errors="replace").startswith(MARK)
+
+
+def keep_own(path) -> Path | None:
+    """Before the user's own toml is replaced, that file is copied to earlier_<name>_<n>.toml; returns the copy."""
+    if not foreign_toml({"path": path}):
+        return None
+    n = 1
+    while (kept := path.with_name(f"earlier_{path.stem}_{n}.toml")).exists():
+        n += 1
+    return Path(shutil.copy2(path, kept))
 
 
 def reusable(stage, xyz) -> bool:

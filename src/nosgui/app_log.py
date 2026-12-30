@@ -160,10 +160,33 @@ class LogPane:
         meta = self.meta.get(j["id"], {"workflow": None, "inputs": {}})
         if meta.get("workflow") in self.workflows:
             return self.reopen_task(meta["workflow"], meta["inputs"], meta.get("values", {}))
-        id = self._queue(j["cwd"], j["argv"], j["title"])
+        argv = j["argv"]
+        if meta.get("toml"):
+            try:
+                argv, meta = self._own_input(j, meta)
+            except OSError as e:
+                return self.banner.say(f"The input of {j['title']} could not be written again: {e.strerror or e}.", "error")
+        id = self._queue(j["cwd"], argv, j["title"])
         if id:
             self.meta[id] = {**meta, "structure": self.meta[id]["structure"]}
         return id
+
+    def _own_input(self, j, meta):
+        """(argv, meta) to run a DUSK panel job again: every run of the panel writes the same <molecule>.toml, so the
+        input this job had goes into a file of its own, and its wavefunction and the jobs on that follow the name."""
+        cwd, old = Path(j["cwd"]), Path(j["argv"][1]).stem
+        base, taken, n = re.sub(r"_rerun\d+$", "", old), [p.name for p in cwd.iterdir()], 1
+        while any(x.startswith(f"{base}_rerun{n}.") for x in taken):
+            n += 1
+        new = f"{base}_rerun{n}"
+        (cwd / f"{new}.toml").write_text(meta["toml"], encoding="utf-8")
+        then = []
+        for x in meta.get("then", []):
+            was = Path(x["needs"]).name
+            wfn = new + was[len(old):]
+            then.append({**x, "needs": cwd / wfn, "argv": [wfn if a == was else a for a in x["argv"]], "title": x["title"].replace(was, wfn),
+                         "part": x.get("part", x["title"])})  # replace_earlier: still the same task as the first run's
+        return ["-occ", f"{new}.toml", *j["argv"][2:]], {**meta, "then": then}
 
     def show_bottom(self, tab, end=False):
         self.bottom_dock.show()

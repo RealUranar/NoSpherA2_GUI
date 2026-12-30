@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from nosgui import source
 from nosgui.cube import ANGSTROM
 from nosgui.structure import BY_Z, load_structure
 
@@ -928,6 +929,7 @@ class DuskPanel(QtWidgets.QWidget):
         super().__init__(parent)
         self.mol, self.xyz, self.toml, self.extra, self.unsaved = None, None, None, {}, None
         self.started, self.outlog, self.files, self.ran = None, "", [], False
+        self.cwd = None  # the folder of the run started last: the form may show another molecule by now
         self.scf_text, self.scf_read = "", 0  # NoSpherA2_OCC.log as far as read
         scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
@@ -1434,13 +1436,17 @@ class DuskPanel(QtWidgets.QWidget):
 
     def jobs(self, write=True) -> list[dict]:
         """[{"title", "argv", "cwd"}] in order, the follow-ups with "needs": the wavefunction the first one writes;
-        writes the input file the first one reads (unless write is False)."""
+        writes the input file the first one reads (unless write is False). The first one's "toml" is that file's text,
+        "method" its method, "kept" the copy of a file of the user's own that it replaced."""
         s, toml = self.settings(), self.toml_path()
         cwd, stem = toml.parent, self.xyz.stem
+        text, kept = f"{source.MARK}\n{format_input(s)}", None
         if write:
             if self.unsaved is not None:
                 self._write_xyz()
-            write_input(toml, s)
+            if not (toml.is_file() and toml.read_text(encoding="utf-8", errors="replace") == format_input(s)):
+                kept = source.keep_own(toml)  # else one kept with Save input…: it stays unmarked, so a later run copies it
+                toml.write_text(text, encoding="utf-8")
         tag = f"{method_name(s['method'])}/{s['basis']}"
         rel = lambda p: Path(p).name if Path(p).parent.resolve() == cwd.resolve() else str(p)
         argv = ["-occ", toml.name]
@@ -1449,7 +1455,8 @@ class DuskPanel(QtWidgets.QWidget):
             argv += ["-hkl", rel(self.hkl.text().strip())] if self.hkl.text().strip() else ["-dmin", f"{self.dmin.value():g}"]
             if s["charge"] or s["multiplicity"] != 1:
                 argv += ["-charge", str(s["charge"]), "-mult", str(s["multiplicity"])]
-        out = [{"title": f"DUSK {tag}: {self.xyz.name}", "argv": argv + ["-out", f"{stem}_dusk.log"], "cwd": cwd}]
+        out = [{"title": f"DUSK {tag}: {self.xyz.name}", "argv": argv + ["-out", f"{stem}_dusk.log"], "cwd": cwd,
+                "toml": text, "method": s["method"], "kept": kept}]
         wfn = self.wavefunction()
         if wfn is not None and self.do_maps.isChecked():
             out.append({"title": f"Density and ESP maps: {wfn.name}", "cwd": cwd, "needs": wfn,
@@ -1530,13 +1537,12 @@ class DuskPanel(QtWidgets.QWidget):
         self.temp.setValue(float(s.get("freq_temperature", 298.15)))
         self.td_triplet.setChecked(bool(s.get("td_triplet")))
         self.td_relaxed.setChecked(bool(s.get("td_relaxed")))
-        if "td_functional" in s:
-            self.td_func.setCurrentIndex(max(self.td_func.findData(s["td_functional"]), 0))
         sv = s.get("solvent") or ""
         if (eps := _epsilon(sv)) is not None:
             self.eps.setValue(eps)
             sv = "custom"
         for combo, value in ((self.ci_mult, int(s.get("ci_multiplicity", 1))), (self.td_solver, str(s.get("td_solver", "auto")).lower()),
+                             (self.td_func, str(s.get("td_functional", "hf")).lower()),
                              (self.disp, str(s.get("dispersion", "none")).lower()), (self.solvent, str(sv)),
                              (self.solv_model, str(s.get("solvent_model", "cpcm")).lower())):
             if combo.findData(value) < 0:  # shown as it is; validate names what DUSK would refuse
@@ -1576,7 +1582,7 @@ class DuskPanel(QtWidgets.QWidget):
     def update_from_log(self, text=""):
         """While a run goes: `text` is new -out log output; the iterations come from NoSpherA2_OCC.log beside the job."""
         self.outlog += text
-        if self.started and (p := self.toml_path()) and (f := p.parent / SCF_LOG).is_file() and f.stat().st_mtime >= self.started - 1:
+        if self.started and (f := self.cwd / SCF_LOG).is_file() and f.stat().st_mtime >= self.started - 1:
             with open(f, "rb") as h:
                 if h.seek(0, 2) < self.scf_read:  # rewritten by a new run
                     self.scf_text, self.scf_read = "", 0
@@ -1593,10 +1599,11 @@ class DuskPanel(QtWidgets.QWidget):
         self._fill_tables()
 
     def show_results(self, job: dict):
-        """A finished job record of the Runner/JobQueue: the DUSK job fills energies, plot and orbitals; every job adds its files."""
+        """A finished job record of the Runner/JobQueue: the DUSK job fills energies, plot and orbitals; every job adds its files.
+        All of it comes from the job ("method": the one it ran), never from the form, which may have moved on."""
         argv, failed = job.get("argv", []), bool(job.get("code") or job.get("crashed"))
         if argv[:1] == ["-occ"]:
-            cwd = Path(job["cwd"])
+            cwd, self.files = Path(job["cwd"]), []  # "What next?" offers this job's wavefunction, not an earlier one's
             try:
                 out = Path(job["log"]).read_text(errors="replace") if job.get("log") else self.outlog
             except OSError:
@@ -1614,9 +1621,9 @@ class DuskPanel(QtWidgets.QWidget):
                              + f"SCF converged in {len(r['iterations'])} iterations, {tot}"
                              + (f" · {imag} imaginary frequenc{'y' if imag == 1 else 'ies'}: not a minimum" if imag else "")
                              + (f" · {job['ended'] - job['started']:.1f} s" if job.get("ended") and job.get("started") else ""))
-            wfn = self.wavefunction() if self.xyz else None
+            wfn = next((o["path"] for o in job.get("outputs", []) if Path(o["path"]).name == f"{Path(argv[1]).stem}.owf.fchk"), None)
             d = None
-            if kind(self.method.key()) in ("hf", "dft") and wfn is not None and wfn.suffix == ".fchk" and wfn.is_file() and not failed:
+            if job.get("method") and kind(job["method"]) in ("hf", "dft") and wfn is not None and not failed:
                 try:
                     d = orbital_energies(wfn)
                 except (OSError, KeyError, ValueError):
@@ -1777,7 +1784,7 @@ class DuskPanel(QtWidgets.QWidget):
         jobs = self.jobs()
         jobs[0]["now"] = not self.now.isHidden() and self.now.isChecked()
         self.now.setChecked(False)  # once: a later run waits in the queue unless ticked again
-        self.started, self.outlog, self.files = time.time(), "", []
+        self.started, self.cwd, self.outlog, self.files = time.time(), jobs[0]["cwd"], "", []
         self.scf_text, self.scf_read = "", 0
         self.parsed = parse_scf_log("")
         self.plot.set_data([], False)

@@ -967,9 +967,13 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
     def _run_dusk(self, jobs):
         """The DUSK job now; the jobs on its wavefunction once it ended well and wrote that file anew (_job_finished)."""
         first, *then = jobs
+        self.banner.clear("kept")
         if id := self._queue(first["cwd"], first["argv"], first.get("title") or "DUSK", now=first.get("now", False)):
-            self.meta[id].update({"dusk": True, "workflow": "dusk", "inputs": {}, "then": then})
+            self.meta[id].update({"dusk": True, "workflow": "dusk", "inputs": {}, "then": then, "toml": first.get("toml"),
+                                  "method": first.get("method")})
             self.dusk_job = id
+            if kept := first.get("kept"):
+                self.banner.say(f"{first['argv'][1]} was not written by this program: your file is kept as {kept.name} beside it.", tag="kept")
             self._sync_panels()
 
     def _cancel_dusk(self):
@@ -992,13 +996,13 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         for x in reversed(then):  # each ahead of what waits, so they run next and in their order
             if id := self._queue(x["cwd"], x["argv"], x["title"], first=True):
                 kind = {"disorder": cif} if (cif := self.meta[j["id"]].get("disorder")) else {"dusk": True, "workflow": "dusk", "inputs": {}}
-                self.meta[id].update({**kind, "part": x["title"], "structure": structure, "project": project})
+                self.meta[id].update({**kind, "part": x.get("part", x["title"]), "structure": structure, "project": project})
 
     def _then_beside(self, then, structure, project):
         """part: maps and bonding analysis are different jobs to replace_earlier, not reruns of one another."""
         x, *rest = then
         if id := self._queue(x["cwd"], x["argv"], x["title"], first=True, now=True):
-            self.meta[id].update({"dusk": True, "workflow": "dusk", "part": x["title"], "inputs": {}, "structure": structure,
+            self.meta[id].update({"dusk": True, "workflow": "dusk", "part": x.get("part", x["title"]), "inputs": {}, "structure": structure,
                                   "project": project, "then_beside": rest})
 
     def _poll_dusk(self):
@@ -1184,7 +1188,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         if j["status"] != "cancelled" and not (task and ok):  # cancelled: the user was there; after DUSK's SCF the task follows
             self.notify(j["title"], job_note(j["status"], ok, secs))
         if here and meta.get("dusk") and self.dusk is not None and not (self.dusk.started and j["started"] < self.dusk.started - 1):
-            self.dusk.show_results(j)  # not a run the panel has since been started again over
+            self.dusk.show_results({**j, "method": meta.get("method")})  # not a run the panel has since been started again over
         if p is not None and not (task and ok):
             p.record = j.get("record")
             p.show_results(outs, ok, msg if not task or msg == "Cancelled." else f"{meta['step'].rstrip('…')} failed: {msg}")
