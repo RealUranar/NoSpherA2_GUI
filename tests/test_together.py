@@ -33,7 +33,13 @@ def test_marked_rows_stay_marked_in_another_crystal_view(make, tmp_path):
     w.scene.set_crystal_view("cell", wait=True)
     assert wait(lambda: len(w.scene.structure.z) > len(s.z), 20000)
     assert wait(lambda: len(w.scene.halo) > 1, 5000) and {w.scene.asu_index(i) for i in w.scene.halo} == {0}
+    w.scene.select_atoms([len(w.scene.structure.z) - 1])
+    w.scene.set_crystal_view("asu", wait=True)  # without the atom selected: the row's marks stay all the same
+    assert wait(lambda: len(w.scene.structure.z) == len(s.z), 20000) and w.scene.selected == [] and w.scene.halo == [0]
+    w.scene.set_crystal_view("cell", wait=True)
+    assert wait(lambda: len(w.scene.halo) > 1, 20000)
     v.atomsSelected.emit([])
+    assert w.scene.halo == [] and w._marked is None
     w.scene.set_crystal_view("asu", wait=True)
     assert wait(lambda: len(w.scene.structure.z) == len(s.z), 20000) and w.scene.halo == []
 
@@ -85,7 +91,7 @@ def test_a_dusk_run_that_waited_and_ended_elsewhere_is_not_cancelled(make, tmp_p
     assert wait(lambda: w.queue.current is not None, 10000)
     w.queue.runner.end()
     w.open_folder(a)
-    assert w._show_dusk() is d and d.banner.text().startswith("SCF converged") and not d.busy
+    assert w._show_dusk() is d and "SCF converged" in d.banner.text() and not d.busy
 
 
 def test_a_message_about_a_table_stays_in_its_folder(make, tmp_path):

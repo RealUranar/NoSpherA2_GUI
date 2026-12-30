@@ -692,8 +692,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.when_scene(self._keep_folder)
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("state", self.saveState(1))
-        if self.project_dock.isVisible():
-            self.settings.setValue("project_width", self.project_dock.width())
+        self._keep_project_width()
         if self.queue.current:
             self.queue.jobs = [j for j in self.queue.jobs if j["status"] != "queued"]
             self.queue.cancel(self.queue.current["id"])  # "cancelled", not "failed"
@@ -710,24 +709,29 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             d.show()
         self._sizes()
 
-    def _task_width(self):
-        """While the 3D view is empty the task gets the room (two columns of start cards); then the view does."""
+    def _task_width(self, project=False):
+        """While the 3D view is empty the task gets the room (two columns of start cards); then the view does. project: the
+        Project dock, narrowed for the wide task, gets its width back (in one call: a second one finds no room left)."""
         frac = 0.36 if self.centre.currentWidget() is self.scene else 0.62 if self.pages.currentWidget() is self.start else 0.42
-        self.resizeDocks([self.task_dock], [max(420, int(self.width() * frac))], QtCore.Qt.Horizontal)
+        docks, widths = [self.task_dock], [max(420, int(self.width() * frac))]
+        if project and self.project_dock.isVisible():  # the width the user gave it last, else room for a result's name
+            docks.append(self.project_dock)
+            widths.append(int(self.settings.value("project_width", max(240, int(self.width() * 0.18)))))
+        self.resizeDocks(docks, widths, QtCore.Qt.Horizontal)
+
+    def _keep_project_width(self):
+        if self.project_dock.isVisible() and self.centre.currentWidget() is self.scene:  # else the wide task narrows it
+            self.settings.setValue("project_width", self.project_dock.width())
 
     def _show_scene(self):
         if self.centre.currentWidget() is not self.scene:
             self.centre.setCurrentWidget(self.scene)
-            self._task_width()
+            self._task_width(project=True)
 
     def _sizes(self):
-        w, h = self.width(), self.height()
-        self._task_width()
-        if self.project_dock.isVisible():  # the width the user gave it last, else room for a result's name
-            self.resizeDocks([self.project_dock], [int(self.settings.value("project_width", max(240, int(w * 0.18))))],
-                             QtCore.Qt.Horizontal)
+        self._task_width(project=True)
         if self.bottom_dock.isVisible():
-            self.resizeDocks([self.bottom_dock], [max(170, int(h * 0.3))], QtCore.Qt.Vertical)  # a table shows ~6 rows
+            self.resizeDocks([self.bottom_dock], [max(170, int(self.height() * 0.3))], QtCore.Qt.Vertical)  # a table shows ~6 rows
 
     def showEvent(self, e):
         super().showEvent(e)

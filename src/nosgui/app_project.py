@@ -172,6 +172,7 @@ class ProjectFolder:
         """Everything of the folder before leaves the window: 3D view, results, tree, tasks. The task pages are put aside
         for the next time (_kept), the panel of a job that still runs in the job's meta."""
         self.switched += 1
+        self._keep_project_width()
         self.save_scene()
         self.settings.setValue("last_structure", "")  # else the next start shows it in the new folder (_session_start)
         self.go_home()
