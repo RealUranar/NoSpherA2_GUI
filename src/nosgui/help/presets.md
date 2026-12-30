@@ -13,7 +13,8 @@ At the top of step 2, **Settings:** lists:
 - **Your presets**, below a line.
 
 Choosing one sets the options below it; the line under the box says what changed. Change a setting afterwards and
-the box shows *(modified)*. A preset holds settings only, never input files.
+the box shows *(modified)*. A preset holds settings only, never input files; a table of files, such as the
+fragments of a disorder, is saved only with **Include file options**.
 
 ## Saving and sharing your own
 

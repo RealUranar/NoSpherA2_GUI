@@ -45,6 +45,8 @@ through the library.
 | `display` | yes in practice | What to draw and open after a run, in order (below). A test requires it in every definition. |
 | `structure_from` | no | For tasks whose inputs have no `"structure": true`: the input whose file is the task's structure (a CIF, an .xyz; a crystal `.job` stands for the CIF it names), or `"none"`. The panel emits `structureRequested(path or None)`; a test checks that every example names a structure. |
 | `example` | no | Bundled example; gives the "Try with example data" button (below). |
+| `keywords` | no | More words the start page's search finds the task by (`["HAR", "tsc"]`): what people type that the title and summary do not say. File types of the inputs are found without. |
+| `same_atoms` | no | Input keys whose files must hold the same atoms at the same places (`["wfn", "wfn2"]`): a warning beside Run when they do not. |
 | `source_examples` | no | `{"dusk": {...}, "salted": {...}}`: one example per density source, same fields as `example` (see Density sources). |
 
 ### Input slot (`inputs[]`)
@@ -53,8 +55,9 @@ through the library.
 | --- | --- | --- |
 | `key` | yes | Lower-case name; unique among inputs and options; used in templates as `{key}`. |
 | `label` | yes | Plain words ("Wavefunction"). |
-| `ext` | yes (files) | Accepted extensions with the dot, e.g. `[".gbw", ".fchk"]`. Dropped files go to the first empty shown slot that takes them. |
-| `kind` | no | `"file"` (default) or `"folder"`: Browse picks a directory, a dropped folder lands here, no `ext` (`tsc_salted.json`: a folder of SALTED models). A folder slot with `ext` also takes one file of those extensions, and Browse asks which (a SALTED model: a folder or a `.salted` file). |
+| `ext` | yes (files) | Accepted extensions with the dot, e.g. `[".gbw", ".fchk"]`. Dropped files go to the first empty shown slot that takes them, else to a row of a shown `rows` option with a `file` column for them. |
+| `kind` | no | `"file"` (default) or `"folder"`: Browse picks a directory, a dropped folder lands here, no `ext` (`tsc_salted.json`: a folder of SALTED models). A folder slot with `ext` also takes one file of those extensions, and Browse asks which (a SALTED model: a folder or a `.salted` file); a folder without any such file in it is refused. |
+| `spherical` | no | `true` or a condition: a `.fchk` with Cartesian d or f shells gets a warning beside Run, because the task needs spherical ones. |
 | `flag` | no | Emitted as `flag path`. Without a flag the file is only used where a template names it. |
 | `show_if` | no | Condition (as for options, below): the slot is shown, emitted, checked and used for the working folder only while it holds. |
 | `required` | no | `true`: Run is disabled until it is given (only while the slot is shown). A condition such as `{"mode": "pair"}`: required only while that holds. |
@@ -86,7 +89,9 @@ as for inputs), `placeholder`.
 | `rows` | list of `{column key: value}`; `columns` (below) | columns without `flag` go, row after row, after the option's `flag` (`-mtc a.gbw 0.1 b.gbw 0.2`); a column with its own `flag` collects its cells there (`-mtc_mult 1 1`). |
 
 **Columns of `rows`**: `{key, label, type?, flag?, help?, default?, minus?, ...}` (`minus`: the prefix written for a
-leading minus sign, for flags whose list a `-` would end: `"n"` turns -1 into `n1` for `-mtc_charge`). `type` is `text` (default), `int`,
+leading minus sign, for flags whose list a `-` would end: `"n"` turns -1 into `n1` for `-mtc_charge`; for `atoms` columns
+`once`: an atom may be in one row only, and `every`: every atom of the molecule must be in a row, whose `charge` and `mult`
+must fit its electrons). `type` is `text` (default), `int`,
 `float` (checked as numbers), `file` (`ext`; double-click the cell to browse; example values are file names in
 the example folder), `atoms` (`base`, `sep`, `ranges` as for the option; the value is a list of 0-based indices;
 "Pick in 3D" beside the table adds picked atoms to the selected row) or `choice` (`choices: [{value, label}]`, a

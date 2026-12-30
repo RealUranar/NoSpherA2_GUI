@@ -15,5 +15,7 @@ calculation**, it also gives each donation's energy, E2(D), in kcal/mol.
 
 - **A .wfn or .wfx file is refused**: they lack the basis set. Use the `.gbw`, `.fchk` or `.molden` of the same
   calculation.
+- **No orbital of that name**: write a label as the report does, with the type first and the atom with the lower number
+  first: `BD:C2-C5`, not `C2:C5` or `BD:C5-C2`.
 - **Resonance weights**: compare structures by their rank, and always quote the threshold along with a weight.
 - **No resonance tab content**: NRT runs only when asked for in the settings.

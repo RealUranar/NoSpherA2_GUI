@@ -2,6 +2,7 @@
   "id": "tsc_disorder",
   "title": "Form factors for disorder and several molecules",
   "summary": "One form-factor table from several wavefunctions: one per disorder part, or one per molecule or fragment.",
+  "keywords": ["HAR", "tsc", "tscb", "parts", "fragments", "mtc", "scattering"],
   "when": "Use this when one wavefunction cannot describe the whole asymmetric unit: a disordered group where each orientation needs its own calculation, or several independent molecules or residues computed separately. Each wavefunction covers the atoms of the disorder parts you name; NoSpherA2 joins the pieces into one table for the refinement.",
   "group": "Refinement",
   "order": 12,
@@ -25,7 +26,7 @@
        {"value": "one_cif", "label": "One shared CIF"},
        {"value": "own_cif", "label": "One CIF per fragment"}
      ]},
-    {"key": "frag", "label": "Fragments (shared CIF)", "type": "rows", "flag": "-mtc", "show_if": {"mode": "one_cif"},
+    {"key": "frag", "label": "Fragments (shared CIF)", "type": "rows", "flag": "-mtc", "show_if": {"mode": "one_cif"}, "check": "cif_parts",
      "help": "One row per wavefunction.",
      "columns": [
        {"key": "wfn", "label": "File", "type": "file", "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],
@@ -45,7 +46,7 @@
           {"value": "3", "label": "Cores of a pTB calculation"}
         ]}
      ]},
-    {"key": "cfrag", "label": "Fragments (each with its own CIF)", "type": "rows", "flag": "-cmtc", "show_if": {"mode": "own_cif"},
+    {"key": "cfrag", "label": "Fragments (each with its own CIF)", "type": "rows", "flag": "-cmtc", "show_if": {"mode": "own_cif"}, "check": "cif_parts",
      "help": "One row per fragment, each with its own CIF.",
      "columns": [
        {"key": "wfn", "label": "File", "type": "file", "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],

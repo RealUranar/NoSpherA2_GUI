@@ -2,6 +2,7 @@
   "id": "pda",
   "title": "Where the electrons sit (probability density analysis)",
   "summary": "The most likely arrangements of all electrons at once, drawn in 3D: Lewis structures from |Ψ|², with how often each bond is covalent or ionic.",
+  "keywords": ["electron", "pairs", "Monte", "Carlo", "ORCA", "Gaussian"],
   "when": "Use this to see a wavefunction as electrons instead of orbitals. NoSpherA2 takes many snapshots of all electrons from |Ψ|², moves each one uphill to the most likely arrangement near it, and counts how often every arrangement occurs (the probability density analysis of Lüchow and co-workers). Bond pairs, lone pairs and their ionic alternatives appear by themselves, without choosing orbitals or basins. From Hartree-Fock or DFT orbitals the positions are meaningful but the ionic arrangements weigh too much; from a CASCI or CASSCF the weights are meaningful too. A small molecule takes a minute.",
   "group": "Analysis",
   "order": 41,

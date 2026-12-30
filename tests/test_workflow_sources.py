@@ -88,6 +88,7 @@ def test_the_slot_path_is_what_the_source_makes(tmp_path):
     assert W.build_argv(W.chosen_for(b, W.effective(b, sb, cwd), cwd)) == ["-qtaim", "ala.xyz", "-SALTED", "Model"]
     (tmp_path / "ala.xyz").write_text("x")
     (tmp_path / "Model").mkdir()
+    (tmp_path / "Model/m.salted").write_bytes(b"")
     assert W.problems_for(b, {**sb, "analysis": "topology"}) == \
         ["“Critical points only” needs orbitals, which a density predicted by SALTED does not have."]
 
@@ -439,6 +440,8 @@ def test_source_example_runs_and_shows_its_results(wid, src, tmp_path):
         q.apply_carry(carry)
         hinted = {i.get("missing") or f"Choose the {i['label'].lower()} file first." for i in q.wf["inputs"]
                   if i["label"].lower() in W.next_missing(x, carry)}
+        if x.get("options") == {"maps": []}:  # "give the HOMO and LUMO numbers"
+            hinted |= {r["message"] for r in q.wf["requires"]}
         assert set(q.problems()) <= hinted, (x["text"], q.problems())
 
 

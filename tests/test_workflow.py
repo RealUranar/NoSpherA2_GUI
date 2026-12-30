@@ -423,7 +423,7 @@ def test_orbitals_are_typed_from_1_in_every_task_and_written_in_the_flags_number
     assert build_argv(W.chosen_for(DEFS["maps"], st, tmp_path))[2:] == ["-MO", "11", "-MO", "all"]  # -MO counts from 0
     p = W.WorkflowPanel(DEFS["maps"])
     p.findChild(QtWidgets.QLineEdit, "option_mo").setText("0")
-    assert "“Orbital numbers (HOMO = N/2 for N electrons)”: 0 is not allowed here." in p.problems()
+    assert "“Orbital numbers (closed shell of N electrons: HOMO = N/2)”: 0 is not allowed here." in p.problems()
 
 
 def test_rows_fill_the_main_flag_and_per_column_flags(toy):
@@ -741,6 +741,8 @@ def test_example_runs_and_makes_the_declared_outputs(wid, tmp_path):
         q.apply_carry(carry)
         hinted = {i.get("missing") or f"Choose the {i['label'].lower()} file first." for i in q.wf["inputs"]
                   if i["label"].lower() in W.next_missing(x, carry)}
+        if x.get("options") == {"maps": []}:  # "give the HOMO and LUMO numbers"
+            hinted |= {r["message"] for r in q.wf["requires"]}
         assert set(q.problems()) <= hinted, (x["text"], q.problems())
         assert all(Path(v).exists() for v in carry["inputs"].values())  # a SALTED model can be a folder
 
@@ -901,7 +903,7 @@ def test_results_fold_the_first_steps_and_long_lists(tmp_path):
     p.show_results(outs, True, "Took 1 s.")
     QtWidgets.QApplication.processEvents()
     summaries = [s for *_, s in p.steps[:2]]
-    assert [s.full for s in summaries] == ["Wavefunction: epoxide.gbw", "2 settings changed: Orbital numbers (HOMO = N/2 for N electrons), Grid spacing"]
+    assert [s.full for s in summaries] == ["Wavefunction: epoxide.gbw", "2 settings changed: Orbital numbers (closed shell of N electrons: HOMO = N/2), Grid spacing"]
     assert all(s.isVisible() for s in summaries) and not p.steps[0][6].isVisible()
     rows = p.findChildren(QtWidgets.QLabel, "outputLabel")
     assert sum(r.isVisible() for r in rows) == 6

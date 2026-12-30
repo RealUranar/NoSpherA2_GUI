@@ -2,6 +2,7 @@
   "id": "properties",
   "title": "More analyses: atomic dipoles, Laplacian along bonds",
   "summary": "Small analyses of one wavefunction: the dipole moment of each atom, and the density and its Laplacian along every bond.",
+  "keywords": ["path", "ORCA", "Gaussian"],
   "when": "Use this when you need one of these numbers or curves for a paper or a comparison. Each runs in seconds and needs no settings.",
   "group": "Analysis",
   "order": 46,

@@ -2,6 +2,7 @@
   "id": "eqc",
   "title": "Bond energy: covalent and electrostatic parts (EQC)",
   "summary": "Cut the molecule into fragments and split the energy of the bonds between them into a part from tighter-bound electrons and a part from electrostatic repulsions.",
+  "keywords": ["covalency", "Rahm", "ORCA", "Gaussian"],
   "when": "Use this to ask how covalent a bond is in energy terms. You say which atoms form each fragment and the fragments' charges and spins; each fragment is recomputed at the molecule's geometry, with the same method and basis, and the bond energy is split after Rahm and Hoffmann into the change in the average electron binding energy and the change in the classical repulsions, with a covalency percentage. The fragments are not relaxed, so the energy is a bond energy at fixed nuclei. Small molecules take a second or two.",
   "group": "Analysis",
   "order": 42,
@@ -17,7 +18,7 @@
   "options": [
     {"key": "frags", "label": "Fragments", "type": "rows", "flag": "-eqc_frag", "required": true,
      "columns": [
-       {"key": "atoms", "label": "Atoms", "type": "atoms", "ranges": true,
+       {"key": "atoms", "label": "Atoms", "type": "atoms", "ranges": true, "once": true, "every": true,
         "help": "Select the row, press Pick in 3D and click the fragment's atoms; or type their labels (C1, H3) or numbers counted from 1, a range like H3-H5 included. Every atom must be in exactly one fragment."},
        {"key": "charge", "label": "Charge", "type": "int", "default": 0,
         "help": "Splitting a C-C bond evenly gives two radicals with charge 0; splitting it into ions gives +1 and -1."},

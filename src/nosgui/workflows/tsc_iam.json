@@ -2,6 +2,7 @@
   "id": "tsc_iam",
   "title": "Spherical-atom form factors (IAM)",
   "summary": "Make the form-factor table of plain spherical atoms (the independent atom model), with no wavefunction.",
+  "keywords": ["tsc", "tscb", "scattering"],
   "when": "Use this for a quick spherical-atom table to compare a Hirshfeld atom refinement (HAR) against, or to check that your CIF and reflection file work before you spend hours on a wavefunction. You give the CIF, the reflection file and the molecule as .xyz; you get the table of the ordinary refinement model, in seconds.",
   "group": "Refinement",
   "order": 11.5,

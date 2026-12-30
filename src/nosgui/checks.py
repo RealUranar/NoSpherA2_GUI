@@ -1,5 +1,5 @@
 """Quick sanity checks around a form-factor table: counts and sums read from headers and the log, no extra run."""
-import itertools, re
+import contextlib, functools, itertools, os, re
 from pathlib import Path
 
 from nosgui.results import read_log, tsc_summary
@@ -48,6 +48,92 @@ def atom_count_note(wfn, cif) -> str | None:
         return None
     return (f"the wavefunction has {n} atom{'s' * (n != 1)}, the CIF's asymmetric unit {m}. Atoms are matched by position: fine for a "
             "molecule on a symmetry element, otherwise check both describe the same molecule.")
+
+
+def _once(f):
+    """f(path) read once per version of the file; a file that cannot be read gives None."""
+    @functools.lru_cache(maxsize=32)
+    def read(path, stamp):
+        try:
+            return f(path)
+        except (OSError, ValueError, KeyError, IndexError, StopIteration):
+            return None
+
+    def cached(path):
+        try:
+            st = os.stat(path)
+        except (OSError, TypeError):
+            return None
+        return read(str(path), (st.st_mtime_ns, st.st_size))
+    return cached
+
+
+@_once
+def cif_parts(path):
+    """The disorder parts (without 0) of a CIF's atoms; None when it cannot be read."""
+    from nosgui.crystal import parts, read_crystal
+    return parts(read_crystal(path))
+
+
+@_once
+def orbital_head(path):
+    """{"alpha", "beta": how many orbitals (a closed shell: beta 0), "cartesian": it has Cartesian d or f shells} from the
+    lines of a .fchk before its coefficients or the header of a .wfn (alpha is then all of them); None for other files."""
+    ext, out, types = Path(path).suffix.lower(), {"alpha": 0, "beta": 0, "cartesian": False}, False
+    if ext not in (".fchk", ".fch", ".wfn"):
+        return None
+    with open(path, errors="replace") as f:
+        if ext == ".wfn":
+            return {**out, "alpha": next(int(m[1]) for l in itertools.islice(f, 40) if (m := re.search(r"(\d+)\s+MOL ORBITALS", l)))}
+        for l in f:
+            if types and l[:1] == " ":
+                out["cartesian"] |= any(int(t) > 1 for t in l.split())  # NoSpherA2 and Gaussian: pure shells are negative
+                continue
+            types = l.startswith("Shell types")
+            if m := re.match(r"(Alpha|Beta) Orbital Energies\s+R\s+N=\s+(\d+)", l):
+                out[m[1].lower()] = int(m[2])
+            elif re.match(r"(Alpha|Beta) MO coefficients", l):
+                break
+    return out
+
+
+def holds_file(folder, exts):
+    """The folder or one below it holds a file of these extensions. shortcut: True after 2000 entries without one, so that a
+    whole drive chosen by mistake does not hold up the window; NoSpherA2 then says it itself."""
+    seen = 0
+    for _, _, names in os.walk(folder):
+        if any(n.lower().endswith(tuple(exts)) for n in names):
+            return True
+        if (seen := seen + len(names) + 1) > 2000:
+            return True
+    return False
+
+
+def orbital_name(path, wfn):
+    """What an orbital's cube shows: "Orbital 54 (beta 5)" for <wfn>_MO_53.cube, whose number counts from 0; "NBO 6, BD C2-C5"
+    for an NBO or NLMO cube, from the table in the NoSpherA2_cube.log beside it. None when there is nothing to add."""
+    path = Path(path)
+    if not (m := re.search(r"_(MO|NBO|NLMO)_(\d+)$", path.stem)):
+        return None
+    if m[1] == "MO":
+        n, head = int(m[2]) + 1, orbital_head(wfn) or {}
+        spin = f" (alpha {n})" if n <= head.get("alpha", 0) else f" (beta {n - head.get('alpha', 0)})"
+        return f"Orbital {n}{spin if head.get('beta') else ''}"
+    try:
+        log = read_log(path.with_name("NoSpherA2_cube.log"))
+    except (OSError, ValueError):
+        return None
+    line = re.search(rf"^{m[1]} {m[2]} (.+?)(?:, [\d.]+ % parent NBO)?, atoms \(%\):", log, re.M)
+    return line and f"{m[1]} {m[2]}, {line[1]}"
+
+
+def log_warnings(logs) -> str:
+    """The first three WARNING lines of a run's logs, or ""."""
+    found = []
+    for log in logs:
+        with contextlib.suppress(OSError, ValueError):
+            found += [l.strip() for l in read_log(log).splitlines() if "WARNING" in l and l.strip() not in found]
+    return " ".join(found[:3])
 
 
 def charge_tables(text: str, partition=None) -> list[dict]:
@@ -114,13 +200,14 @@ def merge_warning(text: str) -> str | None:
 
 def table_check(tsc, cif=None, logs=(), partition=None) -> tuple[str, bool]:
     """One line for step 4 of a table job and whether it is a warning: scatterers against the CIF's asymmetric unit,
-    the electron balance of the log's charge table(s), atoms a SALTED model left spherical, and
-    reflections a merge left out."""
+    a table without reflections, the electron balance of the log's charge table(s), atoms a SALTED model left spherical,
+    and reflections a merge left out."""
     parts, warn = [], False
     try:
-        n = len(tsc_summary(tsc, count=False)["scatterers"])
+        s = tsc_summary(tsc, count=False)
+        n, none = len(s["scatterers"]), s["reflections"] == 0
     except Exception:  # advisory: a check that cannot be made never breaks step 4
-        n = None
+        n, none = None, False
     try:
         m = cif_atoms(cif) if cif else None
     except Exception:
@@ -131,6 +218,9 @@ def table_check(tsc, cif=None, logs=(), partition=None) -> tuple[str, bool]:
                      + (": they differ, so check that every atom you refine has a form factor." if warn else "."))
     elif n is not None:
         parts.append(f"{n} scatterer{'s' * (n != 1)} in the table.")
+    if none:
+        parts, warn = ["The table holds no reflections, so a refinement cannot use it: check the reflection file, the resolution "
+                       "limit and the index range.", *parts], True
     for log in logs:
         try:
             text = read_log(log)
@@ -144,6 +234,9 @@ def table_check(tsc, cif=None, logs=(), partition=None) -> tuple[str, bool]:
                 if t["partitioned"] is not None:
                     s += f"; {t['partitioned']:.3f} electrons partitioned" + (
                         f" of {t['electrons']:g}" if t["electrons"] is not None else "")
+                if t["scheme"] in ("SALTED", "RI-fit") and (off := abs(t["sum"] - round(t["sum"]))) > 0.1:
+                    s += (f". That is {off:.2f} e away from a whole number: the density holds that much more or less than the "
+                          "molecule's electrons")
                 parts.append(s + ".")
         if warnings:
             parts, warn = warnings + parts, True
