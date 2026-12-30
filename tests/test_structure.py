@@ -222,3 +222,7 @@ def test_a_wfn_cut_short_is_refused(tmp_path):
         p.write_text(text[:n])
         with pytest.raises(ValueError, match="x.wfn is not a complete wfn file"):
             read_structure(p)
+
+
+def test_two_atoms_of_one_place_have_no_bond_of_their_own():
+    assert bonds(Structure(np.array([26, 27, 6]), np.array([[0, 0, 0], [0, 0, 0], [3.6, 0, 0]], float))).tolist() == [[0, 2], [1, 2]]

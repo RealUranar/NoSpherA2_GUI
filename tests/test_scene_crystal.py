@@ -290,3 +290,28 @@ def test_undo_never_acts_on_another_symmetry_copy(w):
     w.undo.undo()
     w.undo.redo()
     assert painted() == {name}
+
+
+def test_ellipsoid_choices_show_ellipsoids(w):
+    w.set_structure(load_structure(SUCROSE))
+    for box in (w.x_prob, w.x_ell):
+        w.set_style("ball-stick")
+        box.activated.emit(1)
+        assert w.style == "ellipsoids"
+    w.set_style("ball-stick")
+    w.x_pc.stepUp()
+    assert w.style == "ellipsoids"
+
+
+def test_radius_arrows_act_and_contacts_are_undone(w):
+    w.set_structure(load_structure(EPOXIDE))
+    w.set_crystal_view("cluster")
+    r = w.cluster_radius
+    w.x_radius.stepUp()  # an arrow click: no Enter needed
+    assert w.cluster_radius == r + 0.5
+    for box, name in ((w.x_hb, "hbonds_on"), (w.x_sc, "contacts_on"), (w.x_codes, "sym_codes"), (w.x_h, "h_spheres")):
+        old = getattr(w, name)
+        box.click()
+        assert getattr(w, name) != old
+        w.undo.undo()
+        assert getattr(w, name) == old and box.isChecked() == old

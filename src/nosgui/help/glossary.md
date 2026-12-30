@@ -273,12 +273,13 @@ displacement parameters (ADPs) of a refinement. Long or flat ellipsoids can poin
 ## hydrogen bond
 
 A contact D–H···A in which a hydrogen bonded to a donor D points at an acceptor A with a lone pair. This program
-draws one where H···A is up to 2.7 Å and the D–H···A angle at least 110°.
+draws one where D and A are N, O or F, H···A is up to 2.7 Å and the D–H···A angle at least 110°.
 
 ## symmetry code
 
 The name of the symmetry operation and cell shift that made a copy of an atom, such as 2_655: operation 2 of the
-space group, moved by one cell along a.
+space group, moved by one cell along a. Each digit is 5 plus the cells moved; where one digit is not enough the numbers
+stand apart: 2_(10,6,6).
 
 ## fractal dimension
 

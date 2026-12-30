@@ -23,13 +23,15 @@ than one structure in the file (the first one is shown).
 ## Displacement ellipsoids
 
 Choose the style **Displacement ellipsoids** (key 5, or Display › Style). **Ellipsoids** sets the probability level:
-30, 50 (the usual choice for a paper), 70 or 90 %. **hydrogens as small spheres** draws riding hydrogens as small
-fixed spheres. Atoms whose displacement parameters are not positive definite are named in the first line and drawn
-as cubes: check them in your refinement.
+30, 50 (the usual choice for a paper), 70 or 90 %; choosing a level or an ellipsoid style switches to this style.
+**hydrogens as small spheres** draws all hydrogens as small fixed spheres: untick it to see the ellipsoids of
+hydrogens refined with their own. Atoms whose displacement parameters are not positive definite are named below the
+first line and drawn as cubes in this style: check them in your refinement.
 
 ## Hydrogen bonds and short contacts
 
-- **hydrogen bonds**: D–H···A with H···A up to 2.7 Å and an angle of at least 110°, dashed blue.
+- **hydrogen bonds**: D–H···A with H···A up to 2.7 Å and an angle of at least 110°, dashed blue. D and A are N, O or
+  F; a contact to another acceptor, such as N–H···Cl, is among the short contacts.
 - **short contacts**: atoms of different molecules closer than the sum of their van der Waals radii, dashed red.
 - **3D view › Crystal › Table of contacts** lists them with distances and angles under **Results**. The
   table follows what the 3D view shows.
@@ -38,7 +40,8 @@ as cubes: check them in your refinement.
 ## Disorder
 
 **Disorder** chooses which PART is shown together with the ordered atoms; its share of the molecules (the occupancy)
-stands beside it. A second disordered site then shows its most occupied part. The same choice is used when you make the
+stands beside it. A second disordered site then shows its most occupied part. Sites are those the file names
+(assemblies); in a file without these names, sites with the same parts at the same occupancies count as one. The same choice is used when you make the
 Hirshfeld-surface inputs or hand the molecule to DUSK or another task. With **all parts** shown these take the most
 occupied part, because one molecule cannot hold them all; the text beside the molecule names the part. Atoms of two parts are never drawn as bonded to each other.
 
@@ -70,7 +73,8 @@ of them holds, such as those of a third part, are named above the task: add a ro
 
 **Colour by** paints a value of the comparison on the atoms, **Join matching atoms** draws a line from each atom to its
 counterpart, and **Lay second over first** moves the second molecule onto the first, which shows a difference in
-shape apart from one in place (from four matching non-hydrogen atoms on).
+shape apart from one in place (from four matching non-hydrogen atoms on). Both show with **Asymmetric unit** and
+**Complete molecules** only.
 
 **Do not read occupancies from the energies.** They are of single molecules at the refined coordinates: an error of
 0.05 Å in one C–N bond is worth about 4 kJ/mol, while occupancies of 86 and 14 % at 100 K stand for 1.5 kJ/mol, and the

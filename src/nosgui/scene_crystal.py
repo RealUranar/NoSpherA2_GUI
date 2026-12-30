@@ -208,7 +208,7 @@ class CrystalTools:
         npd = sorted({self.crystal.labels[a] for a in o.atom[X.non_positive_definite(self._U)]})
         if npd and str(self.crystal.source) not in self._npd_told:
             self._npd_told.add(str(self.crystal.source))
-            self.notice.emit("info", "Non-positive-definite displacement parameters, drawn as cubes: " + ", ".join(npd))
+            self.notice.emit("info", "Non-positive-definite displacement parameters, cubes in the style Displacement ellipsoids: " + ", ".join(npd))
         self.npd = npd
         self._show(s, was, how == before)  # another disorder part only: the camera stays
         self.crystalChanged.emit()
@@ -238,6 +238,7 @@ class CrystalTools:
             return s.labels
         return X.site_labels(self.crystal, self.origin) if self.sym_codes else [self.crystal.labels[a] for a in self.origin.atom]
 
+    @undoable("symmetry codes", "sym_codes")
     def set_symmetry_codes(self, on):
         self.sym_codes = bool(on)
         self._draw_labels()
@@ -302,7 +303,7 @@ class CrystalTools:
                 col = self.part_colours()
                 self._sticks("ghosts", s, faint, [col[int(c.part[a])] if self.colouring == "part" and c.part[a] else e
                                                   for a, e in zip(g.atom, elem(s))], 0.3)
-        if self.part_marks is None:
+        if self.part_marks is None or self.show_mode not in ("asu", "molecules"):  # both are where the file lists the atoms
             return
         pairs, overlay = self.part_marks
         if overlay is not None:
@@ -321,6 +322,7 @@ class CrystalTools:
         self.probability = float(np.clip(p, 0.01, 0.99))
         self._redraw_atoms()
 
+    @undoable("small hydrogens", "h_spheres")
     def set_h_spheres(self, on):
         self.h_spheres = bool(on)
         self._redraw_atoms()
@@ -379,10 +381,12 @@ class CrystalTools:
         return a
 
     # ---- contacts --------------------------------------------------------------------------------------------
+    @undoable("hydrogen bonds", "hbonds_on")
     def set_hbonds(self, on):
         self.hbonds_on = bool(on)
         self._update_contacts()
 
+    @undoable("short contacts", "contacts_on")
     def set_contacts(self, on):
         self.contacts_on = bool(on)
         self._update_contacts()
@@ -392,7 +396,7 @@ class CrystalTools:
         if s is not None and len(s.z):
             lab = X.site_labels(self.crystal, self.origin) if self.origin is not None else s.labels
             if self.hbonds_on:
-                for d, h, a, dha, ang in X.hbonds(s):
+                for d, h, a, dha, ang in X.hbonds(s, origin=self.origin):
                     rows.append(dict(kind="H-bond", atoms=[d, h, a], ends=(h, a), distance=dha, angle=ang,
                                      label=f"{lab[d]}–{lab[h]}···{lab[a]}"))
             if self.contacts_on:
@@ -502,7 +506,7 @@ class CrystalTools:
         v.setContentsMargins(0, 0, 0, 0)
         v.addLayout(n)
         v.addWidget(self.x_whole)
-        self.x_radius = DecimalSpinBox(minimum=1.0, maximum=20.0, singleStep=0.5, decimals=1, suffix=" Å")
+        self.x_radius = DecimalSpinBox(minimum=1.0, maximum=20.0, singleStep=0.5, decimals=1, suffix=" Å", keyboardTracking=False)
         self.x_radius.setToolTip("Molecules with an atom closer than this to the central molecule")
         self.x_part = QtWidgets.QComboBox()
         self.x_part.setToolTip("Disorder: which PART is shown with the ordered atoms (with its share of the molecules).\n"
@@ -531,10 +535,10 @@ class CrystalTools:
         self.x_ell = QtWidgets.QComboBox(accessibleName="Ellipsoid style")
         for k, text in ELLIPSOIDS.items():
             self.x_ell.addItem(text, k)
-        self.x_ell.setToolTip("The cut-out octant shows an ellipsoid's shape in print, as ORTEP draws it")
+        self.x_ell.setToolTip("The cut-out octant shows an ellipsoid's shape in print, as ORTEP draws it (style “Displacement ellipsoids”)")
         self.x_h = QtWidgets.QCheckBox("hydrogens as small spheres")
         self.x_hb, self.x_sc = QtWidgets.QCheckBox("hydrogen bonds"), QtWidgets.QCheckBox("short contacts")
-        self.x_hb.setToolTip("D–H···A with H···A ≤ 2.7 Å and angle ≥ 110°, dashed blue")
+        self.x_hb.setToolTip("D–H···A with H···A ≤ 2.7 Å and angle ≥ 110°, dashed blue. D and A are N, O or F")
         self.x_sc.setToolTip("Atoms of different molecules closer than the sum of their van der Waals radii, dashed red")
         self.x_codes = QtWidgets.QCheckBox("symmetry codes in labels")
         contacts = QtWidgets.QHBoxLayout()
@@ -553,13 +557,17 @@ class CrystalTools:
         for w in self.x_n:
             w.valueChanged.connect(lambda _: self.set_crystal_view(n=[s.value() for s in self.x_n]))
         self.x_whole.toggled.connect(lambda on: self.set_crystal_view(whole=on))
-        self.x_radius.editingFinished.connect(lambda: self.set_crystal_view(radius=self.x_radius.value()))
+        self.x_radius.valueChanged.connect(lambda r: self.set_crystal_view(radius=r))
         self.x_part.currentIndexChanged.connect(lambda i: self.set_crystal_view(part=([None] + [p for p, _ in X.part_choices(self.crystal)])[i]))
         self.x_ghosts.toggled.connect(self.set_ghosts)
         self.x_compare.clicked.connect(self.comparePartsRequested)
         self.x_prob.currentIndexChanged.connect(self._pick_probability)
         self.x_pc.valueChanged.connect(lambda v: self.set_probability(v / 100))
         self.x_ell.currentIndexChanged.connect(lambda i: self.set_theme(ellipsoids=self.x_ell.itemData(i)))
+        shown = lambda _: self.style == "ellipsoids" or self.set_style("ellipsoids")  # these three show in this style only
+        self.x_prob.activated.connect(lambda i: self.x_prob.itemData(i) and shown(i))
+        self.x_pc.valueChanged.connect(shown)
+        self.x_ell.activated.connect(shown)
         self.x_h.toggled.connect(self.set_h_spheres)
         self.x_hb.toggled.connect(self.set_hbonds)
         self.x_sc.toggled.connect(self.set_contacts)
@@ -585,8 +593,9 @@ class CrystalTools:
         if c is not None:
             self.x_info.setText(" · ".join(x for x in (c.spacegroup, f"Z = {c.formula_z}" if c.formula_z else "",
                                                        f"{len(c.z)} atoms in the asymmetric unit") if x) +
-                                 (f"\nNon-positive-definite ADPs (cubes): {', '.join(self.npd)}" if self.npd else "") +
+                                 (f"\nNon-positive-definite ADPs (cubes as ellipsoids): {', '.join(self.npd)}" if self.npd else "") +
                                  "".join(f"\n{t}." for t in (*c.warnings, *c.notes)))
+            QtCore.QTimer.singleShot(50, self.crystal_box, self.crystal_box.updateGeometry)  # Qt's first pass keeps the old height: a new second line is cut
             self.x_show.setCurrentIndex(list(SHOW).index(self.show_mode))
             for w, k in zip(self.x_n, self.pack_n):
                 w.setValue(k)
