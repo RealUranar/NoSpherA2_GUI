@@ -85,7 +85,7 @@ transparency: a transparent background becomes white there.
 
 ## The scene for other programs
 
-**Export 3D scene…** (export window, or the 3D view menu) writes glTF (`.glb`, `.gltf`), OBJ, VRML, X3D or POV-Ray
+**Export 3D scene…** (export window, or the 3D view menu) writes glTF (`.gltf`), OBJ, VRML, X3D or POV-Ray
 (`.pov`): for Blender, a web page, a 3D print service or a ray tracer. Lengths in the file are in ångström. The
 file holds the atoms, bonds and surfaces; labels, colour bars, legends and the scale bar are not part of it. The
 cubes and `.obj` surfaces in the working folder also open directly in VMD, VESTA and others.
