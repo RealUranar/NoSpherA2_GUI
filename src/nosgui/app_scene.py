@@ -375,6 +375,8 @@ class SceneGlue:
         if not p:
             return
         s, path = sc.structure, p.structure()
+        if path is None and any(i.get("structure") for i in p.wf["inputs"]):  # the file chosen later may number its atoms otherwise
+            return self._pick_refused(f"“{p.wf['title']}” has no molecule yet: choose its file in step 1 first, then click the atoms.")
         own = self._own_atoms(path) if path and s is not None and self.shown_structure() != str(Path(path).resolve()) else False
         name = path and Path(path).name
         if own is None:

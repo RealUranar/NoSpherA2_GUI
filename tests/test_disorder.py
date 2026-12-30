@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 import pyvista as pv
 from PySide6 import QtWidgets
+from PySide6.QtTest import QTest
 
 from nosgui import crystal as X, disorder as D
 from nosgui.structure import Structure, bonds, load_structure
@@ -334,6 +335,25 @@ def test_a_symmetry_copy_is_its_own_atom_of_the_tasks_molecule(make, tmp_path):
     assert p.values["atoms"] == [copy] and w.scene.halo == [copy] and edit.text() == "O1_2_555"
     edit.setText("O1, o1_2_555")
     assert p.values["atoms"] == [1, copy] and not p.problems()
+
+
+def test_no_atom_is_picked_before_the_task_has_a_molecule(make, tmp_path):
+    s, _ = X.complete_molecules(c := crystal(tmp_path, CF3), 1)
+    X.write_xyz(s, tmp_path / "wfn.xyz")
+    w = make()
+    p, edit = pick_task(w, tmp_path / "wfn.xyz")
+    p.set_input("mol", "")
+    w.load_structure(tmp_path / "x.cif")
+    assert wait(lambda: w.scene.crystal is not None)
+    w.start_pick(p)
+    w.scene.click_atom(w.scene.atom_labels().index("H1"))  # atom 12 of the CIF, 6 of the molecule
+    assert p.values["atoms"] == [] and "has no molecule yet" in w.banner.text.text() and w.scene.halo == []
+    w.stop_pick()
+    QTest.keyClicks(edit, "H1")  # typed instead: read again by its name once the molecule is known
+    p.set_input("mol", str(tmp_path / "wfn.xyz"))
+    assert wait(lambda: p.labels_of) and edit.text() == "H1" and p.values["atoms"] == [] and "H1 is not an atom" in p.problems()[0]
+    w.load_structure(tmp_path / "x.cif")
+    assert wait(lambda: p.values["atoms"] == [5]) and edit.text() == "H1" and not p.problems()
 
 
 def test_an_atom_of_an_unrelated_structure_is_refused(make, tmp_path):

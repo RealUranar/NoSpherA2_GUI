@@ -14,7 +14,7 @@ A task that asks for atoms (*Pick in 3D* next to the field) takes clicked atoms,
 selection**; Esc or **Done** ends picking. DUSK takes the selected atoms as its molecule.
 
 The task uses the atom of its own molecule that lies where you click (same element, within 0.1 Å), so you may also pick
-in the CIF the molecule comes from. The field then shows and takes the labels of the CIF. When the 3D view shows another
+in the CIF the molecule comes from. Choose the task's file before you pick. The field then shows and takes the labels of the CIF. When the 3D view shows another
 molecule, or the atoms have moved (after an optimisation, for example), the atom is not taken and a message says so:
 **Show …** there brings the task's own molecule into the view. When two atoms have the same label, type the atom's number.
 

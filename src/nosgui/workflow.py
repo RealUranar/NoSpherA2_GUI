@@ -1839,12 +1839,16 @@ class WorkflowPanel(QtWidgets.QWidget):
         labels = list(labels or [])
         if (labels, of) == (self.labels, self.labels_of):
             return
+        first = of and not self.labels_of  # until now the labels were another structure's
         was, self.labels, self.labels_of = self.labels, labels, of
         for k, o in self.opts.items():
             cols = [n for n, c in enumerate(o.get("columns", [])) if c.get("type") == "atoms"]
             if not cols and o["type"] != "atoms":
                 continue
             w = self.findChild(QtWidgets.QWidget, f"option_{k}")
+            if first and not cols and w.isModified():  # typed before the task had its molecule: the name counts, not that structure's index
+                w.textChanged.emit(w.text())
+                continue
             # words refused so far stay in their field and are read again: the new labels may know them
             words = lambda text, v: ", ".join(filter(None, [atoms_text(v, labels), *parse_atoms(text, was)[1]]))
             bad = self.errors.get(k)
