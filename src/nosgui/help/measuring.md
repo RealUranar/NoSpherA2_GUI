@@ -9,6 +9,9 @@ Click into the 3D view first, so its keys work. **Esc** ends any tool.
 - **Ctrl + click** adds or removes one; **Shift + click** takes its whole molecule.
 - **Ctrl + A** all, **Ctrl + Shift + A** none, **Ctrl + I** inverts.
 - **Ctrl + H** hides the selection, **Shift + H** shows only the selection, **Ctrl + Shift + H** shows everything again.
+  Undo (Ctrl + Z) takes each back.
+- When you show another part of a crystal (its cell, a disorder part), the atoms that are still shown keep their
+  selection, measurements, colours and styles. A message says when some were dropped with their atoms.
 
 A task that asks for atoms (*Pick in 3D* next to the field) takes clicked atoms, or the selection with **Use
 selection**; Esc or **Done** ends picking. DUSK takes the selected atoms as its molecule.

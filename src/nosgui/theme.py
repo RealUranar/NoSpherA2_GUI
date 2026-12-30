@@ -149,16 +149,16 @@ QSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:disabled { image: url(
 
 QCheckBox, QRadioButton { color: $text; spacing: 8px; background: transparent; }
 QCheckBox:disabled, QRadioButton:disabled { color: $text_disabled; }
-QCheckBox::indicator, QRadioButton::indicator { width: 16px; height: 16px; border: 1px solid $field_border; background: $surface; }
-QCheckBox::indicator { border-radius: 4px; }
+QCheckBox::indicator, QRadioButton::indicator, QAbstractItemView::indicator { width: 16px; height: 16px; border: 1px solid $field_border; background: $surface; }
+QCheckBox::indicator, QAbstractItemView::indicator { border-radius: 4px; }
 QRadioButton::indicator { border-radius: 9px; }
-QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: $accent; }
+QCheckBox::indicator:hover, QRadioButton::indicator:hover, QAbstractItemView::indicator:hover { border-color: $accent; }
 QCheckBox::indicator:focus, QRadioButton::indicator:focus { border: 2px solid $focus; width: 14px; height: 14px; }
-QCheckBox::indicator:checked { background: $accent; border-color: $accent; image: url($tick); }
+QCheckBox::indicator:checked, QAbstractItemView::indicator:checked { background: $accent; border-color: $accent; image: url($tick); }
 QRadioButton::indicator:checked { background: $accent; border-color: $accent; image: url($dot); }
 QCheckBox::indicator:checked:focus, QRadioButton::indicator:checked:focus { border-color: $text; }
-QCheckBox::indicator:disabled, QRadioButton::indicator:disabled { background: $bg; border-color: $text_disabled; }
-QCheckBox::indicator:checked:disabled, QRadioButton::indicator:checked:disabled { background: $text_disabled; border-color: $text_disabled; }
+QCheckBox::indicator:disabled, QRadioButton::indicator:disabled, QAbstractItemView::indicator:disabled { background: $bg; border-color: $text_disabled; }
+QCheckBox::indicator:checked:disabled, QRadioButton::indicator:checked:disabled, QAbstractItemView::indicator:checked:disabled { background: $text_disabled; border-color: $text_disabled; }
 
 QSlider { background: transparent; }
 QSlider::groove:horizontal { height: 4px; background: $divider; border-radius: 2px; }

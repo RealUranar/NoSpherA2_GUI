@@ -2,12 +2,14 @@
 
 A mixin of viewer.SceneView: every tool is a plain method (tests call those); mouse and keys only route to them.
 """
+from copy import deepcopy
+
 import numpy as np
 import pyvista as pv
 import vtk
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from nosgui import theme
+from nosgui import looks, theme
 from nosgui.cube import ANGSTROM
 from nosgui.scene_style import ATOM, THEME
 from nosgui.scene_undo import step, tag, undoable
@@ -247,20 +249,33 @@ class Tools:
         return m
 
     def hide_atoms(self, indices=None):
-        self.hidden |= set(self.selected if indices is None else map(int, indices))
-        self._redraw_atoms()
+        with step(self, "hiding atoms", self._atom_look, self._put_atom_look):
+            self.hidden |= set(self.selected if indices is None else map(int, indices))
+            self._redraw_atoms()
+        self._unselect_hidden()
 
     def show_atoms(self, indices=None):
-        self.hidden = set() if indices is None else self.hidden - set(map(int, indices))
-        for i in list(self.atom_over) if indices is None else map(int, indices):  # "show" means every way of hiding
-            if i in self.atom_over and not (self.atom_over[i].pop("hidden", None), self.atom_over[i])[1]:
-                del self.atom_over[i]
-        self._redraw_atoms()
+        with step(self, "showing atoms", self._atom_look, self._put_atom_look):
+            self.hidden = set() if indices is None else self.hidden - set(map(int, indices))
+            for i in list(self.atom_over) if indices is None else map(int, indices):  # "show" means every way of hiding
+                if i in self.atom_over and not (self.atom_over[i].pop("hidden", None), self.atom_over[i])[1]:
+                    del self.atom_over[i]
+            self._redraw_atoms()
 
     def show_only(self, indices=None):
         keep = set(self.selected if indices is None else map(int, indices))
-        self.hidden = set(range(len(self._symbols()))) - keep
-        self._redraw_atoms()
+        if not keep:
+            return self.notice.emit("info", "Select the atoms to keep first, then choose Show only selected atoms (Shift+H) again.")
+        with step(self, "showing only some atoms", self._atom_look, self._put_atom_look):
+            self.hidden = set(range(len(self._symbols()))) - keep
+            self._redraw_atoms()
+        self._unselect_hidden()
+
+    def _unselect_hidden(self):
+        """Nothing unseen stays selected."""
+        vis = self.visible_mask()
+        if not vis[self.selected].all():
+            self.select_atoms([i for i in self.selected if vis[i]])
 
     @undoable("hydrogens", "hydrogens")
     def set_hydrogens(self, on):
@@ -276,6 +291,7 @@ class Tools:
     def _redraw_atoms(self):
         self._draw_structure()
         self._check_actions()
+        self.objectsChanged.emit()
         self.pl.render()
 
     # ---- display ---------------------------------------------------------------------------------------------
@@ -315,7 +331,7 @@ class Tools:
         idx = [int(i) for i in indices]
         if min(idx, default=0) < 0:  # -1 would be the last atom
             raise ValueError(f"atoms are counted from 0: there is no atom {min(idx)}")
-        with step(self, "atom look", lambda: self.atom_over, self._put_atoms, tag("atoms", *idx, **kw)):
+        with step(self, "atom look", self._atom_look, self._put_atom_look, tag("atoms", *idx, **kw)):
             for i in idx:
                 self.atom_over[i] = {k: v for k, v in {**self.atom_over.get(i, {}), **kw}.items() if v is not None}
                 if not self.atom_over[i]:
@@ -324,14 +340,52 @@ class Tools:
 
     def clear_atoms(self, indices=None):
         """The atoms `indices` (None: all) drawn like the others again."""
-        with step(self, "atom look", lambda: self.atom_over, self._put_atoms):
+        with step(self, "atom look", self._atom_look, self._put_atom_look):
             for i in list(self.atom_over) if indices is None else map(int, indices):
                 self.atom_over.pop(i, None)
             self._redraw_atoms()
 
-    def _put_atoms(self, d):
-        self.atom_over = d
-        self._redraw_atoms()
+    def _sites(self):
+        """What each shown atom goes by when another part of a crystal is shown, where its number is another one: the
+        atom of the file and the place; its number in a structure that is no crystal."""
+        n = len(self._symbols())
+        if self.origin is None or len(self.origin.atom) != n:
+            return list(range(n))
+        return [(int(a), *p) for a, p in zip(self.origin.atom, np.round(np.asarray(self.structure.xyz, float), 3).tolist())]
+
+    def _atom_look(self):
+        """The single atoms' own look and the hidden ones, by site: an undo step never means another atom."""
+        at = self._sites()
+        return dict(over={at[i]: d for i, d in self.atom_over.items() if i < len(at)}, hidden={at[i] for i in self.hidden if i < len(at)})
+
+    def _put_atom_look(self, s, draw=True):
+        at = {k: i for i, k in enumerate(self._sites())}
+        self.atom_over = {at[k]: d for k, d in s["over"].items() if k in at}
+        self.hidden = {at[k] for k in s["hidden"] if k in at}
+        if draw:
+            self._redraw_atoms()
+            self._unselect_hidden()
+
+    def _atoms_kept(self):
+        """What _keep_atoms puts back when another part of the crystal is shown."""
+        look = deepcopy(self._atom_look())
+        if not self.visible_mask().any():  # a molecule hidden as a whole comes back, not the new atoms alone
+            own = {k: {f: v for f, v in d.items() if f != "hidden"} for k, d in look["over"].items()}
+            look = dict(over={k: d for k, d in own.items() if d}, hidden=set())
+        return dict(sites=self._sites(), look=look, meas=self.meas, selected=self.selected)
+
+    def _keep_atoms(self, was):
+        """Selection, measurements, hidden atoms and own looks on the atoms that are still shown; says what went with
+        the others."""
+        self._put_atom_look(was["look"], draw=False)
+        now = {k: i for i, k in enumerate(self._sites())}
+        to = {i: now[k] for i, k in enumerate(was["sites"]) if k in now}
+        self.selected = [to[i] for i in was["selected"] if i in to]
+        self.meas = [{**m, "atoms": [to[i] for i in m["atoms"]]} for m in was["meas"] if all(i in to for i in m["atoms"])]
+        gone = len(was["meas"]) - len(self.meas), sum(k not in now and set(d) != {"hidden"} for k, d in was["look"]["over"].items())
+        what = [t + "s" * (n > 1) for n, t in zip(gone, (f"{gone[0]} measurement", f"the look of {gone[1]} atom")) if n]
+        if what:
+            self.notice.emit("info", f"Dropped with atoms that are not shown any more: {' and '.join(what)}.")
 
     @undoable("atom colouring", "colouring")
     def set_colouring(self, mode):
@@ -519,10 +573,8 @@ class Tools:
 
     def _scene_points(self):
         pts = []
-        if self.structure is not None and len(self.atom_r):  # atom centres padded by their drawn radius
-            m = self.visible_mask()
-            x, r = np.asarray(self.structure.xyz, float)[m], self.atom_r[m][:, None]
-            pts += [x + r * e for e in np.vstack([np.eye(3), -np.eye(3)])]
+        if self.structure is not None and len(self.atom_r):
+            pts.append(self._padded(self.visible_mask()))
             if self.structure.cell is not None and self.cell_on:  # the cell box and its a, b, c labels (6 % beyond the axis ends)
                 cell = np.asarray(self.structure.cell, float)
                 pts += [np.array([i * cell[0] + j * cell[1] + k * cell[2] for i in (0, 1) for j in (0, 1) for k in (0, 1)]),
@@ -535,6 +587,11 @@ class Tools:
                     p = a.mapper.dataset.points
                     pts.append(p[:: max(1, len(p) // 5000)].reshape(-1, 3))
         return np.concatenate(pts) if pts else np.zeros((0, 3))
+
+    def _padded(self, m):
+        """The atoms `m` (a mask or indices) as points: their centres moved by their drawn radius to every side."""
+        x, r = np.asarray(self.structure.xyz, float)[m], self.atom_r[m][:, None]
+        return np.concatenate([x + r * e for e in np.vstack([np.eye(3), -np.eye(3)])])
 
     def frame(self, points, margin=1.08):
         """Point the camera at `points` and fit their projection (VTK's reset fits the bounding sphere, which
@@ -597,7 +654,7 @@ class Tools:
         if s is None or not self.selected:
             return self.reset_view()
         self.framed = False
-        self.frame(np.asarray(s.xyz, float)[self.selected], margin=1.4)
+        self.frame(self._padded(self.selected), margin=1.4)
 
     def set_parallel(self, on):
         self.parallel = bool(on)
@@ -618,7 +675,9 @@ class Tools:
 
     def zoom(self, f):
         self.framed = False
-        self.pl.camera.Zoom(f)
+        c = self.pl.camera
+        c.Zoom(f) if c.GetParallelProjection() else c.Dolly(f)  # Zoom would widen the lens in perspective
+        self.pl.renderer.ResetCameraClippingRange()
         self.pl.render()
 
     def set_spin(self, mode=None):
@@ -813,7 +872,9 @@ class Tools:
                     mapped[k] = float(t["values"][0])
         d = dict(xyz=[float(x) for x in np.ravel(xyz)], xyz_angstrom=[float(x) / ANGSTROM for x in np.ravel(xyz)],
                  values=values, mapped=mapped)
-        lines = [f"{k}: {v:.4g}" + (f"   mapped {mapped[k]:.4g}" if k in mapped else "") for k, v in values.items()]
+        unit = lambda o: looks.bar_unit(o["title"], self.theme["bar"])[0]  # the text is in the units of the colour bars
+        shown = {k: self.bar_factor(self.objs[k], self.objs[k].layer(field="colour_by")) * v for k, v in mapped.items()}
+        lines = [f"{k}: {unit(self.objs[k]) * v:.4g}" + (f"   mapped {shown[k]:.4g}" if k in shown else "") for k, v in values.items()]
         lines.append("at ({:.2f}, {:.2f}, {:.2f}) Å".format(*d["xyz_angstrom"]))
         self.pl.add_text("\n".join(lines), position="lower_left", font_size=self._pt(10), color=self._fg(), name="probe")
         self.probed.emit(d)
@@ -1029,6 +1090,15 @@ class Tools:
             c = q.name()
         self.set_theme(label={"colour": c})
 
+    def _sized(self):
+        """The atom size counts for an atom shown: not for sticks, lines, ellipsoids, nor while critical points are shown."""
+        s = self.structure
+        if s is None or self._cp_on():
+            return s is None
+        if self.style == "ellipsoids":  # without ADPs they are balls
+            return self._U is None or len(self._U) != len(s.z)
+        return bool(np.isin(self._atom_styles(), ("ball-stick", "spacefill")).any())
+
     def _sync_mol(self):
         ws = (self.m_style, self.m_atom, self.m_bond, self.m_labels, self.m_colour, self.m_h, self.m_bond_one,
               self.m_label_size, self.m_label_colour, self.m_label_bold, self.m_label_plate)
@@ -1042,6 +1112,8 @@ class Tools:
         self.m_label_plate.setChecked(t["plate"])
         self.m_style.setCurrentIndex(STYLES.index(self.style) if self.style in STYLES else 0)
         self.m_atom.setValue(round(self.atom_scale * 100))
+        self.m_atom.setEnabled(self._sized())
+        self.m_atom.setToolTip("" if self.m_atom.isEnabled() else "Only for Ball and stick and Space filling, and not while critical points are shown")
         self.m_bond.setValue(round(self.bond_scale * 100))
         self.m_labels.setCurrentIndex(1 + LABEL_MODES.index(self.label_mode) if self.labels_on else 0)
         self.m_colour.setCurrentIndex(COLOURINGS.index(self.colouring) if self.colouring in COLOURINGS else 0)

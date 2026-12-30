@@ -417,7 +417,7 @@ class ExportDialog(QtWidgets.QDialog):
             form.addRow(text, w)
         self.buttons = {}
         row = QtWidgets.QHBoxLayout()
-        for text, fn in (("Save…", self.save), ("Copy", self.copy), ("Export 3D scene…", view._ask_export),
+        for text, fn in (("Save…", self.save), ("Copy", self.copy), ("Export 3D scene…", lambda: self.note.setText(view._ask_export() or "")),
                          ("Animation…", lambda: view._ask_animation()), ("Refresh preview", self._preview)):
             b = self.buttons[text] = QtWidgets.QPushButton(text, accessibleName=text.rstrip("…"), autoDefault=False)
             b.clicked.connect(lambda _=False, fn=fn: fn())

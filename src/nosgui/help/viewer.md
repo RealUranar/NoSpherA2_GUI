@@ -107,7 +107,7 @@ A small arrow (↺) appears beside every setting that differs from its default; 
 ### Undo
 
 **Edit › Undo** (Ctrl + Z) and **Redo** (Ctrl + Y), also on the toolbar, take back and repeat changes to the 3D
-view: layers, colours, ranges, the molecule's style. A slider you drag is one step. The menu names the step it
+view: layers, colours, ranges, the molecule's style, hidden atoms. A slider or a slice plane you drag is one step. The menu names the step it
 would undo. Removing a result from the view empties the list of steps.
 
 The styles are ball and stick, sticks, space filling, wireframe and displacement ellipsoids (keys 1 to 5, also on the

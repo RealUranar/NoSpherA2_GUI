@@ -6,6 +6,7 @@ import pyvista as pv
 from PySide6 import QtCore, QtGui, QtWidgets
 from test_worker import DLL, REPO, run_worker
 
+from nosgui import looks
 from nosgui.structure import Structure
 from nosgui.viewer import CubeViewer, SceneView
 
@@ -306,6 +307,9 @@ def test_refine_is_smooth_exact_at_nodes_and_never_overshoots(tmp_path):
     assert err.max() < 2e-3  # linear interpolation: ~8e-3
     step = np.where(np.arange(10) < 5, 2.0, 101.0)[:, None, None] * np.ones((1, 3, 3))
     assert refine(step, 4).min() >= 2.0  # no ringing below the plateau: no false RDG = 0.5 surface
+    peak = np.array([0.4, 0.2, 0.1, 9.0, 0.1, 0.0])[:, None, None] * np.ones((1, 2, 2))  # a nucleus on a coarse grid
+    assert refine(peak, 3).min() == 0 and refine(-peak, 3).max() == 0  # a density stays without a negative lobe
+    assert refine(np.array([0, 0.5, 0.9, 0.9, 0.5, 0])[:, None, None] * np.ones((1, 2, 2)), 4).max() > 0.93  # a lobe is not flattened
     c, g, fine = load_grids(write_cube(tmp_path / "x_rho.cube", np.random.default_rng(1).random((6, 6, 6))))
     assert fine.field_data["h"][0] <= 0.15 + 1e-9 and fine.n_points > g.n_points and np.allclose(fine.bounds, g.bounds)
 
@@ -700,6 +704,9 @@ def test_clip_plane_only_cuts_surfaces_and_probe(w, tmp_path):
     w.probed.connect(got.append)
     d = w.probe([0.0, 0.0, 0.0])
     assert np.isclose(d["values"]["rho"], 0.3, rtol=0.05) and got and got[0]["xyz"] == [0, 0, 0]
+    w.set_theme(bar={"density": "A"})  # the text in the unit of the bar, the data in atomic units
+    assert w.probe([0.0, 0.0, 0.0])["values"] == d["values"]
+    assert f"rho: {d['values']['rho'] * ANGSTROM**3:.4g}\n" in w.pl.actors["probe"].GetText(0)
     assert w.probe([50.0, 0, 0])["values"] == {}  # outside every cube
     w.set_mode("probe")
     assert w.actions()["probe"].isChecked() and w.mode == "probe"
@@ -1795,3 +1802,120 @@ def test_a_rewritten_surface_or_its_values_are_stale(w, tmp_path):
     assert not w.stale("t")
     obj.unlink()  # gone meanwhile: what is drawn stays
     assert not w.stale("t")
+
+
+def test_hiding_and_showing_atoms_is_one_undo_step_each_and_leaves_nothing_unseen_selected(w):
+    said = []
+    w.notice.connect(lambda kind, text: said.append(text))
+    w.set_structure(two_waters())
+    w.show_only()  # nothing selected
+    assert w.visible_mask().all() and len(said) == 1 and "Select" in said[0] and not w.undo.count()
+    w.select_atoms([0, 1])
+    w.set_atoms([0, 1], scale=1.5)
+    w.hide_atoms()
+    assert w.selected_atoms() == [] and w.undo.count() == 2
+    w.undo.undo()
+    assert w.visible_mask().all() and w.atom_over[0] == {"scale": 1.5}
+    w.undo.redo()
+    w.interact.hide_atoms([2])  # the other way of hiding
+    w.show_atoms()
+    assert w.visible_mask().all()
+    w.undo.undo()
+    assert list(np.flatnonzero(~w.visible_mask())) == [0, 1, 2]
+    w.undo.redo()
+    assert w.visible_mask().all()
+    w.select_atoms([3, 4])
+    w.show_only()
+    assert list(np.flatnonzero(w.visible_mask())) == [3, 4] == w.selected_atoms()
+    w.undo.undo()
+    assert w.visible_mask().all()
+
+
+def test_fit_to_selection_leaves_room_and_zoom_keeps_the_lens(w):
+    w.set_structure(water())
+    w.set_style("spacefill")
+    w.select_atoms([0])
+    w.fit_selection()
+    c = w.pl.camera
+    assert c.GetDistance() > 2 * w.atom_r[0]
+    d, angle = c.GetDistance(), c.GetViewAngle()
+    for f in [1 / 1.15] * 22 + [1.15] * 22:
+        w.zoom(f)
+    assert c.GetViewAngle() == angle and np.isclose(c.GetDistance(), d)
+    w.zoom(2.0)
+    assert np.isclose(c.GetDistance(), d / 2)
+    w.set_parallel(True)
+    s = c.GetParallelScale()
+    w.zoom(2.0)
+    assert np.isclose(c.GetParallelScale(), s / 2) and np.isclose(c.GetDistance(), d / 2)
+
+
+def test_atom_size_works_or_is_greyed_out(w):
+    w.set_structure(water())
+    w.select_atoms([0])
+    for style, on in (("ball-stick", True), ("sticks", False), ("spacefill", True), ("wireframe", False)):
+        w.set_style(style)
+        r = w.atom_r.copy()
+        w.set_atom_scale(2.0)
+        assert w.m_atom.isEnabled() is on and np.allclose(w.atom_r, 2 * r if on else r), style
+        assert bool(w.m_atom.toolTip()) is not on and w.interact.c_size.isEnabled()
+        w.set_atom_scale(1.0)
+    w.set_atoms([1], style="ball-stick")  # one ball among the lines
+    assert w.m_atom.isEnabled()
+    w.set_style("ellipsoids")  # no ADPs: balls, but no look of a single atom
+    assert w.m_atom.isEnabled() and not w.interact.c_size.isEnabled() and not w.interact.c_style.isEnabled()
+    w.set_style("ball-stick")
+    w.add_points("cp", np.zeros((1, 3)), ["bond"])
+    assert not w.m_atom.isEnabled() and not w.interact.c_size.isEnabled()
+    w.remove("cp")
+    assert w.m_atom.isEnabled() and w.interact.c_size.isEnabled()
+
+
+def test_a_drag_of_the_slice_plane_is_one_undo_step(w, tmp_path, monkeypatch):
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * gauss()))
+    w.edit("mo", slice=True, axis="free")
+    held = {}
+    monkeypatch.setattr(w, "_light_drag", lambda widget, dropped=None: held.update(drop=dropped))
+    monkeypatch.setattr(w.pl, "iren", object(), raising=False)
+    plane = type("Plane", (), {"Off": lambda _: None, "GetPlaneProperty": lambda _: pv.Property(), "GetSelectedPlaneProperty": lambda _: pv.Property()})
+
+    def widget(*a, **k):
+        w.pl.widgets.plane_widgets.append(p := plane())
+        return p
+    monkeypatch.setattr(w.pl, "add_plane_widget", widget)
+    w.edit("mo", axis="z", slice=True)
+    n, at, count = w.objs["mo"]["normal"], w.objs["mo"]["origin"], w.undo.count()
+    w.edit("mo", contours=False)
+    for z in (0.4, 0.8, 1.2):
+        w._drag("mo", (0, 0, 1), (0, 0, z))
+    held["drop"]()
+    assert w.undo.count() == count + 2 and w.objs["mo"]["origin"] == (0, 0, 1.2)
+    w.undo.undo()
+    assert (w.objs["mo"]["normal"], w.objs["mo"]["origin"], w.objs["mo"]["contours"]) == (n, at, False)
+    w.undo.redo()
+    assert w.objs["mo"]["origin"] == (0, 0, 1.2) and np.allclose(ds(w, "mo:slice").points[:, 2], 1.2)
+    held["drop"]()  # a click on the handle: nothing moved
+    assert w.undo.count() == count + 2
+
+
+def test_the_menus_dark_background_takes_the_place_of_the_looks(w):
+    w.apply_look("Publication")
+    w.dark_background(True)
+    assert w._bg() == w.theme["background"]["dark"] and w.theme["render"]["outline"]  # the rest of the look stays
+    w.undo.undo()
+    assert w.theme["look"] == "Publication" and w._bg() == looks.LOOKS["Publication"]["theme"]["render"]["background"]
+
+
+def test_export_3d_scene_says_what_became_of_it(w, tmp_path, monkeypatch):
+    said, path = [], None
+    w.notice.connect(lambda *a: said.append(a))
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a: (str(path or ""), "glTF (*.gltf)"))
+    w.set_structure(water())
+    assert w._ask_export() is None and not said
+    path = tmp_path / "scene"  # no suffix: the chosen type's
+    assert w._ask_export() == "Saved scene.gltf." and said == [("info", "Saved scene.gltf.")]
+    assert (tmp_path / "scene.gltf").stat().st_size > 2000
+    for path in (tmp_path / "none/s.obj", tmp_path / "none/s.gltf"):
+        assert "not saved" in w._ask_export() and said[-1][0] == "error"
+    with pytest.raises(ValueError):  # it was glTF text under another name
+        w.export_scene(tmp_path / "s.glb")

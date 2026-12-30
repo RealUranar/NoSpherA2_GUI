@@ -11,7 +11,7 @@ from PySide6 import QtGui, QtWidgets
 from nosgui.cube import ANGSTROM
 from nosgui.scene_style import THEME, plain_layers, upgrade
 
-SCENE_FORMATS = {".gltf": "glTF", ".glb": "glTF", ".obj": "Wavefront OBJ", ".wrl": "VRML", ".vrml": "VRML", ".pov": "POV-Ray",
+SCENE_FORMATS = {".gltf": "glTF", ".obj": "Wavefront OBJ", ".wrl": "VRML", ".vrml": "VRML", ".pov": "POV-Ray",
                  ".x3d": "X3D"}
 
 
@@ -131,12 +131,14 @@ class Export:
         return path
 
     def export_scene(self, path):
-        """The 3D scene as glTF (.gltf/.glb), OBJ (.obj + .mtl), VRML (.wrl), X3D (.x3d) or POV-Ray (.pov), in ångström
-        (the view itself is in bohr). Labels, legends and the scale bar are 2D: they are not part of the file."""
+        """The 3D scene as glTF (.gltf), OBJ (.obj + .mtl), VRML (.wrl), X3D (.x3d) or POV-Ray (.pov), in ångström
+        (the view itself is in bohr). Labels, legends and the scale bar are 2D: they are not part of the file. OSError
+        when it cannot be written."""
         path = Path(path)
         ext = path.suffix.lower()
         if ext not in SCENE_FORMATS:
             raise ValueError(f"{path.name}: scenes are exported as {', '.join(SCENE_FORMATS)}")
+        path.open("ab").close()  # VTK writes its files without a word when it cannot
         p = self._offscreen()
         c = p.renderer.GetActors()  # shared with the live view: scaled for the writer, then put back
         actors = [c.GetItemAsObject(i) for i in range(c.GetNumberOfItems())]
@@ -147,7 +149,7 @@ class Export:
                 a.SetPosition(*(x / ANGSTROM for x in pos))
             p.reset_camera()
             p.render()
-            if ext in (".gltf", ".glb"):
+            if ext == ".gltf":
                 p.export_gltf(str(path))
             elif ext == ".obj":
                 p.export_obj(str(path))
@@ -163,6 +165,9 @@ class Export:
                 a.SetScale(*sc)
                 a.SetPosition(*pos)
             p.close()
+        if not path.stat().st_size:
+            path.unlink()
+            raise OSError(f"nothing could be written to {path}")
 
     def _ask_save_image(self):
         """The "Export image" window (toolbar, File and 3D view menu, Ctrl+Alt+S): one per view, not modal."""
@@ -181,10 +186,18 @@ class Export:
         return dlg
 
     def _ask_export(self):
-        filters = ";;".join(f"{n} (*{e})" for e, n in SCENE_FORMATS.items())
-        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export 3D scene", "scene.glb", filters)
-        if path:
+        """Asks for the file and writes it; returns what the window then says, None when cancelled."""
+        from nosgui.scene_export import _ask_file
+        path = _ask_file(self, "Export 3D scene", "scene.gltf", SCENE_FORMATS)
+        if not path:
+            return None
+        try:
             self.export_scene(path)
+            kind, text = "info", f"Saved {Path(path).name}."
+        except (OSError, ValueError) as e:
+            kind, text = "error", f"The 3D scene was not saved: {e}"
+        self.notice.emit(kind, text)
+        return text
 
     # ---- session state ---------------------------------------------------------------------------------------
     def state(self):
@@ -242,6 +255,7 @@ class Export:
         if (x := d.get("crystal")) and self.crystal is not None:  # before anything that counts atoms
             self.probability, self.h_spheres, self.sym_codes = x["probability"], x["h_spheres"], x["codes"]
             self.ghosts = x.get("ghosts", False)
+            self._reset_atoms_state()  # nothing of the scene before is carried over
             self.set_crystal_view(x["mode"], x["part"], x["n"], x["whole"], x["radius"], wait=True)
         else:
             self._update_contacts(draw=False)
@@ -275,6 +289,7 @@ class Export:
         self.hidden = {i for i in v.get("hidden", []) if i < n}
         self.atom_over = {int(i): dict(a) for i, a in d.get("atoms", {}).items() if 0 <= int(i) < n}
         self.meas = []
+        self.measurementsChanged.emit()  # the panel's list: a scene without measurements empties it
         self.set_background(v.get("background", self.bg))  # redraws the structure with all of the above
         for atoms in v.get("measurements", []):
             if max(atoms) < n:

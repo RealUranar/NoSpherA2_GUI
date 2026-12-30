@@ -151,7 +151,7 @@ class CrystalTools:
         self.probability, self.h_spheres, self.sym_codes = 0.5, True, False
         self.hbonds_on, self.contacts_on, self.contacts, self._contact_cells, self._hover = False, False, [], None, -1
         self.npd, self._npd_told = [], set()  # files whose non-positive-definite ADPs were mentioned this session
-        self._build_id, self.threaded_builds = 0, self.pl.iren is not None
+        self._build_id, self._built_how, self.threaded_builds = 0, None, self.pl.iren is not None
         self._built.connect(self._apply_build, QtCore.Qt.QueuedConnection)
         self._cut_dir = None  # the direction to the viewer the cut-out octants were drawn for
         self._cut_timer = QtCore.QTimer(self, singleShot=True, interval=200, timeout=self._recut)
@@ -202,13 +202,15 @@ class CrystalTools:
             self.notice.emit("error", f"Could not build the {SHOW[self.show_mode].lower()}: {err}")
             return self.pl.render()
         s, o = res
-        self.origin, self._U = o, X.adp_cartesian(self.crystal, o)
+        was = self._atoms_kept() if self.origin is not None else None  # None: a structure just opened
+        how, before = (self.show_mode, *self.pack_n, self.whole, self.cluster_radius), self._built_how
+        self.origin, self._U, self._built_how = o, X.adp_cartesian(self.crystal, o), how
         npd = sorted({self.crystal.labels[a] for a in o.atom[X.non_positive_definite(self._U)]})
         if npd and str(self.crystal.source) not in self._npd_told:
             self._npd_told.add(str(self.crystal.source))
             self.notice.emit("info", "Non-positive-definite displacement parameters, drawn as cubes: " + ", ".join(npd))
         self.npd = npd
-        self._show(s)
+        self._show(s, was, how == before)  # another disorder part only: the camera stays
         self.crystalChanged.emit()
 
     # ---- picking back to the asymmetric unit ----------------------------------------------------------------
