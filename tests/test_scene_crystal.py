@@ -250,6 +250,27 @@ def test_another_disorder_part_keeps_the_camera_and_what_the_atoms_still_shown_h
     assert not (w.meas or w.atom_over or w.selected) and w.camera_state() != cam
 
 
+def test_a_molecule_hidden_as_a_whole_comes_back_with_another_part(w):
+    w.set_structure(load_structure(THPP))
+    for hide in (w.hide_atoms, w.interact.hide_atoms):  # Ctrl+H, and the button of the selection box
+        w.set_crystal_view(part=1)
+        w.set_atoms([0], colour="#00ff00")
+        hide(range(len(w.structure.z)))
+        assert not w.visible_mask().any()
+        w.set_crystal_view(part=2)
+        assert w.visible_mask().all() and list(w.atom_over.values()) == [{"colour": "#00ff00"}]
+        w.clear_atoms()
+
+
+def test_a_scene_without_measurements_empties_their_list(w):
+    w.set_structure(load_structure(EPOXIDE))
+    scene = w.state()
+    w.add_measurement([0, 1])
+    assert w.m_meas.count() == 1
+    w.restore(scene)
+    assert not w.meas and w.m_meas.count() == 0
+
+
 def test_undo_never_acts_on_another_symmetry_copy(w):
     w.set_symmetry_codes(True)
     w.set_structure(load_structure(EPOXIDE))

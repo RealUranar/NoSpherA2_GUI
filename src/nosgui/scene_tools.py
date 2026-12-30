@@ -370,7 +370,8 @@ class Tools:
         """What _keep_atoms puts back when another part of the crystal is shown."""
         look = deepcopy(self._atom_look())
         if not self.visible_mask().any():  # a molecule hidden as a whole comes back, not the new atoms alone
-            look["hidden"] = set()
+            own = {k: {f: v for f, v in d.items() if f != "hidden"} for k, d in look["over"].items()}
+            look = dict(over={k: d for k, d in own.items() if d}, hidden=set())
         return dict(sites=self._sites(), look=look, meas=self.meas, selected=self.selected)
 
     def _keep_atoms(self, was):
@@ -1112,7 +1113,7 @@ class Tools:
         self.m_style.setCurrentIndex(STYLES.index(self.style) if self.style in STYLES else 0)
         self.m_atom.setValue(round(self.atom_scale * 100))
         self.m_atom.setEnabled(self._sized())
-        self.m_atom.setToolTip("" if self.m_atom.isEnabled() else "For Ball and stick and Space filling, while no critical points are shown")
+        self.m_atom.setToolTip("" if self.m_atom.isEnabled() else "Only for Ball and stick and Space filling, and not while critical points are shown")
         self.m_bond.setValue(round(self.bond_scale * 100))
         self.m_labels.setCurrentIndex(1 + LABEL_MODES.index(self.label_mode) if self.labels_on else 0)
         self.m_colour.setCurrentIndex(COLOURINGS.index(self.colouring) if self.colouring in COLOURINGS else 0)

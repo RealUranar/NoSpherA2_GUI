@@ -289,6 +289,7 @@ class Export:
         self.hidden = {i for i in v.get("hidden", []) if i < n}
         self.atom_over = {int(i): dict(a) for i, a in d.get("atoms", {}).items() if 0 <= int(i) < n}
         self.meas = []
+        self.measurementsChanged.emit()  # the panel's list: a scene without measurements empties it
         self.set_background(v.get("background", self.bg))  # redraws the structure with all of the above
         for atoms in v.get("measurements", []):
             if max(atoms) < n:
