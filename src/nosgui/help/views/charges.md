@@ -10,7 +10,8 @@ Made by *Atomic charges*, *Natural bond orbitals*, *Full bonding analysis* and *
   **Rydberg** (small values are normal) and, for open shells, the **spin density**: where the unpaired electron sits.
 - **A density partition** (Hirshfeld, MBIS, TFVC, …) adds each atom's [dipole](term:atomic-dipole) |μ| and its
   components in e bohr, and the traceless quadrupole in e bohr²; the line above the table gives the molecule's dipole
-  in debye.
+  in debye. The electrons count as negative: a dipole points away from where they are shifted, and a negative Qxx, Qyy
+  or Qzz means they are stretched along that axis.
 - **Five schemes side by side** (*Full bonding analysis*): the same atoms divided five ways.
 
 Charges depend on the scheme: Hirshfeld charges are small, QTAIM and MBIS charges larger. Compare trends within one
@@ -20,5 +21,6 @@ scheme, never values across schemes.
 
 - **Select rows**: their atoms light up in 3D.
 - **Colour atoms by charge**: red negative, blue positive, with a colour bar; with several schemes choose one beside it.
-- **Show dipole arrows**: each atomic dipole as an arrow on its atom.
+- **Show dipole arrows**: each atomic dipole as an arrow on its atom, from its negative to its positive end. The
+  electrons are shifted the other way.
 - Right-click › **Export CSV…** for a spreadsheet.

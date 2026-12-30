@@ -343,7 +343,8 @@ class AtomValuesView(QWidget):
         self.colour.toggled.connect(self._colour)
         self.scheme.currentTextChanged.connect(lambda _: self.colour.isChecked() and self._colour(True))
         self.arrows = QCheckBox("Show dipole arrows")
-        self.arrows.setToolTip("Draws each atom's dipole moment as an arrow in the 3D view.")
+        self.arrows.setToolTip("Draws each atom's dipole moment as an arrow in the 3D view, from its negative to its "
+                               "positive end: the electrons are shifted the other way.")
         self.arrows.toggled.connect(lambda on: self.vectorsRequested.emit(*(vectors if on else (None, None, ""))))
         controls = QHBoxLayout()
         for w, shown in ((self.colour, colour), (self.scheme, len(colour) > 1), (self.arrows, vectors)):
@@ -391,16 +392,20 @@ def _charge_cols(schemes, fmt=".4f"):
                "negative means the atom gained electrons.") for s in schemes)]
 
 
+_DIPOLE_SIGN = "It points from the negative to the positive end, away from where the electrons are shifted."
+
+
 def xyzq_view(d):
     """Charges, dipoles and quadrupoles of one partition (-partition's .xyzq)."""
     s = d["scheme"]
     rows = [{"label": a["label"], "atom": a["atom"], s: a["charge"], "mu": float(np.linalg.norm(a["dipole"])),
              **dict(zip(("mux", "muy", "muz"), a["dipole"])), **dict(zip(("qxx", "qyy", "qzz", "qxy", "qxz", "qyz"),
                                                                        a["quadrupole"]))} for a in d["atoms"]]
-    mu = "Atomic dipole: how the atom's own electrons sit off-centre, towards its neighbours or lone pairs."
-    q = "Traceless quadrupole: how the atom's electrons are stretched (positive) or squeezed (negative) along {}."
+    mu = "Atomic dipole: how far the atom's own electrons sit off-centre."
+    q = ("Traceless quadrupole {}. The electrons count as negative: a negative xx, yy or zz means they are stretched along that "
+         "axis, a positive one that they are squeezed.")
     cols = [*_charge_cols([s]), ("mu", "Dipole |μ|", ".4f", "e bohr", mu),
-            *((f"mu{x}", f"μ{x}", ".4f", "e bohr", f"{x} component of the atomic dipole.") for x in "xyz"),
+            *((f"mu{x}", f"μ{x}", ".4f", "e bohr", f"{x} component of the atomic dipole. {_DIPOLE_SIGN}") for x in "xyz"),
             *((f"q{k}", f"Q{k}", ".4f", "e bohr²", q.format(k)) for k in ("xx", "yy", "zz", "xy", "xz", "yz"))]
     total = f" The whole molecule's dipole is {d['debye']:.3f} D." if d["debye"] is not None else ""
     xyz = np.array([a["xyz"] for a in d["atoms"]]) * ANGSTROM
@@ -451,9 +456,8 @@ def dipoles_view(rows):
     cols = [("label", "Atom", "", "", "Element and number, as labelled in the 3D view."),
             ("mu", "Dipole |μ|", ".4f", "e bohr", "Size of the atom's dipole: how far its electrons sit off-centre."),
             ("debye", "|μ|", ".3f", "D", "The same in Debye."),
-            *((f"mu{x}", f"μ{x}", ".4f", "e bohr", f"{x} component.") for x in "xyz")]
-    return AtomValuesView(rows, cols, "Dipole moment of each Hirshfeld atom: the direction in which the atom's electrons "
-                          "are pulled towards its neighbours.",
+            *((f"mu{x}", f"μ{x}", ".4f", "e bohr", f"{x} component. {_DIPOLE_SIGN}") for x in "xyz")]
+    return AtomValuesView(rows, cols, f"Dipole moment of each Hirshfeld atom. {_DIPOLE_SIGN}",
                           vectors=(None, np.array([[r["mux"], r["muy"], r["muz"]] for r in rows]),
                                    "Hirshfeld atomic dipoles / e bohr"))
 

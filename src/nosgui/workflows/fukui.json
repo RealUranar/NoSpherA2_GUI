@@ -10,7 +10,7 @@
     {"key": "wfn", "label": "Wavefunction", "sources": ["dusk"], "flag": "-wfn", "required": true, "structure": true,
      "ext": [".gbw", ".fchk", ".fch", ".molden", ".wfx", ".wfn"],
      "missing": "Choose a wavefunction file first.",
-     "needs": "Must contain the empty (virtual) orbitals: .gbw, .fchk or .molden do. Most .wfx and .wfn files hold only the occupied ones and give no result.",
+     "needs": "An SCF calculation (HF or DFT) with its empty (virtual) orbitals: .gbw, .fchk or .molden hold them, most .wfx and .wfn files do not and give no result. Natural orbitals (CASSCF, MP2, CC) are refused: they have no HOMO and LUMO.",
      "help": "The calculation of the molecule. Its highest occupied and lowest empty orbitals give the Fukui functions; the maps are written next to it."},
     {"key": "cif", "label": "Crystal structure (CIF)", "flag": "-cif",
      "ext": [".cif"],

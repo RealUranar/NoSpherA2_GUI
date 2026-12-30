@@ -18,7 +18,7 @@
      "help": "One analysis per run; the list under Run shows where each puts its results.",
      "choices": [
        {"value": "dipoles", "label": "Atomic dipole moments", "flags": {"-wfn": "{wfn}", "-dipole_moments": ""},
-        "help": "Cuts the density into Hirshfeld atoms and gives the dipole moment of each, in atomic units, as a table in the run log. Shows how each atom's electrons are pulled towards its neighbours."},
+        "help": "Cuts the density into Hirshfeld atoms and gives the dipole moment of each, in atomic units, as a table in the run log. Shows how each atom's electrons are shifted; the dipole points the other way, from the negative to the positive end."},
        {"value": "bonds", "label": "Laplacian along each bond (straight line)", "flags": {"-laplacian_bonds": "{wfn}"},
         "help": "For every pair of atoms close enough to count as bonded, the Laplacian of the density on the straight line between them, one text file per bond for plotting. Where it is negative, charge is concentrated: covalent bonds stay negative across the middle of the bond, ionic and closed-shell contacts turn positive there."},
        {"value": "paths", "label": "Density and Laplacian along each bond path", "flags": {"-laplacian_bond_paths": "{wfn}"},

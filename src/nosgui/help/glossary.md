@@ -206,7 +206,7 @@ it first (*Density from › Calculate it now*).
 ## Fukui function
 
 How the density changes when an electron is added (f+) or removed (f-): large values show where a molecule is
-attacked by nucleophiles or electrophiles.
+attacked by nucleophiles or electrophiles. It is made from the HOMO and the LUMO, so it needs a HF or DFT calculation.
 
 ## localisation index
 
@@ -251,8 +251,9 @@ softer. As a tensor it says how much this depends on the direction of the field.
 
 ## atomic dipole
 
-How far an atom's own electrons sit off-centre, towards its neighbours or lone pairs, in e bohr. With the atomic
-charges it describes the atom's electrostatic field better than charges alone.
+How far an atom's own electrons sit off-centre, towards its neighbours or lone pairs, in e bohr. Electrons count as
+negative, so the dipole points from the negative to the positive end: away from where the electrons are shifted. With
+the atomic charges it describes the atom's electrostatic field better than charges alone.
 
 ## ellipticity
 

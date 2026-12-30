@@ -36,7 +36,7 @@
        {"value": "to_binary", "label": "Text to binary", "flags": {"-tscb": "{table}"}, "show_if": {"table": {"ext": [".tsc"]}},
         "help": "Writes a .tscb with the same name next to the table. Give a .tsc file."},
        {"value": "merge", "label": "Merge tables", "flags": {"-merge": "{table} {table2} [{table3}]"},
-        "help": "Checks that all tables list the same reflections, then joins their atoms; an atom in several tables is taken from the first."},
+        "help": "Checks that all tables list the same reflections (Friedel mates count as the same), then joins their atoms; an atom in several tables is taken from the last. If the reflections differ, the run stops and says how many."},
        {"value": "merge_nocheck", "label": "Merge, no reflection check", "flags": {"-merge_nocheck": "{table} {table2} [{table3}]"},
         "help": "The same, but skips the check. Only when you know the reflection lists match and the check gets in the way."},
        {"value": "labels", "label": "Add atom labels", "flags": {"-tsc_labels": "{table} {cif}"},
