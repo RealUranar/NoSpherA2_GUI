@@ -51,17 +51,26 @@ def tsc_summary(path, count=True) -> dict:
             else:
                 scatterers = read(f, n).decode(errors="replace").split()
             reflections = struct.unpack("<i", read(f, 4))[0]
+            if path.stat().st_size - f.tell() != reflections * (12 + 16 * len(scatterers)):  # h k l, then a complex number per scatterer
+                raise ValueError(f"{path.name} is not a complete .tscb file.")
         title = next((l[6:].strip() for l in header.splitlines() if l.startswith("TITLE:")), "")
         return {"scatterers": scatterers, "reflections": reflections, "title": title}
-    info, reflections = {}, None
+    info, reflections, last = {}, None, ""
     with open(path, errors="replace") as f:
         for line in f:
             if line.startswith("DATA:"):
-                reflections = sum(1 for l in f if l.strip()) if count else None
+                if count:
+                    reflections = 0
+                    for l in filter(str.strip, f):
+                        reflections, last = reflections + 1, l
                 break
             key, _, value = line.partition(":")
             info[key.strip()] = value.strip()
-    return {"scatterers": (info.get("SCATTERERS") or info.get("SCATTERER_IDS", "")).split(), "reflections": reflections,
+    scatterers = (info.get("SCATTERERS") or info.get("SCATTERER_IDS", "")).split()
+    # shortcut: a file cut exactly at a line end is not noticed, a .tsc does not say how many lines it has
+    if last and (len(last.split()) != 3 + len(scatterers) or not re.fullmatch(r"[^,]+,[^,]+", last.split()[-1])):
+        raise ValueError(f"{path.name} is not complete: its last line is cut short.")
+    return {"scatterers": scatterers, "reflections": reflections,
             "title": info.get("TITLE", "")}
 
 

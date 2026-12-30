@@ -21,7 +21,8 @@ VDW = {"H": 1.20, "He": 1.40, "Li": 1.82, "Be": 1.53, "B": 1.92, "C": 1.70, "N":
 # ---------------------------------------------------------------- CIF reading
 
 def cif_blocks(path):
-    """[(name, {tag: [values]})] per data block; single items are one-element lists, tags use '_' for '.'."""
+    """[(name, {tag: [values]})] per data block; single items are one-element lists, tags use '_' for '.'. Atoms without
+    a position are left out of the atom list; their labels are the item "no position"."""
     tokens, text = [], None
     for l in read_text(path).splitlines():
         if text is not None:
@@ -57,6 +58,13 @@ def cif_blocks(path):
             while i < len(tokens) and not tokens[i].startswith("_") and not keyword(tokens[i]):
                 vals.append(_unquote(tokens[i]))
                 i += 1
+            if "_atom_site_fract_x" in tags:
+                if len(vals) % len(tags):
+                    raise ValueError(f"{Path(path).name} is not complete: a line of its atom list is cut short.")
+                rows, at = [vals[k:k + len(tags)] for k in range(0, len(vals), len(tags))], [k for k, t in enumerate(tags) if "_fract_" in t]
+                there = [any(r[k] not in ("?", ".") for k in at) for r in rows]
+                items["no position"] = [r[tags.index("_atom_site_label")] if "_atom_site_label" in tags else "?" for r, ok in zip(rows, there) if not ok]
+                vals = [v for r, ok in zip(rows, there) if ok for v in r]
             for k, tag in enumerate(tags):
                 items[tag] = vals[k :: len(tags)]
         elif t.startswith("_") and i + 1 < len(tokens):
@@ -142,7 +150,8 @@ class Crystal:
     spacegroup: str | None = None
     number: int | None = None
     formula_z: int | None = None
-    warnings: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)  # what may make the picture or a result wrong
+    notes: list = field(default_factory=list)     # what is only good to know
     source: Path | None = None
 
     @property
@@ -153,30 +162,42 @@ class Crystal:
 
 def read_crystal(path):
     path = Path(path)
-    block = next((b for _, b in cif_blocks(path) if "_atom_site_fract_x" in b), None)
-    if block is None:
+    blocks = [(n, b) for n, b in cif_blocks(path) if b.get("_atom_site_fract_x")]
+    if not blocks:
         raise ValueError(f"{path.name} has no atom list with fractional coordinates.")
+    name, block = blocks[0]
     first = lambda *tags: next((block[t][0] for t in tags if t in block and block[t][0] not in "?."), None)
     num = lambda v: cif_number(v)[0]
     params = tuple(num(first(f"_cell_{k}") or "nan") for k in
                    ("length_a", "length_b", "length_c", "angle_alpha", "angle_beta", "angle_gamma"))
     if any(math.isnan(p) for p in params):
         raise ValueError(f"{path.name} has no complete unit cell.")
-    warnings = []
+    warnings, notes = [], []
+    spacegroup = first("_space_group_name_h-m_alt", "_symmetry_space_group_name_h-m")
+    nr = first("_space_group_it_number", "_symmetry_int_tables_number")
+    if len(blocks) > 1:
+        notes.append(f"This is data_{name}, the first of {len(blocks)} structures in the file")
+    if lost := block.get("no position"):
+        notes.append(f"Not shown, no position in the file: {', '.join(lost)}. NoSpherA2 cannot read these lines: take them out before a calculation")
     ops = block.get("_space_group_symop_operation_xyz") or block.get("_symmetry_equiv_pos_as_xyz")
     if not ops:
-        warnings.append("no symmetry operations in the file: treated as P1")
+        group = spacegroup or (f"number {nr}" if nr else "")
+        if re.sub(r"\s", "", group).upper() not in ("", "P1", "NUMBER1"):
+            warnings.append(f"The file lists no symmetry operations, although its space group is {group}: it is shown as P1, so the "
+                            "cell, packing, contacts and Hirshfeld inputs lack the symmetry copies")
+        elif not group:
+            notes.append("The file names no space group and lists no symmetry operations: it is shown as P1")
         ops = ["x,y,z"]
     rt = [parse_symop(o) for o in ops]
     rot, trans = np.array([r for r, _ in rt]), np.array([t for _, t in rt])
     ident = next((k for k in range(len(rot)) if (rot[k] == np.eye(3)).all() and np.allclose(trans[k] % 1, 0)), None)
     if ident is None:
-        warnings.append("the operations do not include x,y,z: it was added")
+        notes.append("The symmetry operations in the file do not include x,y,z: it was added as number 1")
         rot, trans = np.concatenate([np.eye(3, dtype=int)[None], rot]), np.concatenate([np.zeros((1, 3)), trans])
     elif ident:
         order = [ident] + [k for k in range(len(rot)) if k != ident]
         rot, trans = rot[order], trans[order]
-        warnings.append("x,y,z was not the first operation: operations were reordered")
+        notes.append("x,y,z is not the first symmetry operation in the file: here it is number 1, which shifts the numbers in symmetry codes")
 
     labels = block["_atom_site_label"] if "_atom_site_label" in block else [f"X{i + 1}" for i in range(len(block["_atom_site_fract_x"]))]
     n = len(labels)
@@ -214,11 +235,9 @@ def read_crystal(path):
             break
 
     zf = first("_cell_formula_units_z")
-    nr = first("_space_group_it_number", "_symmetry_int_tables_number")
     return Crystal(params, A * ANGSTROM, rot, trans, labels, z, frac, occ, uiso[:, 0], uiso[:, 1], adp_type, u,
                    part, asm, ints("_atom_site_site_symmetry_order"), ints("_atom_site_symmetry_multiplicity"),
-                   first("_space_group_name_h-m_alt", "_symmetry_space_group_name_h-m"),
-                   int(num(nr)) if nr else None, int(num(zf)) if zf else None, warnings, path)
+                   spacegroup, int(num(nr)) if nr else None, int(num(zf)) if zf else None, warnings, notes, path)
 
 
 # ---------------------------------------------------------------- geometry helpers

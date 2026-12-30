@@ -140,13 +140,16 @@ def _fchk(path):
 
 
 def _wfn(path):
-    z, xyz = [], []
-    for l in read_text(path).splitlines():
+    z, xyz, text = [], [], read_text(path)
+    for l in text.splitlines():
         if "(CENTRE" in l:
             head, rest = l.split(")", 1)
             xyz.append(re.findall(r"-?\d+\.\d+", rest.split("CHARGE")[0]))
             # the label names the element; the charge is reduced by an ECP
             z.append(_z(head.split()[0]) or round(float(rest.split("=")[1])))
+    n = re.search(r"(\d+)\s+NUCLEI", text)
+    if n and int(n[1]) != len(z) or "END DATA" not in text:  # cut short: the line after the last orbital is missing
+        raise ValueError("fewer atoms than declared, or no end")
     return z, np.array(xyz, float), None
 
 
