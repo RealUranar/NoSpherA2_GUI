@@ -45,7 +45,8 @@ class SceneGlue:
         sc.crystalChanged.connect(self._view_changed)
         sc.atomSelectionChanged.connect(self._selection_changed)
         sc.atomSelectionChanged.connect(lambda _: self._dusk_offer())
-        sc.atomSelectionChanged.connect(lambda sel: sel or self._unmark())  # a click into empty space, Select none
+        # a click into empty space, Select none; not another crystal view without the selected atoms (its halo is empty by then)
+        sc.atomSelectionChanged.connect(lambda sel: sel or not sc.halo or self._unmark())
         sc.valuesDropped.connect(self._values_dropped)
         sc.pointPicked.connect(self.point_picked)
         sc.contactsChanged.connect(self._fill_contacts)

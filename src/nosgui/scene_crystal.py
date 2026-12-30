@@ -515,6 +515,7 @@ class CrystalTools:
         self.x_whole = QtWidgets.QCheckBox("whole molecules")
         n = QtWidgets.QHBoxLayout()
         for w in self.x_n:
+            w.setMinimumWidth(80)  # enough for one digit; Qt's own is too wide for three in a small window
             n.addWidget(w)
         self.x_pack = QtWidgets.QWidget()
         v = QtWidgets.QVBoxLayout(self.x_pack)
@@ -531,9 +532,9 @@ class CrystalTools:
         self.x_compare.setToolTip("Two parts side by side: how far each atom moves, bonds and angles, and the energy, charges\n"
                                   "and density calculated for each part")
         more = QtWidgets.QWidget()
-        h = QtWidgets.QHBoxLayout(more)
+        h = QtWidgets.QVBoxLayout(more)  # side by side they are wider than the panel of a small window
         h.setContentsMargins(0, 0, 0, 0)
-        h.addWidget(self.x_ghosts, 1)
+        h.addWidget(self.x_ghosts)
         h.addWidget(self.x_compare)
         self.x_prob = QtWidgets.QComboBox()
         for p in PROBABILITIES:

@@ -33,7 +33,13 @@ def test_marked_rows_stay_marked_in_another_crystal_view(make, tmp_path):
     w.scene.set_crystal_view("cell", wait=True)
     assert wait(lambda: len(w.scene.structure.z) > len(s.z), 20000)
     assert wait(lambda: len(w.scene.halo) > 1, 5000) and {w.scene.asu_index(i) for i in w.scene.halo} == {0}
+    w.scene.select_atoms([len(w.scene.structure.z) - 1])
+    w.scene.set_crystal_view("asu", wait=True)  # without the atom selected: the row's marks stay all the same
+    assert wait(lambda: len(w.scene.structure.z) == len(s.z), 20000) and w.scene.selected == [] and w.scene.halo == [0]
+    w.scene.set_crystal_view("cell", wait=True)
+    assert wait(lambda: len(w.scene.halo) > 1, 20000)
     v.atomsSelected.emit([])
+    assert w.scene.halo == [] and w._marked is None
     w.scene.set_crystal_view("asu", wait=True)
     assert wait(lambda: len(w.scene.structure.z) == len(s.z), 20000) and w.scene.halo == []
 

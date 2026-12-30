@@ -433,3 +433,43 @@ def test_descriptions_of_all_options_have_the_height_of_their_text(make):
     labels = [l for l in w.form.findChildren(QtWidgets.QLabel, "hintLabel") if l.wordWrap()]
     assert len(labels) > 200 and not [l.text() for l in labels if "**" in l.text()]
     assert wait(lambda: not [l for l in labels if l.isVisible() and l.height() < l.heightForWidth(l.width())], 30000)
+
+
+def test_the_project_panel_keeps_its_width_from_start_to_start(make, tmp_path):
+    a, _ = _folders(tmp_path)
+    w = make(library=None)
+    w.resize(1100, 700)
+    w.show()
+    w.open_folder(a)
+    assert wait(lambda: w.scene.structure is not None and w.project_dock.isVisible() and w.project_dock.width() > 200, 20000)
+    was = w.project_dock.width()
+    for _ in range(2):
+        w.close()
+        w = make(library=None)
+        w.resize(1100, 700)
+        w.show()
+        assert wait(lambda: w.scene.structure is not None, 20000)
+        assert wait(lambda: abs(w.project_dock.width() - was) < 10, 5000), (w.project_dock.width(), was)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the widths are those of the Windows font")
+def test_the_crystal_controls_fit_the_panel_of_a_small_window(make, tmp_path):
+    from nosgui import theme
+    app = QtWidgets.QApplication.instance()
+    was = app.styleSheet(), app.palette(), app.font(), app.style().objectName()
+    w = make(library=None)
+    theme.apply(app, "light")
+    try:
+        w.resize(1100, 700)
+        w.show()
+        w.load_structure(shutil.copy(REPO / "tests/disorder/thpp.cif", tmp_path))
+        assert wait(lambda: w.scene.crystal is not None, 20000)
+        w.side.setCurrentIndex(1)
+        w.scene.set_crystal_view("packing", wait=True)
+        area = w.scene.crystal_box.parentWidget()
+        while not isinstance(area, QtWidgets.QScrollArea):
+            area = area.parentWidget()
+        assert w.scene.x_pack.isVisible() and w.scene.x_compare.isVisible()
+        assert wait(lambda: area.widget().minimumSizeHint().width() <= area.viewport().width(), 5000)
+    finally:
+        app.setStyleSheet(was[0]), app.setPalette(was[1]), app.setFont(was[2]), app.setStyle(was[3])
