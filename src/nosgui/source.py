@@ -43,9 +43,9 @@ def foreign_toml(stage) -> bool:
     return p.is_file() and not p.read_text(encoding="utf-8", errors="replace").startswith(MARK)
 
 
-def keep_own(path, text) -> Path | None:
-    """Before `text` replaces the user's own toml, that file is copied to earlier_<name>_<n>.toml; returns the copy."""
-    if not foreign_toml({"path": path}) or path.read_text(encoding="utf-8", errors="replace") == text:
+def keep_own(path) -> Path | None:
+    """Before the user's own toml is replaced, that file is copied to earlier_<name>_<n>.toml; returns the copy."""
+    if not foreign_toml({"path": path}):
         return None
     n = 1
     while (kept := path.with_name(f"earlier_{path.stem}_{n}.toml")).exists():

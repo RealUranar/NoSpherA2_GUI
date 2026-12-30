@@ -1135,6 +1135,7 @@ def test_a_dusk_job_run_again_has_its_own_settings_and_files(make, tmp_path, mon
     (tmp_path / "water_rerun1.owf.fchk").write_text("hf's")
     q.runner.end(0)
     assert wait(lambda: q.jobs[-1]["argv"][:2] == ["-wfn", "water_rerun1.owf.fchk"], 5000)  # the maps of this one's
+    assert w.meta[q.jobs[-1]["id"]]["part"] == "Density and ESP maps: water.owf.fchk"  # take the first run's out of the view
     assert w._job_rerun(j) and q.jobs[-1]["argv"][1] == "water_rerun2.toml" and w.meta[q.jobs[-1]["id"]]["then"][0]["argv"][1] == "water_rerun2.owf.fchk"
     assert wfn.read_text() == "pbe's"
 

@@ -996,13 +996,13 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         for x in reversed(then):  # each ahead of what waits, so they run next and in their order
             if id := self._queue(x["cwd"], x["argv"], x["title"], first=True):
                 kind = {"disorder": cif} if (cif := self.meta[j["id"]].get("disorder")) else {"dusk": True, "workflow": "dusk", "inputs": {}}
-                self.meta[id].update({**kind, "part": x["title"], "structure": structure, "project": project})
+                self.meta[id].update({**kind, "part": x.get("part", x["title"]), "structure": structure, "project": project})
 
     def _then_beside(self, then, structure, project):
         """part: maps and bonding analysis are different jobs to replace_earlier, not reruns of one another."""
         x, *rest = then
         if id := self._queue(x["cwd"], x["argv"], x["title"], first=True, now=True):
-            self.meta[id].update({"dusk": True, "workflow": "dusk", "part": x["title"], "inputs": {}, "structure": structure,
+            self.meta[id].update({"dusk": True, "workflow": "dusk", "part": x.get("part", x["title"]), "inputs": {}, "structure": structure,
                                   "project": project, "then_beside": rest})
 
     def _poll_dusk(self):

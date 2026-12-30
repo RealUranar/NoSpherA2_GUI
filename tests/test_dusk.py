@@ -517,6 +517,9 @@ def test_run_keeps_a_copy_of_the_users_own_input(app, tmp_path):
     assert p.jobs()[0]["kept"] == tmp_path / "earlier_water_2.toml"  # a loaded one too, and never over an earlier copy
     p.save_input(toml)
     assert p.jobs()[0]["kept"] is None  # the same settings: nothing is lost
+    p.method.set_key("hf")
+    assert p.jobs()[0]["kept"] == tmp_path / "earlier_water_3.toml"  # and the saved one is still the user's own
+    assert dusk.read_input(tmp_path / "earlier_water_3.toml")["method"] == "pbe"
 
 
 def test_results_are_the_jobs_whatever_the_form_shows(app, tmp_path, monkeypatch):

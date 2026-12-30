@@ -1444,8 +1444,9 @@ class DuskPanel(QtWidgets.QWidget):
         if write:
             if self.unsaved is not None:
                 self._write_xyz()
-            kept = source.keep_own(toml, format_input(s))
-            toml.write_text(text, encoding="utf-8")
+            if not (toml.is_file() and toml.read_text(encoding="utf-8", errors="replace") == format_input(s)):
+                kept = source.keep_own(toml)  # else one kept with Save input…: it stays unmarked, so a later run copies it
+                toml.write_text(text, encoding="utf-8")
         tag = f"{method_name(s['method'])}/{s['basis']}"
         rel = lambda p: Path(p).name if Path(p).parent.resolve() == cwd.resolve() else str(p)
         argv = ["-occ", toml.name]

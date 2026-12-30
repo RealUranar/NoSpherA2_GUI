@@ -184,7 +184,8 @@ class LogPane:
         for x in meta.get("then", []):
             was = Path(x["needs"]).name
             wfn = new + was[len(old):]
-            then.append({**x, "needs": cwd / wfn, "argv": [wfn if a == was else a for a in x["argv"]], "title": x["title"].replace(was, wfn)})
+            then.append({**x, "needs": cwd / wfn, "argv": [wfn if a == was else a for a in x["argv"]], "title": x["title"].replace(was, wfn),
+                         "part": x.get("part", x["title"])})  # replace_earlier: still the same task as the first run's
         return ["-occ", f"{new}.toml", *j["argv"][2:]], {**meta, "then": then}
 
     def show_bottom(self, tab, end=False):
