@@ -1163,6 +1163,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.xcw_groups(j, outs)
         if here:
             self.tree.set_outputs(j, outs, self.can_show)
+        self.tree.mark_overwritten()
         beside = j.get("beside")  # the Log tab's label belongs to the queue's job; this one's log is its own file
         say = (lambda t: self.statusBar().showMessage(t, 15000)) if beside else self.step.setText
         if ok:
@@ -1176,7 +1177,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             msg = j.get("error") or f"NoSpherA2 stopped with code {j['code']}; the last lines of the log may say why."
             say(f"Failed: {j['title']}")
             page = for_error(msg)
-            details = (lambda log=j.get("log"): log and self.open_view({"kind": "log", "path": log, "label": "Log"}, text=True)) \
+            details = (lambda log=j.get("log"): log and self.open_view({"kind": "log", "path": log, "label": "Log", "job": j}, text=True)) \
                 if beside else (lambda: self.show_bottom(0, True))
             self.banner.say(f"<b>{j['title']} failed.</b> {_html(msg)}", "error", "Show details", details, "job",
                             page and ("What does this mean?", lambda: self.show_help(*page.split("#"))))

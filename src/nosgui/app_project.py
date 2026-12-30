@@ -83,8 +83,8 @@ class ProjectFolder:
     def _keep_folder(self):
         """The folder and the structure shown in it, for the next time it is opened. An example's copy is no project."""
         if self.project and self.data_dir.resolve() not in Path(self.project).parents:
-            shown = self.scene.structure is not None and self.shown_structure()
-            self._remember("recent_folders", {"title": "Folder", "path": self.project, "time": time.time(), "structure": shown or ""})
+            shown = self.reading or self.scene.structure is not None and self.shown_structure()  # one still being read counts too
+            self._remember("recent_folders", {"title": "Folder", "path": self.project, "time": time.time(), "structure": str(shown or "")})
 
     def open_folder(self, folder, structure=None):
         """Puts the window on `folder`; structure: the file to show, else the one last shown there, else its only one."""
@@ -132,6 +132,7 @@ class ProjectFolder:
         still runs is only put aside (its meta holds it)."""
         self.switched += 1
         self.save_scene()
+        self.settings.setValue("last_structure", "")  # else the next start shows it in the new folder (_session_start)
         self.go_home()
         self._loading = self.reading = None
         self._pending = []
@@ -146,7 +147,7 @@ class ProjectFolder:
             if self.results.widget(i) not in lives:
                 self.results.removeTab(i, delete=True)
         self._results_empty()
-        for tag in ("foreign", "loading", "job"):
+        for tag in ("foreign", "loading", "job", "overwritten"):
             self.banner.clear(tag)
         self.task_banner.clear("rerun")
         busy = [self.meta.get(j["id"], {}) for j in self.queue.jobs if j["status"] in BUSY]

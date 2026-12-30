@@ -100,3 +100,19 @@ def test_table_check_never_raises(monkeypatch):
     monkeypatch.setattr(checks, "cif_atoms", boom)
     monkeypatch.setattr(checks, "charge_tables", boom)
     assert checks.table_check(EX / "tsc_tables/fixture.tsc", EX / "tsc_tables/epoxide.cif", [DATA / "epoxide.partition_log"]) == ("", False)
+
+
+def test_atoms_a_salted_model_left_spherical_are_a_warning(tmp_path):
+    bar, log = "!" * 100, tmp_path / "NoSpherA2.log"
+    log.write_text(f"WARNING: the prediction misses the electron count by more than 0.5 e; check\n{bar}\n"
+                   "!!! WARNING: 1 atom(s) are NOT described by the SALTED model but by spherical (Thakkar) densities\n"
+                   "!!! their form factors are IAM quality; use a model that covers these elements and environments\n"
+                   f"!!! atoms (charge): Se1(-0.029)\n!!! a note\n{bar}\n")
+    text, warn = checks.table_check(EX / "tsc_tables/fixture.tsc", None, [log, log])
+    assert warn and text.count("does not describe 1 atom: Se1. Its form factor is spherical (IAM)") == 1 and "electron count" in text, text
+    names = [f"Co{i}" for i in range(1, 31)]
+    log.write_text(f"{bar}\n!!! WARNING: 30 atom(s) are NOT described by the SALTED model but by spherical (Thakkar) densities\n"
+                   "!!! their form factors are IAM quality; use a model that covers these elements and environments\n"
+                   f"!!! atoms: {' '.join(names[:18])}\n!!!       {' '.join(names[18:])}\n{bar}\n")
+    text, warn = checks.table_check(EX / "tsc_tables/fixture.tsc", None, [log])
+    assert warn and f"30 atoms: {', '.join(names[:12])} and 18 more. Their" in text, text

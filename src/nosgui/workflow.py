@@ -528,6 +528,15 @@ def atom_count_warning(d, state):
         return None
 
 
+def xcw_overwrites(d, cwd):
+    """Beside Run of an XCW fit: a warning (not a problem: a restart runs there on purpose) when its folder holds the files
+    of an earlier fit; "" otherwise."""
+    if d["id"] != "xcw" or not cwd or next(Path(cwd).glob("NA2_*"), None) is None:
+        return ""
+    return ("This folder holds the results of an earlier fit (NA2_ files). Run writes over its log and every λ step that has the same "
+            "λ: to keep them, choose another working folder under Advanced.")
+
+
 def _xcw_start_check(path, d, state):
     from nosgui.structure import load_structure
     from nosgui.xcw import start_problem
@@ -2544,6 +2553,8 @@ class WorkflowPanel(QtWidgets.QWidget):
         note = text == "Ready to run." and atom_count_warning(self.wf, state)
         if note:
             text = f"Ready to run, but {note}"
+        if not probs and not busy and (kept := xcw_overwrites(self.wf, self.cwd())):  # also before "Run again"
+            text, note = f"{text} {kept}", True
         self.problem.setText(text)
         self.progress.setVisible(self.job == "running")
         self.progress.setRange(0, 0 if self.fraction is None else 100)

@@ -34,6 +34,13 @@ def makes_table(argv):
     return "-cif" in argv and ("-hkl" in argv or "-dmin" in argv) and not one_shot & set(argv)
 
 
+def job_folders(cwd, argv):
+    """The folders a job writes into: its own and its -wfn's (as they compare)."""
+    argv = list(argv)
+    return {os.path.normcase(os.path.abspath(f)) for f in
+            [cwd, *([Path(cwd, argv[argv.index("-wfn") + 1]).parent] if "-wfn" in argv[:-1] else [])]}
+
+
 def set_aside(cwd, argv):
     """Rename the form-factor tables in cwd that a table-writing job does not read to experimental_<n>.<ext> (first
     free n), so that no run silently destroys an earlier result. Returns {original: kept}."""
@@ -149,15 +156,21 @@ def methods_sentence(rec):
         return f"The wavefunction was computed{level} with DUSK in {nos}."
     table = makes_table(argv)
     parts = []
-    if opts.get("source") == "dusk" and opts.get("dusk_method") and opts.get("dusk_basis"):
+    if model := arg("-SALTED"):  # -wfn is then only the molecule the density was predicted for
+        # the Hirshfeld surface itself is cut from spherical atoms: only its potential is the model's
+        parts.append(("with the electrostatic potential " if "-hirshfeld_surface" in argv else "")
+                     + f"from an electron density predicted by the SALTED model {Path(model).name}"
+                     + (f" for {Path(w).name}" if (w := arg("-wfn")) else ""))
+    elif opts.get("source") == "dusk" and opts.get("dusk_method") and opts.get("dusk_basis"):
         parts.append(f"from a {method_name(opts['dusk_method'])}/{opts['dusk_basis']} wavefunction computed with DUSK")
     elif w := arg("-wfn"):
         parts.append(f"from the wavefunction {Path(w).name}")
-    if part := next((v for f, v in PARTITIONS.items() if f in argv), None):
+    predicted = table and model  # its table holds the model's own atoms: partition and grid accuracy do not enter
+    if not predicted and (part := next((v for f, v in PARTITIONS.items() if f in argv), None)):
         parts.append(f"{part} partition")
-    elif table and opts.get("partition") == "hirshfeld":  # Hirshfeld has no flag: only the task's choice says it
+    elif table and not predicted and opts.get("partition") == "hirshfeld":  # Hirshfeld has no flag: only the task's choice says it
         parts.append("Hirshfeld partition")
-    if acc := arg("-acc"):
+    if (acc := arg("-acc")) and not predicted:
         parts.append(f"integration accuracy {acc}")
     if "-twin" in argv:
         parts.append("with twin laws")
@@ -424,6 +437,7 @@ class JobQueue(QtCore.QObject):
         self.runner.progress.connect(lambda t, f: self.current and self.jobProgress.emit(self.current["id"], t, f))
         self.runner.finished.connect(self._finished)
         self.jobs, self.current, self.next_id, self.finishing, self.side = [], None, 0, False, {}
+        self.ended = []  # every job that ran, also those taken off the list: their nodes stay in the Project tree
 
     def add(self, dll, cwd, argv, title="", first=False, now=False, stage=()):
         """Raises ValueError for an -out without a file name or a missing folder, before queueing. first: ahead of
@@ -445,12 +459,8 @@ class JobQueue(QtCore.QObject):
         """A running job works in a folder this job would work in (its own, its -wfn's): the two would share the log
         and the fixed output names (NoSpherA2.log, experimental.tsc, NA2_*) and claim each other's files, so this one
         waits until that job has ended."""
-        def folders(c, a):
-            a = list(a)
-            return {os.path.normcase(os.path.abspath(f)) for f in
-                    [c, *([Path(c, a[a.index("-wfn") + 1]).parent] if "-wfn" in a[:-1] else [])]}
-        mine = folders(cwd, argv)
-        return any(mine & folders(j["cwd"], j["argv"]) for j in self.running_jobs())
+        mine = job_folders(cwd, argv)
+        return any(mine & job_folders(j["cwd"], j["argv"]) for j in self.running_jobs())
 
     def _beside(self, j):
         r = self.side[j["id"]] = Runner(self)
@@ -511,6 +521,8 @@ class JobQueue(QtCore.QObject):
         j["status"] = "cancelled" if status == "cancelled" else "failed" if record["error"] or record["crashed"] or \
             record["code"] and not record["stopped"] else "stopped" if record["stopped"] else "done"
         self._repoint({k: p for p, k in record.get("set_aside", {}).items() if p.exists() and not k.exists()}, j)  # put back
+        self.mark_overwritten(j)
+        self.ended.append(j)
         try:
             j["record"] = write_record(j)
         except OSError:  # a read-only or vanished folder: the job's own result counts, not its record
@@ -528,6 +540,26 @@ class JobQueue(QtCore.QObject):
         so its result never shows the later job's table."""
         key = lambda p: os.path.normcase(os.path.abspath(p))
         moved = {key(a): Path(b) for a, b in moved.items()}
-        for o in (o for other in self.jobs if other is not job for o in other.get("outputs") or []):
+        for o in (o for other in self.ended if other is not job for o in other["outputs"]):
             if (to := moved.get(key(o["path"]))) is not None:
                 o["path"], o["note"] = to, f"renamed to {to.name}: a later run in this folder wrote a file of this name"
+
+    def mark_overwritten(self, job):
+        """What earlier jobs made and `job` (ended, or still running) wrote anew gets "overwritten": the title of `job`,
+        so that an old entry never shows another run's numbers as its own; an earlier job's log is marked on the job.
+        Told by the file's time: one set aside keeps its old time, and a cancelled job lists no outputs."""
+        mine = job_folders(job["cwd"], job["argv"]) | {os.path.normcase(os.path.abspath(Path(job["log"]).parent))}
+
+        def hit(path):
+            try:
+                return os.path.normcase(os.path.abspath(Path(path).parent)) in mine and os.stat(path).st_mtime > job["started"]
+            except OSError:  # gone
+                return False
+        for other in self.ended:
+            if other["ended"] > job["started"]:  # itself, or a job that ran beside it
+                continue
+            for o in other["outputs"]:
+                if hit(o["path"]):
+                    o["overwritten"] = job["title"]
+            if other.get("log") and hit(other["log"]):
+                other["overwritten"] = job["title"]

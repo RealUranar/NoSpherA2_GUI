@@ -1295,3 +1295,73 @@ def test_work_before_the_first_folder_belongs_to_the_structures_folder(make, tmp
     assert str(a) in [r["path"] for r in w._load("recent_folders")]
     w.open_folder(a)
     assert set(w.tree.jobs) == {1}
+
+
+def test_after_a_restart_a_folder_without_a_structure_does_not_show_another_folders(make, tmp_path):
+    w = make()
+    a, b = _folders(tmp_path)
+    (b / "other.xyz").write_text(XYZ)
+    w.open_folder(a)
+    assert wait(lambda: w.shown_structure() == str(a / "one.xyz"), 30000)
+    w.open_folder(b)
+    w.close()
+    w = make()
+    wait(lambda: False, 500)
+    assert w.project == str(b) and w.reading is None and w.shown_structure() is None
+    (a / "two.xyz").write_text(XYZ)
+    w.open_folder(a)
+    assert w.reading == a / "one.xyz"
+    w.close()  # before the file is read: it is still the folder's
+    w = make()
+    assert wait(lambda: w.shown_structure() == str(a / "one.xyz"), 30000)
+
+
+def test_the_scf_of_a_wavefunction_whose_log_another_calculation_wrote_over_is_not_shown_as_its_own(make, tmp_path):
+    w = make()
+    log = tmp_path / "NoSpherA2_OCC.log"
+    log.write_text("DUSK SCF of m_pbe_sto-3g.toml: pbe, sto-3g\n   1   -1.0   0.0   1.0\n")
+    w.queue.ended = [{"argv": ["-occ", "m_pbe_sto-3g.toml"], "cwd": tmp_path, "title": "PBE", "log": tmp_path / "x.log", "started": 1, "ended": 2, "outputs": []}]
+    row = lambda name: {"kind": "wavefunction", "path": tmp_path / name, "label": "", "scf_log": log}
+    w.show_output(row("m_hf_sto-3g.owf.fchk"))
+    assert not w.results.count() and "“PBE” ran later" in w.banner.text.text()
+    w.show_output(row("m_pbe_sto-3g.owf.fchk"))
+    assert w.results.count() == 1 and not w.banner.isVisibleTo(w)
+
+
+def test_the_log_of_a_job_says_so_while_a_later_one_writes_over_it(make, tmp_path):
+    w = make()
+    log = tmp_path / "NoSpherA2.log"
+    log.write_text("the later run's")
+    old = {"argv": [], "cwd": tmp_path, "title": "first", "log": log, "started": 1, "ended": 2, "outputs": []}
+    w.queue.ended = [old]
+    w.queue.running_jobs = lambda: [{"argv": [], "cwd": tmp_path, "title": "second", "log": log, "started": 3}]
+    assert w.open_view({"kind": "log", "path": log, "label": "Log", "job": old}, text=True) is None and "“second” ran later" in w.banner.text.text()
+    del w.queue.running_jobs
+
+
+@needs_dll
+def test_an_entry_a_later_run_wrote_over_says_so_and_offers_the_newer_result(make):
+    w = make()
+    p = w.show_workflow("charges", example=True)
+    p.set_option("scheme", "mbis")
+    p.run_btn.click()
+    assert finished(w) and w.queue.jobs[0]["status"] == "done", w.log.toPlainText()[-2000:]
+    old = next(o for o in w.queue.jobs[0]["outputs"] if o["kind"] == "log")
+    title = w.queue.jobs[0]["title"]
+    w.queue.clear_finished()  # the node stays, and so does what it must say
+    p = w.show_workflow("maps", example=True)
+    p.set_option("res", 0.5)
+    p.run_btn.click()
+    assert wait(lambda: len(w.queue.ended) == 2) and w.queue.ended[1]["status"] == "done"
+    new = next(o for o in w.queue.ended[1]["outputs"] if o["kind"] == "log")
+    assert old["path"] == new["path"] and old["overwritten"] == w.queue.ended[1]["title"] != title and "overwritten" not in new
+    rows = w.tree.items_for(old["path"])
+    assert [r.text(1) for r in rows] == ["overwritten", ""] and f"Overwritten by {old['overwritten']}" in rows[0].toolTip(0)
+    assert not rows[0].flags() & QtCore.Qt.ItemIsUserCheckable
+    n = w.results.count()
+    w._tree_double(rows[0], 0)
+    assert w.results.count() == n and "wrote over NoSpherA2.log" in w.banner.text.text(), w.banner.text.text()
+    shown = []
+    w.open_view = lambda o, **k: shown.append(o)
+    w.banner.button.click()
+    assert shown == [new] and not w.banner.isVisibleTo(w)
