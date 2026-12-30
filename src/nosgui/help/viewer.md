@@ -82,7 +82,7 @@ painted strips (two-sided scales for signed data, one-sided for the rest); **Rev
 
 - **Automatic**: the lowest and highest value on the surface.
 - **Symmetric about zero**: the same distance to both sides, so the middle colour is zero. This is the default.
-- **Fixed**: the two numbers you type.
+- **Fixed**: the two numbers you type, in the unit the colour bar shows. A decimal comma is read as a point.
 
 An automatic range follows the surface: change the isovalue and the colours shift. **Keep this range** fixes the
 range shown now, so that two pictures can be compared colour for colour.
@@ -96,7 +96,7 @@ layer.
 move it. **Through atoms** lays it through the atoms you have selected, three or more. Untick **Handle** to hide the arrow and
 its frame; the plane then stays where it is. While you drag you see a coarser map without lines, and the full one when you let go. **Contour lines**
 switches the lines on it on and off; positive ones are solid, negative ones dotted. Beside it, after **every**, you
-give the interval between two lines in the map's unit; empty means a fitting one is chosen. **logarithmic** draws the
+give the interval between two lines in the unit of the slice's colour bar; empty means a fitting one is chosen. **logarithmic** draws the
 lines at 1, 2, 4, 10, 20, 40, … times the lowest one, up to the highest value on the plane: the usual choice for a
 Laplacian. The number, now after **from**, is that lowest line: 0.002 gives ±0.002, 0.004, 0.008, 0.02 and so on.
 

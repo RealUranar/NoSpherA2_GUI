@@ -211,7 +211,8 @@ class SceneGlue:
         self.banner.say(f"Loading {path.name}…", "info", tag="loading")
         self.statusBar().showMessage(f"Loading {path.name}…")
         if o["kind"] == "cube":
-            fn = lambda: [self.scene.preload(p) for p in (o["path"], o.get("colour_by")) if p]
+            old = o.get("_old", {}).get("layers", ())  # a rewritten cube takes its old layers over (display)
+            fn = lambda: [self.scene.preload(p) for p in (o["path"], o.get("colour_by"), *(l.get("colour_by") for l in old)) if p]
         else:
             from nosgui.scene_io import read_obj
             fn = lambda: (read_obj(path), *surface_values(o))

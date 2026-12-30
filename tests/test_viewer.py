@@ -277,7 +277,7 @@ def test_robustness(w, tmp_path):
 # ---- defaults, refinement, slice ---------------------------------------------------------------------------------
 from nosgui.cube import ANGSTROM
 from nosgui.scene_tools import geometry, segments
-from nosgui.viewer import MAPPED_ISO, NCI_CUT, NCI_LOW, SURFACE_OPACITY, load_grids, preset, refine
+from nosgui.viewer import MAPPED_ISO, NCI_CUT, NCI_LOW, SURFACE_OPACITY, default_iso, load_grids, preset, refine
 
 
 @pytest.mark.parametrize("name, kind, iso", [
@@ -285,7 +285,12 @@ from nosgui.viewer import MAPPED_ISO, NCI_CUT, NCI_LOW, SURFACE_OPACITY, load_gr
     ("w_elf.cube", "elf", 0.8), ("epoxide_MO_12.cube", "mo", 0.05), ("w_esp.cube", "esp", 0.05),
     ("w_def.cube", "def", 0.0074), ("w_HDEF.cube", "def", 0.0074), ("w_lap.cube", "lap", 0.1),
     ("w_fukui_plus.cube", "fukui", 0.005), ("w_dual_descriptor.cube", "fukui", 0.005),
-    ("w_signed_rho.cube", "signed", 0.02), ("something.cube", "other", 0.05)])
+    ("w_signed_rho.cube", "signed", 0.02), ("something.cube", "other", 0.05),
+    # the molecule's name says nothing: ascORBic, hELIcene, hESPeridin, overLAP, norbornene, def2
+    ("ascorbic_acid_rho.cube", "rho", 0.05), ("helicene_rho.cube", "rho", 0.05), ("hesperidin_rho.cube", "rho", 0.05),
+    ("overlap_dimer_rho.cube", "rho", 0.05), ("overlap_dimer_esp.cube", "esp", 0.05), ("def2_rho_WFN.cube", "rho", 0.05),
+    ("helicene_s_rho.cube", "spin", 0.002), ("norbornene_signed_rho.cube", "signed", 0.02), ("helicene_IBO_3.cube", "other", 0.05),
+    ("orb_rho_diff_RI.cube", "def", 0.0074), ("helicene density.cube", "rho", 0.05), ("my deformation_density.cube", "def", 0.0074)])
 def test_presets_from_file_names(name, kind, iso):
     assert preset(name)[:2] == (kind, iso)
 
@@ -1753,3 +1758,37 @@ def test_bond_paths_are_drawn_from_atom_to_atom(w, tmp_path):
     assert "The path ends" not in cp_card(bonds[0])
     add(x)
     assert "cp:paths" in names(w) and "C5" in [r["atoms_t"] for r in CriticalPointsView(x, {4: "C5"}).table.visible_rows()]
+
+
+# ---- fix-view: Olex2 maps, rewritten surfaces --------------------------------------------------------------------
+def test_an_olex2_map_is_in_its_own_unit_and_starts_at_three_sigma(w, tmp_path):
+    from nosgui.workflow import EXAMPLES
+    w.add_cube("suc", EXAMPLES / "sucrose_residual/sucrose_diff.cube")
+    o, sigma = w.objs["suc"], 3 * w.objs["suc"]["grid"]["values"].std()
+    assert (o["preset"], o["title"]) == ("fourier", "Δρ (e/Å³)") and o["iso"] == pytest.approx(sigma) and 0.09 < sigma < 0.11
+    assert {"suc:+", "suc:-"} <= names(w) and default_iso(o, w.layers("suc")[0]) == o["iso"]
+    w.set_theme(bar={"density": "A"})
+    w.edit("suc", slice=True)
+    lo, hi = w.bars["suc:slice"].GetLookupTable().GetRange()
+    assert w.bars["suc:slice"].GetTitle() == "Δρ (e/Å³)" and hi == pytest.approx(o["slim0"][1])  # nothing to convert
+    p = write_grid_cube(tmp_path / "m_rho.cube", 0.3 * gauss())
+    w.add_cube("rho", p, colour_by=EXAMPLES / "sucrose_residual/sucrose_diff.cube")
+    assert w.bars["rho:+"].GetTitle() == "Δρ (e/Å³)"
+    w.add_cube("nos", write_grid_cube(tmp_path / "m_diff.cube", 0.3 * gauss()))  # NoSpherA2's own: atomic units
+    assert (w.objs["nos"]["preset"], w.objs["nos"]["iso"], w.objs["nos"]["title"]) == ("def", 0.0074, "Δρ (e/bohr³)")
+
+
+def test_a_rewritten_surface_or_its_values_are_stale(w, tmp_path):
+    obj, dat = tmp_path / "t.obj", tmp_path / "t.dat"
+    obj.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+    dat.write_text("1")
+    w.add_surface("t", obj, values=[0.5], title="ESP")
+    assert not w.stale("t")
+    dat.write_text("1 2")
+    assert w.stale("t")
+    w.add_surface("t", obj, values=[0.5], title="ESP")
+    obj.write_text("v 0 0 0\nv 1 0 0\nv 0 2 0\nv 1 1 1\nf 1 2 3\nf 1 2 4\n")
+    assert w.stale("t")
+    w.add_surface("t", obj)
+    obj.unlink()  # gone meanwhile: what is drawn stays
+    assert not w.stale("t")

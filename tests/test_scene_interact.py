@@ -506,3 +506,34 @@ def test_a_gallery_card_of_a_task_runs_its_example_and_shows_the_result(make):
 def test_tab_goes_from_colour_to_element_colours_and_on(w):
     assert w.m_colour.nextInFocusChain() is w.interact.b_elements
     assert w.interact.b_elements.nextInFocusChain() is w.m_bond_one
+
+
+@pytest.mark.parametrize("by, bar, unit, f", [("m_def.cube", {"density": "A"}, "Δρ (e/Å³)", 6.748334),
+                                              ("m_esp.cube", {"potential": "kJ"}, "ESP (kJ/mol e⁻¹)", 2625.4996)])
+def test_range_editor_and_hover_speak_the_unit_of_the_bar(w, tmp_path, by, bar, unit, f):
+    from test_viewer import gauss, write_grid_cube
+    w.set_structure(Structure(np.array([1]), np.zeros((1, 3))))
+    w.add_cube("rho", write_grid_cube(tmp_path / "m_rho.cube", 0.3 * gauss(w=4.0)), iso=0.05,
+               colour_by=write_grid_cube(tmp_path / by, 0.1 * gauss(centre=(1, 0, 0), w=4.0)))
+    w.set_theme(bar=bar)
+    w.reset_view()
+    ia, before = w.interact, w.pl.actors["rho:+"].mapper.scalar_range
+    x, y = at(w, front(w, 2.6))
+    raw = ia.value(ia.target(x, y))
+    assert raw and ia.hover_text(x, y) == f"{unit}: {f * raw:.4g}\nrho"
+    e = SI.RangeEditor(ia, "rho:+")
+    assert e.shown() == pytest.approx([f * v for v in before], rel=1e-5)
+    e.keep.click()
+    e.keep.click()
+    assert w.pl.actors["rho:+"].mapper.scalar_range == pytest.approx(before, rel=1e-5)  # the picture stays
+    e.lo.setText("-0.5")
+    e.hi.setText("0.25")
+    e.hi.editingFinished.emit()
+    assert w.layers("rho")[0]["clim"] == pytest.approx([-0.5 / f, 0.25 / f]) and e.shown() == pytest.approx((-0.5, 0.25))
+    e.close()
+    w.edit("rho", slice=True, axis="z")
+    e = SI.RangeEditor(ia, "rho:slice")
+    slim = w.objs["rho"]["slim0"]
+    e.keep.click()
+    assert w.objs["rho"]["slim"] == pytest.approx(slim, rel=1e-5)
+    e.close()

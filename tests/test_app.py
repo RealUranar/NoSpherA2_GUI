@@ -1295,3 +1295,65 @@ def test_work_before_the_first_folder_belongs_to_the_structures_folder(make, tmp
     assert str(a) in [r["path"] for r in w._load("recent_folders")]
     w.open_folder(a)
     assert set(w.tree.jobs) == {1}
+
+
+# ---- fix-view: a rerun in the 3D view ----------------------------------------------------------------------------
+def test_a_rewritten_surface_is_drawn_anew_with_the_users_look_and_the_runs_new_range(make, tmp_path):
+    from test_looks import strip_obj
+    w = make(library=None)
+    obj = tmp_path / "a_nci.obj"
+
+    def run(n, lim):
+        strip_obj(obj, n)
+        obj.with_suffix(".dat").write_text("# signed_rho\n" + "\n".join(f"{v:.4f}" for v in np.linspace(-0.01, 0.01, n)) + "\n")
+        o = {"kind": "surface", "path": obj, "label": "NCI"}
+        w.show_plan([{"key": "s", "path": str(obj), "as": "surface", "label": "NCI", "primary": True, "range": [-lim, lim], "cmap": "NCI", "output": o}])
+        return w.key(o)
+    key = run(8, 0.015)
+    layer = lambda: w.scene.layers(key)[0]
+    assert layer()["clim"] == [-0.015, 0.015]
+    w.scene.edit(key, 0, opacity=0.3, clim=[-0.02, 0.02])
+    run(12, 0.015)  # the same settings: the file's new faces, the user's look
+    assert w.scene.objs[key]["mesh"].n_cells == 12 and (layer()["opacity"], layer()["clim"]) == (0.3, [-0.02, 0.02])
+    run(16, 0.05)  # another limit asked for: it wins
+    assert w.scene.objs[key]["mesh"].n_cells == 16 and (layer()["opacity"], layer()["clim"]) == (0.3, [-0.05, 0.05])
+    assert w.scene.pl.actors[f"{key}:surf"].mapper.scalar_range == (-0.05, 0.05) and "rewritten" in w.statusBar().currentMessage()
+
+
+@needs_dll
+def test_a_rerun_with_the_esp_too_colours_the_density(make):
+    w = make()
+    p = w.show_workflow("maps", example=True)
+    assert wait(lambda: w.scene.structure is not None, 30000)
+    p.set_option("res", 0.5)
+    p.set_option("maps", ["rho"])
+    p.run_btn.click()
+    assert finished(w) and w.queue.jobs[0]["status"] == "done"
+    key = next(k for k in w.scene.keys() if k.endswith("_rho.cube"))
+    assert w.scene.objs[key]["colour_by"] is None
+    w.scene.edit(key, 0, opacity=0.4)
+    p.set_option("maps", ["rho", "esp"])
+    p.run_btn.click()
+    assert finished(w, 2) and w.queue.jobs[1]["status"] == "done"
+    l = w.scene.layers(key)[0]
+    assert l["colour_by"].endswith("_esp.cube") and (l["iso"], l["opacity"]) == (0.002, 0.4) and f"{key}:+" in w.scene.bars
+
+
+@needs_dll
+def test_a_rerun_of_the_esp_surface_shows_the_new_surface(make):
+    w = make()
+    p = w.show_workflow("esp_surface", example=True)
+    assert wait(lambda: w.scene.structure is not None, 30000)
+    p.set_option("res", 0.5)
+    drawn = []
+    for n, iso in enumerate((0.002, 0.04), 1):
+        p.set_option("iso", iso)
+        assert not p.problems(), p.problems()
+        p.run_btn.click()
+        assert finished(w, n) and w.queue.jobs[-1]["status"] == "done"
+        key = next(k for k in w.scene.keys() if k.endswith("_rho_esp.obj"))
+        o = w.scene.objs[key]
+        faces = sum(l.startswith("f ") for l in Path(o["path"]).read_text().splitlines())
+        assert o["mesh"].n_cells == faces and o["has_values"]
+        drawn.append(faces)
+    assert drawn[0] != drawn[1]

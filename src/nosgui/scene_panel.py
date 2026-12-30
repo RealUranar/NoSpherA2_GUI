@@ -8,6 +8,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui import looks
 from nosgui.cube import ANGSTROM
+from nosgui.decimals import DecimalValidator
 from nosgui.scene_framework import COMPONENTS
 from nosgui.scene_style import LOOK_LAYER, MOL, NAMES, colormap, load_presets, save_preset
 from nosgui.scene_tools import PALETTE
@@ -247,8 +248,7 @@ class Inspector(QtWidgets.QWidget):
         view.controls = self
         old.deleteLater()
         v.addWidget(view.c_title)
-        number = QtGui.QDoubleValidator()
-        number.setLocale(QtCore.QLocale.c())
+        number = DecimalValidator()
 
         s = self.s_surface = Section("Surface")
         self.hist = Histogram(view)
@@ -442,6 +442,8 @@ class Inspector(QtWidgets.QWidget):
             lo, hi = float(self.lo.text()), float(self.hi.text())
         except ValueError:
             return self.sync()
+        if l is not None:
+            lo, hi = (x / self.view.bar_factor(o, l) for x in (lo, hi))  # typed in the unit of the colour bar
         if l is None or not lo < hi or l["type"] == "slice" and lo <= 0 and (o["slog0"] if l["slog"] is None else l["slog"]):
             return self.sync()  # not a range (a log scale starts above 0): the boxes show the one in use again
         self.set(slim=(lo, hi)) if l["type"] == "slice" else self.set(clim=[lo, hi])
@@ -455,7 +457,9 @@ class Inspector(QtWidgets.QWidget):
         unit = ANGSTROM**3 if dens and self.view.theme["bar"]["density"] == "A" else 1.0  # no density: atomic units
         if self.view.iso_unit != unit:
             self._show_unit(unit)
-        self.unit.setText("e/Å³" if unit != 1.0 else "e/bohr³")
+        fourier = t == "iso" and "e/Å³" in o["title"]  # an Olex2 map: its own unit, nothing to switch
+        self.unit.setText("e/Å³" if unit != 1.0 or fourier else "e/bohr³")
+        self.unit.setEnabled(not fourier)
         for s, on in zip(self.sections, (t == "iso", t is not None, o is not None and t != "slice", cube,
                                          o is not None and o["kind"] == "points")):
             s.setVisible(on)
@@ -463,7 +467,7 @@ class Inspector(QtWidgets.QWidget):
               self.outline, self.clip)
         blocks = [QtCore.QSignalBlocker(w) for w in ws]
         self.hist.show_object(key if t == "iso" else "")
-        self.unit.setVisible(dens)
+        self.unit.setVisible(dens or fourier)
         self.op_box.setValue(self.view.c_opacity.value())
         for r in (self.r_style, self.r_material, self.r_outline, self.r_clip):
             self.s_style.form.setRowVisible(r, t in ("iso", "surf"))
@@ -489,8 +493,9 @@ class Inspector(QtWidgets.QWidget):
             self.mode.setCurrentIndex(2 if fixed else int(t != "slice" and l["symmetric"]))
             self.mode.model().item(1).setEnabled(t != "slice")
             r = self.shown_range()
+            f = self.view.bar_factor(o, l) if r else 1.0
             for w, x in zip((self.lo, self.hi), r or ("", "")):
-                w.setText(f"{x:.4g}" if r else "")
+                w.setText(f"{f * x:.4g}" if r else "")
                 w.setEnabled(bool(fixed))
             for row in (self.r_cmap, self.r_mode, self.r_range):  # nothing to set while the layer has one colour
                 self.s_colour.form.setRowVisible(row, scale)
