@@ -389,8 +389,10 @@ def _core_note(rows, key):
     """A sentence when the charges add up to the core electrons of these atoms (a wavefunction of valence electrons only)."""
     from .checks import missing_cores
     total = sum(_value(r[key]) or 0 for r in rows)
+    kind = missing_cores([r["label"] for r in rows], total)
     return (f" The charges add up to {total:+.0f} e, just the core electrons of these atoms: the wavefunction seems to hold valence "
-            "electrons only, so every charge is too positive by its atom's core.") if missing_cores([r["label"] for r in rows], total) else ""
+            "electrons only, so every charge is too positive by its atom's core. In “Atomic charges”, set Core potentials (ECP) to "
+            f"“{kind}” and run again.") if kind else ""
 
 
 def _ecp_note(cores, where):

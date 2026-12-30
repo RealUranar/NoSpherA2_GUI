@@ -14,7 +14,8 @@ Made by *Atomic charges*, *Natural bond orbitals*, *Full bonding analysis* and *
   is measured from. The electrons count as negative: a dipole points away from where they are shifted, and a negative Qxx, Qyy
   or Qzz means they are stretched along that axis.
 - **The charges add up to the core electrons**: a file of valence electrons only (an xTB calculation, or one with core
-  potentials after a conversion) gives charges that are too positive by each atom's core. The line above the table then says so.
+  potentials after a conversion) gives charges that are too positive by each atom's core. The line above the table then says so and names the
+  **Core potentials (ECP)** setting of *Atomic charges* that adds them.
 - **Core potentials (ECPs)**: the core electrons they replace are not in the wavefunction, so the electron counts of a
   heavy atom are smaller by them (its charge is not). The line above the table names them.
 - **Five schemes side by side** (*Full bonding analysis*): the same atoms divided five ways.

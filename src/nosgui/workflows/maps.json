@@ -52,6 +52,15 @@
        {"value": "cube", "label": "Text (.cube)"},
        {"value": "cubeb", "label": "Binary (.cubeb)", "flags": {"-cubeb": ""}}
      ]},
+    {"key": "ecp", "label": "Core potentials (ECP)", "type": "choice", "default": "auto", "advanced": true, "show_if": {"source": "file"},
+     "help": "Only for a wavefunction without its core electrons. ECPs in an ORCA .gbw are found automatically; an xTB .molden does not name them, so choose them here. It matters for the deformation density and the electrostatic potential.",
+     "choices": [
+       {"value": "auto", "label": "Automatic (found in ORCA .gbw files)"},
+       {"value": "1", "label": "def2 ECPs (ORCA)", "flags": {"-ECP": "1"}},
+       {"value": "2", "label": "Cores of an xTB calculation", "flags": {"-ECP": "2"}},
+       {"value": "3", "label": "Cores of a pTB calculation", "flags": {"-ECP": "3"}},
+       {"value": "0", "label": "Generic Gaussian core (other programs)", "flags": {"-ECP": "0"}}
+     ]},
     {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
      "min_text": "All",
      "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}

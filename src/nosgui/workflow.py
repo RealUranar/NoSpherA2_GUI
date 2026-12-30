@@ -2655,6 +2655,13 @@ class WorkflowPanel(QtWidgets.QWidget):
                 check.setTextFormat(QtCore.Qt.PlainText)
                 check.setProperty("state", "warning" if warn else "ok")
                 v.addWidget(check)
+        from nosgui.results import read_log
+        if m := next((m for o in self.outputs if o["kind"] == "log" and Path(o["path"]).is_file()
+                      and (m := re.search(r"WARNING: no core density for the (\d+) ECP electrons of (\S+):", read_log(o["path"])))), None):
+            note = QtWidgets.QLabel(f"Deformation density: NoSpherA2 has no core density for the {m[1]} electrons that a core potential (ECP) replaces "
+                                    f"in {m[2]}, so the map shows a deep hole there that is not real.", objectName="tableCheck", wordWrap=True)
+            note.setProperty("state", "warning")
+            v.addWidget(note)
         self.offered = []
         if ok:
             for x in self.wf.get("next", []):

@@ -42,6 +42,15 @@
        {"value": "2", "label": "Normal", "flags": {"-acc": "2"}},
        {"value": "3", "label": "High", "flags": {"-acc": "3"}},
        {"value": "4", "label": "Very high (slow)", "flags": {"-acc": "4"}}
+     ]},
+    {"key": "ecp", "label": "Core potentials (ECP)", "type": "choice", "default": "auto", "advanced": true, "show_if": {"source": "file"},
+     "help": "Only for a wavefunction without its core electrons. ECPs in an ORCA .gbw are found automatically; an xTB .molden does not name them, so choose them here. Without them every charge is too positive by the core of its atom.",
+     "choices": [
+       {"value": "auto", "label": "Automatic (found in ORCA .gbw files)"},
+       {"value": "1", "label": "def2 ECPs (ORCA)", "flags": {"-ECP": "1"}},
+       {"value": "2", "label": "Cores of an xTB calculation", "flags": {"-ECP": "2"}},
+       {"value": "3", "label": "Cores of a pTB calculation", "flags": {"-ECP": "3"}},
+       {"value": "0", "label": "Generic Gaussian core (other programs)", "flags": {"-ECP": "0"}}
      ]}
   ],
   "outputs": [
