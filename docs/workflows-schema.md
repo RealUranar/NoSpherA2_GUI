@@ -46,6 +46,7 @@ through the library.
 | `structure_from` | no | For tasks whose inputs have no `"structure": true`: the input whose file is the task's structure (a CIF, an .xyz; a crystal `.job` stands for the CIF it names), or `"none"`. The panel emits `structureRequested(path or None)`; a test checks that every example names a structure. |
 | `example` | no | Bundled example; gives the "Try with example data" button (below). |
 | `keywords` | no | More words the start page's search finds the task by (`["HAR", "tsc"]`): what people type that the title and summary do not say. File types of the inputs are found without. |
+| `needs` | no | The "Needs" line of the start card, when the inputs do not say it (files that stand in a table). |
 | `same_atoms` | no | Input keys whose files must hold the same atoms at the same places (`["wfn", "wfn2"]`): a warning beside Run when they do not. |
 | `source_examples` | no | `{"dusk": {...}, "salted": {...}}`: one example per density source, same fields as `example` (see Density sources). |
 

@@ -9,6 +9,8 @@ Waals contacts.
 
 ## Common problems
 
+- **The second molecule is not drawn** (two-file method): the 3D view shows the atoms of the first file only; the patches
+  lie towards those of the second.
 - **Patches inside one molecule are missing** (two-file method): only interactions between the two files are shown.
 - **Patchy or holed surfaces**: the grid is coarse; use a finer grid spacing.
 - **The quick method is a model**: it uses free-atom densities. For numbers on a contact use *Critical points and
