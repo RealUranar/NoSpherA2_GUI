@@ -16,6 +16,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from nosgui.cube import ANGSTROM
 from nosgui.decimals import DecimalSpinBox
 from nosgui.results import start_in
+from nosgui.structure import bonds
 
 MAX_EDGE = 8192  # pixels drawn along the longer edge (the size times the supersampling): what graphics cards take
 PROBE = 1024  # width of the transparent picture that finds the content for "Crop to content"
@@ -274,21 +275,26 @@ def batch(view, path, what, **o):
 
 
 # ---- animations --------------------------------------------------------------------------------------------------
-def frames(view, kind, n, size=None, mode=None, amplitude=0.3, **o):
+def frames(view, kind, n, size=None, mode=None, amplitude=0.3, path=None, **o):
     """n pictures (PIL) of one loop, from one off-screen window: kind "turntable" (once around the vertical of the
-    view), "rock" (ROCK degrees to each side and back) or "vibration" (the atoms along `mode`, one displacement
-    vector per atom of the file, as xyz + a sin(phase) mode; the largest step is `amplitude` Å). The view is as it
-    was afterwards. size and o: what stage() takes."""
-    s = view.structure
+    view), "rock" (ROCK degrees to each side and back), "vibration" (the atoms along `mode`, one displacement
+    vector per atom of the file, as xyz + a sin(phase) mode; the largest step is `amplitude` Å) or "path" (through the
+    structures `path`, bohr, and back). The view is as it was afterwards. size and o: what stage() takes."""
+    s, moves = view.structure, kind in ("vibration", "path")
     if kind == "vibration":
         v = np.asarray(mode, float).reshape(-1, 3)
         if s is not None and view.origin is not None and len(view.crystal.labels) == len(v):
             v = v[view.origin.atom]  # every copy of a crystal's atom moves as its atom
         elif s is None or len(s.z) != len(v):
             raise ValueError(f"This vibration is one of {len(v)} atoms: it belongs to another structure than the one shown.")
-        v, xyz = v * amplitude * ANGSTROM / (np.linalg.norm(v, axis=1).max() or 1.0), np.array(s.xyz, float)
+        v = v * amplitude * ANGSTROM / (np.linalg.norm(v, axis=1).max() or 1.0)
+    elif kind == "path":
+        path = np.asarray(path, float)
+        if s is None or len(s.z) != path.shape[1]:
+            raise ValueError(f"This path is one of {path.shape[1]} atoms: it belongs to another structure than the one shown.")
+    xyz, bonded = (np.array(s.xyz, float), view._bonds) if moves else (None, None)
     # the mode's arrows would stay where the atoms were, and the atoms are see-through beside them
-    arrows = [k for k, x in view.objs.items() if kind == "vibration" and x["kind"] == "vectors" and x["visible"]]
+    arrows = [k for k, x in view.objs.items() if moves and x["kind"] == "vectors" and x["visible"]]
     with stage(view, size=size, **o) as shot:
         c, pose = view.pl.camera, view.camera_state()
         try:
@@ -300,6 +306,12 @@ def frames(view, kind, n, size=None, mode=None, amplitude=0.3, **o):
                 if kind == "vibration":
                     s.xyz = xyz + np.sin(t) * v
                     view._draw_structure()
+                elif kind == "path":  # there and back, so that the loop closes; bonds form and break on the way
+                    u = (1 - abs(1 - 2 * i / n)) * (len(path) - 1)
+                    k = min(int(u), len(path) - 2)
+                    s.xyz = path[k] + (u - k) * (path[k + 1] - path[k])
+                    view._bonds = bonds(s)
+                    view._draw_structure()
                 else:
                     c.SetPosition(pose["position"])
                     c.SetFocalPoint(pose["focal_point"])
@@ -307,8 +319,8 @@ def frames(view, kind, n, size=None, mode=None, amplitude=0.3, **o):
                     c.Azimuth(360 * i / n if kind == "turntable" else ROCK * np.sin(t))
                 yield shot()
         finally:
-            if kind == "vibration":
-                s.xyz = xyz
+            if moves:
+                s.xyz, view._bonds = xyz, bonded
                 view._draw_structure()
             for k in arrows:
                 view.objs[k]["visible"] = True
@@ -603,19 +615,20 @@ class ExportDialog(QtWidgets.QDialog):
 
 
 class AnimationDialog(QtWidgets.QDialog):
-    """Animation: the scene turning once around (turntable), rocking, or, when the frequency table asks, its atoms
-    moving along a vibration; played in the window and saved as GIF, animated PNG, WebP or (with ffmpeg) MP4."""
+    """Animation: the scene turning once around (turntable), rocking, or, when a table asks, its atoms moving along a
+    vibration or a reaction path; played in the window and saved as GIF, animated PNG, WebP or (with ffmpeg) MP4."""
     KINDS = {"Turntable (once around)": "turntable", f"Rock ({ROCK:g}° to each side)": "rock"}
 
-    def __init__(self, view, mode=None, title=""):
+    def __init__(self, view, mode=None, title="", path=None):
         super().__init__(view, windowTitle="Animation")
         self.setAttribute(QtCore.Qt.WA_DeleteOnClose)
-        self.view, self.mode, self._frames = view, mode, []
-        kinds = ({f"Vibration: {title}" if title else "Vibration": "vibration"} if mode is not None else {}) | self.KINDS
+        self.view, self.mode, self.path, self._frames = view, mode, path, []
+        kinds = ({f"Vibration: {title}" if title else "Vibration": "vibration"} if mode is not None else
+                 {f"{title}, there and back": "path"} if path is not None else {}) | self.KINDS
         self.kind = _combo("Motion", kinds)
         for i, k in enumerate(kinds.values()):
             self.kind.setItemData(i, k)
-        self.n = QtWidgets.QSpinBox(accessibleName="Frames", minimum=2, maximum=360, value=24 if mode is not None else 36)
+        self.n = QtWidgets.QSpinBox(accessibleName="Frames", minimum=2, maximum=360, value=24 if mode is not None else 48 if path is not None else 36)
         self.seconds = DecimalSpinBox(accessibleName="Seconds per loop", minimum=0.2, maximum=60, decimals=1, suffix=" s",
                                                 value=1.0 if mode is not None else 4.0)
         self.width_ = QtWidgets.QSpinBox(accessibleName="Width", minimum=64, maximum=4096, suffix=" px", value=min(view_size(view)[0], 800),
@@ -652,7 +665,7 @@ class AnimationDialog(QtWidgets.QDialog):
         o = {k: v for k, v in o.options().items() if k in ("background", "look", "bars", "scale_bar", "labels")} if o else {}
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
         try:
-            return list(frames(self.view, self.kind.currentData(), self.n.value(), self._size(), mode=self.mode, **o))
+            return list(frames(self.view, self.kind.currentData(), self.n.value(), self._size(), mode=self.mode, path=self.path, **o))
         finally:
             QtWidgets.QApplication.restoreOverrideCursor()
 

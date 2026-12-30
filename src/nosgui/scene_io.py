@@ -183,10 +183,11 @@ class Export:
         self._export_dlg.raise_()
         return self._export_dlg
 
-    def _ask_animation(self, mode=None, title=""):
-        """The "Animation" window: turntable, rock, or (mode: one displacement vector per atom) a vibration."""
+    def _ask_animation(self, mode=None, title="", path=None):
+        """The "Animation" window: turntable, rock, or (mode: one displacement vector per atom) a vibration, or (path: the
+        coordinates in bohr of one structure after another) a reaction."""
         from nosgui.scene_export import AnimationDialog
-        dlg = AnimationDialog(self, mode, title)
+        dlg = AnimationDialog(self, mode, title, path)
         dlg.show()
         return dlg
 

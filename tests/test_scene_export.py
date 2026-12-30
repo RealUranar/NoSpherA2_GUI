@@ -183,6 +183,21 @@ def test_animation_frames(w, tmp_path, monkeypatch):
             assert im.mode == "P", i
 
 
+def test_a_path_plays_there_and_back_with_the_bonds_of_each_structure(w, monkeypatch):
+    xyz, had = w.structure.xyz.copy(), w._bonds.copy()
+    far = xyz.copy()
+    far[1] += 5  # the first hydrogen leaves
+    seen = []
+    draw = w._draw_structure
+    monkeypatch.setattr(w, "_draw_structure", lambda: (seen.append((w.structure.xyz[1, 0], len(w._bonds))), draw())[1])
+    fs = list(X.frames(w, "path", 8, (160, 120), path=[xyz, xyz, far]))
+    x = [s[0] - xyz[1, 0] for s in seen[1:9]]  # the off-screen window draws once before
+    assert len(fs) == 8 and x == pytest.approx([0, 0, 0, 2.5, 5, 2.5, 0, 0]) and seen[5][1] == len(had) - 1 and seen[8][1] == len(had)
+    assert (w.structure.xyz == xyz).all() and (w._bonds == had).all()
+    with pytest.raises(ValueError, match="another structure"):
+        list(X.frames(w, "path", 4, (160, 120), path=np.zeros((3, 5, 3))))
+
+
 def test_mp4_only_with_ffmpeg(w, tmp_path, monkeypatch):
     monkeypatch.setattr(X.shutil, "which", lambda name: None)
     dlg = w._ask_animation()

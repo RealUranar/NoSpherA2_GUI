@@ -7,12 +7,14 @@ import shiboken6
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui.crystal import sites
+from nosgui.reaction import STATIONARY
 from nosgui.results import LOG_TAIL, critical_points_for, cube_ending, esp_surface_values, parse_scf, read_face_values, read_log
 from nosgui.runner import copy_methods
+from nosgui.structure import Structure
 from nosgui.workflow import command_line
 
 VIEWABLE = {"salted_distance", "nbo", "fingerprint", "tsc", "table", "log", "charges", "bond_indices", "eqc", "interaction", "frequencies",
-            "polarizability", "disorder", "bond_profile", "fractal", "critical_points", "basins", "pda"}
+            "polarizability", "disorder", "bond_profile", "fractal", "critical_points", "basins", "pda", "reaction", "scan"}
 POINTS = ("log", "critical_points", "basins")  # outputs whose critical points the 3D view draws
 VECTORS = "Atomic dipole arrows"  # the scene key of the arrows a table asks for
 ELECTRONS = "Electrons"  # the scene key of the arrangement a PDA table asks for
@@ -192,7 +194,7 @@ class ResultsHost:
         self.scene.pick_point()  # the card of an earlier run's point goes
         if first := self._density_pair(outs) or next((o for o in outs if self.can_show(o)), None):
             self.display(first)
-        for o in outs:
+        for o in sorted(outs, key=lambda o: o["kind"] != "reaction"):  # a path, not the vibrations of its first minimum
             if o["kind"] in VIEWABLE - {"table"} and self.open_view(o, quiet=True):
                 break
 
@@ -315,7 +317,9 @@ class ResultsHost:
                            ("taskRequested", lambda wid, carry: (self.show_workflow(wid, carry=carry), carry.get("note") and
                                                                 self.task_banner.say(carry["note"], "warning", tag="rerun"))),
                            ("vectorsRequested", lambda xyz, v, t, w=w: self.show_vectors(xyz, v, t, w, of)),
-                           ("animateRequested", lambda v, t: self.scene._ask_animation(v, t))):
+                           ("animateRequested", lambda v, t: self.scene._ask_animation(v, t)),
+                           ("pathRequested", lambda xs, t: self.scene._ask_animation(title=t, path=xs)),
+                           ("geometryRequested", lambda z, xyz, t: self.show_geometry(o["path"], z, xyz, t))):
             if hasattr(w, name):  # each view has the signals it needs
                 getattr(w, name).connect(slot)
         w.destroyed.connect(lambda *_: self._table_gone(w))
@@ -340,6 +344,9 @@ class ResultsHost:
             mine = self._electrons_of = object()
             w.destroyed.connect(lambda *_: self._electrons_of is mine and shiboken6.isValid(self.scene.undo) and self.show_electrons(None))
             w.start()
+        if hasattr(w, "geometryRequested"):  # its structures are of the file, not of the molecule shown
+            w.start()
+            QtCore.QTimer.singleShot(0, lambda: self.bottom_dock.height() < 0.45 * self.height() and self.xcw_room(0.5))
         return w
 
     def table_molecule(self, o):
@@ -375,9 +382,13 @@ class ResultsHost:
 
     def freq_geometry(self, path):
         """The modes' arrows start at the geometry of the Hessian ([FR-COORD]): show the run's <stem>.opt.xyz when it is
-        that geometry (an optimisation's), and leave the view alone otherwise (a frequency run at its input)."""
+        that geometry (an optimisation's), and leave the view alone otherwise (a frequency run at its input). The minima
+        and transition states of a search are in no other file: their own coordinates are shown."""
         from nosgui.results import read_freq_molden
-        from nosgui.structure import load_structure
+        from nosgui.structure import ELEMENTS, load_structure
+        if STATIONARY.search(path.name):
+            d = read_freq_molden(path)
+            return self.show_geometry(path, [ELEMENTS[s][0] for s in d["symbols"]], d["xyz"])
         opt = path.with_name(path.name.removesuffix(".freq.molden") + ".opt.xyz")
         try:
             if not opt.is_file() or Path(str(self.shown_structure())).resolve() == opt.resolve():
@@ -387,6 +398,24 @@ class ResultsHost:
                 self.load_structure(opt)
         except (OSError, ValueError, KeyError):
             pass
+
+    def show_geometry(self, path, z, xyz, title=""):
+        """A structure out of a result file (a point of a path or scan, xyz in bohr) in the 3D view, seen from where the
+        one before of the same file was."""
+        cam = self.scene.camera_state() if self.shown_structure() == str(Path(path).resolve()) else None
+        self._loading = self.reading = None  # a file still being read would replace it
+        self.save_scene()
+        s = Structure(np.asarray(z), np.asarray(xyz, float), None, Path(path))
+        self.scene.set_structure(s)
+        if cam:
+            self.scene.set_camera_state(cam)
+        self._drop_foreign()
+        self._show_scene()
+        self.tree.set_structure(path, len(s.z))
+        self.file_labels = s.labels
+        self._view_changed()
+        if title:
+            self.statusBar().showMessage(f"{title} of {Path(path).name}", 15000)
 
     def xcw_room(self, frac):
         """The Results dock at frac of the window's height for the XCW monitor; None gives back the height it had."""
