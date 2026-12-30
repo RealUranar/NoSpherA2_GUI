@@ -105,9 +105,17 @@ def salted_warnings(text: str) -> list[str]:
     return out
 
 
+def merge_warning(text: str) -> str | None:
+    """What the log of -merge says about reflections that not every table has."""
+    m = re.search(r"WARNING: (\d+) reflection\(s\) are not in every table and are left out(?:, e\.g\. (-?\d+ -?\d+ -?\d+))?", text)
+    return m and (f"{m[1]} reflection{'s' * (m[1] != '1')} not in every table {'is' if m[1] == '1' else 'are'} missing from the merged one"
+                  + (f", for example {m[2]}" if m[2] else "") + ": make the tables again for the same reflections.")
+
+
 def table_check(tsc, cif=None, logs=(), partition=None) -> tuple[str, bool]:
     """One line for step 4 of a table job and whether it is a warning: scatterers against the CIF's asymmetric unit,
-    the electron balance of the log's charge table(s), and atoms a SALTED model left spherical."""
+    the electron balance of the log's charge table(s), atoms a SALTED model left spherical, and
+    reflections a merge left out."""
     parts, warn = [], False
     try:
         n = len(tsc_summary(tsc, count=False)["scatterers"])
@@ -126,7 +134,7 @@ def table_check(tsc, cif=None, logs=(), partition=None) -> tuple[str, bool]:
     for log in logs:
         try:
             text = read_log(log)
-            tables, salted = charge_tables(text, partition), salted_warnings(text)
+            tables, warnings = charge_tables(text, partition), [*salted_warnings(text), *filter(None, [merge_warning(text)])]
         except Exception:
             continue
         if tables:
@@ -137,8 +145,8 @@ def table_check(tsc, cif=None, logs=(), partition=None) -> tuple[str, bool]:
                     s += f"; {t['partitioned']:.3f} electrons partitioned" + (
                         f" of {t['electrons']:g}" if t["electrons"] is not None else "")
                 parts.append(s + ".")
-        if salted:
-            parts, warn = salted + parts, True
-        if tables or salted:
+        if warnings:
+            parts, warn = warnings + parts, True
+        if tables or warnings:
             break
     return " ".join(parts), warn

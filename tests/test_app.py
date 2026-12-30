@@ -1398,7 +1398,7 @@ def test_an_entry_a_later_run_wrote_over_says_so_and_offers_the_newer_result(mak
     assert shown == [new] and not w.banner.isVisibleTo(w)
 
 
-# ---- fix-view: a rerun in the 3D view ----------------------------------------------------------------------------
+# ---- a rerun in the 3D view ----------------------------------------------------------------------------
 def test_a_rewritten_surface_is_drawn_anew_with_the_users_look_and_the_runs_new_range(make, tmp_path):
     from test_looks import strip_obj
     w = make(library=None)

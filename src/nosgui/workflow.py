@@ -2312,7 +2312,7 @@ class WorkflowPanel(QtWidgets.QWidget):
                             "SHA-256 and the settings of this run, from " + Path(self.record).name)
             cite.clicked.connect(lambda _=False, r=self.record: copy_methods(r))
             v.addWidget(cite, 0, QtCore.Qt.AlignLeft)
-        if ok and self.wf["id"] != "tsc_tools" and (tsc := next((o for o in self.outputs if o["kind"] == "tsc"), None)):
+        if ok and (self.wf["id"] != "tsc_tools" or str(st.get("task")).startswith("merge")) and (tsc := next((o for o in self.outputs if o["kind"] == "tsc"), None)):
             from nosgui.checks import table_check
             logs = [p for p in [tsc.get("log"), *(o["path"] for o in self.outputs if o["kind"] == "log")] if p]
             text, warn = table_check(tsc["path"], tsc.get("cif") or st.get("cif"), logs, st.get("partition"))

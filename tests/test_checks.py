@@ -116,3 +116,17 @@ def test_atoms_a_salted_model_left_spherical_are_a_warning(tmp_path):
                    f"!!! atoms: {' '.join(names[:18])}\n!!!       {' '.join(names[18:])}\n{bar}\n")
     text, warn = checks.table_check(EX / "tsc_tables/fixture.tsc", None, [log])
     assert warn and f"30 atoms: {', '.join(names[:12])} and 18 more. Their" in text, text
+
+
+def test_reflections_a_merge_left_out_are_a_warning(tmp_path):
+    log = tmp_path / "NoSpherA2.log"
+    log.write_text("Reading file number 2: b.tsc\nWARNING: 86 reflection(s) are not in every table and are left out, e.g. 3 -1 2\n")
+    text, warn = checks.table_check(EX / "tsc_tables/fixture.tsc", None, [log])
+    assert warn and text == ("86 reflections not in every table are missing from the merged one, for example 3 -1 2: make the tables "
+                             "again for the same reflections. 7 scatterers in the table.")
+    p = W.WorkflowPanel(DEFS["tsc_tools"])
+    for task, state in (("merge", "warning"), ("to_text", None)):
+        p.set_option("task", task)
+        p.show_results([{"kind": "tsc", "path": EX / "tsc_tables/fixture.tsc", "label": "Merged table", "log": log}], True, "Took 1 s.")
+        check = p.findChild(QtWidgets.QLabel, "tableCheck")
+        assert (check and check.property("state")) == state
