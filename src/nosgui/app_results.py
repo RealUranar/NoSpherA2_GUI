@@ -125,6 +125,8 @@ class ResultsHost:
 
     def adjust_look(self, o):
         """Step 4's "Adjust the look": the output shown and selected, its controls on top of the Display tab."""
+        if self.newer_instead(o):
+            return
         key = self.display(o)
         if key in self.scene.keys():
             self.scene.select(key)
@@ -180,12 +182,33 @@ class ResultsHost:
         if first is not None:
             self.results.setCurrentIndex(self.results.indexOf(first))
 
+    def newer_instead(self, o):
+        """True for an output whose file a later run wrote over: says so and offers that run's result, instead of showing
+        its data under the old title."""
+        for j in self.queue.running_jobs():  # a long fit writes over the earlier one hours before it ends
+            self.queue.mark_overwritten(j)
+        if not o.get("overwritten"):
+            self.banner.clear("overwritten")
+            return False
+        self.tree.mark_overwritten()
+        p = Path(o["path"])
+        new = next((x for j in reversed(self.queue.ended) for x in j["outputs"] if Path(x["path"]) == p and not x.get("overwritten")), None)
+
+        def show():
+            self.banner.clear("overwritten")
+            self.show_output(new) if new else self.open_path(p, remember=False)
+        self.banner.say(f"“{o.get('declared') or o.get('label') or p.name}” of this run is gone: “{o['overwritten']}” ran later in the same folder "
+                        f"and wrote over {p.name}.", "info", "Open the newer result", show, "overwritten")
+        return True
+
     def show_output(self, o):
+        if self.newer_instead(o):
+            return
         if o["kind"] == "structure":  # an optimised geometry: shown as the structure
             return self.load_structure(o["path"])
         if self.can_show(o):
             self.display(o)
-            self.tree.setCurrentItem((self.tree.items_for(o["path"]) or [None])[0])
+            self.tree.setCurrentItem([None, *self.tree.items_for(o["path"])][-1])  # the newest run's row
             if o["kind"] not in VIEWABLE and not o.get("scf_log"):
                 return
         if o.get("scf_log"):  # the wavefunction a task's DUSK stage made: its SCF convergence in Results
@@ -196,6 +219,8 @@ class ResultsHost:
         """Opens a table or plot of the output in the Results tab, in place of one of the same file opened before;
         quiet: no message when there is no view for it (one that cannot be read always says so); text: without a
         view, a text file opens as its text."""
+        if self.newer_instead(o):
+            return None
         mons = [*getattr(self, "_xcw_lives", {}).values(), getattr(self, "_xcw_live", None)]  # running fits', the latest
         for live in [w for w in mons if w is not None and shiboken6.isValid(w)]:
             if (i := self.results.indexOf(live)) >= 0 and self.results.list.item(i).toolTip() == str(o["path"]):
@@ -311,7 +336,7 @@ class ResultsHost:
         """An XCW job's files of one lambda step under one node in the Project tree, with the step's GooF; its logs
         carry the settings and CIF of the command line."""
         if "-do_XCW" not in j["argv"]:
-            return
+            return self._xcw_difference(j, outs)
         from nosgui.xcw_monitor import HALF, XcwLog
         m = XcwLog()
         m.feed(text_of(j["log"], None) or "")  # the rows are near the end
@@ -323,6 +348,22 @@ class ResultsHost:
                 r = min(((abs(k - lam), r) for k, r in m.rows.items() if abs(k - lam) <= HALF), default=(0, None),
                         key=lambda d: d[0])[1]
                 o["group"], o["group_note"] = f"λ = {lam:g}", f"GooF {r['goof']:.2f}" if r else ""
+
+    def _xcw_difference(self, j, outs):
+        """The map of xcw_step's difference job names its lambda; the density of the copied reference is lambda 0's again."""
+        cube = getattr(self, "_xcw_draw", {}).get(j["id"])
+        if cube is None or not cube.stem.endswith("_diff"):
+            return
+        twin = cube.with_name(cube.name.replace("_diff", "_rho"))
+        try:
+            twin.unlink(missing_ok=True)
+        except OSError:
+            pass
+        for some in (outs, j["outputs"]):
+            some[:] = [o for o in some if Path(o["path"]).name != twin.name]
+        for o in outs:
+            if Path(o["path"]).name == cube.name:
+                o["label"] = f"Density change, λ = {int(cube.name.split('_')[1]) / 1e6:g}"
 
     def _xcw_progress(self, id, text, frac):
         """A fit's progress to its task; to the Log tab's bar only for the queue's job (one beside it has none)."""
@@ -356,13 +397,15 @@ class ResultsHost:
         if action.startswith("next:"):
             return self.show_workflow(action[5:], carry={"inputs": {"wfn": str(p)}, "options": {}})
         ref = p.with_name("NA2_0000000.wfn")
-        cube = p.with_name(f"{p.stem}_rho.cube" if action == "density" else f"{ref.stem}_diff.cube")
-        extra = ["-rho"] if action == "density" else ["-density_difference", ref.name]
+        # NoSpherA2 names the difference after the reference alone: a copy of that per step gives each step its own map
+        copy = p.with_name(f"{p.stem}_minus_{ref.stem.removeprefix('NA2_')}.wfn")
+        cube = p.with_name(f"{p.stem}_rho.cube" if action == "density" else f"{copy.stem}_diff.cube")
+        extra, stage = (["-rho"], ()) if action == "density" else (["-density_difference", copy.name], [(ref, copy)])
         what = "Density" if action == "density" else "Density change against λ = 0"
         if action == "density" and cube.is_file() and cube.stat().st_mtime >= p.stat().st_mtime:
-            return self.display({"kind": "cube", "path": cube})  # the difference cube is shared by all steps: made anew
+            return self.display({"kind": "cube", "path": cube})
         if id := self._queue(p.parent, ["-wfn", p.name, *extra, "-resolution", "0.2", "-radius", "2", "-out", "xcw_maps.log"],
-                             f"{what} of XCW step {p.stem}"):
+                             f"{what} of XCW step {p.stem}", stage=stage):
             self.meta[id].update({"workflow": None, "inputs": {}})
             self._xcw_draw = {**getattr(self, "_xcw_draw", {}), id: cube}
 
@@ -466,7 +509,7 @@ class ResultsHost:
 
     def _tree_clicked(self, it, col):
         d = it.data(0, QtCore.Qt.UserRole)
-        if d and d[0] == "output":
+        if d and d[0] == "output" and not d[1].get("overwritten"):
             key = self.key(d[1])
             if key in self.scene.keys():
                 self.scene.select(key)
@@ -501,7 +544,8 @@ class ResultsHost:
             j = next((x for x in self.queue.jobs if x["id"] == d[1]), None)
             if j is not None:  # None: taken out of the job list ("Clear finished"), its node stayed
                 m.addAction("Show in folder", lambda: show_in_folder(j["cwd"]))
-                m.addAction("Open log", lambda: self.open_view({"kind": "log", "path": j["log"], "label": "Log"}) if j.get("log") else None)
+                m.addAction("Open log", lambda: self.open_view({"kind": "log", "path": j["log"], "label": "Log",
+                                                              "overwritten": j.get("overwritten")}) if j.get("log") else None)
                 m.addAction("Run again with these settings…", lambda: self._job_rerun(j))
                 m.addAction("Copy command", lambda: QtWidgets.QApplication.clipboard().setText(command_line(j["argv"])))
                 if j["status"] in ("done", "stopped") and j.get("record"):

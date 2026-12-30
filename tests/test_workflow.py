@@ -1006,3 +1006,9 @@ def test_nbo_view_without_a_reference_scf_says_how_to_get_e2d(app):
     text = " ".join(l.text() for l in w.findChildren(QLabel))
     assert "how many electrons each donation moves" in text and "SCF of the same calculation" in text
 
+
+def test_an_xcw_folder_with_an_earlier_fit_warns_and_still_runs(tmp_path):
+    from nosgui.workflow import xcw_overwrites
+    assert xcw_overwrites({"id": "xcw"}, tmp_path) == "" == xcw_overwrites({"id": "xcw"}, None)
+    (tmp_path / "NA2_0000000.fchk").write_text("")
+    assert "another working folder" in xcw_overwrites({"id": "xcw"}, tmp_path) and xcw_overwrites({"id": "maps"}, tmp_path) == ""

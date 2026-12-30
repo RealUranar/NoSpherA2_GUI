@@ -88,8 +88,9 @@ density from the geometry alone, in about a second, and the task runs on it.
   is chosen, and tasks built only on orbitals do not offer it. See
   [The density has no orbitals](help:problems#the-density-has-no-orbitals).
 - **Only what it was trained on.** The model must know every element of the molecule, or the run stops (see
-  [The SALTED model does not know an element](help:problems#the-salted-model-does-not-know-an-element)). And it is
-  only reliable for atoms whose surroundings look like those in its training molecules.
+  [The SALTED model does not know an element](help:problems#the-salted-model-does-not-know-an-element)). The
+  form-factor tasks do not stop: an atom the model does not know gets a spherical form factor (IAM), and an orange
+  warning under **Results** names it. And the model is only reliable for atoms whose surroundings look like those in its training molecules.
 
 **Two tasks use a SALTED model in their own way.** The *Hirshfeld surface* task offers it under **Electrostatic
 potential from** (*Predict the density with a SALTED model*): the molecule's `.xyz` file and the model give the

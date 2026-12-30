@@ -132,6 +132,7 @@ class ProjectFolder:
         still runs is only put aside (its meta holds it)."""
         self.switched += 1
         self.save_scene()
+        self.settings.setValue("last_structure", "")  # else the next start shows it in the new folder (_session_start)
         self.go_home()
         self._loading = self.reading = None
         self._pending = []
@@ -146,7 +147,7 @@ class ProjectFolder:
             if self.results.widget(i) not in lives:
                 self.results.removeTab(i, delete=True)
         self._results_empty()
-        for tag in ("foreign", "loading", "job"):
+        for tag in ("foreign", "loading", "job", "overwritten"):
             self.banner.clear(tag)
         self.task_banner.clear("rerun")
         busy = [self.meta.get(j["id"], {}) for j in self.queue.jobs if j["status"] in BUSY]

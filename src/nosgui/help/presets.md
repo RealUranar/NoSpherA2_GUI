@@ -44,4 +44,9 @@ A job of the *All options* page or of DUSK has no task to fill in: it is queued 
 
 A task's earlier results stay listed in the Project tree. Form-factor tables have fixed names, so before a new table is
 written an earlier `experimental.tscb` (or `.tsc`) in that folder is kept as `experimental_1.tscb`,
-`experimental_2.tscb`, …; nothing you made is overwritten.
+`experimental_2.tscb`, …
+
+Every other result has a fixed name too (the log `NoSpherA2.log`, charges, maps, the `NA2_` files of an XCW fit), and a
+later run in the same folder writes over it. The earlier job's entry in the Project tree then says *overwritten* (its
+tooltip names the later run), and opening it offers the newer result. To keep both, give the second run another **working
+folder** under Advanced. The XCW task warns beside **Run** when its folder holds an earlier fit.

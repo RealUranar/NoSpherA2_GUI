@@ -89,9 +89,25 @@ def charge_tables(text: str, partition=None) -> list[dict]:
     return out
 
 
+def salted_warnings(text: str) -> list[str]:
+    """What a run log says about a density predicted by a SALTED model that does not cover the structure: the atoms it
+    filled with spherical densities (the list wraps, each may carry its charge), a wrong electron count."""
+    out = []
+    for m in re.finditer(r"WARNING: \d+ atom\(s\) are NOT described by the SALTED model.*\n(?:!!! .*\n)??!!! atoms(?: \(charge\))?:"
+                         r"(.*(?:\n!!! {6}.*)*)", text):
+        a = re.sub(r"\n!!!|\([^)]*\)", " ", m[1]).split()
+        out.append(f"The SALTED model does not describe {len(a)} atom{'s' * (len(a) != 1)}: {', '.join(a[:12])}"
+                   + (f" and {len(a) - 12} more" if len(a) > 12 else "") + f". {'Its form factor is' if len(a) == 1 else 'Their form factors are'} "
+                   "spherical (IAM), not aspherical: use a model that covers these elements and surroundings.")
+    if "WARNING: the prediction misses the electron count" in text:
+        out.append("The predicted density misses the electron count by more than 0.5 e: check the charge and whether the model covers "
+                   "this structure.")
+    return out
+
+
 def table_check(tsc, cif=None, logs=(), partition=None) -> tuple[str, bool]:
     """One line for step 4 of a table job and whether it is a warning: scatterers against the CIF's asymmetric unit,
-    and the electron balance of the log's charge table(s)."""
+    the electron balance of the log's charge table(s), and atoms a SALTED model left spherical."""
     parts, warn = [], False
     try:
         n = len(tsc_summary(tsc, count=False)["scatterers"])
@@ -109,7 +125,8 @@ def table_check(tsc, cif=None, logs=(), partition=None) -> tuple[str, bool]:
         parts.append(f"{n} scatterer{'s' * (n != 1)} in the table.")
     for log in logs:
         try:
-            tables = charge_tables(read_log(log), partition)
+            text = read_log(log)
+            tables, salted = charge_tables(text, partition), salted_warnings(text)
         except Exception:
             continue
         if tables:
@@ -120,5 +137,8 @@ def table_check(tsc, cif=None, logs=(), partition=None) -> tuple[str, bool]:
                     s += f"; {t['partitioned']:.3f} electrons partitioned" + (
                         f" of {t['electrons']:g}" if t["electrons"] is not None else "")
                 parts.append(s + ".")
+        if salted:
+            parts, warn = salted + parts, True
+        if tables or salted:
             break
     return " ".join(parts), warn

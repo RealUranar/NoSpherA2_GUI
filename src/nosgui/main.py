@@ -1163,6 +1163,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.xcw_groups(j, outs)
         if here:
             self.tree.set_outputs(j, outs, self.can_show)
+        self.tree.mark_overwritten()
         beside = j.get("beside")  # the Log tab's label belongs to the queue's job; this one's log is its own file
         say = (lambda t: self.statusBar().showMessage(t, 15000)) if beside else self.step.setText
         if ok:

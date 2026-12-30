@@ -1295,3 +1295,44 @@ def test_work_before_the_first_folder_belongs_to_the_structures_folder(make, tmp
     assert str(a) in [r["path"] for r in w._load("recent_folders")]
     w.open_folder(a)
     assert set(w.tree.jobs) == {1}
+
+
+def test_after_a_restart_a_folder_without_a_structure_does_not_show_another_folders(make, tmp_path):
+    w = make()
+    a, b = _folders(tmp_path)
+    (b / "other.xyz").write_text(XYZ)
+    w.open_folder(a)
+    assert wait(lambda: w.shown_structure() == str(a / "one.xyz"), 30000)
+    w.open_folder(b)
+    w.close()
+    w = make()
+    wait(lambda: False, 500)
+    assert w.project == str(b) and w.reading is None and w.shown_structure() is None
+
+
+@needs_dll
+def test_an_entry_a_later_run_wrote_over_says_so_and_offers_the_newer_result(make):
+    w = make()
+    p = w.show_workflow("charges", example=True)
+    p.set_option("scheme", "mbis")
+    p.run_btn.click()
+    assert finished(w) and w.queue.jobs[0]["status"] == "done", w.log.toPlainText()[-2000:]
+    old = next(o for o in w.queue.jobs[0]["outputs"] if o["kind"] == "log")
+    title = w.queue.jobs[0]["title"]
+    w.queue.clear_finished()  # the node stays, and so does what it must say
+    p = w.show_workflow("maps", example=True)
+    p.set_option("res", 0.5)
+    p.run_btn.click()
+    assert wait(lambda: len(w.queue.ended) == 2) and w.queue.ended[1]["status"] == "done"
+    new = next(o for o in w.queue.ended[1]["outputs"] if o["kind"] == "log")
+    assert old["path"] == new["path"] and old["overwritten"] == w.queue.ended[1]["title"] != title and "overwritten" not in new
+    rows = w.tree.items_for(old["path"])
+    assert [r.text(1) for r in rows] == ["overwritten", ""] and f"Overwritten by {old['overwritten']}" in rows[0].toolTip(0)
+    assert not rows[0].flags() & QtCore.Qt.ItemIsUserCheckable
+    n = w.results.count()
+    w._tree_double(rows[0], 0)
+    assert w.results.count() == n and "wrote over NoSpherA2.log" in w.banner.text.text(), w.banner.text.text()
+    shown = []
+    w.open_view = lambda o, **k: shown.append(o)
+    w.banner.button.click()
+    assert shown == [new] and not w.banner.isVisibleTo(w)

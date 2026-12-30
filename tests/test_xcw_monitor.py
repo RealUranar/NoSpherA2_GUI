@@ -447,14 +447,28 @@ def test_live_run_in_the_window_then_a_clicked_step_is_drawn(tmp_path):
         mon.buttons["difference"].click()
         assert wait(lambda: len(w.queue.jobs) == 2 and w.queue.jobs[1].get("ended"))
         assert w.queue.jobs[1]["status"] == "done", w.log.toPlainText()[-2000:]
-        key = next((k for k in w.scene.keys() if k.startswith("NA2_0000000_diff.cube")), None)
+        name = "NA2_0050000_minus_0000000_diff.cube"  # one map per step, named with its lambda
+        key = next((k for k in w.scene.keys() if k.startswith(name)), None)
         assert key and w.scene.objs[key]["visible"]
+        o = next(o for o in w.queue.jobs[1]["outputs"] if Path(o["path"]).name == name)
+        assert o["label"] == "Density change, λ = 0.05" and w.tree.items_for(o["path"])[0].text(0) == o["label"]
+        assert not list(mon.folder.glob("NA2_0050000_minus_0000000*.wfn")) and not (mon.folder / name.replace("_diff", "_rho")).exists()
+        first = (mon.folder / name).read_bytes()
+        mon.select(1)
+        mon.buttons["difference"].click()
+        assert wait(lambda: len(w.queue.jobs) == 3 and w.queue.jobs[2].get("ended"))
+        assert (mon.folder / name).read_bytes() == first and "overwritten" not in o  # the older entry still draws its own step
+        assert (mon.folder / "NA2_0010000_minus_0000000_diff.cube").read_bytes() != first
         assert not any(w.scene.objs[k]["visible"] for k in w.scene.keys() if "_rho.cube" in k)
         assert (mon.folder / "NoSpherA2.log").read_text().count("Finished XCW") == 1  # the run log was not overwritten
+        assert "results of an earlier fit" in p.problem.text() and p.run_btn.isEnabled()
         p.run_btn.click()  # a rerun in the same folder: the earlier step drawing goes
-        assert wait(lambda: len(w.queue.jobs) == 3 and w._xcw_live is not mon, 30000)
+        assert wait(lambda: len(w.queue.jobs) == 4 and w._xcw_live is not mon, 30000)
         assert key not in w.scene.keys()
-        assert wait(lambda: w.queue.jobs[2].get("ended"))
+        assert wait(lambda: w.queue.jobs[3].get("ended"))
+        old, new = w.queue.jobs[0], w.queue.jobs[3]
+        assert all(o.get("overwritten") == new["title"] for o in old["outputs"] if Path(o["path"]).name.startswith(("NA2_", "NoSpherA2.log")))
+        assert not any("overwritten" in o for o in new["outputs"])
     finally:
         w.close()
 

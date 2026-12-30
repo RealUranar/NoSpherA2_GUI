@@ -261,17 +261,40 @@ class ProjectTree(QtWidgets.QTreeWidget):
         return it
 
     def _output(self, parent, o, can_show):
-        name = Path(o["path"]).name
-        short = name if o["kind"] in ("log", "other") else o["label"]
-        text = o.get("declared") or short  # the task's words first; in a group the node says them, its files are short
-        it = QtWidgets.QTreeWidgetItem(parent, [short if o.get("group") else text])
-        it.setToolTip(0, f"{text}\n{o['path']}")
+        it = QtWidgets.QTreeWidgetItem(parent)
         it.setData(0, ROLE, ("output", o))
         self._icon(it, KIND_ICON.get(o["kind"], "file"))
         if can_show:
             it.setFlags(it.flags() | QtCore.Qt.ItemIsUserCheckable)
             it.setCheckState(0, QtCore.Qt.Unchecked)
+        self._name(it, o)
         return it
+
+    @staticmethod
+    def _name(it, o):
+        """The row's words. An output a later run wrote over names that run and has no tick: it would draw that run's data."""
+        short = Path(o["path"]).name if o["kind"] in ("log", "other") else o["label"]
+        text = o.get("declared") or short  # the task's words first; in a group the node says them, its files are short
+        it.setText(0, short if o.get("group") else text)
+        it.setToolTip(0, f"{text}\n{o['path']}")
+        if by := o.get("overwritten"):
+            it.setText(1, "overwritten")  # by whom in the tooltip: the long title would be cut in the middle, with the row's own words
+            it.setToolTip(0, f"{it.toolTip(0)}\nOverwritten by {by}")
+            it.setToolTip(1, f"Overwritten by {by}")
+            it.setFlags(it.flags() & ~QtCore.Qt.ItemIsUserCheckable)
+            it.setData(0, QtCore.Qt.CheckStateRole, None)
+            it.setForeground(0, QtWidgets.QApplication.palette().placeholderText())
+
+    def mark_overwritten(self):
+        """The rows whose file a later run wrote over (JobQueue.mark_overwritten) say so."""
+        self.blockSignals(True)
+        it = QtWidgets.QTreeWidgetItemIterator(self)
+        while it.value():
+            d = it.value().data(0, ROLE)
+            if d and d[0] == "output" and d[1].get("overwritten"):
+                self._name(it.value(), d[1])
+            it += 1
+        self.blockSignals(False)
 
     def items_for(self, path):
         it, out = QtWidgets.QTreeWidgetItemIterator(self), []
