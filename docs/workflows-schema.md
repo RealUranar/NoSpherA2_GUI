@@ -315,7 +315,7 @@ to have one (a long `differs` list is the sign): say in `verified` what really w
 
 Signals: `runRequested(dict)` (`{"workflow", "argv", "cwd", "title", "before"}`; `before`: jobs to run first, see Density sources), `cancelRequested()` (Run reads "Cancel"
 while the job is queued or running), `inputChanged(key, path)`, `structureRequested(path or None)` (the task's
-structure changed: show it, or empty the view when None), `pickRequested(option key)`, `nextRequested(dict)`
+structure changed: show it, or empty the view when None), `pickRequested(option key, "" to end picking)`, `pickedChanged()` (`picked_atoms()` is another list now), `nextRequested(dict)`
 (`{"target", "inputs", "options"}`), `backRequested()`, `showRequested(output dict)`, `adjustRequested(output dict)`,
 `editRequested(input key, editor)`, `exampleRequested()` (before the example loads), `logRequested()` ("Show log"
 after a failed run), `viewMoleculeRequested()` ("From 3D view" on the source's Molecule slot, shown by

@@ -667,7 +667,7 @@ def parse_atoms(text, labels=(), most=None):
         if None in ends:
             bad.append(tok)
         else:
-            out += [i for i in range(ends[0], ends[-1] + 1) if i not in out]
+            out += [i for i in range(min(ends), max(ends) + 1) if i not in out]
     return out, bad
 
 
@@ -1150,7 +1150,8 @@ def _ago(seconds):
 class WorkflowPanel(QtWidgets.QWidget):
     runRequested = QtCore.Signal(dict)
     inputChanged = QtCore.Signal(str, str)
-    pickRequested = QtCore.Signal(str)
+    pickRequested = QtCore.Signal(str)        # the option whose "Pick in 3D" was pressed, "" to end picking
+    pickedChanged = QtCore.Signal()           # picked_atoms() changed
     nextRequested = QtCore.Signal(dict)       # {"target", "inputs", "options"}: target panel's apply_carry
     cancelRequested = QtCore.Signal()         # "Cancel" while this panel's job is queued or running
     structureRequested = QtCore.Signal(object)  # the task's structure file, or None (see structure())
@@ -1175,6 +1176,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.preset_combo, self._presets = None, {}
         self.errors, self.setters, self.rows, self.tables = {}, {}, {}, {}
         self.picking, self.pick_row, self.outputs = None, None, []
+        self.pick_buttons, self._picked_seen = {}, []
         self.job, self.job_info, self.fraction, self.started = "idle", "", None, 0.0  # see set_job_state
         self.run_state, self.offered, self._structure, self._batch = None, [], None, False
         self.finished = None  # time of the last successful run while nothing changed since
@@ -1441,10 +1443,10 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.rows[key] = (form, field, err)
 
     def _pick_button(self, acc, key):
-        b = QtWidgets.QPushButton("Pick in 3D", objectName="pickButton")
+        b = self.pick_buttons[key] = QtWidgets.QPushButton("Pick in 3D", objectName="pickButton", checkable=True)
         b.setAccessibleName(f"Pick atoms for {acc} in the 3D view")
-        b.setToolTip("Click atoms in the 3D view; each click adds one.")
-        b.clicked.connect(lambda: self._pick(key))
+        b.setToolTip("Click atoms in the 3D view: a click adds an atom, a second one takes it out. Press the button again when done.")
+        b.clicked.connect(lambda on: self._pick(key) if on else self.pickRequested.emit(""))
         return b
 
     def _control(self, o, row):
@@ -1568,6 +1570,10 @@ class WorkflowPanel(QtWidgets.QWidget):
             self.errors[key] = not_atoms(o, bad, self.labels) if bad else None
             return out
 
+        def typed(editor):  # set_atom_labels reads such a cell again once the task's own atoms are known
+            if (it := table.itemAt(editor.geometry().center())) is not None and cols[it.column()].get("type") == "atoms":
+                it.setData(QtCore.Qt.UserRole, True)
+
         def changed(*_):
             if not busy:
                 fit()
@@ -1580,10 +1586,11 @@ class WorkflowPanel(QtWidgets.QWidget):
                 if p:
                     table.setItem(r, n, file_item(p))
 
-        def set_(rows):
+        def set_(rows, keep=0):
+            """keep: this many rows stay as they are, with what was typed there."""
             busy.append(1)
             table.setRowCount(len(rows))
-            for r, cells in enumerate(rows):
+            for r, cells in list(enumerate(rows))[keep:]:
                 for n, c in enumerate(cols):
                     v, t = cells.get(c["key"], column_default(c)), c.get("type", "text")
                     if t == "choice":
@@ -1607,7 +1614,7 @@ class WorkflowPanel(QtWidgets.QWidget):
             fit()
 
         def add():
-            set_([*self.values[key], {c["key"]: column_default(c) for c in cols}])
+            set_([*self.values[key], {c["key"]: column_default(c) for c in cols}], table.rowCount())
             table.selectRow(table.rowCount() - 1)
             self._set(key, read())
 
@@ -1618,6 +1625,10 @@ class WorkflowPanel(QtWidgets.QWidget):
                 changed()
         table.cellChanged.connect(changed)
         table.cellDoubleClicked.connect(browse)
+        table.itemDelegate().commitData.connect(typed)
+        # another row selected while picking: the clicks go there from now on
+        table.currentCellChanged.connect(lambda r, *_: r >= 0 and not busy and key in self.pick_buttons and self.pick_buttons[key].isChecked()
+                                         and (setattr(self, "pick_row", r), self._changed()))
         side = QtWidgets.QHBoxLayout()
         b_add = QtWidgets.QPushButton("Add row", objectName="addRowButton")
         b_add.setAccessibleName(f"Add a row to {o['label']}")
@@ -1630,7 +1641,8 @@ class WorkflowPanel(QtWidgets.QWidget):
         if any(c.get("type") == "atoms" for c in cols):
             b = self._pick_button(o["label"], key)
             b.setAccessibleName(f"Pick atoms for the selected row of {o['label']} in the 3D view")
-            b.setToolTip("Select a row, then click atoms in the 3D view; each click adds one to that row.")
+            b.setToolTip("Select a row, then click atoms in the 3D view: a click adds an atom to that row, a second one takes it out. "
+                         "Press the button again when done.")
             side.addWidget(b)
         side.addStretch()
         box = QtWidgets.QVBoxLayout()  # the table gets the full width, its buttons go underneath
@@ -1849,7 +1861,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         labels = list(labels or [])
         if (labels, of) == (self.labels, self.labels_of):
             return
-        first = of and not self.labels_of  # until now the labels were another structure's
+        first = not self.labels_of  # until now the labels were another structure's, or there were none
         was, self.labels, self.labels_of = self.labels, labels, of
         for k, o in self.opts.items():
             cols = [n for n, c in enumerate(o.get("columns", [])) if c.get("type") == "atoms"]
@@ -1861,14 +1873,16 @@ class WorkflowPanel(QtWidgets.QWidget):
                 continue
             # words refused so far stay in their field and are read again: the new labels may know them
             words = lambda text, v: ", ".join(filter(None, [atoms_text(v, labels), *parse_atoms(text, was)[1]]))
-            bad = self.errors.get(k)
+            typed = lambda r, n: first and w.item(r, n).data(QtCore.Qt.UserRole)  # in a table: as above
+            bad = self.errors.get(k) or any(typed(r, n) for r in range(len(self.values[k])) for n in cols)
             with QtCore.QSignalBlocker(w):
                 if not bad:
                     self.setters[k](self.values[k])
                 elif cols:
                     for r, cells in enumerate(self.values[k]):
                         for n in cols:
-                            w.item(r, n).setText(words(w.item(r, n).text(), cells[o["columns"][n]["key"]]))
+                            if not typed(r, n):
+                                w.item(r, n).setText(words(w.item(r, n).text(), cells[o["columns"][n]["key"]]))
                 else:
                     w.setText(words(w.text(), self.values[k]))
             if bad:
@@ -2095,8 +2109,31 @@ class WorkflowPanel(QtWidgets.QWidget):
             except P.PresetError as e:
                 self._warn("Import preset", e)
 
-    def add_picked_atom(self, index: int):
-        key = self.picking or next((k for k, o in self.opts.items() if o["type"] == "atoms"), None)
+    def show_picking(self, on):
+        """The host takes clicks in the 3D view for this task, or no longer: the button of the field stays pressed meanwhile."""
+        for k, b in self.pick_buttons.items():
+            b.setChecked(on and k == self.picking)
+
+    def _pick_key(self):
+        return self.picking or next((k for k, o in self.opts.items() if o["type"] == "atoms"), None)
+
+    def _pick_cell(self, rows):
+        """(row, column) of a table that receives the picked atoms."""
+        return (self.pick_row if self.pick_row is not None and self.pick_row < len(rows) else len(rows) - 1,
+                next(c["key"] for c in self.opts[self._pick_key()]["columns"] if c.get("type") == "atoms"))
+
+    def picked_atoms(self):
+        """The atoms in the field, or the row of the table, that picking fills."""
+        key = self._pick_key()
+        v = self.values[key] if key else []
+        if v and self.opts[key]["type"] == "rows":
+            r, col = self._pick_cell(v)
+            v = v[r].get(col, [])
+        return list(v)
+
+    def add_picked_atom(self, index: int, toggle=False):
+        """toggle: an atom that is there already is taken out."""
+        key = self._pick_key()
         if not key:
             return
         o, index = self.opts[key], int(index)
@@ -2104,14 +2141,17 @@ class WorkflowPanel(QtWidgets.QWidget):
             rows = [dict(r) for r in self.values[key]]
             if not rows:
                 rows.append({c["key"]: column_default(c) for c in o["columns"]})
-            r = self.pick_row if self.pick_row is not None and self.pick_row < len(rows) else len(rows) - 1
-            col = next(c["key"] for c in o["columns"] if c.get("type") == "atoms")
+            r, col = self._pick_cell(rows)
             if index not in rows[r][col]:
                 rows[r][col] = [*rows[r][col], index]
+            elif toggle:
+                rows[r][col] = [i for i in rows[r][col] if i != index]
             self.set_option(key, rows)
             self.tables[key].selectRow(r)
         elif index not in self.values[key]:
             self.set_option(key, [*self.values[key], index][-o["max"]:] if o.get("max") else [*self.values[key], index])
+        elif toggle:
+            self.set_option(key, [i for i in self.values[key] if i != index])
 
     def drop_files(self, paths):
         """Each file to the first empty shown slot that takes it, else the first that takes it. Returns {key: path}."""
@@ -2638,6 +2678,9 @@ class WorkflowPanel(QtWidgets.QWidget):
         if not self._batch and (path := self.structure()) != self._structure:
             self._structure = path
             self.structureRequested.emit(path)
+        if (at := self.picked_atoms()) != self._picked_seen:
+            self._picked_seen = at
+            self.pickedChanged.emit()
 
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls():
