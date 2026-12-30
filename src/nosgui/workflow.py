@@ -2733,6 +2733,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         if not self._batch and self.source() != self._source_seen:
             self._source_seen = self.source()
             self._fit_source()
+            self.inputChanged.emit("source", self.source())  # other places of step 1 count now: the host's offer of files follows
         state, probs, files, from_cif = self.state(), self.problems(), self._files(), self.cif_mode()
         if self._cif_task():
             on = self.source() != "file"

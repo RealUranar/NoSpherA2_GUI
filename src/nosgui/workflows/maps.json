@@ -36,7 +36,7 @@
        {"value": "s_rho", "needs": "orbitals", "label": "Spin density (open shells)", "flags": {"-s_rho": ""}, "help": "Alpha minus beta density: where the unpaired electrons are. Zero everywhere for a closed shell."},
        {"value": "eli_spin", "needs": "orbitals", "label": "ELI-D per spin (open shells)", "flags": {"-eli_spin": ""}, "help": "ELI-D of the alpha pairs, the beta pairs and the triplet (alpha-beta) part, from one pass. A closed shell gives the alpha part only, which equals ELI-D."}
      ]},
-    {"key": "mo", "needs": "orbitals", "label": "Orbital numbers (closed shell of N electrons: HOMO = N/2)", "type": "repeat", "flag": "-MO", "base": 0, "check": "orbital_numbers", "match": "[1-9]\\d*|all",
+    {"key": "mo", "needs": "orbitals", "label": "Orbital numbers (closed shell: HOMO = N/2)", "type": "repeat", "flag": "-MO", "base": 0, "check": "orbital_numbers", "match": "[1-9]\\d*|all",
      "placeholder": "e.g. 11 12, or all",
      "help": "Orbitals counted from 1 in energy order: for a closed shell with N electrons the HOMO is N/2 and the LUMO N/2 + 1. In an open shell all alpha orbitals come first, then the beta ones: with 49 alpha orbitals, number 50 is the first beta orbital. With more alpha than beta electrons the unpaired electron is in the highest occupied alpha orbital, whose number is the number of alpha electrons. 'all' writes every orbital, which can be many files."},
     {"key": "res", "label": "Grid spacing", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.01, "max": 1.0, "step": 0.05, "unit": "Å",

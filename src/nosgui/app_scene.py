@@ -340,6 +340,9 @@ class SceneGlue:
             self.task_banner.clear("hirshfeld")
             if p is not None:
                 self._offer_files(p)
+            elif not self.task_banner.isHidden():  # the start page and the like: the offer comes back with its task
+                self.task_banner.clear("files")
+                self._offered = None
 
     def _offer_files(self, p):
         """The banner "Use a.cif, a.hkl" for the empty places a task needs filled: the file on screen, else the only fitting
@@ -355,7 +358,8 @@ class SceneGlue:
         if any(f and Path(self.project or "").resolve() not in Path(f).resolve().parents for f in p.files.values()):
             here = []  # the task's files are from elsewhere: this folder's are another structure's
         for i in p.wf["inputs"]:
-            if p.files[i["key"]] or i.get("kind") == "folder" or sourced(i, st) or not visible(p.wf, i, st) or not (
+            if p.files[i["key"]] or i.get("kind") == "folder" or sourced(i, st) or i["key"] == "xyz" and p.cif_mode() \
+                    or not visible(p.wf, i, st) or not (
                     required(p.wf, i, st) or i["key"] in needed):
                 continue
             used = {Path(f).resolve() for f in [*p.files.values(), *got.values()] if f}
@@ -366,6 +370,7 @@ class SceneGlue:
             elif len(fits) == 1:
                 got[i["key"]] = str(fits[0])
         if not got or p.job in BUSY:
+            self._offered = None
             return b.clear("files")
         text = f"This task can use {', '.join(Path(f).name for f in got.values())} " + (
             "from the open folder." if any(Path(f) in here for f in got.values()) else "from the 3D view.")

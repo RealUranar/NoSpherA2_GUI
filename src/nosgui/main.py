@@ -551,6 +551,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.home_link.clicked.connect(self.go_home)
         self.help.taskRequested.connect(lambda wid, ex: self.show_workflow(wid, example=ex))
         self.pages.currentChanged.connect(self._help_follow)
+        self.pages.currentChanged.connect(lambda: self.current_panel() is None and self._task_hints())
         self.empty_open.clicked.connect(self.open_dialog)
         self.form.changed.connect(self._update_expert)
         self.extra.textChanged.connect(self._update_expert)

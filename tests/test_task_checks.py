@@ -105,6 +105,22 @@ def test_the_open_folders_files_are_offered_to_a_task(make, tmp_path):
     b.button.click()
     assert {Path(p.files[k]).name for k in ("wfn", "cif", "hkl")} == {"test.wfn", "test.cif", "test.hkl"} and b.isHidden()
     p.reset()
+    w._task_hints()
+    assert b.isVisibleTo(w)
+    w.go_home()
+    assert b.tag != "files" or b.isHidden()  # it speaks of a task that is not shown
+    w.show_workflow("tsc_hkl")
+    assert b.isVisibleTo(w) and b.tag == "files"
+    b.hide()
+    w._task_hints()
+    assert b.isHidden()  # closed by the user
+    p.set_option("source", "dusk")  # the molecule comes from the CIF: no .xyz is asked for
+    shutil.copy(EX / "epoxide_xyz/epoxide.xyz", d)
+    p.set_option("source", "file")
+    b.hide()
+    p.set_option("source", "dusk")  # another source: other files are wanted
+    assert b.isVisibleTo(w) and "test.cif, test.hkl" in b.text.text() and ".xyz" not in b.text.text()
+    p.reset()
     p.set_input("cif", str(EX / "epoxide/epoxide.cif"))  # another structure: its reflections are not this folder's
     assert "test.hkl" not in b.text.text() or b.isHidden()
     shutil.copy(d / "test.wfn", d / "second.wfn")  # two that fit: no guess
