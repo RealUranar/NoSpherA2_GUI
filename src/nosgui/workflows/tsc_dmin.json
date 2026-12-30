@@ -2,6 +2,7 @@
   "id": "tsc_dmin",
   "title": "Form factors without a reflection file",
   "summary": "Make the aspherical form-factor table for every reflection up to a resolution you choose, without an .hkl file.",
+  "keywords": ["HAR", "tsc", "tscb", "scattering", "ORCA", "Gaussian"],
   "when": "Use this when you do not have the reflection file at hand, want a table before the data are measured, or want one table that covers any data set of this structure. You give the wavefunction and the CIF and choose how far out in resolution the table reaches; NoSpherA2 lists the reflections itself. The table is larger than one made from your .hkl file, so prefer that one when you have it.",
   "group": "Refinement",
   "order": 11,
@@ -22,7 +23,7 @@
     {"key": "dmin", "label": "Resolution limit (d_min)", "type": "float", "flag": "-dmin", "default": 0.8, "emit_default": true,
      "min": 0.05, "max": 10.0, "step": 0.05, "decimals": 2, "unit": "Å",
      "help": "The table holds every reflection with a d-spacing down to this value. Use the resolution of your data or a little finer (0.8 Å for most Mo data sets, about 0.5 Å for high-resolution charge-density data). Smaller values make the table grow with the cube of 1/d_min: 0.4 Å has eight times the reflections of 0.8 Å."},
-    {"key": "partition", "label": "Partitioning", "type": "choice", "default": "hirshfeld",
+    {"key": "partition", "label": "Partitioning", "type": "choice", "default": "hirshfeld", "show_if": {"source": ["file", "dusk"]},
      "help": "How the molecule's density is shared out among the atoms. Hirshfeld is the partition of Hirshfeld atom refinement (HAR) and what most papers use; change it only to compare schemes.",
      "choices": [
        {"value": "hirshfeld", "label": "Hirshfeld (standard)", "help": "Each atom gets the share its free, spherical atom would have at that point."},
@@ -31,7 +32,7 @@
        {"value": "mbis", "label": "MBIS (atoms adapt to the molecule)", "flags": {"-mbis": ""}, "help": "Minimal basis iterative stockholder: the atoms adapt to the molecule."},
        {"value": "embis", "label": "EMBIS (MBIS with more shells)", "flags": {"-embis": ""}, "help": "Extended MBIS with more flexible atomic shells."}
      ]},
-    {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2",
+    {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2", "show_if": {"source": ["file", "dusk"]},
      "help": "How fine the integration grid is. Normal is right for refinements; Low is for a quick test that everything runs.",
      "choices": [
        {"value": "1", "label": "Low (quick test)", "flags": {"-acc": "1"}},
@@ -39,9 +40,9 @@
        {"value": "3", "label": "High", "flags": {"-acc": "3"}},
        {"value": "4", "label": "Very high (slow)", "flags": {"-acc": "4"}}
      ]},
-    {"key": "charge", "label": "Charge", "type": "int", "flag": "-charge", "default": 0, "min": -20, "max": 20,
+    {"key": "charge", "label": "Charge", "type": "int", "flag": "-charge", "default": 0, "min": -20, "max": 20, "show_if": {"source": ["file", "salted"]},
      "help": "Total charge of the molecule in the wavefunction, e.g. -1 for an anion. It must match the calculation."},
-    {"key": "mult", "label": "Spin multiplicity", "type": "int", "flag": "-mult", "default": 0, "min": 0, "max": 20,
+    {"key": "mult", "label": "Spin multiplicity", "type": "int", "flag": "-mult", "default": 0, "min": 0, "max": 20, "show_if": {"source": "file"},
      "min_text": "From the wavefunction",
      "help": "1 for a closed shell, 2 for one unpaired electron, and so on. Leave it at 'From the wavefunction' unless the file does not say."},
     {"key": "table", "label": "Table format", "type": "choice", "default": "tscb",
@@ -50,7 +51,7 @@
        {"value": "tscb", "label": "Binary (.tscb)"},
        {"value": "tsc", "label": "Text (.tsc)", "flags": {"-old_tsc": ""}}
      ]},
-    {"key": "box", "label": "Index range h k l", "type": "text", "flag": "-hkl_min_max", "advanced": true,
+    {"key": "box", "label": "Index range h k l", "type": "text", "flag": "-hkl_min_max", "advanced": true, "check": "index_range",
      "match": "-?\\d+(\\s+-?\\d+){5}", "placeholder": "e.g. -12 12 -15 15 0 20",
      "help": "Six whole numbers: the smallest and largest h, then k, then l. Only reflections inside this box and inside the resolution limit go into the table (not with Electron diffraction, which ignores the box). Without it the table is a full sphere, which is about twice what a complete data set needs and far more than a partial data set (one test made 287,000 reflections where the box gave 308). Copy the index range from your data reduction to keep the table small."},
     {"key": "twin", "label": "Twin laws", "type": "text", "flag": "-twin", "advanced": true, "placeholder": "e.g. -1 0 0 0 -1 0 0 0 -1",

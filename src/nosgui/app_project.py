@@ -19,7 +19,9 @@ def folder_files(folder):
     for p in sorted(Path(folder).iterdir(), key=lambda p: p.name.lower()):
         if p.is_file():
             o = classify(p) or {"kind": "structure" if p.suffix.lower() in STRUCTURE_EXT else "other", "path": p, "label": p.name}
-            if o["kind"] != "other":
+            if p.suffix.lower() == ".hkl":
+                o["label"] = "Reflections: a refinement task takes this file in its step 1"
+            if o["kind"] != "other" or p.suffix.lower() == ".hkl":
                 out.append(o)
     rank = lambda o: 0 if o["path"].suffix.lower() in STRUCTURE_EXT else 1 if o["kind"] in ("cube", "surface") else 2
     out.sort(key=rank)

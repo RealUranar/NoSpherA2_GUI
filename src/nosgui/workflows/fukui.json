@@ -2,6 +2,7 @@
   "id": "fukui",
   "title": "Fukui functions: where a molecule reacts",
   "summary": "Maps and per-atom numbers showing where a molecule most easily takes up or gives away electrons.",
+  "keywords": ["HOMO", "LUMO", "frontier", "orbitals", "nucleophile", "electrophile", "reactivity", "ORCA", "Gaussian"],
   "when": "Use this to predict reactive sites: where a nucleophile will attack (f+, from the lowest empty orbital), where an electrophile will attack (f−, from the highest occupied orbital), and the dual descriptor that shows both at once. You get four maps for the 3D view and a table with the values summed per atom for five ways of dividing the molecule into atoms.",
   "group": "Maps and surfaces",
   "order": 24,
@@ -14,14 +15,14 @@
      "help": "The calculation of the molecule. Its highest occupied and lowest empty orbitals give the Fukui functions; the maps are written next to it."},
     {"key": "cif", "label": "Crystal structure (CIF)", "flag": "-cif",
      "ext": [".cif"],
-     "needs": "Only for maps over the unit cell instead of a box around the molecule.",
+     "needs": "Only for maps in the crystal. They then cover one unit cell, not a box around the molecule.",
      "help": "With a CIF the maps are computed on the unit cell with the crystal's periodicity. Leave it empty for the molecule on its own."}
   ],
   "options": [
     {"key": "res", "label": "Grid spacing", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.01, "max": 2.0, "step": 0.05, "unit": "Å",
      "help": "Distance between grid points. 0.1-0.2 Å for pictures and reliable per-atom numbers; 0.5 Å or more is only for a quick look. The log says how much of each function the grid caught (1.0 is all of it)."},
     {"key": "radius", "label": "Margin around the molecule", "type": "float", "flag": "-radius", "default": 2.0, "min": 0.5, "max": 30.0, "step": 0.5, "unit": "Å",
-     "help": "How far the box reaches beyond the outermost atoms. The empty orbital behind f+ is often diffuse: raise this to 3-4 Å if the log says that much less than 1.0 of f+ was caught."},
+     "help": "How far the box reaches beyond the outermost atoms. The empty orbital behind f+ is often diffuse: raise this to 3-4 Å if the log says that much less than 1.0 of f+ was caught. With a CIF the box is the unit cell; points further than this from every atom are then set to zero."},
     {"key": "format", "label": "File format", "type": "choice", "default": "cube", "advanced": true,
      "help": "Text cubes can be read by every program; binary cubes are about a third smaller and faster to load here.",
      "choices": [
@@ -51,7 +52,7 @@
   ],
   "next": [
     {"text": "Compare with the electrostatic potential on the surface", "workflow": "esp_surface", "carry": {"wfn": "wfn"}},
-    {"text": "Draw the frontier orbitals themselves", "workflow": "maps", "carry": {"wfn": "wfn", "cif": "cif"}}
+    {"text": "Draw the frontier orbitals: give the HOMO and LUMO numbers", "workflow": "maps", "carry": {"wfn": "wfn", "cif": "cif"}, "options": {"maps": []}}
   ],
   "source_examples": {
     "dusk": {"folder": "alanine", "inputs": {"xyz": "alanine.xyz"}, "options": {"res": 0.8, "radius": 3.0}, "verified": "DUSK r2SCAN/def2-SVP of alanine, then this task; tests/test_workflow_sources.py runs both steps through the library and checks every declared output and what is drawn."}

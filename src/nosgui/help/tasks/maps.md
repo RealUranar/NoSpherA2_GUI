@@ -32,6 +32,11 @@ The numbers at the bond critical points themselves (G, V, H, |V|/G and a bond en
 - **Deep red holes at heavy atoms in the deformation density**: the calculation used core potentials (ECPs), so the core
   electrons are missing from the density but not from the free atoms that are subtracted. Only the bonds and the space between the
   atoms can be read; use an all-electron calculation for the cores.
+- **With a CIF the surface is cut open**: the map then covers one unit cell, and a molecule that reaches over a cell
+  face is cut there; the rest of it is on the other side of the cell.
+- **Which orbital is which in an open shell**: the alpha orbitals come first, then the beta ones. With 49 of each,
+  number 50 is beta 1. With more alpha than beta electrons the unpaired electron is in the highest occupied alpha
+  orbital. Step 4 names each map, such as *Orbital 54 (beta 5)*; the number in the file name counts from 0 (`_MO_53`).
 - **The potential of a predicted density of a large molecule takes long**: set **Potential: exact only within** (16
   bohr is a good start). Atoms further from a grid point then count only as their net charge; the file names stay
   the same. Only offered for a SALTED density.

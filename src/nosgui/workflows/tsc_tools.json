@@ -2,6 +2,7 @@
   "id": "tsc_tools",
   "title": "Form-factor table tools",
   "summary": "Convert a form-factor table between binary and text, merge the tables of several fragments, or write a copy keyed by atom labels.",
+  "keywords": ["tsc", "tscb"],
   "when": "Use this on a table you already have: turn a binary .tscb into a text .tsc to read it or to give it to an older Olex2 (or back), join tables that were computed separately for parts of one structure, or replace the atom numbers in a table by the atom names of your CIF. Nothing is recomputed, so it takes seconds.",
   "group": "Tools",
   "order": 91,

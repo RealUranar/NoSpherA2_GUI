@@ -33,7 +33,7 @@ def read_log(path, limit=LOG_TAIL) -> str:
 
 
 def tsc_summary(path, count=True) -> dict:
-    """count=False reads a .tsc only up to DATA: (its reflections are then None), for a quick look at the header."""
+    """count=False reads a .tsc only up to DATA: (its reflections are then None, or 0 when none follow), for a quick look at the header."""
     path = Path(path)
     if path.suffix.lower() == ".tscb":
         # tsc_block.h: int32 header size, header, int32 scatterer payload size, payload, int32 reflection count, rows
@@ -63,6 +63,8 @@ def tsc_summary(path, count=True) -> dict:
                     reflections = 0
                     for l in filter(str.strip, f):
                         reflections, last = reflections + 1, l
+                else:
+                    reflections = None if any(l.strip() for l in f) else 0
                 break
             key, _, value = line.partition(":")
             info[key.strip()] = value.strip()

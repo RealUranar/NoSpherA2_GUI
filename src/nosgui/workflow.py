@@ -36,7 +36,7 @@ Host API (what the main window calls and connects; everything else is the panel'
                               same ("" for none) whenever it changes. The settings of each task's last run are remembered
                               (in the app's data folder) and restored when the task is opened again.
 """
-import contextlib, copy, fnmatch, functools, json, os, re, shlex, shutil, subprocess, tempfile, time
+import contextlib, copy, fnmatch, functools, itertools, json, os, re, shlex, shutil, subprocess, tempfile, time
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -56,14 +56,16 @@ NUM = (int, float)
 # kind -> (required fields, optional fields); a field not listed is a typo and refused
 SPEC = {
     "workflow": ({"id", "title", "summary", "when", "group", "order", "inputs", "outputs"},
-                 {"icon", "options", "fixed", "requires", "next", "example", "display", "structure_from", "source_examples"}),
+                 {"icon", "options", "fixed", "requires", "next", "example", "display", "structure_from", "source_examples",
+                  "keywords", "same_atoms"}),
     "input": ({"key", "label"}, {"ext", "kind", "required", "help", "structure", "needs", "flag", "missing", "show_if", "editor",
-                                 "sources", "stage"}),
+                                 "sources", "stage", "spherical"}),
     "option": ({"key", "label", "type"}, {"help", "default", "advanced", "flag", "flags", "emit_default", "show_if", "check",
                                           "min", "max", "step", "unit", "decimals", "choices", "items", "base", "sep",
                                           "columns", "ext", "required", "placeholder", "match", "min_text", "ranges", "needs"}),
     "choice": ({"value", "label"}, {"flags", "help", "show_if", "needs"}),
-    "column": ({"key", "label"}, {"type", "flag", "ext", "help", "default", "base", "sep", "ranges", "choices", "minus"}),
+    "column": ({"key", "label"}, {"type", "flag", "ext", "help", "default", "base", "sep", "ranges", "choices", "minus",
+                                  "once", "every"}),
     "output": ({"pattern", "kind", "label"}, {"show_if", "key", "needs"}),
     "next": ({"text", "workflow"}, {"carry", "options", "show_if", "needs"}),
     "example": ({"folder", "inputs"}, {"options", "test", "differs", "verified"}),
@@ -72,7 +74,7 @@ SPEC = {
                                     "opacity", "style", "colours", "layers"}),
 }
 FIELD = {"order": NUM, "min": NUM, "max": NUM, "step": NUM, "decimals": int, "base": int,
-         "required": (bool, dict), "structure": bool, "advanced": bool, "emit_default": bool, "ranges": bool,
+         "required": (bool, dict), "spherical": (bool, dict), "keywords": list, "same_atoms": list, "once": bool, "every": bool, "structure": bool, "advanced": bool, "emit_default": bool, "ranges": bool,
          "inputs": list, "options": list, "outputs": list, "next": list, "requires": list, "ext": list,
          "choices": list, "items": list, "columns": list, "any": list, "display": list, "range": list,
          "iso": NUM, "centre": NUM, "primary": bool, "both_signs": bool, "sources": list,
@@ -336,8 +338,12 @@ def validate(d, name="workflow"):
         check(x.get("show_if", {}), f"'{x['key']}'", x["key"])
         if isinstance(x.get("required"), dict):
             check(x["required"], f"'{x['key']}': required", x["key"])
+        if isinstance(x.get("spherical"), dict):
+            check(x["spherical"], f"'{x['key']}': spherical", x["key"])
         for c in x.get("choices", []):
             check(c.get("show_if", {}), f"'{x['key']}': choice '{c['value']}'")
+    if bad := [k for k in d.get("same_atoms", []) if k not in inputs]:
+        raise WorkflowError(f"{w}: same_atoms: {bad} are no inputs")
     slot = source_slot(d)
     for o in d.get("options", []):
         if o["type"] in ("int", "float", "text", "file", "atoms") and "flag" not in o and o["key"] not in used \
@@ -529,6 +535,42 @@ def atom_count_warning(d, state):
         return None
 
 
+def input_warning(d, state, atoms_of=lambda path: None):
+    """Before Run: a warning (not a problem) when inputs that belong together do not: the same file twice, two files whose
+    results get one name, different molecules ("same_atoms"), or a .fchk without the spherical shells the task needs;
+    None otherwise. atoms_of(path): a file's Structure, None while it is being read (asked again), or the error."""
+    from nosgui.checks import orbital_head
+    from nosgui.structure import same_atoms
+    given = {i["key"]: i for i in d["inputs"] if state.get(i["key"]) and visible(d, i, state) and not sourced(i, state)
+             and i.get("kind") != "folder"}
+    full = lambda k: os.path.normcase(os.path.abspath(state[k]))
+    for a, b in itertools.combinations(given, 2):
+        if full(a) == full(b):
+            return f"“{given[a]['label']}” and “{given[b]['label']}” are the same file."
+    outs = {}
+    for o in shown_outputs(d, state):
+        if (first := outs.setdefault(output_name(o, d, state), o)) is not o:
+            return (f"“{first['label']}” and “{o['label']}” both get the name {output_name(o, d, state)}, so only the second is "
+                    "kept. To have both, rename one of the input files.")
+    for k, i in given.items():
+        if (s := i.get("spherical")) and (s is True or holds(d, s, state)) and (orbital_head(state[k]) or {}).get("cartesian"):
+            return (f"{Path(state[k]).name} has Cartesian d or f shells (every .fchk written by “Convert” has), and this needs spherical "
+                    "ones: it will probably fail. Use the .gbw or .molden of the same calculation.")
+    first = None
+    for k in d.get("same_atoms", []):
+        if k not in given:
+            continue
+        s = atoms_of(state[k])
+        if s is None or isinstance(s, Exception):
+            return None  # one at a time: a .gbw is read by the library; an unreadable file is said elsewhere
+        if first is None:
+            first = k, s
+        elif len(first[1].z) != len(s.z) or (same_atoms(first[1], s) < 0).any():
+            return (f"“{given[first[0]]['label']}” and “{given[k]['label']}” do not hold the same atoms at the same places: "
+                    "check that both are the same molecule.")
+    return None
+
+
 def xcw_overwrites(d, cwd):
     """Beside Run of an XCW fit: a warning (not a problem: a restart runs there on purpose) when its folder holds the files
     of an earlier fit; "" otherwise."""
@@ -579,8 +621,55 @@ def _xcw_fit_check(value, d, state):
     return None
 
 
+def _index_range_check(value, d, state):
+    n = [int(x) for x in value.split()]
+    if bad := next((x for x, lo, hi in zip("hkl", n[::2], n[1::2]) if lo > hi), None):
+        return f"“Index range h k l”: the smallest {bad} comes before the largest, for example -3 3, not 3 -3."
+
+
+def _cif_parts_check(value, d, state):
+    """The parts of each fragment row against the CIF they are parts of: NoSpherA2 blames the CIF when none matches."""
+    from nosgui.checks import cif_parts
+    for r, row in enumerate(value, 1):
+        text = row["parts"].strip()
+        if not re.fullmatch(r"-?\d+([.,]-?\d+)*", text):
+            return f"Row {r}: give the parts as numbers joined by a comma, such as 0,1, not {text}."
+        if text.startswith("-"):  # the library takes it for the next option
+            return f"Row {r}: a negative part cannot come first: write 0,{text}."
+        cif = row.get("cif") or state.get("cif")
+        if (there := cif_parts(cif) if cif else None) is None:
+            continue
+        if missing := [p for p in map(int, re.split("[.,]", text)) if p and p not in there]:
+            return (f"Row {r}: part {missing[0]} is not in {Path(cif).name} "
+                    f"({'parts there: ' + ', '.join(map(str, there)) if there else 'it has no disorder parts, only 0'}).")
+
+
+def _orbital_check(value, d, state):
+    """One number beyond the last orbital fails the whole run, the other maps included."""
+    from nosgui.checks import orbital_head
+    wfn = state.get("wfn")
+    head = orbital_head(wfn)
+    n = head and head["alpha"] + head["beta"]
+    if n and (bad := next((x for x in value if x.isdigit() and int(x) > n), None)):
+        return f"There is no orbital {bad}: {Path(wfn).name} has {n}" + (
+            f", {head['alpha']} alpha and then {head['beta']} beta." if head["beta"] else ".")
+
+
+def _nbo_label_check(value, d, state):
+    """NoSpherA2 compares the labels as text; its own list the atom with the lower number first."""
+    atom = r"([A-Z][a-z]?)(\d+)"
+    for tok in value.split(","):
+        if m := re.fullmatch(f"{atom}[:-]{atom}", tok):
+            (a, i), (b, j) = sorted(((m[1], int(m[2])), (m[3], int(m[4]))), key=lambda x: x[1])
+            return f"{tok}: name the type of orbital first, for example BD:{a}{i}-{b}{j} for the bond."
+        if (m := re.fullmatch(rf"([^:]+):({atom}(?:-{atom})+)", tok)) and \
+                (ats := m[2].split("-")) != (up := sorted(ats, key=lambda a: int(re.search(r"\d+", a)[0]))):
+            return f"{tok}: the atom with the lower number comes first: {m[1]}:{'-'.join(up)}."
+
+
 # option "check": why the chosen value cannot run with the other inputs, or None
-CHECKS = {"xcw_fit": _xcw_fit_check}
+CHECKS = {"xcw_fit": _xcw_fit_check, "index_range": _index_range_check, "cif_parts": _cif_parts_check, "orbital_numbers": _orbital_check,
+          "nbo_labels": _nbo_label_check}
 
 
 def stage_files(d, state, cwd):
@@ -765,6 +854,9 @@ def ext_ok(exts, path):
 def file_problem(label, exts, path, folder=False):
     p = Path(path)
     if folder:  # a folder slot with extensions takes such a file too (a SALTED model: a folder or one .salted file)
+        from nosgui.checks import holds_file
+        if p.is_dir() and exts and not holds_file(p, exts):
+            return f"The folder {p.name} for “{label}” holds no {' or '.join(exts)} file."
         if p.is_dir() or (exts and p.is_file() and ext_ok(exts, p)):
             return None
         return f"{p.name} for “{label}” is neither a folder nor a {', '.join(exts)} file." if exts and p.exists() else \
@@ -806,6 +898,8 @@ def row_problem(o, v):
                 {"int": int, "float": float}.get(t, str)(cell)
             except ValueError:
                 return f"“{o['label']}”, row {r}: “{c['label']}” must be a {'whole ' if t == 'int' else ''}number, not {cell}."
+            if t == "file" and (msg := file_problem(c["label"], c.get("ext") or [""], cell)):
+                return f"“{o['label']}”, row {r}: {msg}"
 
 
 def problems_for(d, state, errors=None):
@@ -829,7 +923,7 @@ def problems_for(d, state, errors=None):
         if (errors or {}).get(o["key"]):
             out.append(errors[o["key"]])
         elif required(d, o, state) and empty(v):
-            out.append(f"Fill in “{o['label']}”.")
+            out.append(f"Fill in “{o['label']}”{' under Advanced settings' * bool(o.get('advanced'))}.")
         elif o["type"] == "file" and v and (msg := file_problem(o["label"], o.get("ext") or [""], v)):
             out.append(msg)
         elif o["type"] == "rows" and (msg := row_problem(o, v)):
@@ -864,13 +958,25 @@ def output_name(o, d, state):
                      if state.get(m[1]) not in (None, "", []) else f"<{m[1]}>", o["pattern"])
 
 
-def expected_outputs(d, state):
+def shown_outputs(d, state):
     return [o for o in d["outputs"] if holds(d, o.get("show_if", {}), state) and not lacks(o, state)]
+
+
+def expected_outputs(d, state):
+    """The outputs a run makes: of two with one file name (two inputs called alike) the later, which is written last."""
+    return list({output_name(o, d, state): o for o in shown_outputs(d, state)}.values())
 
 
 def declared(d, state, path):
     """The declared output (shown in this state) a produced file is, or None."""
     return next((o for o in expected_outputs(d, state) if fnmatch.fnmatch(Path(path).name, output_name(o, d, state))), None)
+
+
+def output_label(decl, o, state):
+    """The words for a file a run made: the declared label, and for one orbital's cube which orbital it is."""
+    from nosgui.checks import orbital_name
+    name = orbital_name(o["path"], state.get("wfn")) if decl and "O_*" in decl["pattern"] else None
+    return name or (decl["label"] if decl else o.get("label") or o["kind"])
 
 
 def display_plan_for(d, state, outputs):
@@ -1103,7 +1209,12 @@ class Slot(QtWidgets.QFrame):
     def dropEvent(self, e):
         paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
         if paths:
-            self.panel.set_input(self.spec["key"], paths[0])
+            # a single file no other shown place takes stays here: the slot then says what it wants
+            t = input_problem(self.spec, paths[0]) and self.panel.takes(paths[0])
+            if len(paths) > 1 or t and (t[1] or self.panel.slots[t[0][0]].isVisibleTo(self.panel)):
+                self.panel.drop_files(paths)
+            else:
+                self.panel.set_input(self.spec["key"], paths[0])
             e.acceptProposedAction()
 
 
@@ -1183,6 +1294,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         self._clock = QtCore.QTimer(self, interval=10_000, timeout=self._changed)  # keeps "Finished 12 s ago" true
         self._tick = QtCore.QTimer(self, interval=1000, timeout=self._changed)  # the running time
         self.labels, self.labels_of, self.examples_root, self.blocked_reason = [], None, examples_root, None
+        self.atoms_of = lambda path: None  # the host's reader of a file's atoms, for input_warning
         self.checks, self.reused, self._source_seen = {}, False, "file"  # check boxes per item; see _emit_run, _fit_source
         self.mol_own, self._cifmol = False, (None, None)  # see cif_mode, cif_molecule
         self.scroll = scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
@@ -1765,7 +1877,7 @@ class WorkflowPanel(QtWidgets.QWidget):
     def _stale_table(self):
         """The warning when the CIF is newer than the task's last table in the working folder, else ""."""
         st, cwd = self.state(), self.cwd()
-        if not self.files["cif"] or not cwd:
+        if not self.files.get("cif") or not cwd:
             return ""
         try:
             cif = Path(self.files["cif"]).stat().st_mtime
@@ -1821,9 +1933,11 @@ class WorkflowPanel(QtWidgets.QWidget):
 
     def _atom_problem(self):
         """An atom beyond the task's own molecule (picked or typed for another one): the sentence, or ""."""
-        if not self.labels or not self.labels_of or self.labels_of != self.structure():
-            return ""
         st = self.state()
+        if msg := self._group_problem(st):
+            return msg
+        if not self._own_labels():
+            return ""
         for k, o in self.opts.items():
             cols = [c["key"] for c in o.get("columns", []) if c.get("type") == "atoms"]
             if (cols or o["type"] == "atoms") and visible(self.wf, o, st):
@@ -1832,23 +1946,68 @@ class WorkflowPanel(QtWidgets.QWidget):
                     return f"Atom {max(at) + 1} does not exist: {Path(self.labels_of).name} has {len(self.labels)} atoms."
         return ""
 
+    def _own_labels(self):
+        """The labels name the atoms of the task's own molecule one by one."""
+        return bool(self.labels and self.labels_of) and self.labels_of == self.structure()
+
+    def _group_problem(self, st):
+        """Tables of atom groups: an atom in two rows ("once"), one in no row, or a row whose electrons cannot have its charge
+        and multiplicity ("every"), by its label. The sentence, or ""."""
+        for k, o in self.opts.items():
+            c = next((c for c in o.get("columns", []) if c.get("once")), None)
+            if not c or not visible(self.wf, o, st) or self.errors.get(k) or row_problem(o, self.values[k]):
+                continue
+            rows = [r[c["key"]] for r in self.values[k]]
+            name = lambda i: atoms_text([i], self.labels)
+            row_of = {}
+            for r, atoms in enumerate(rows, 1):
+                if twice := [i for i in atoms if i in row_of]:
+                    return f"{name(twice[0])} is in row {row_of[twice[0]]} and row {r} of “{o['label']}”: an atom belongs in one row only."
+                row_of.update(dict.fromkeys(atoms, r))
+            if not c.get("every") or not rows:
+                continue
+            if len(rows) < 2:
+                return f"“{o['label']}” needs at least two rows."
+            if not self._own_labels():
+                continue
+            if out := [i for i in range(len(self.labels)) if i not in row_of]:
+                return f"{atoms_text(out[:6], self.labels)}{' and more' * (len(out) > 6)} {'are' if len(out) > 1 else 'is'} in no row of " \
+                       f"“{o['label']}”: every atom belongs in one."
+            from nosgui.structure import _z
+            for r, row in enumerate(self.values[k], 1):
+                try:
+                    z = [_z(self.labels[i]) for i in row[c["key"]]]
+                except (ValueError, IndexError):  # an atom named by its number only; one that does not exist: _atom_problem
+                    break
+                if 0 in z:
+                    break
+                # a core potential takes an even number of electrons: odd or even is right with one too
+                odd, mult = (sum(z) - int(row["charge"])) % 2, int(row["mult"])
+                if mult < 1 or odd == mult % 2:
+                    return (f"“{o['label']}”, row {r}: an {'odd' if odd else 'even'} number of electrons cannot have multiplicity {mult}; "
+                            f"it needs {'2, 4, 6' if odd else '1, 3, 5'} … Check its charge, multiplicity and atoms.")
+        return ""
+
     def _spin_problem(self):
-        """With DUSK as the source: the molecule's electrons against charge and multiplicity, which DUSK would refuse
-        only after Run ("-occ: charge and multiplicity do not fit the number of electrons"). The sentence or ""."""
+        """With DUSK as the source: the molecule's electrons against charge and multiplicity and its elements against the
+        basis set, which DUSK would refuse only after Run ("-occ: charge and multiplicity do not fit the number of
+        electrons"). The sentence or ""."""
         st = self.state()
         if st.get("source") != "dusk" or not visible(self.wf, self.opts["source"], st):
             return ""
         from types import SimpleNamespace
-        from nosgui.dusk import spin_problem
+        from nosgui.dusk import spin_problem, validate as dusk_problems
         from nosgui.structure import _z
         try:  # the .xyz as it is now (small); the CIF's molecule is written only on Run
             text = self._cifmol[1][0] if self.cif_mode() else Path(st["xyz"]).read_text(encoding="utf-8", errors="replace")
             rows = text.splitlines()
             z = [int(r[0]) if r[0].isdigit() else _z(r[0]) for r in (l.split() for l in rows[2:2 + int(rows[0])])]
-            msg = spin_problem(SimpleNamespace(z=z), st["dusk_charge"], st["dusk_mult"], st["dusk_basis"])
+            if msg := spin_problem(SimpleNamespace(z=z), st["dusk_charge"], st["dusk_mult"], st["dusk_basis"]):
+                return f"{msg} Set Charge or Multiplicity."
+            return next(iter(dusk_problems({"method": st["dusk_method"], "basis": st["dusk_basis"], "charge": st["dusk_charge"],
+                                            "multiplicity": st["dusk_mult"]}, SimpleNamespace(z=z))), "")
         except (OSError, ValueError, IndexError, KeyError, TypeError):  # no molecule yet: its slot says so
             return ""
-        return msg and f"{msg} Set Charge or Multiplicity."
 
     def set_blocked(self, reason=None):
         """Refuse to run for a reason of the host's ("The NoSpherA2 library was not found"); None allows it again."""
@@ -1958,7 +2117,9 @@ class WorkflowPanel(QtWidgets.QWidget):
         P.save(p)
         self._fill_presets()
         self._preset, self._preset_values = p["name"], self._preset_full(p)
-        self._note(f"Saved as “{p['name']}”.")
+        left = [o["label"] for k, o in self.opts.items() if P.file_valued(o) and self.values[k] != default(o) and not include_files]
+        self._note(f"Saved as “{p['name']}”" + (f", but without {', '.join(left)}, which holds files: tick “Include file options” "
+                                              "when saving to keep it." if left else "."))
         self._changed()
         return p
 
@@ -2161,20 +2322,38 @@ class WorkflowPanel(QtWidgets.QWidget):
         elif toggle:
             self.set_option(key, [i for i in self.values[key] if i != index])
 
+    def takes(self, p):
+        """(the inputs that take this file, those shown first; the shown table with a column for it as (option, column) or None)."""
+        st = self.state()
+        fits = sorted((i for i in self.wf["inputs"] if (Path(p).is_dir() or i.get("ext") and Path(p).is_file() and ext_ok(i["ext"], p)
+                                                        if i.get("kind") == "folder" else ext_ok(i["ext"], p))),
+                      key=lambda i: not visible(self.wf, i, st) or sourced(i, st))
+        table = next(((o, c) for o in self.opts.values() if o["type"] == "rows" and visible(self.wf, o, st)
+                      for c in o["columns"] if c.get("type") == "file" and ext_ok(c.get("ext", []), p)), None)
+        if fits and not visible(self.wf, fits[0], st) and table:
+            fits = []
+        return ([i["key"] for i in fits], table) if fits or table else None
+
     def drop_files(self, paths):
-        """Each file to the first empty shown slot that takes it, else the first that takes it. Returns {key: path}."""
+        """Each file to the first empty shown slot that takes it, else the first that takes it, else to a table with a column
+        for it: the first row without one, or a new row. Returns {key: path}."""
         got, unused, st = {}, [], self.state()
         for p in paths:
-            fits = sorted((i for i in self.wf["inputs"] if (Path(p).is_dir() or i.get("ext") and Path(p).is_file() and ext_ok(i["ext"], p)
-                                                            if i.get("kind") == "folder" else ext_ok(i["ext"], p))),
-                          key=lambda i: not visible(self.wf, i, st) or sourced(i, st))
-            fits = [i["key"] for i in fits]
+            fits, table = self.takes(p) or ([], None)
             key = next((k for k in fits if not self.files[k] and k not in got), fits[0] if fits else None)
             if key and sourced(next(i for i in self.wf["inputs"] if i["key"] == key), st):
                 self.set_option("source", "file")  # a wavefunction file dropped while DUSK or SALTED was chosen
             if key:
                 got[key] = p
                 self.set_input(key, p)
+            elif table:
+                o, c = table
+                rows = [dict(r) for r in self.values[o["key"]]]
+                row = next((r for r in rows if empty(r.get(c["key"]))), None)
+                if row is None:
+                    rows.append(row := {x["key"]: column_default(x) for x in o["columns"]})
+                row[c["key"]] = p
+                self.set_option(o["key"], rows)
             else:
                 unused.append(Path(p).name)
         self.drop_note.setText(f"Not used: {', '.join(unused)} (no input here takes that kind of file)." if unused else "")
@@ -2309,11 +2488,15 @@ class WorkflowPanel(QtWidgets.QWidget):
         box = self.result_box = QtWidgets.QWidget(objectName="resultBox")
         v = QtWidgets.QVBoxLayout(box)
         v.setContentsMargins(0, 0, 0, 0)
+        made = {Path(o["path"]).name for o in outputs}
+        missing = [f"{o['label']} ({output_name(o, self.wf, st).replace('*', '<n>')})" for o in expected_outputs(self.wf, st)
+                   if o["kind"] != "log" and not any(fnmatch.fnmatch(n, output_name(o, self.wf, st)) for n in made)]
         icon = QtWidgets.QLabel()
-        icon.setPixmap(self.style().standardIcon(QtWidgets.QStyle.SP_DialogApplyButton if ok else QtWidgets.QStyle.SP_MessageBoxCritical).pixmap(20, 20))
+        icon.setPixmap(self.style().standardIcon(QtWidgets.QStyle.SP_MessageBoxCritical if not ok else QtWidgets.QStyle.SP_MessageBoxWarning
+                                                 if missing else QtWidgets.QStyle.SP_DialogApplyButton).pixmap(20, 20))
         status = QtWidgets.QLabel(objectName="resultStatus", wordWrap=True)
         status.setText(("<b>Finished.</b> " if ok else "<b>The run failed.</b> ") + message.replace("&", "&amp;").replace("<", "&lt;"))
-        status.setProperty("state", "ok" if ok else "problem")
+        status.setProperty("state", "problem" if not ok else "warning" if missing else "ok")
         h = QtWidgets.QHBoxLayout()
         h.addWidget(icon, 0, QtCore.Qt.AlignTop)
         h.addWidget(status, 1)
@@ -2328,14 +2511,17 @@ class WorkflowPanel(QtWidgets.QWidget):
             v.addLayout(r)
         if st.get("source") == "dusk" and (ok or Path(st[source_slot(self.wf)["key"]]).is_file()):  # a failed SCF wrote none
             v.addLayout(self._output_row(self._scf_output(st), None))
-        made = {Path(o["path"]).name for o in outputs}
-        missing = [f"{o['label']} ({output_name(o, self.wf, st).replace('*', '<n>')})" for o in expected_outputs(self.wf, st)
-                   if o["kind"] != "log" and not any(fnmatch.fnmatch(n, output_name(o, self.wf, st)) for n in made)]
-        if ok and missing:  # exit code 0 is not the whole story: say what did not come
-            v.addWidget(QtWidgets.QLabel("Expected but not made: " + ", ".join(missing) + ". The log may say why.",
-                                         objectName="missingOutputs", wordWrap=True))
+        if ok and missing:  # exit code 0 is not the whole story: say what did not come, and what the logs warn of
+            from nosgui.checks import log_warnings
+            why = QtWidgets.QLabel("Expected but not made: " + ", ".join(missing) + ". " + (log_warnings([o["path"] for o in self.outputs if o["kind"] == "log"]) or "The log may say why."),
+                                   objectName="missingOutputs", wordWrap=True)
+            why.setTextFormat(QtCore.Qt.PlainText)
+            v.addWidget(why)
         elif ok and not outputs:
             v.addWidget(QtWidgets.QLabel("It made no new files; the numbers are in the log.", wordWrap=True))
+        elif ok and self.wf["id"] in ("maps", "fukui") and st.get("cif"):
+            v.addWidget(QtWidgets.QLabel("With a CIF the maps cover one unit cell: a molecule that reaches over a cell face is cut there.",
+                                         objectName="cellNote", wordWrap=True))
         shown = [p["path"] for p in display_plan_for(self.wf, st, self.outputs)]
         main, minor = [], []  # what the task is for first, in the definition's display order; logs and helper files fold away
         for o in sorted(self.outputs, key=lambda o: shown.index(str(o["path"])) if str(o["path"]) in shown else len(shown)):
@@ -2422,7 +2608,7 @@ class WorkflowPanel(QtWidgets.QWidget):
     def _output_row(self, o, decl):
         r = QtWidgets.QHBoxLayout()
         name = Path(o["path"]).name
-        lab = QtWidgets.QLabel(f"{decl['label'] if decl else o.get('label') or o['kind']} ({name})", objectName="outputLabel", wordWrap=True)
+        lab = QtWidgets.QLabel(f"{output_label(decl, o, self.run_state or self.state())} ({name})", objectName="outputLabel", wordWrap=True)
         lab.setTextFormat(QtCore.Qt.PlainText)
         lab.setToolTip(str(o["path"]))
         b = QtWidgets.QPushButton("Show", objectName="showButton")
@@ -2447,6 +2633,15 @@ class WorkflowPanel(QtWidgets.QWidget):
         self.scroll.verticalScrollBar().setValue(head.mapTo(self.scroll.widget(), QtCore.QPoint(0, 0)).y() - 6)
 
     def _collapse(self):
+        for *_, box, summary in self.steps[:2]:
+            box.hide()
+            summary.show()
+        self._summarise()
+
+    def _summarise(self):
+        """The one line a folded step 1 or 2 shows, of the inputs and settings as they are now."""
+        if not any(summary.isVisibleTo(self) for *_, summary in self.steps[:2]):
+            return
         st, files = self.state(), self._files()
         ins = [f"{i['label']}: {Path(files[i['key']]).name}" for i in self.wf["inputs"]
                if files[i["key"]] and visible(self.wf, i, st) and not sourced(i, st)]
@@ -2463,8 +2658,6 @@ class WorkflowPanel(QtWidgets.QWidget):
         for (*_, box, summary), text in zip(self.steps[:2], texts):
             summary.set_full(text)
             summary.setAccessibleName(f"{text}. Click to show this step.")
-            box.hide()
-            summary.show()
 
     def _expand(self):
         for *_, box, summary in self.steps[:2]:
@@ -2596,6 +2789,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         if not self._batch and self.source() != self._source_seen:
             self._source_seen = self.source()
             self._fit_source()
+            self.inputChanged.emit("source", self.source())  # other places of step 1 count now: the host's offer of files follows
         state, probs, files, from_cif = self.state(), self.problems(), self._files(), self.cif_mode()
         if self._cif_task():
             on = self.source() != "file"
@@ -2658,9 +2852,14 @@ class WorkflowPanel(QtWidgets.QWidget):
             text = "The run failed: Results below says why. Press Run again once it is fixed."
         else:
             text = f"Finished {_ago(time.time() - self.finished)}. Run again to recompute." if again else "Ready to run."
-        note = text == "Ready to run." and atom_count_warning(self.wf, state)
-        if note:
-            text = f"Ready to run, but {note}"
+        note = ""
+        if text == "Ready to run.":
+            if note := atom_count_warning(self.wf, state):
+                text = f"Ready to run, but {note}"
+            elif note := input_warning(self.wf, state, self.atoms_of):
+                text = f"Ready to run, but check this: {note}"
+        elif again and not probs and self.job == "done" and (note := self._stale_table()):  # the line in step 1 is folded away after a run
+            text = note
         if not probs and not busy and (kept := xcw_overwrites(self.wf, self.cwd())):  # also before "Run again"
             text, note = f"{text} {kept}", True
         self.problem.setText(text)
@@ -2691,6 +2890,7 @@ class WorkflowPanel(QtWidgets.QWidget):
             status.setText(word)
             label.setEnabled(s != "todo")
         self._sync_preset()
+        self._summarise()
         if not self._batch and (path := self.structure()) != self._structure:
             self._structure = path
             self.structureRequested.emit(path)

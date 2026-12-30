@@ -2,6 +2,7 @@
   "id": "ibo",
   "title": "Intrinsic bond orbitals (IBO)",
   "summary": "Localised orbitals that look like the bonds and lone pairs of a Lewis structure, with intrinsic atomic charges, as a list or as 3D pictures.",
+  "keywords": ["order", "ORCA", "Gaussian"],
   "when": "Use this to see bonding in orbital terms without any choice of Lewis structure: the occupied orbitals are rotated until each sits on as few atoms as possible, giving cores, lone pairs, two-centre bonds and, where the molecule really is delocalised, orbitals spread over more atoms. The list says which atoms each orbital lives on; the pictures show chosen ones in the 3D view. It takes seconds.",
   "group": "Analysis",
   "order": 40,

@@ -2,6 +2,7 @@
   "id": "convert_wfn",
   "title": "Convert a wavefunction",
   "summary": "Turn a wavefunction into the format another program needs: .wfn/.wfx, a Gaussian checkpoint, an NBO input file, or orbital pictures of two fragments combined.",
+  "keywords": ["export", "gbw", "fchk", "molden", "ORCA"],
   "when": "Use this when another program cannot read your file: AIMAll, Multiwfn and most analysis programs read .wfn or .wfx, many viewers a Gaussian .fchk, and NBO 7 its own .47 file. Nothing is recomputed: the orbitals are only written in another format.",
   "group": "Tools",
   "order": 90,

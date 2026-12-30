@@ -41,7 +41,7 @@ Olex2, press Run, load the new table. The calculation is repeated only when the 
 from the orbitals of the previous cycle, which is quicker. A CIF with disorder parts is refused (*Form factors for
 disorder and several molecules* is the task for those), and so is one that cannot be read or completed; a CIF with
 carbon but no hydrogen atoms is used with a warning. When the CIF is newer than the task's last table, the line says
-so: Run makes a new one. Untick the box to use an `.xyz` of your own instead (the Molecule slot then shows: Browse, From 3D
+so, and after a run also the text beside Run: Run makes a new one. Untick the box to use an `.xyz` of your own instead (the Molecule slot then shows: Browse, From 3D
 view), or drop one on the panel: it is then used as it is, and the CIF does not change it.
 
 **What it writes**, in the molecule's folder (the working folder), named after the molecule and the settings, so that

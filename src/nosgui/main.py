@@ -21,7 +21,7 @@ from nosgui.results import classify
 from nosgui.runner import JobQueue
 from nosgui.start import GALLERY, StartPage
 from nosgui.views import view_for
-from nosgui.workflow import WorkflowPanel, command_line, declared, input_problem, load_workflows
+from nosgui.workflow import WorkflowPanel, command_line, declared, input_problem, load_workflows, output_label
 
 ONE_SHOT = {f["flag"] for f in SCHEMA if f["one_shot"]}
 DUSK_CARD = {"id": "dusk", "title": "Run a quantum-chemical calculation (DUSK)", "group": "Tools", "order": 5,
@@ -549,12 +549,14 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         s.recentChosen.connect(self._recent_chosen)
         s.expertRequested.connect(self.show_expert)
         s.guideRequested.connect(self.getting_started)
+        s.whichTaskRequested.connect(lambda: self.show_help("which-task"))
         self.home_link.clicked.connect(self.go_home)
         self.help.taskRequested.connect(lambda wid, ex: self.show_workflow(wid, example=ex))
         self.pages.currentChanged.connect(self._help_follow)
         # picking ends with its message and with its task's page: no click goes into a field nobody sees
         self.pages.currentChanged.connect(lambda _: self.picking not in (None, self.pages.currentWidget()) and self.stop_pick())
         self.banner.gone.connect(lambda tag: tag == "pick" and self.stop_pick())
+        self.pages.currentChanged.connect(lambda: self.current_panel() is None and self._task_hints())
         self.empty_open.clicked.connect(self.open_dialog)
         self.form.changed.connect(self._update_expert)
         self.extra.textChanged.connect(self._update_expert)
@@ -854,7 +856,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self._atom_labels(p)
         p.runRequested.connect(lambda job: self._run_panel(p, job))
         p.cancelRequested.connect(lambda: self._cancel_panel(p))
-        p.inputChanged.connect(lambda key, path: p is self.current_panel() and self._show_inputs(p))
+        p.inputChanged.connect(lambda key, path: p is self.current_panel() and (self._show_inputs(p), self._offer_files(p)))
         p.structureRequested.connect(lambda path: (self._panel_structure(p, path), self._atom_labels(p)))
         p.pickRequested.connect(lambda key: self.start_pick(p) if key else self.stop_pick())
         p.pickedChanged.connect(lambda: p is self.picking and self._mark_picked())
@@ -863,6 +865,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         p.showRequested.connect(self.show_output)
         p.adjustRequested.connect(self.adjust_look)
         p.viewMoleculeRequested.connect(lambda: self.molecule_to_panel(p))
+        p.atoms_of = self._own_atoms
         p.set_queue_busy(self.queue.current is not None)  # opened while a job runs: "Start now" is offered at once
         p._changed()
         return p
@@ -1175,7 +1178,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             if o["kind"] == "log" and "-wfn" in j["argv"][:-1]:
                 o["wfn"] = Path(j["cwd"], j["argv"][j["argv"].index("-wfn") + 1])  # the orbital cubes are named after it
             if p is not None and (decl := declared(p.wf, p.run_state or p.state(), o["path"])):
-                o["declared"] = decl["label"]  # the task's own words for it, in the Project tree as in step 4
+                o["declared"] = output_label(decl, o, p.run_state or p.state())  # the task's own words for it, in the Project tree as in step 4
         outs = self.points_once(outs)
         self.xcw_groups(j, outs)
         if here:

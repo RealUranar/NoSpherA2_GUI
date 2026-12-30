@@ -73,7 +73,8 @@ but the wavefunction has n atoms, the CIF's asymmetric unit m*; after it, step 4
 scatterers and the CIF's atoms differ.
 
 **Why:** NoSpherA2 finds each CIF atom in the wavefunction by its position. A calculation at another geometry, of
-another molecule, or with the atoms of a different asymmetric unit matches nothing.
+another molecule, or with the atoms of a different asymmetric unit matches nothing. In *Form factors for disorder and
+several molecules* it can also be the **Parts** of a row, when no atom left in the CIF has them.
 
 **Do:** use the CIF of the model the wavefunction was computed for, or recompute the wavefunction at the geometry of
 your current CIF. Check that the CIF has an atom loop with fractional coordinates.

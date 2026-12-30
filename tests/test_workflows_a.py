@@ -147,6 +147,8 @@ def test_settings_run_and_make_the_declared_outputs(wid, options, inputs, tmp_pa
     p.folder.setText(str(tmp_path / DEFS[wid]["example"]["folder"]))  # without a CIF (fragments with their own) no input names it
     for k, name in inputs.items():
         p.set_input(k, str(p.cwd() / name) if name else "")
+    for k in {"frag", "cfrag"} & set(options):
+        p.set_option(k, [{c: str(p.cwd() / v) if c in ("wfn", "cif") else v for c, v in r.items()} for r in options[k]])
     assert p.problems() == []
     r = run_worker(p.cwd(), [*p.argv(), "-out", "NoSpherA2.log", "-no_date"])
     log = (p.cwd() / "NoSpherA2.log").read_text(errors="replace")

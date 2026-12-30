@@ -2,12 +2,13 @@
   "id": "charges",
   "title": "Atomic charges and populations",
   "summary": "Partial charges of every atom, from natural population analysis or from one of the density partitions used in refinements, with atomic dipoles and quadrupoles.",
+  "keywords": ["NPA", "Hirshfeld", "MBIS", "EMBIS", "Becke", "TFVC", "charge", "ORCA", "Gaussian"],
   "when": "Use this when you need one number per atom: how much charge each atom carries. Natural population analysis (NPA) is the usual choice for discussing chemistry and depends little on the basis set. The density partitions (Hirshfeld, MBIS, ...) are the ones the form factors of a refinement are built from; they also give each atom's dipole and quadrupole, written to a small table file. Different schemes give different numbers: compare trends within one scheme, not values across schemes.",
   "group": "Analysis",
   "order": 36,
   "icon": "charges",
   "inputs": [
-    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk"], "flag": "-wfn", "required": true, "structure": true,
+    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk"], "flag": "-wfn", "required": true, "structure": true, "spherical": {"scheme": "npa"},
      "ext": [".gbw", ".fchk", ".fch", ".molden", ".wfx", ".wfn"],
      "missing": "Choose a wavefunction file first.",
      "needs": "NPA needs the basis set of the calculation: .gbw, .fchk or .molden. The partitions also take .wfx or .wfn.",
@@ -18,6 +19,7 @@
      "help": "How the electrons are assigned to atoms. NPA is the standard for chemical discussion; pick the partition your refinement uses to compare with it.",
      "choices": [
        {"value": "npa", "label": "Natural population analysis (NPA)", "flags": {"-npa": ""},
+        "show_if": {"wfn": {"ext": [".gbw", ".fchk", ".fch", ".molden"]}},
         "help": "Charges from natural atomic orbitals, the same as in the NBO analysis; with a table of how the electrons fill each atom's orbitals."},
        {"value": "hirshfeld", "label": "Hirshfeld", "flags": {"-partition": ""},
         "help": "Each atom gets the share its free, spherical atom would have at that point. The partition of a standard HAR; its charges are small."},

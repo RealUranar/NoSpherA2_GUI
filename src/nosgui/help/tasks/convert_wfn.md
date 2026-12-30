@@ -8,4 +8,6 @@ the bonding analysis on the original wavefunction.
 
 - **The `.wfn`/`.wfx` cannot be used for NBO or bond indices**: these formats drop the basis set. Keep the original
   file for those analyses.
+- **The new `.fchk` cannot be used for NPA, bond indices or a density fit** when the calculation has d or f functions:
+  it is written with Cartesian shells, and these need spherical ones. Use the original file there.
 - **Nothing was recomputed**: converting only rewrites the orbitals; to change the method, compute again.
