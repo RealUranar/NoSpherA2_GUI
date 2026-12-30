@@ -67,12 +67,12 @@ SURF, DIVERGING, NCI_CMAP = THEME["material"], THEME["cmap_diverging"], colormap
 
 def preset(path, fourier=False):
     """(kind, isovalue, title) from a cube's file name; 'other' when nothing matches. The ending NoSpherA2 writes says
-    it, else the name's words, else any part of a name without such an ending: helicene_rho is no ELI. fourier: the
+    it alone (helicene_rho is no ELI, nci_dimer_IBO_3 no NCI surface); without one the name's words, else any part of it. fourier: the
     title line names an Olex2 map (load_grids), which is in e/Å³ whatever its name."""
     name = Path(path).stem.lower()
     end = cube_ending(name)
     kinds = (*looks.patterns(), *PRESETS.items())  # the newer kinds first: _s_rho is no rho
-    tries = (("", end), (r"(?:^|[^a-z0-9])", name)) if end else ((r"(?:^|[^a-z0-9])", name), ("", name))
+    tries = (("", end),) if end else ((r"(?:^|[^a-z0-9])", name), ("", name))
     hits = [(kind, iso, title) for at, text in tries for kind, (pat, iso, title) in kinds if re.search(f"{at}(?:{pat})", text)]
     kind, iso, title = hits[0] if hits else ("other", 0.05, _prop(path))
     if fourier:
@@ -264,7 +264,8 @@ def stamp(path):
 def surface_stamps(path):
     """The stamps of a surface file and of the .dat its per-face values are read from (app_results.face_values)."""
     p = Path(path)
-    return {stamp(f) for f in (p, p.with_suffix(".dat"), p.with_name("Hirshfeld_surface.dat")) if f.is_file()}
+    dat = p.with_name("Hirshfeld_surface.dat") if p.stem.startswith("Hirshfeld_surface") else p.with_suffix(".dat")
+    return {stamp(f) for f in (p, dat) if f.is_file()}
 
 
 def _same_frame(a, b):

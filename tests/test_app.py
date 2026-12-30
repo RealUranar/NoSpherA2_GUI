@@ -1320,6 +1320,37 @@ def test_a_rewritten_surface_is_drawn_anew_with_the_users_look_and_the_runs_new_
     assert w.scene.pl.actors[f"{key}:surf"].mapper.scalar_range == (-0.05, 0.05) and "rewritten" in w.statusBar().currentMessage()
 
 
+def test_reruns_of_big_files_show_the_new_file_with_the_users_look(make, tmp_path, monkeypatch):
+    import nosgui.app_scene
+    from test_looks import strip_obj
+    from test_viewer import gauss, write_grid_cube
+    monkeypatch.setattr(nosgui.app_scene, "ASYNC_BYTES", 0)  # every file is read in a thread
+    w = make(library=None)
+    esp = write_grid_cube(tmp_path / "a_esp.cube", 0.1 * gauss(n=16, h=0.6))
+
+    def run(kind, n, **look):
+        path = strip_obj(tmp_path / "a_nci.obj", n) if kind == "surface" else write_grid_cube(tmp_path / "a_rho.cube", 0.1 * n * gauss(n=16, h=0.6))
+        o = {"kind": kind, "path": path, "label": "x"}
+        e = {"key": "s", "path": str(path), "as": kind, "label": "x", "primary": True, "output": o, **look}
+        w._set_looks([e])  # as replace_earlier and show_plan do it when a job has finished
+        if (key := w.key(o)) in w.scene.keys():
+            assert w.scene.stale(key)
+            w.display(o)
+        w.show_plan([e])
+        assert wait(lambda: not w._reads and key in w.scene.keys()) and not w._meshes
+        return key
+    for n in (8, 12, 16, 20):
+        key = run("surface", n)
+        assert w.scene.objs[key]["mesh"].n_cells == n and w.scene.layers(key)[0]["opacity"] == (None if n == 8 else 0.3)
+        w.scene.edit(key, 0, opacity=0.3)
+    for n in (3, 4, 5):  # the last run makes no ESP: the colours stay, as with a small file
+        key = run("cube", n, **({"colour_by": str(esp)} if n < 5 else {}))
+        l = w.scene.layers(key)[0]
+        assert w.scene.objs[key]["grid"]["values"].max() == pytest.approx(0.0763 * n, rel=0.01)  # the new file
+        assert (l["opacity"], l["colour_by"]) == (None if n == 3 else 0.4, str(esp))
+        w.scene.edit(key, 0, opacity=0.4)
+
+
 @needs_dll
 def test_a_rerun_with_the_esp_too_colours_the_density(make):
     w = make()

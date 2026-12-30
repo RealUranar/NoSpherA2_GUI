@@ -290,6 +290,7 @@ from nosgui.viewer import MAPPED_ISO, NCI_CUT, NCI_LOW, SURFACE_OPACITY, default
     ("ascorbic_acid_rho.cube", "rho", 0.05), ("helicene_rho.cube", "rho", 0.05), ("hesperidin_rho.cube", "rho", 0.05),
     ("overlap_dimer_rho.cube", "rho", 0.05), ("overlap_dimer_esp.cube", "esp", 0.05), ("def2_rho_WFN.cube", "rho", 0.05),
     ("helicene_s_rho.cube", "spin", 0.002), ("norbornene_signed_rho.cube", "signed", 0.02), ("helicene_IBO_3.cube", "other", 0.05),
+    ("nci_dimer_IBO_3.cube", "other", 0.05), ("def2_hirsh.cube", "other", 0.05),
     ("orb_rho_diff_RI.cube", "def", 0.0074), ("helicene density.cube", "rho", 0.05), ("my deformation_density.cube", "def", 0.0074)])
 def test_presets_from_file_names(name, kind, iso):
     assert preset(name)[:2] == (kind, iso)
@@ -1790,5 +1791,7 @@ def test_a_rewritten_surface_or_its_values_are_stale(w, tmp_path):
     obj.write_text("v 0 0 0\nv 1 0 0\nv 0 2 0\nv 1 1 1\nf 1 2 3\nf 1 2 4\n")
     assert w.stale("t")
     w.add_surface("t", obj)
+    (tmp_path / "Hirshfeld_surface.dat").write_text("1")  # another surface's values
+    assert not w.stale("t")
     obj.unlink()  # gone meanwhile: what is drawn stays
     assert not w.stale("t")

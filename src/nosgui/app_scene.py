@@ -25,7 +25,7 @@ class SceneGlue:
 
     def _init_glue(self):
         self.file_labels, self._picked, self._made, self._meshes, self._contacts_tab = [], [], set(), {}, None
-        self._calls, self._handing = [], False
+        self._calls, self._handing, self._reads = [], False, {}  # _reads: file -> the output it is being read for
         self.owner = {}  # scene key -> the structure file its output belongs to
         self.reading, self._pending = None, []  # the structure file being read; outputs of it waiting to be drawn
 
@@ -206,8 +206,11 @@ class SceneGlue:
         return sum(Path(p).stat().st_size for p in paths if Path(p).is_file() and not self.scene.cached(p)) > ASYNC_BYTES
 
     def _load_async(self, o):
-        """Read a big cube (and the cube that colours it) or surface in a thread, then show it."""
+        """Read a big cube (and the cube that colours it) or surface in a thread, then show it. Asked for again meanwhile
+        (a rerun redraws its files, then shows its plan), the last request counts, with what the first one kept of the old look."""
         path = Path(o["path"])
+        if "_old" in (first := self._reads.get(str(path), {})):
+            o = {**first, **{k: v for k, v in o.items() if v}}
         self.banner.say(f"Loading {path.name}…", "info", tag="loading")
         self.statusBar().showMessage(f"Loading {path.name}…")
         if o["kind"] == "cube":
@@ -216,10 +219,16 @@ class SceneGlue:
         else:
             from nosgui.scene_io import read_obj
             fn = lambda: (read_obj(path), *surface_values(o))
+        self._reads[str(path)] = o
         n = self.switched
-        self._calls.append(Call(fn, lambda r, e: n == self.switched and self._loaded(o, r, e), self))
+        self._calls.append(Call(fn, lambda r, e: self._loaded(o, r, e, n), self))
 
-    def _loaded(self, o, r, e):
+    def _loaded(self, o, r, e, n):
+        if self._reads.get(str(o["path"])) is not o:  # asked for again since
+            return
+        del self._reads[str(o["path"])]
+        if n != self.switched:
+            return
         self.banner.clear("loading")
         self.statusBar().clearMessage()
         if e is not None:
