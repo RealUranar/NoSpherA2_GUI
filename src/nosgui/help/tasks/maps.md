@@ -29,6 +29,9 @@ The numbers at the bond critical points themselves (G, V, H, |V|/G and a bond en
   (*Fast preview*), 0.1 Å for figures.
 - **Electrons are missing at the edge**: for anions and heavy atoms raise **Margin around the molecule**.
 - **With a CIF it takes much longer**: maps in the crystal cost about 30 times as much as for the molecule alone.
+- **Deep red holes at heavy atoms in the deformation density**: the calculation used core potentials (ECPs), so the core
+  electrons are missing from the density but not from the free atoms that are subtracted. Only the bonds and the space between the
+  atoms can be read; use an all-electron calculation for the cores.
 - **The potential of a predicted density of a large molecule takes long**: set **Potential: exact only within** (16
   bohr is a good start). Atoms further from a grid point then count only as their net charge; the file names stay
   the same. Only offered for a SALTED density.

@@ -8,7 +8,9 @@ atoms it links.
 ## The line above the table
 
 *n nuclear, b bond, r ring, c cage* and the Poincaré-Hopf check n − b + r − c. For a molecule it must be 1; if not,
-points are missing (use a finer grid) or the structure is a crystal, where the sum is 0.
+points are missing (use a finer grid) or the structure is a crystal, where the sum is 0. A heavy atom with a core
+potential (ECP) has no density maximum at its nucleus, so its nuclear point is missing on any grid. The line names such atoms and
+says whether the sum is 1 with them counted.
 
 ## The table
 
@@ -18,7 +20,8 @@ points are missing (use a finer grid) or the structure is a crystal, where the s
 - **Laplacian ∇²ρ** (e/bohr⁵): negative where density is concentrated (shared, covalent bonds), positive where it is
   depleted (ionic bonds, hydrogen bonds, van der Waals contacts).
 - **[Ellipticity](term:ellipticity)**: near 0 for single and triple bonds, larger for double bonds and strained rings.
-- **[Bond path](term:bond-path)** length against the straight distance: longer when the bond is bent.
+- **[Bond path](term:bond-path)** length against the straight distance: longer when the bond is bent. *not to the nucleus*: the path stops
+  beside an atom with a core potential, so its length is too short to compare.
 
 ### Energy densities
 

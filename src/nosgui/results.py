@@ -475,9 +475,11 @@ _NAMES = {"N(A)": "electrons", "lambda(A)": "li", "sum_B delta(A,B)/2": "di", "<
 
 
 def parse_basins(log: str) -> dict[str, list[dict]]:
-    """QTAIM basins (electrons, charge, volume, maximum, x y z in bohr, li, di) and the spin-summed ELI-D basins."""
+    """QTAIM basins (electrons, charge, volume, maximum, x y z in bohr, li, di) and the spin-summed ELI-D basins; where the
+    report has them also "delocalisation", "eli_spin" and the ELI-D rows' "contributions", as read_basins_json gives them."""
     out = {"qtaim": [], "eli": []}
-    for title, cols, rows in _tables(log.splitlines()):
+    lines = log.splitlines()
+    for title, cols, rows in _tables(lines):
         rows = [{_NAMES.get(k, k.lower()): v for k, v in r.items()} for r in rows]
         if title.startswith("QTAIM Analysis"):
             out["qtaim"] = rows
@@ -488,7 +490,53 @@ def parse_basins(log: str) -> dict[str, list[dict]]:
                 r.update(li=e.get("li", math.nan), di=e.get("di", math.nan))
         elif title.startswith("ELI-D Analysis"):  # the spin-resolved tables are titled "ELI-D alpha-alpha Analysis" etc.
             out["eli"] = rows
+        elif (m := re.match(r"ELI-D (alpha-alpha|beta-beta|triplet) Analysis", title)) and rows:
+            out.setdefault("eli_spin", {})[m[1]] = rows
+    _log_pairs(lines, out)
+    _log_contributions(lines, out)
     return out
+
+
+def _log_pairs(lines, out):
+    """The "basin pair  delta(A,B)" table: two labels of 18 characters each (one may hold spaces) and the index."""
+    i = next((i for i, l in enumerate(lines) if l.split()[:2] == ["basin", "pair"]), None)
+    known, pairs, atom = {r["label"] for r in out["qtaim"]}, [], lambda l: int(m[1]) if (m := re.fullmatch(r"[A-Z][a-z]?(\d+)", l)) else None
+    for l in lines[i + 1:] if i is not None else ():
+        if not (m := re.fullmatch(r"  (.{18})(.{18})\s*(\d+\.\d+)", l.rstrip())):
+            if (m := re.search(r"(?:below|above) (\d+\.\d+)", l)) and pairs:
+                out["delocalisation"] = {"threshold": float(m[1]), "pairs": pairs}
+            break
+        a, b = m[1].strip(), m[2].strip()
+        if {a, b} <= known:
+            pairs.append({"a": a, "b": b, "atoms": [atom(a), atom(b)], "di": float(m[3])})
+
+
+def _log_contributions(lines, out):
+    """The "ELI-D basin contributions" table: a block per basin, its columns (QTAIM atoms, orbitals of each kind) side by
+    side between bars, each cell a contributor and its electrons."""
+    i = next((i for i, l in enumerate(lines) if l.startswith("ELI-D basin contributions (")), None)
+    if i is None or not out["eli"]:
+        return
+    if m := re.search(r">= ([\d.]+)", lines[i]):
+        out["contribution_threshold"] = float(m[1])
+    rows, titles, by = {r["index"]: r for r in out["eli"]}, None, None
+    for l in lines[i + 1:]:
+        cells = [c.strip() for c in l.split("|")]
+        if titles is None:
+            titles = cells[1:] if len(cells) > 1 else None
+        elif len(cells) == len(titles) + 1:
+            if m := re.match(r"(\d+) ", cells[0]):
+                by = {}
+                rows.get(int(m[1]), {})["_by"] = by
+            for t, c in zip(titles, cells[1:]):
+                if by is not None and (m := re.fullmatch(r"(.+?)\s+(-?\d+\.\d+)", c)):
+                    by.setdefault(m[1], {"from": m[1]})[t] = float(m[2])
+        elif not l.strip().startswith("---"):
+            break
+    for r in out["eli"]:
+        if by := r.pop("_by", None):  # the atoms, then the orbitals; what the columns leave unlisted comes last
+            r["contributions"] = sorted(({"from": n, **{t: c[t] for t in titles if t in c}} for n, c in by.items()),
+                                        key=lambda c: (c["from"] == "(rest)", titles[0] not in c))
 
 
 _NUM = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
@@ -860,8 +908,9 @@ def parse_dipoles(log: str) -> list[dict]:
 
 
 def bond_elements(log: str) -> dict[int, int]:
-    """0-based atom -> atomic number from the "Bond between 0 (8) and 1 (6)" lines of a bond-wise analysis log."""
-    return {int(a): int(z) for m in re.finditer(r"^Bond between (\d+) \((\d+)\) and (\d+) \((\d+)\)", log, re.M)
+    """0-based atom -> atomic number from the "Bond between 0 (8) and 1 (6)" or "Bond path 0 (8) - 1 (6)" lines of a
+    bond-wise analysis log."""
+    return {int(a): int(z) for m in re.finditer(r"^Bond (?:between|path) (\d+) \((\d+)\) (?:and|-) (\d+) \((\d+)\)", log, re.M)
             for a, z in (m.group(1, 2), m.group(3, 4))}
 
 
@@ -881,6 +930,40 @@ def read_bond_profile(path) -> dict:
     bcp = re.search(r"bond critical point is point (\d+)", text)
     return {"atoms": (int(m[1]), int(m[2])), "s": d[:, 0], "laplacian": d[:, -1], "rho": d[:, 4] if d.shape[1] == 6 else None,
             "bcp": int(bcp[1]) if bcp else None}
+
+
+def read_fukui(path) -> dict:
+    """<name>_fukui.dat: {"HOMO", "LUMO" (numbers counted from 1), "partitions": {name: [{atom (1-based), label, f_plus,
+    f_minus, dual}]}}."""
+    d, rows = {"partitions": {}}, None
+    for l in read_text(path).splitlines():
+        t = l.split()
+        if l.startswith("#") or not t:
+            continue
+        if t[0] == "partition" and len(t) > 1:
+            rows = d["partitions"][t[1]] = []
+        elif t[0] in ("HOMO_index", "LUMO_index"):
+            d[t[0][:4]] = int(t[1]) + 1
+        elif rows is not None and len(t) == 4:
+            rows.append({"atom": len(rows) + 1, "label": f"{t[0]}{len(rows) + 1}", **dict(zip(("f_plus", "f_minus", "dual"), _floats(t[1:])))})
+    if not any(d["partitions"].values()):
+        raise ValueError(f"{Path(path).name} has no Fukui values per atom.")
+    return d
+
+
+def read_columns(path) -> tuple[list[str], np.ndarray]:
+    """(column names from the first "#" line, numbers) of a plain table such as <a>_<b>_values.dat or Density_C1.dat."""
+    head, rows = [], []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for l in f:
+            if not l.startswith("#"):
+                rows.append(l)
+            elif not head:
+                head = l[1:].split()
+    d = np.loadtxt(rows, ndmin=2) if rows else np.zeros((0, 0))
+    if not head or d.shape[1] != len(head):
+        raise ValueError(f"{Path(path).name} is not a table of numbers under one line of names.")
+    return head, d
 
 
 def read_fractal(path) -> dict:

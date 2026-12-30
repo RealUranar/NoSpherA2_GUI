@@ -629,3 +629,27 @@ def test_pda_arrangements_and_bonds(tmp_path):
         (tmp_path / "bad.pda.json").write_text(text)
         with pytest.raises(ValueError, match="bad.pda.json"):
             read_pda(tmp_path / "bad.pda.json")
+
+
+def test_basin_logs_give_pairs_contributions_and_spin():
+    b = parse_basins(text("eli_spin.log"))
+    d = b["delocalisation"]
+    assert d["threshold"] == 0.01 and len(d["pairs"]) == 10
+    assert d["pairs"][3] == {"a": "N0", "b": "Li4", "atoms": [0, 4], "di": 0.3312}
+    assert {k: len(v) for k, v in b["eli_spin"].items()} == {"alpha-alpha": 11, "beta-beta": 10, "triplet": 11}
+    assert (b["eli_spin"]["alpha-alpha"][1]["label"], b["eli_spin"]["alpha-alpha"][1]["spin"]) == ("Li4 LP(1)", 0.6016)
+    b = parse_basins(text("epoxide.eli_log"))
+    c = b["eli"][3]["contributions"]  # C1-H2 bond: the atoms, then the orbitals, then the rest
+    assert b["contribution_threshold"] == 0.05 and all("contributions" in r for r in b["eli"])
+    assert c[0] == {"from": "C1", "QTAIM (Raub-Jansen)": 1.128} and c[-1]["from"] == "(rest)"
+    assert next(x for x in c if x["from"] == "BD C1-H2") == {"from": "BD C1-H2", "PM-IBO": 1.711, "Boys-IBO": 1.715, "NLMO": 1.709}
+    for r in b["eli"]:  # every column adds up to the basin
+        for t in ("QTAIM (Raub-Jansen)", "PM-IBO", "NLMO"):
+            assert sum(x.get(t, 0) for x in r["contributions"]) == pytest.approx(r["electrons"], abs=0.02)
+    full = text("epoxide.eli_log")
+    for n in range(0, len(full), 211):  # a run cut short
+        parse_basins(full[:n])
+
+
+def test_bond_elements_of_a_run_along_the_bond_paths():
+    assert bond_elements("Bond path 0 (6) - 1 (1): BPL 2.0562 GPL 2.0551\nBond path 0 (6) - 2 (8): BPL 2.9\n") == {0: 6, 1: 1, 2: 8}
