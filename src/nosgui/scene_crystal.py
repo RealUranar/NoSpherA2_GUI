@@ -225,7 +225,7 @@ class CrystalTools:
             self._npd_told.add(str(self.crystal.source))
             self.notice.emit("info", "Non-positive-definite displacement parameters, cubes in the style Displacement ellipsoids: " + ", ".join(npd))
         self.npd = npd
-        self._show(s, was, how == before)  # another disorder part only: the camera stays
+        self._show(s, was, was is not None and how == before)  # another disorder part only: the camera stays
         self.crystalChanged.emit()
 
     # ---- picking back to the asymmetric unit ----------------------------------------------------------------

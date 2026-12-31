@@ -28,7 +28,7 @@ def part_of(name):
 
 COLOURINGS = ("element", "fragment", "part")
 PALETTE = ["#4e79a7", "#f28e2b", "#59a14f", "#e15759", "#76b7b2", "#edc948", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac"]
-MODES = {"select": 0, "distance": 2, "angle": 3, "dihedral": 4, "probe": 0}  # atoms one measurement consumes
+MODES = {"select": 0, "distance": 2, "angle": 3, "dihedral": 4, "probe": 0, "build": 0}  # atoms one measurement consumes
 STYLES = ("ball-stick", "sticks", "spacefill", "wireframe", "ellipsoids")
 LABEL_MODES = ("all", "heavy", "selected")
 AXES = {"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}
@@ -122,6 +122,8 @@ class Tools:
         i = self._atom_at(hit) if hit is not None else -1
         if i >= 0:
             self.click_atom(i, ctrl=bool(mods & QtCore.Qt.ControlModifier), shift=bool(mods & QtCore.Qt.ShiftModifier))
+        elif self.mode == "build" and not mods:
+            self.buildClicked.emit(-1, self.at_depth(x, y))
         elif self.mode == "select" and (k := self._pick_contact(x, y)) >= 0:
             self.pick_contact(k)
         elif self.mode == "select" and not mods:
@@ -154,6 +156,16 @@ class Tools:
             if not atoms and getattr(self, "atoms_actor", None) is not None:
                 self.atoms_actor.SetPickable(True)
 
+    def at_depth(self, x, y):
+        """The point (bohr) under display point (x, y) at the depth of the view's centre."""
+        ren = self.pl.renderer
+        ren.SetWorldPoint(*self.pl.camera.GetFocalPoint(), 1.0)
+        ren.WorldToDisplay()
+        ren.SetDisplayPoint(x, y, ren.GetDisplayPoint()[2])
+        ren.DisplayToWorld()
+        p = np.array(ren.GetWorldPoint())
+        return p[:3] / p[3]
+
     def _atom_at(self, p):
         """Index of the visible atom whose drawn sphere contains world point p (bohr), else -1."""
         if self.structure is None or not len(self.atom_r):
@@ -175,7 +187,9 @@ class Tools:
                 self.pending = []
             self._draw_selection()
             self.pl.render()
-        elif self.mode == "select":
+        elif self.mode == "build" and not ctrl and not shift:
+            self.buildClicked.emit(i, None)
+        else:
             new = self.fragment_of(i) if shift else [i]
             if ctrl:
                 cur = list(self.selected)
@@ -183,7 +197,8 @@ class Tools:
             self.select_atoms(new)
 
     def set_mode(self, mode):
-        """'select', 'distance', 'angle', 'dihedral' (clicks build measurements until Esc) or 'probe'."""
+        """'select', 'distance', 'angle', 'dihedral' (clicks build measurements until Esc), 'probe' or 'build' (clicks go
+        to the molecule builder; Ctrl and Shift select as ever)."""
         self.mode, self.pending = mode if mode in MODES else "select", []
         if self.mode != "probe":
             self.pl.remove_actor("probe", reset_camera=False, render=False)  # the text goes with its tool
