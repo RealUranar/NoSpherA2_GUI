@@ -237,8 +237,9 @@ class PathView(_ReactionView):
             self.route.clear()
             for n, steps in enumerate(self.routes):
                 t = R.top(lv := R.levels(d, steps, free))
+                unknown = any(x[0] == "ts" and x[2] is None for x in lv)  # the barrier may be this one's
                 over = " → ".join(EnergyProfile.name(x) for x in (lv if len(lv) < 6 else [lv[0], *(x for x in lv if x[0] == "ts"), lv[-1]]))
-                self.route.addItem((f"{n + 1}: " if d["routes"] else "") + over + (f", {number(t[2] * f)}" if t else ", no barrier"))
+                self.route.addItem((f"{n + 1}: " if d["routes"] else "") + over + (f", Δ{sym} not computed" if unknown else f", {number(t[2] * f)}" if t else ", no barrier"))
             self.route.setCurrentIndex(i)
         self.route.view().setMinimumWidth(self.route.view().sizeHintForColumn(0) + 24)  # the list wider than the box: whole routes
         self.route.setEnabled(len(self.routes) > 1)

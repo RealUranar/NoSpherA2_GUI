@@ -62,6 +62,11 @@ def read_scan(path) -> dict:
     return d
 
 
+def _known(items, k):
+    """Item k; an empty one for -1, a side DUSK did not get to know."""
+    return items[k] if k >= 0 else {}
+
+
 def names(d, atoms):
     return "–".join(f"{d['atoms'][i]}{i + 1}" for i in atoms)
 
@@ -81,16 +86,16 @@ def routes(d) -> list[list[dict]]:
 
 
 def shown(d) -> list[int]:
-    """The transition states to list first: the search's selection, else all."""
-    return d.get("selection") or list(range(len(d["transition_states"])))
+    """The transition states to list first: the search's selection, empty when nothing it met is worth showing; a path makes none: all."""
+    return d.get("selection") or ([] if d.get("task") in ("ts", "explore") else list(range(len(d["transition_states"]))))
 
 
 def levels(d, steps, free=False) -> list[tuple]:
-    """[("min" | "ts", index, energy above M1 in Eh or None)] along a route; a step without a barrier has no "ts"."""
+    """[("min" | "ts", index, energy above M1 in Eh or None)] along a route; a step without a barrier has no "ts", an unknown side no "min"."""
     at = [("min", steps[0]["from"])] if steps else [("min", 0)]
     for s in steps:
-        at += [("ts", s["saddle"])] * (s["saddle"] >= 0) + [("min", s["to"])]
-    return [(kind, k, energy(d, d["minima" if kind == "min" else "transition_states"][k], free)) for kind, k in at]
+        at += [("ts", s["saddle"]), ("min", s["to"])]
+    return [(kind, k, energy(d, d["minima" if kind == "min" else "transition_states"][k], free)) for kind, k in at if k >= 0]
 
 
 def top(lv):
@@ -108,9 +113,10 @@ def transitions(d, free=False) -> list[dict]:
     """A row per transition state: barrier and reaction energy in Eh, seen from the minimum it leads from."""
     out, first = [], shown(d)
     diff = lambda x, y: None if None in (x, y) else x - y
+    minimum = lambda k: f"M{k + 1}" if k >= 0 else "M?"
     for k, t in enumerate(d["transition_states"]):
-        e, a, b = energy(d, t, free), *(energy(d, d["minima"][t[x]], free) for x in ("from", "to"))
-        out.append({"ts": k, "name": f"TS{k + 1}: M{t['from'] + 1} → M{t['to'] + 1}", "change": change(d, t),
+        e, a, b = energy(d, t, free), *(energy(d, _known(d["minima"], t[x]), free) for x in ("from", "to"))
+        out.append({"ts": k, "name": f"TS{k + 1}: {minimum(t['from'])} → {minimum(t['to'])}", "change": change(d, t),
                     "barrier": diff(e, a), "reaction": diff(b, a),
                     "imag": t.get("imaginary_frequency"), "count": t.get("imaginary"), "first": k in first})
     return sorted(out, key=lambda r: (not r["first"], math.inf if r["barrier"] is None else r["barrier"]))
@@ -132,10 +138,32 @@ def imaginary_mode(path, t):
     return t.get("mode")
 
 
+def renumbered(text) -> str:
+    """A message of DUSK with its minima and transition states, counted from 0, as M1 … and TS1 …."""
+    name = lambda m: ("TS" if m[1][0] == "t" else "M") + str(int(m[2]) + 1) + (f" {m[3]} M{int(m[4]) + 1}" if m[3] else "")
+    return re.sub(r"\b(minimum|minima|transition state) (\d+)\b(?: (and|to) (\d+)\b)?", name, text)
+
+
+def remark(d) -> str:
+    """What DUSK says beyond its plain success: a limit reached, an early end, frequencies that failed."""
+    said = d["message"].split("; ")
+    if d["connected"] and said[0] in ("connected", "explored", "transition state found"):
+        said = said[1:]
+    return renumbered("; ".join(said))
+
+
+def wavefunction_of(d) -> str:
+    """The structure whose wavefunction NoSpherA2 writes at the end: the highest transition state of the best route, without one M1;
+    without routes the lowest transition state listed."""
+    if d["routes"]:
+        return f"TS{t[1] + 1}" if (t := top(levels(d, d["routes"][0]["steps"]))) else "M1"
+    return f"TS{min(shown(d), key=lambda k: d['transition_states'][k]['energy']) + 1}" if shown(d) else "M1"
+
+
 def summary(d) -> str:
     """One line for the DUSK panel and above the profile."""
     ts, n = d["transition_states"], len(d["routes"])
-    count = f"{len(ts)} transition state{'s' * (len(ts) != 1)}"
+    count = f"{len(ts)} transition state{'s' * (len(ts) != 1)}" + (", none of them worth listing" if ts and not n and not shown(d) else "")
     if n:
         t = top(levels(d, d["routes"][0]["steps"]))
         best = f"the best over TS{t[1] + 1}, {t[2] * KCAL:.1f} kcal/mol" if t else "no barrier found on the way"
@@ -144,7 +172,9 @@ def summary(d) -> str:
         low = min((e for k in shown(d) if (e := energy(d, ts[k])) is not None), default=None)
         text = count + (f", the lowest {low * KCAL:.1f} kcal/mol above the start" if low is not None else "")
     if not d["connected"]:
-        text = f"Not connected: {d['message']}. {text}"
+        text = f"Not connected: {remark(d)}. {text}"
+    elif note := remark(d):
+        text = f"{note[0].upper()}{note[1:]}. {text}"
     if hidden := d.get("trivial_left_out"):
         text += f"; {hidden} trivial one{'s' * (hidden != 1)} left out"
     if loose := d.get("unconnected"):

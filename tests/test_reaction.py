@@ -72,6 +72,19 @@ def test_a_search_without_an_end_has_a_step_for_every_transition_state():
     assert [x[:2] for x in R.levels(d, R.routes(d)[0])] == [("min", 0), ("min", 1)] and "no barrier found" in R.summary(d)
 
 
+def test_a_search_that_ended_early_says_so_and_knows_no_more_than_it_found():
+    d = R.read_path(EXAMPLE)
+    d["message"] = "connected; no transition state found between minima 0 and 4; minimum 3 is minimum 2 with equivalent end atoms exchanged"
+    assert R.summary(d).startswith("No transition state found between M1 and M5; M4 is M3 with equivalent end atoms exchanged. 2 routes") and R.wavefunction_of(d) == "TS5"
+    d["transition_states"][0].update({"from": -1, "to": -1})
+    r = next(r for r in R.transitions(d) if r["ts"] == 0)
+    assert r["name"] == "TS1: M? → M?" and r["barrier"] is None and r["reaction"] is None
+    assert [x[:2] for x in R.levels(d, [{"from": -1, "to": -1, "saddle": 0}])] == [("ts", 0)]
+    d.update(routes=[], selection=[], connected=False, task="ts", message="no transition state found")  # all it met was trivial or too high
+    assert R.shown(d) == [] and R.routes(d) == [] and not any(r["first"] for r in R.transitions(d))
+    assert R.summary(d) == "Not connected: no transition state found. 11 transition states, none of them worth listing"
+
+
 def test_scan():
     d = R.read_scan(DATA / "formamide.scan.json")
     assert R.scan_summary(d) == "O1–C2–N3–H5 from 0 to 180°: highest at 120°, 18.7 kcal/mol above the lowest"
