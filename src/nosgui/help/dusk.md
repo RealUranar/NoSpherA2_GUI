@@ -104,8 +104,14 @@ with an older library it is hidden.
 ### Reactions
 
 Four calculations of the same box look at how the molecule changes (Hartree-Fock and DFT only). They need hundreds of
-energies with their gradients, so start with a small basis set. They write no wavefunction: for maps of a structure,
-use it as the molecule of a new calculation.
+energies with their gradients, so start with a small basis set. While one runs, the line under **Results** says how far
+it is. The first three also compute the frequencies of the transition states listed and of the minima beside them, and
+from these free energies at the **Temperature** given (298.15 K by default).
+
+Each ends with the wavefunction of one structure, `<name>.owf.fchk`: the highest transition state on the best route (the
+optimised start when there is no barrier), the lowest transition state found when there is no second structure, or the
+last point of a scan. **Then compute density and ESP maps** and the bonding analysis work on it. Form factors do not:
+its atoms are not where the crystal has them. For another structure, use it as the molecule of a new calculation.
 
 - **Reaction path to a second structure**: the way from your molecule to the **Second structure** (an `.xyz`): minima
   and [transition states](term:transition-state) between them, and the barrier. Both files need **the same atoms in the
@@ -114,9 +120,14 @@ use it as the molecule of a new calculation.
 - **Transition states out of this minimum**: only your molecule is needed, best optimised before. DUSK turns every bond
   that can turn and pushes close atoms together, and lists what it finds up to the **highest barrier**. Rotations of CH3
   and the like are left out unless you tick **Show trivial ones too**.
-- **Explore**: both, with frequencies and free energies of every structure found. The second structure can stay empty.
+- **Explore**: the network of minima and transition states around your molecule, and with a second structure also the
+  routes to it. The second structure can stay empty.
 - **Relaxed scan**: a distance (2 atoms), an angle (3) or a dihedral (4) is set to each value from **From** to **To**
-  and everything else optimised. Press **Pick in 3D** and click the atoms in order, or type them (`C1, N2`).
+  and everything else optimised. Press **Pick in 3D** and click the atoms in order, or type them (`C1, N2`). An angle
+  goes from 5° to just below 175°, and three atoms in a line make no angle or dihedral that can be scanned.
+
+A yellow line in the results means that DUSK ended early, reached a limit (`path_max_evaluations`, `path_max_minima`)
+or could not finish a part: something may be missing. The line says what.
 
 None of the searches is exhaustive, and a transition state is proven only by frequencies: exactly one imaginary one.
 The results open as an [energy profile](help:view-reaction) or a [curve](help:view-scan). *Reaction path* under the
@@ -124,7 +135,7 @@ examples on the start page shows one without a calculation.
 
 These choices appear only when the NoSpherA2 library in use reads their keys (`xyz_end`, `ts_max_barrier`,
 `scan_atoms`). Other keys of DUSK for them (`path_images`, `path_workers`, `ts_directions` …) can be written into the
-input file by hand; a loaded file keeps them.
+input file by hand; a loaded file keeps those that the chosen calculation uses, and the panel names the others.
 
 ### Environment and corrections
 

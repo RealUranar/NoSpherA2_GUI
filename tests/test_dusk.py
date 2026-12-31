@@ -495,7 +495,7 @@ def test_optimisation_is_offered_only_with_a_library_that_has_it(app, tmp_path, 
 
 @pytest.fixture
 def reacts(monkeypatch):
-    """A library that knows the reaction keys, as no released one does yet."""
+    """A library that knows the reaction tasks, whichever one is installed."""
     monkeypatch.setattr(dusk, "can_run", lambda task: True)
 
 
@@ -525,8 +525,7 @@ def test_a_path_needs_a_second_structure_that_fits(app, tmp_path, reacts):
     p = panel(tmp_path, "hf", "def2-svp")
     choose(p, "path")
     assert not p.end_row.isHidden() and p.barrier.isHidden() and p.atoms_row.isHidden() and "needs a second structure" in p.problem.text()
-    p.do_maps.setChecked(True)
-    assert not p.do_maps.isChecked() and not p.do_maps.isEnabled()  # a path writes no wavefunction to draw
+    assert p.do_maps.isEnabled() and p.do_basins.isEnabled() and not p.do_ff.isEnabled()  # its wavefunction is not of the crystal's geometry
     x = water()
     for z, xyz, says in (([8, 1], x.xyz[:2], "has 2 atoms"), ([1, 8, 1], x.xyz, "in the same order"), ([8, 1, 1], x.xyz, "is the same structure")):
         dusk.write_xyz(Structure(np.array(z), xyz, None, Path("b.xyz")), tmp_path / "b.xyz")
@@ -541,10 +540,35 @@ def test_a_path_needs_a_second_structure_that_fits(app, tmp_path, reacts):
     p.end.setText(str(tmp_path / "b.xyz"))
     p.starts.setValue(3)
     s = p.settings()
-    assert not p.problems() and (s["task"], s["xyz_end"], s["path_explore"]) == ("path", "b.xyz", 3) and "output" not in s and "ts_max_barrier" not in s
+    assert not p.problems() and (s["task"], s["xyz_end"], s["path_explore"]) == ("path", "b.xyz", 3) and s["output"] == "fchk" and "ts_max_barrier" not in s
     assert "the way from water.xyz to b.xyz" in p.produce.text() and "water.path.json" in p.produce.text() and "about a hundred" in p.estimate.text()
+    assert "water.owf.fchk is the wavefunction of the highest transition state on the best route" in p.produce.text()
+    p.do_maps.setChecked(True)
     jobs = p.jobs()
-    assert len(jobs) == 1 and 'task = "path"' in jobs[0]["toml"] and dusk.read_input(tmp_path / "water.toml")["xyz_end"] == "b.xyz"
+    assert [j.get("needs") for j in jobs] == [None, tmp_path / "water.owf.fchk"] and 'task = "path"' in jobs[0]["toml"]
+    assert dusk.read_input(tmp_path / "water.toml")["xyz_end"] == "b.xyz"
+    p.save_input(tmp_path / "s.toml")
+    (tmp_path / "o").mkdir()
+    p.save_input(tmp_path / "o/s.toml")  # it finds both structures from there
+    assert dusk.read_input(tmp_path / "s.toml")["xyz_end"] == "b.xyz"
+    q = dusk.DuskPanel()
+    q.load_input(tmp_path / "o/s.toml")
+    assert q.end_path() == tmp_path / "b.xyz" and not q.problems()
+
+
+def test_the_second_structure_is_read_again_beside_another_molecule(app, tmp_path, reacts):
+    x, p = water(), dusk.DuskPanel()
+    for folder, s in (("a", x), ("b", oh())):
+        (tmp_path / folder).mkdir()
+        dusk.write_xyz(s, tmp_path / folder / "m.xyz")
+        dusk.write_xyz(Structure(s.z, s.xyz * 1.1, None, Path("end.xyz")), tmp_path / folder / "end.xyz")
+    choose(p, "path")
+    p.end.setText("end.xyz")
+    assert "end.xyz is not there" in p.problem.text()
+    for folder in ("a", "b"):
+        p.set_xyz(tmp_path / folder / "m.xyz")
+        p.mult.setValue(1 if folder == "a" else 2)
+        assert not p.problems() and len(p.end_mol.z) == len(p.mol.z)
 
 
 def test_searches_take_a_barrier_and_exploring_an_end_or_none(app, tmp_path, reacts):
@@ -554,7 +578,11 @@ def test_searches_take_a_barrier_and_exploring_an_end_or_none(app, tmp_path, rea
     assert s["ts_max_barrier"] == 80 and not {"ts_trivial", "path_explore", "xyz_end"} & set(s) and p.end_row.isHidden() and not p.problems()
     p.trivial.setChecked(True)
     s = choose(p, "explore")
-    assert s["ts_trivial"] is True and "xyz_end" not in s and not p.problems() and "frequencies of every structure" in p.produce.text()
+    assert s["ts_trivial"] is True and "xyz_end" not in s and not p.problems() and "the lowest transition state found" in p.produce.text()
+    for task in ("path", "ts", "explore"):  # all three compute free energies
+        p.temp.setValue(400)
+        assert choose(p, task)["freq_temperature"] == 400 and not p.temp.isHidden() and "free energies at 400 K" in p.produce.text()
+    assert "freq_temperature" not in choose(p, "scan") and p.temp.isHidden()
     p.method.set_key("mp2")
     p._changed()
     assert p.sections["task"].isHidden() and "task" not in p.settings() and p.do_maps.isEnabled()
@@ -578,6 +606,11 @@ def test_a_scan_takes_its_atoms_from_the_3d_view_and_starts_where_the_molecule_i
     p.atoms.setText("H2, X9")
     assert "“X9” is not an atom" in p.problem.text()
     assert dusk._validate_scan({"scan_atoms": "1,9", "scan_to": 2.0}, water()) == ["There is no atom 9 to scan: the structure has 3."]
+    bent = {"scan_atoms": "2,1,3", "scan_from": 104.0}
+    assert "just below 175°" in dusk._validate_scan({**bent, "scan_to": 175.0}, water())[0] and not dusk._validate_scan({**bent, "scan_to": 170.0}, water())
+    hcn = Structure(np.array([1, 6, 7]), np.array([[0, 0, -1.07], [0, 0, 0], [0, 0, 1.15]]) * ANGSTROM, None, Path("hcn.xyz"))
+    assert "H1, C2, N3 lie in a line" in dusk._validate_scan({"scan_atoms": "1,2,3", "scan_from": 170.0, "scan_to": 150.0}, hcn)[0]
+    assert not dusk._validate_scan({"scan_atoms": "2,3", "scan_from": 1.1, "scan_to": 1.3}, hcn)
 
 
 def test_reaction_settings_round_trip_with_the_keys_that_have_no_control(app, tmp_path, reacts):
@@ -585,14 +618,25 @@ def test_reaction_settings_round_trip_with_the_keys_that_have_no_control(app, tm
     dusk.write_xyz(Structure(x.z, x.xyz * 1.1, None, Path("b.xyz")), tmp_path / "b.xyz")
     panel(tmp_path)
     base = {"input": "water.xyz", "method": "hf", "basis": "def2-svp"}
-    for keys, others in (({"task": "path", "xyz_end": "b.xyz", "path_explore": 4, "path_images": 15}, {"ts_directions": 8}),
-                         ({"task": "ts", "ts_max_barrier": 45, "ts_trivial": True, "path_workers": 4}, {"scan_back": True}),
-                         ({"task": "scan", "scan_atoms": "2,1,3", "scan_from": 100.0, "scan_to": 60.5, "scan_points": 9, "scan_back": True}, {"path_images": 15})):
+    for keys, others in (({"task": "path", "xyz_end": "b.xyz", "path_explore": 40, "path_images": 15, "path_start": "p.xyz", "path_relax": True,
+                           "freq_temperature": 400.125}, {"ts_directions": 8, "opt_max_steps": 300}),
+                         ({"task": "ts", "ts_max_barrier": 72.25, "ts_trivial": False, "path_workers": 4, "path_explore": 6, "freq_temperature": 400},
+                          {"scan_back": True, "path_images": 15, "path_relax": True}),
+                         ({"task": "explore", "explore_depth": 2, "path_frequencies": False, "path_rough": False, "saddle_along": "1,2", "path_seed": 3},
+                          {"path_start": "p.xyz", "saddle_from": "minimum"}),
+                         ({"task": "scan", "scan_atoms": "2,1,3", "scan_from": 100.0, "scan_to": 60.5125, "scan_points": 9, "scan_back": True,
+                           "opt_max_steps": 300}, {"path_images": 15, "freq_temperature": 400})):
         dusk.write_input(tmp_path / "r.toml", {**base, **keys, **others})
         q = dusk.DuskPanel()
         q.load_input(tmp_path / "r.toml")
         s = q.settings()
         assert {k: s.get(k) for k in keys} == keys and not set(others) & set(s) and set(s) <= dusk.toml_keys() and not q.problems(), q.problems()
+        assert q.banner.text() == (f"Left out of r.toml: {', '.join(sorted(others))}, because task = {keys['task']} does not use "
+                                   f"{'it' if len(others) == 1 else 'them'}.")
+    dusk.write_input(tmp_path / "r.toml", {**base, "task": "path", "xyz_end": "b.xyz", "path_images": 15, "path_relax": True, "path_workers": 2})
+    q.load_input(tmp_path / "r.toml")
+    assert {k for k in choose(q, "ts") if k.startswith("path_")} == {"path_workers"}  # NoSpherA2 stops at another task's key
+    assert {k for k in choose(q, "explore") if k.startswith("path_")} == {"path_workers", "path_images"}
     dusk.write_input(tmp_path / "r.toml", {**base, "task": "path+freq", "xyz_end": "b.xyz"})
     q.load_input(tmp_path / "r.toml")
     assert "task = path+freq, for which this panel has no settings" in q.banner.text()
@@ -605,18 +649,73 @@ def test_a_finished_search_says_what_it_found(app, tmp_path, reacts):
         shutil.copy(f, tmp_path)
     job = {"argv": ["-occ", "water.toml"], "cwd": tmp_path, "code": 0, "title": "DUSK", "method": "hf", "outputs": [classify(f) for f in sorted(tmp_path.glob("vinyl*"))]}
     p.show_results(job)
-    assert p.banner.property("kind") == "success" and "2 routes" in p.banner.text() and p.parsed["total"] is None
+    assert p.banner.property("kind") == "success" and "2 routes" in p.banner.text() and "wavefunction" not in p.banner.text()
+    p.show_results({**job, "outputs": [*job["outputs"], {"kind": "wavefunction", "path": tmp_path / "water.owf.fchk"}]})
+    assert "The wavefunction is that of TS5" in p.banner.text()
+    assert [b.text() for b in p.findChildren(QtWidgets.QPushButton, "nextButton")] == ["Draw maps of this wavefunction", "Bonding analysis of this wavefunction"]
+    p.show_results(job)
     assert [b.accessibleName() for b in p.findChildren(QtWidgets.QPushButton, "showButton")] == ["Show vinylalcohol.path.json"]
     p.show_results({**job, "code": 1})  # DUSK's code when the ends were not connected: what it found is there all the same
     assert p.banner.property("kind") == "warning" and "2 routes" in p.banner.text()
-    (tmp_path / "vinylalcohol.path.json").write_text("{")
+    f = tmp_path / "vinylalcohol.path.json"
+    f.write_text(f.read_text().replace('"message": "transition state found"', '"message": "limit of evaluations or minima reached; ended early: SCF not converged"'))
+    p.show_results(job)
+    assert p.banner.property("kind") == "warning" and "Limit of evaluations or minima reached; ended early: SCF not converged. 2 routes" in p.banner.text()
+    f.write_text("{")
     p.show_results({**job, "code": 1, "error": "stopped"})
     assert p.banner.text() == "The calculation failed: stopped"
 
 
-def test_a_running_search_says_how_far_it_is():
+def test_a_running_search_says_how_far_it_is(app, tmp_path):
+    p = panel(tmp_path, "hf", "def2-svp")
+    p.started, p.cwd = 1, tmp_path
+    text = "DUSK SCF of water.toml: hf, def2-svp, grid level 3\npath: uphill from minimum 0, E -1.000000, 60 evaluations\n"
+    (tmp_path / dusk.SCF_LOG).write_text(text)
+    p.update_from_log()
+    assert p.banner.text() == "Running… uphill from M1, E -1.000000, 60 evaluations"
+    (tmp_path / dusk.SCF_LOG).write_text(text + "   1      -91.5445773095  -9.154e+01   6.180e-02\n")  # the wavefunction's own SCF
+    p.update_from_log()
+    assert p.banner.text().startswith("Iteration 1")
     r = dusk.parse_scf_log("path: ends minimised, E -1.0 and -1.1, 13 evaluations\npath: round 2, 21 evaluations, 3 open, model error 5.4e-02; saddle of band 0: E -1\n")
     assert r["search"] == "round 2, 21 evaluations, 3 open, model error 5.4e-02"
+
+
+@pytest.mark.skipif(not (REPO / "Src/core/wfn/reaction_path.cpp").is_file(), reason="needs a NoSpherA2 clone with the reaction tasks")
+def test_the_reaction_keys_are_those_nosphera2_reads():
+    import re
+    text = (REPO / "Src/core/wfn/reaction_path.cpp").read_text(encoding="utf-8")
+    assert set(re.findall(r'(?:text|real|integer|yes)\("(\w+)"', text)) == dusk.REACTION_KEYS
+
+
+@live
+def test_nosphera2_takes_what_the_panel_writes_and_the_wavefunction_is_the_one_named(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(dusk, "LIBRARY", DLL)
+    if not dusk.can_run("path"):
+        pytest.skip("this library has no reaction tasks")
+    from nosgui import reaction
+    from nosgui.results import classify
+    for name, h in (("hcn", -1.07), ("hnc", 2.16)):
+        (tmp_path / f"{name}.xyz").write_text(f"3\n\nC 0 0 0\nN 0 0 1.15\nH 0 0 {h}\n")
+    dusk.write_input(tmp_path / "hcn.toml", {"input": "hcn.xyz", "method": "hf", "basis": "def2-svp", "task": "path", "xyz_end": "hnc.xyz", "path_error": 2e-3,
+                                             "path_rough": True, "freq_temperature": 400})
+    p = dusk.DuskPanel()
+    p.load_input(tmp_path / "hcn.toml")
+    for task in ("path", "scan"):
+        choose(p, task)
+        p.atoms.setText("C1, N2")
+        p.points.setValue(3)
+        p.scan_to.setValue(1.3)
+        assert not p.problems()
+        r = run_worker(tmp_path, p.jobs()[0]["argv"])
+        assert r.returncode == 0, r.stdout + r.stderr
+        at = load_structure(tmp_path / "hcn.owf.fchk").xyz
+        if task == "path":
+            d = reaction.read_path(tmp_path / "hcn.path.json")
+            assert reaction.wavefunction_of(d) == "TS1" and d["temperature"] == 400
+            assert np.allclose(at, np.array(d["transition_states"][0]["geometry"]) * ANGSTROM, atol=1e-3)
+        else:
+            assert np.linalg.norm(at[1] - at[0]) / ANGSTROM == pytest.approx(1.3, abs=1e-3)
+        assert classify(tmp_path / f"hcn.{task}.json")["kind"] in ("reaction", "scan")
 
 
 @pytest.mark.parametrize("name", ["PBE0", "pbe1pbe", "gga_x_pbe,gga_c_pbe"])

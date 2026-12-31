@@ -11,17 +11,18 @@ exploration ([DUSK panel](help:dusk)). Minima are called M1, M2 … (M1 is the s
 - **Route**: the ways found from start to end, the one with the lowest barrier first. A step drawn without an orange
   level has no barrier that the search could see. After a search without an end the box says **Step** and holds one
   transition state each.
-- **ΔE** is the electronic energy. **ΔG** is there after an exploration: the free energy, with the vibrations and at the
-  temperature given. Compare a rate or an experiment with ΔG.
+- **ΔE** is the electronic energy. **ΔG** is the free energy, with the vibrations and at the temperature given; it is
+  there when the frequencies were computed, as they are unless the input says `path_frequencies = false`. Compare a rate
+  or an experiment with ΔG. *ΔG not computed*: the frequencies of a transition state on this route failed.
 
 ## The table
 
 - **Barrier** and **Reaction**: the transition state, and the minimum behind it, relative to the minimum before it.
 - **What happens**: the bonds formed and broken. *No bond changes* is a rotation or another change of shape.
 - **Imaginary mode**: the frequency of the motion over the barrier. Empty means that no frequencies were computed: DUSK
-  then checked the curvature along the reaction only. Run **Explore**, or frequencies at that structure, before you
-  trust it. A true transition state has exactly one imaginary frequency; any other number is written out.
+  then checked the curvature along the reaction only. Compute frequencies at that structure before you trust it. A true transition state has exactly one imaginary frequency; any other number is written out.
 - **Show all**: also what the search leaves out, such as the mirror image of a transition state.
+- **M?** stands for a side the search did not get to know, because it ended early.
 
 Select a row to see the structure with arrows for its imaginary mode.
 
