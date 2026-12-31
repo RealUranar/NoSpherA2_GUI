@@ -665,6 +665,52 @@ class SceneGlue:
         if self.picking and self.banner.tag == "pick" and self.banner.extra_action == self.use_selection:
             self.banner.extra.setEnabled(bool(sel))
 
+    # ---- the molecule builder ---------------------------------------------------------------------------------
+    def start_building(self, what=""):
+        """The builder with an empty molecule, the one "shown" (chosen as for DUSK) or the one it had "before". What was
+        shown leaves the view with its maps; it comes back with its file, which is never written to."""
+        from nosgui import build as B
+        b = self.builder
+        if what == "shown":
+            s, _ = self._view_molecule()
+            src = Path(s.source)
+            mol, source = B.from_structure(s), src.with_name(f"{src.stem.removesuffix('_edited')}_edited")
+        elif what == "before":
+            mol, source = b.mol, b.source
+        else:
+            folder = Path(self.project or self.data_dir / "molecules")
+            folder.mkdir(parents=True, exist_ok=True)
+            mol, source = B.Molecule(), folder / "molecule"
+        self._clear_view()
+        self._show_scene()
+        b.start(mol, source)
+
+    def _built(self):
+        """The builder drew its molecule anew: maps ticked since belong to another one."""
+        sc = self.scene
+        for k in [k for k in sc.keys() if sc.objs[k]["visible"]]:
+            sc.set_visible(k, False)
+            self._list_shown(k, False)
+        self.file_labels = sc.structure.labels
+        self._view_changed()
+
+    def _builder_page(self, _):
+        """Clicks build only while the builder's page is shown; an empty molecule is not left behind for other tasks."""
+        if (b := self.builder) is None:
+            return
+        here = self.pages.currentWidget() is b
+        b.set_tool(here)
+        if not here and b.active() and not b.mol.z:
+            self._clear_view()
+            self.centre.setCurrentIndex(0)
+
+    def _use_built(self, path):
+        q = self.builder.mol.charge
+        self.open_path(path)
+        self.banner.say(f"{Path(path).name} is saved and open: DUSK and every task can use it."
+                        + (f" The file does not say its charge, {q:+d}: set it there." if q else ""), "info",
+                        "Compute it with DUSK", lambda: self.show_workflow("dusk"), "built")
+
     # ---- DUSK's molecule --------------------------------------------------------------------------------------
     @property
     def dusk_use(self):
@@ -739,7 +785,9 @@ class SceneGlue:
     def _view_choice(self):
         """What _view_molecule goes by: file, disorder part, selected atoms (building the molecule can take seconds)."""
         sc = self.scene
-        return (Path(sc.structure.source), sc.crystal and molecule_part(sc.crystal, sc.part), set(sc.selected_atoms())) if sc.structure is not None else None
+        s = sc.structure
+        return (Path(s.source), sc.crystal and molecule_part(sc.crystal, sc.part), set(sc.selected_atoms()),
+                s.links and (s.links, s.xyz.tobytes())) if s is not None else None  # links: one being built has no file that tells it
 
     def _dusk_offer(self):
         if self.dusk is not None:
@@ -756,6 +804,9 @@ class SceneGlue:
         try:
             self._handing = True
             self.dusk.set_structure(*self._view_molecule(), whole=not self.scene.selected_atoms())
+            if self.builder is not None and self.builder.active() and not self.scene.selected_atoms():
+                self.dusk.charge.setValue(self.builder.mol.charge)
+                self.dusk.mult.setValue(self.builder.mol.multiplicity)
         except OSError as e:
             self.banner.say(f"Could not hand the structure to DUSK: {e}", "warning")
         finally:
