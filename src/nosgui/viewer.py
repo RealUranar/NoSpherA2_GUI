@@ -338,6 +338,7 @@ class Obj(dict):
 
 class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget):
     atomPicked = QtCore.Signal(int)  # every click on an atom, whatever the mode: the displayed atom (asu_index: its atom in the file)
+    bondPicked = QtCore.Signal(int, int)  # a click on a bond while bond_wanted(): its two displayed atoms
     atomClicked = QtCore.Signal(dict)  # the same click described: atom_info() (label, parent atom, symmetry code)
     selectionChanged = QtCore.Signal(str)  # key of the scene object whose controls are shown
     atomSelectionChanged = QtCore.Signal(list)  # selected atoms (0-based) after any change
