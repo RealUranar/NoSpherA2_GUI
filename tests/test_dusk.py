@@ -701,7 +701,7 @@ def test_a_running_search_says_how_far_it_is(app, tmp_path):
 def test_the_reaction_keys_are_those_nosphera2_reads():
     import re
     text = (REPO / "Src/core/wfn/reaction_path.cpp").read_text(encoding="utf-8")
-    assert set(re.findall(r'(?:text|real|integer|yes)\("(\w+)"', text)) | {"scan_relax"} == dusk.REACTION_KEYS  # newer than some sources
+    assert set(re.findall(r'(?:text|real|integer|yes)\("(\w+)"', text)) | {"scan_relax", "path_external"} == dusk.REACTION_KEYS  # newer than some sources
 
 
 @live
