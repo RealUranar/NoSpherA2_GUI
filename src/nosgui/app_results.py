@@ -124,6 +124,7 @@ class ResultsHost:
                 self.tree.set_structure(self.scene.structure.source, len(self.scene.structure.z))
         self.owner[key] = o["structure"] or self.shown_structure()
         self.tree.set_checked(o["path"], on)
+        self._offer_potential()
         return key
 
     def point_picked(self, row):

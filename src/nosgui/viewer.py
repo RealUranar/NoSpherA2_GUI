@@ -19,6 +19,7 @@ from nosgui import looks
 from nosgui.cube import ANGSTROM, Cube, read_cube
 from nosgui.decimals import DecimalValidator
 from nosgui.results import cube_ending
+from nosgui.scene_cartoon import MANY, Cartoon
 from nosgui.scene_crystal import CrystalTools, read_cif_crystal
 from nosgui.scene_framework import Framework
 from nosgui.scene_interact import Interact
@@ -27,7 +28,7 @@ from nosgui.scene_looks import Looks
 from nosgui.scene_style import FONT, LAYER, MOL, SLICE, THEME, colormap, look, new_layer, partials, plain_layers
 from nosgui.scene_tools import STYLES, SURFACES, Tools, lines_mesh, part_of, polylines, segments
 from nosgui.scene_undo import step, tag, undoable
-from nosgui.structure import BY_Z, UNKNOWN, Structure, bonds
+from nosgui.structure import BY_Z, UNKNOWN, Structure
 
 # Defaults per kind of data, matched on the file name (first match wins). NoSpherA2 cubes are atomic units
 # (rho e/bohr^3, ESP Eh/e, MO bohr^-3/2). kind: (name pattern, isovalue, scalar-bar title)
@@ -53,6 +54,7 @@ NCI_LOW, NCI_SPECK = 1e-3, 0.5
 SURFACE_OPACITY = THEME["opacity"]
 FINE = 0.15  # bohr: coarser cubes are refined to this spacing before contouring
 MAX_FINE = 4e6  # points: refinement stops here so a 150^3 cube is contoured as is
+BIG = 2e7  # points: a larger cube is held in single precision, with a thinned-out one for whatever must be quick
 
 LO, HI, STEPS = -5, 1, 600  # iso slider spans 1e-5..1e1
 BACKGROUNDS, CP_COLOURS, CP_LEGEND = THEME["background"], THEME["cp"], THEME["cp_chip"]
@@ -60,7 +62,7 @@ CP_NAMES = {"nuclear": "nuclear (3,−3)", "bond": "bond (3,−1)", "ring": "rin
 CP_THIN = 0.06 * ANGSTROM  # bond radius while critical points are shown; atoms twice that, translucent
 CP_SIZE = 2.6  # critical-point sphere radius in bond radii: clearly bigger than a bond, smaller than an atom
 ARROW, ARROW_COLOUR = 1.2 * ANGSTROM, THEME["arrow"]  # longest vector arrow: about a bond, so it is seen beside the atoms
-RESTYLE = {"opacity", "colours", "style", "visible", "clim", "symmetric", "name"}  # layer fields set on its actors, no redraw
+RESTYLE = {"opacity", "colours", "style", "visible", "clim", "symmetric", "name", "front"}  # layer fields set on its actors, no redraw
 CP_SURFACE = 0.3  # surface opacity while critical points are shown: the points inside a density stay visible
 SURF, DIVERGING, NCI_CMAP = THEME["material"], THEME["cmap_diverging"], colormap(THEME["cmap_nci"])
 
@@ -233,6 +235,8 @@ def load_grids(path):
     """(cube, grid, fine): the cube (a path or an already-read Cube), its grid and the grid refined to ~FINE bohr
     (the same object when fine enough)."""
     c = path if isinstance(path, Cube) else read_cube(path)
+    if c.values.size > BIG:
+        return _big_grids(c)
     c.values = np.nan_to_num(c.values)
     g = make_grid(c.values, c.origin, c.axes)
     f = int(np.ceil(np.linalg.norm(c.axes, axis=1).max() / FINE - 1e-6))
@@ -242,6 +246,21 @@ def load_grids(path):
     g.field_data["h"] = [np.linalg.norm(c.axes, axis=1).max()]
     fine.field_data["h"] = [np.linalg.norm(c.axes, axis=1).max() / f]
     fine.field_data["fourier"] = [int(bool(re.search("fourier.*olex2", c.comment, re.I)))]  # "... fourier synthesis map created by Olex2"
+    return c, g, fine
+
+
+def _big_grids(c):
+    """load_grids for a cube of a macromolecule: `fine` is the cube itself, `grid` every n-th point of it, about
+    MAX_FINE / 2 of them. The cube's own values become the thinned-out ones: colour ranges are found on those."""
+    # shortcut: the largest value (at a nucleus) may lie between the points kept; only the text for an empty surface names it
+    v, c.values = c.values.astype(np.float32), None  # the double-precision ones go before the next copy is made
+    np.nan_to_num(v, copy=False)
+    n = int(np.ceil((v.size / (MAX_FINE / 2)) ** (1 / 3)))
+    fine = make_grid(v, c.origin, c.axes)
+    c.values = v[::n, ::n, ::n].copy()
+    g = make_grid(c.values, c.origin, c.axes * n)
+    h = np.linalg.norm(c.axes, axis=1).max()
+    g.field_data["h"], fine.field_data["h"], fine.field_data["fourier"] = [h * n], [h], [0]
     return c, g, fine
 
 
@@ -271,7 +290,8 @@ def surface_stamps(path):
 
 
 def _same_frame(a, b):
-    return a.dimensions == b.dimensions and np.allclose(a.points[[0, -1]], b.points[[0, -1]])
+    ends = [np.array([g.GetPoint(i) for i in (0, g.n_points - 1)]) for g in (a, b)]  # .points of a whole cube is 24 bytes a point
+    return a.dimensions == b.dimensions and np.allclose(*ends)
 
 
 class Obj(dict):
@@ -331,7 +351,7 @@ class Interactor(QtInteractor):
         self.glTooOld.emit(*v)
 
 
-class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget):
+class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget):
     atomPicked = QtCore.Signal(int)  # every click on an atom, whatever the mode: the displayed atom (asu_index: its atom in the file)
     atomClicked = QtCore.Signal(dict)  # the same click described: atom_info() (label, parent atom, symmetry code)
     selectionChanged = QtCore.Signal(str)  # key of the scene object whose controls are shown
@@ -365,17 +385,20 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self._init_looks()  # the renderer state of the look (scene_looks)
         vtk.vtkMapper.SetResolveCoincidentTopologyToPolygonOffset()  # contour lines drawn on the slice stay in front
         self.structure, self.objs, self.sel, self.bars, self._grids = None, {}, "", {}, {}
+        self._ahead = set()  # the keys in _grids that preload() read and nothing has drawn yet
         self.style, self.labels_on, self.halo, self.atom_values, self.atom_title = "ball-stick", False, [], None, ""
         self.atom_seq = False
         self.atom_r, self._bonds, self._coarse = np.zeros(0), np.zeros((0, 2), int), False
         self._cp_pick = None  # (key, index) of the critical point whose card is shown
         self._px = 1  # pixel sizes (fonts, lines) are multiplied by this while an image is rendered larger
         self.bg = "light"
+        self._init_cartoon()
         self._init_tools()
         self._init_crystal()
         self._build_crystal_controls()
         self._build_controls()
         self.set_background("light")
+        self._watch_turning()
         self.interact = Interact(self)  # selection chip, menus, tooltips, views (scene_interact.py)
         self.undo.clear()
 
@@ -409,14 +432,20 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         """Draw structure s. was (_atoms_kept): it is another part of the crystal shown, whose atoms keep what they had;
         still: the camera stays, as it also does when the atoms are the same ones."""
         first, had = self.structure is None, (self.meas, self.selected)
+        was_bio = self.bio is not None
         self.structure, self.halo, self.atom_values = s, [], None
-        self._bonds = bonds(s) if s is not None and len(s.z) else np.zeros((0, 2), int)
+        self._init_bio(s)
+        self._find_bonds()
         self._reset_atoms_state()
         if was is not None:
             self._keep_atoms(was)
         still = was is not None and (still or set(was["sites"]) == set(self._sites()))
         self._update_contacts(draw=False)
         self._draw_structure()
+        if was_bio != (self.bio is not None):  # a surface over ribbons is drawn otherwise (_front)
+            for k, o in self.objs.items():
+                if o["kind"] in ("cube", "surface"):
+                    self._draw(k)
         self._check_actions()
         if s is not None and (first or not self.objs and not still):
             self.reset_view()
@@ -525,6 +554,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         for n in ("atoms", "rings", "bonds", "bondlines", "halo", "cell", "cellaxes", *(f"cellaxis-{a}-labels" for a in "abc")):
             self.pl.remove_actor(n, reset_camera=False, render=False)
         self._bar("atoms", None)
+        self._draw_cartoon()
         s = self.structure
         if s is None or not len(s.z):
             self.atom_r = np.zeros(0)
@@ -539,7 +569,8 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         rgb = self.atom_rgb()
         pts = pv.PolyData(np.asarray(s.xyz, float)[vis])
         pts["r"] = r[vis]
-        sphere = pv.Sphere(radius=1, theta_resolution=28 if fine else 12, phi_resolution=28 if fine else 12)
+        n = 28 if fine else 12 if vis.sum() <= MANY else 7
+        sphere = pv.Sphere(radius=1, theta_resolution=n, phi_resolution=n)
         m = self._material()  # atoms shine a little more than surfaces in the soft material; another one is kept
         look = dict(m, specular=0.35 if m == looks.MATERIALS["soft"] else m["specular"], reset_camera=False, render=False)
         thin = self._cp_on()
@@ -641,17 +672,19 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
 
     def preload(self, path):
         """Read and grid a cube file ahead of add_cube; safe to call from a worker thread (numpy and VTK data only)."""
-        return self._load(path)
+        r = self._load(path)
+        self._ahead.add(stamp(path))
+        return r
 
     def cached(self, path):
         return stamp(path) in self._grids
 
     def fits(self, key):
         """False when a cube brings a different number of atoms than the structure (its file or its displayed
-        atoms) has: it was made for another molecule."""
+        atoms) has: it was made for another molecule. For a protein or nucleic acid the atoms' places decide."""
         o, s = self.objs[key], self.structure
         n = o.get("natoms")
-        return not n or s is None or n in (len(s.z), len(self.crystal.labels) if self.origin is not None else len(s.z))
+        return not n or s is None or s.bio is not None and self.same_place(key) or n in (len(s.z), len(self.crystal.labels) if self.origin is not None else len(s.z))
 
     def stale(self, key):
         """True when the file a cube or a surface was drawn from has changed since."""
@@ -670,7 +703,8 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
     def _release(self):
         """Forget grids no object shows: the objects hold their own, a removed cube's memory goes with it."""
         used = {str(p) for o in self.objs.values() for p in (o.get("path"), *o.get("maps", ())) if p}
-        for k in [k for k in self._grids if k[0] not in used]:
+        self._ahead = {k for k in self._ahead if k[0] not in used} if self.objs else set()
+        for k in [k for k in self._grids if k[0] not in used and k not in self._ahead]:
             del self._grids[k]
 
     def add_cube(self, key, path, colour_by=None, iso=None, layers=None, **first):
@@ -705,8 +739,8 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             iso = MAPPED_ISO if colour_by and kind == "rho" else iso0
         level = 3 * float(v.std()) if kind == "fourier" else iso0  # above the noise of this map: 3 sigma
         thr = 0.02 * max(abs(slim[0]), abs(slim[1])) if signed else slim[0]
-        self._new(key, fit, kind="cube", path=str(path), stamp=st, natoms=len(c.atoms_z), grid=g, fine=fine, preset=kind, title=title,
-                  iso0=level, slim0=slim, slog0=slog, signed=signed, box=self._data_box(fine, thr), maps={}, active=0,
+        self._new(key, fit, kind="cube", path=str(path), stamp=st, natoms=len(c.atoms_z), atoms=Structure(c.atoms_z, c.atoms_xyz), grid=g, fine=fine, preset=kind, title=title,
+                  iso0=level, slim0=slim, slog0=slog, signed=signed, box=self._data_box(fine if fine.n_points <= BIG else g, thr), maps={}, active=0,
                   layers=[new_layer(id=n, iso=max(min(level if iso == iso0 else iso, top * float(a.max())), 10.0**LO), pm=bool(v.min() < 0) and kind != "nci")
                           | custom | {**l, "colour_by": None} for n, l in enumerate(ls)])
         for n, by in enumerate([colour_by, *(l.get("colour_by") for l in ls[1:])]):
@@ -1158,7 +1192,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         contours nothing."""
         by = l["colour_by"]
         cf = o["maps"].get(by)
-        smooth = bool(l["smooth"] or l["smooth"] is None and g.field_data["h"][0] > 1.5 * FINE)
+        smooth = bool(l["smooth"] or l["smooth"] is None and g.field_data["h"][0] > 1.5 * FINE and g.n_points <= BIG)
         made, kept = (sign * l["iso"], smooth, by), o.setdefault("lobes", {})
         c = kept.get((l["id"], sign))
         if c is not None and c[0] is g and c[1] is cf and c[2] == made:
@@ -1208,7 +1242,8 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
             else:  # "Colour by: None", or nothing to colour by: the bare shape
                 self._mesh(key, "surf" + sfx, m, color=self.theme["surface_plain"], **kw)
             return
-        g = o["grid"] if self._coarse else o["fine"]  # the coarse grid while the iso slider is dragged
+        # the coarse grid while the iso slider is dragged, and for a big potential: smooth, but folded without end around a ribosome
+        g = o["grid"] if self._coarse or o["preset"] == "esp" and o["fine"].n_points > BIG else o["fine"]
         cf = o["maps"].get(by)
         clim = None  # shared by both lobes, from the first one drawn
         for sign, part in ((1, "+"), (-1, "-")):
@@ -1237,7 +1272,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         if a is None:  # the plane was outside the data
             return self._draw_slice(key)
         if "thin" not in o:
-            o["thin"] = thin(o["fine"], o["box"])
+            o["thin"] = thin(o["fine"] if o["fine"].n_points <= BIG else o["grid"], o["box"])
         s = o["thin"].slice(normal=normal, origin=origin)
         a.SetVisibility(s.n_points > 0)
         if s.n_points:
@@ -1657,7 +1692,7 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         for p in want - set(o["maps"]):
             _, cg, cf = self._load(p)
             o["maps"][p] = cf
-            if _same_frame(o["grid"], cg):
+            if _same_frame(o["grid"], cg) and _same_frame(o["fine"], cf):
                 o["grid"][p], o["fine"][p] = cg["values"], cf["values"]
 
     def edit(self, key, layer=None, **kw):

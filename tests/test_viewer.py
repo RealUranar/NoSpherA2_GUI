@@ -680,7 +680,7 @@ def test_display_options(w):
     w.set_style("wireframe")
     assert ds(w, "bonds").n_cells == 8 and w.actions()["style_wireframe"].isChecked()
     w.set_style("licorice")
-    assert w.style == "sticks" and w.mol_controls.findChildren(QtWidgets.QComboBox)[0].currentIndex() == 1
+    assert w.style == "sticks" and w.m_style.currentIndex() == 1
     w.set_scale_bar(True)
     length, frac = w.scale_bar_length()
     assert length in (0.5, 1, 2, 5, 10, 20) and 0.05 < frac <= 0.2 + 1e-9

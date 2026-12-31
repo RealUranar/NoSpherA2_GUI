@@ -34,7 +34,7 @@ THREADED = ("cell", "packing", "cluster")  # modes that can be big: built off th
 
 def read_cif_crystal(s):
     """The Crystal behind a structure read from a CIF, else None."""
-    if s is None or s.source is None or Path(s.source).suffix.lower() != ".cif":
+    if s is None or s.bio is not None or s.source is None or Path(s.source).suffix.lower() != ".cif":
         return None
     try:
         return X.read_crystal(s.source)

@@ -244,12 +244,14 @@ class Tools:
 
     # ---- hide / show -----------------------------------------------------------------------------------------
     def visible_mask(self):
-        n = len(self._symbols())
+        n = len(self.structure.z) if self.structure is not None else 0
         m = np.ones(n, bool)
         m[list(self.hidden)] = False
         m[[i for i, v in self._over("hidden").items() if v]] = False
         if not self.hydrogens and n:
             m &= np.asarray(self.structure.z) != 1
+        if n and (chosen := self._chosen_atoms()) is not None:
+            m &= chosen
         return m
 
     def hide_atoms(self, indices=None):
@@ -308,7 +310,8 @@ class Tools:
             cols = [col.get(int(p), "#b8bcc2") for p in self.crystal.part[self.origin.atom]]
         else:
             cols = [self.elem_colours.get(sym, BY_Z.get(int(z), UNKNOWN)[1]) for sym, z in zip(s.symbols, s.z)]
-        rgb = np.array([pv.Color(c).int_rgb for c in cols], np.uint8).reshape(-1, 3)
+        known = {c: pv.Color(c).int_rgb for c in set(cols)}
+        rgb = np.array([known[c] for c in cols], np.uint8).reshape(-1, 3)
         for i, c in self._over("colour").items():
             rgb[i] = pv.Color(c).int_rgb
         return rgb
@@ -598,6 +601,9 @@ class Tools:
         pts = []
         if self.structure is not None and len(self.atom_r):
             pts.append(self._padded(self.visible_mask()))
+            if self._ribbon_key and (a := self.pl.actors.get("cartoon")) is not None:
+                a.mapper.Update()
+                pts.append(np.asarray(a.mapper.dataset.points)[::10])
             if self.structure.cell is not None and self.cell_on:  # the cell box and its a, b, c labels (6 % beyond the axis ends)
                 cell = np.asarray(self.structure.cell, float)
                 pts += [np.array([i * cell[0] + j * cell[1] + k * cell[2] for i in (0, 1) for j in (0, 1) for k in (0, 1)]),
@@ -1040,6 +1046,7 @@ class Tools:
     def _build_mol_controls(self):
         c = self.mol_controls = QtWidgets.QWidget()
         f = QtWidgets.QFormLayout(c)
+        self._build_bio_controls(f)
         self.m_style = QtWidgets.QComboBox()
         self.m_style.addItems(["Ball and stick", "Sticks", "Space filling", "Wireframe", "Displacement ellipsoids"])
         self.m_style.setItemData(4, "ADPs of a CIF; other structures are drawn as ball and stick", QtCore.Qt.ToolTipRole)
@@ -1132,6 +1139,7 @@ class Tools:
         return bool(np.isin(self._atom_styles(), ("ball-stick", "spacefill")).any())
 
     def _sync_mol(self):
+        self._sync_bio()
         ws = (self.m_style, self.m_atom, self.m_bond, self.m_labels, self.m_colour, self.m_h, self.m_bond_one,
               self.m_label_size, self.m_label_colour, self.m_label_bold, self.m_label_plate)
         for w in ws:

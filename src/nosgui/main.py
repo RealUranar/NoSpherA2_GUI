@@ -20,6 +20,7 @@ from nosgui.project import (REPO, STRUCTURE_EXT, ProjectTree, duration, example_
 from nosgui.results import classify
 from nosgui.runner import JobQueue
 from nosgui.start import GALLERY, StartPage
+from nosgui.structure import extension
 from nosgui.views import view_for
 from nosgui.workflow import WorkflowPanel, command_line, declared, input_problem, load_workflows, output_label
 
@@ -1377,7 +1378,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
     def open_dialog(self):
         paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
             self, "Open", self.settings.value("last_dir", str(Path.home())),
-            "Structures and results (*.xyz *.molden *.fchk *.fch *.wfn *.wfx *.cif *.gbw *.mp2nat *.nat *.cube *.cubeb *.obj *.json *.tsc "
+            "Structures and results (*.xyz *.molden *.fchk *.fch *.wfn *.wfx *.cif *.mmcif *.pdb *.ent *.gz *.gbw *.mp2nat *.nat *.cube *.cubeb *.obj *.json *.tsc "
             "*.tscb *.dat *.log *.eli_log *.qtaim_log);;All files (*)")
         for n, p in enumerate(paths):
             self.open_path(p, keep=n > 0)
@@ -1398,7 +1399,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         kind, label = c["kind"], c["label"]
         if remember:
             self._opening.add(str(p))
-        if kind in ("cube", "surface") or kind in VIEWABLE | {"fingerprint", "nbo", "tsc"} and (p.suffix.lower() not in STRUCTURE_EXT or kind == "frequencies"):
+        if kind in ("cube", "surface") or kind in VIEWABLE | {"fingerprint", "nbo", "tsc"} and (extension(p) not in STRUCTURE_EXT or kind == "frequencies"):
             o = {"kind": kind, "path": p, "label": f"{p.name} ({label})" if label not in (p.stem, p.name) else p.name}
             show = self.can_show(o)
             self.tree.add_opened(o, show)
@@ -1408,13 +1409,13 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             if kind in VIEWABLE and self.open_view(o, quiet=show) is not None:
                 self._opened(p)
             return o
-        if p.suffix.lower() in STRUCTURE_EXT:
+        if extension(p) in STRUCTURE_EXT:
             self._task_structures.discard(str(p.resolve()))  # the user's now: another task leaves it in the view
             return self.load_structure(p)
         if hint := HINTS.get(p.suffix.lower()):
             return self.banner.say(f"{p.name}: {hint}", "warning", tag="file")
         self.banner.say(f"{p.name}: NoSpherA2's window cannot open {p.suffix or 'this kind of'} files. It reads "
-                        "structures (.xyz .cif .gbw .mp2nat .nat .fchk .wfn .wfx .molden), cubes, surfaces (.obj) and result files.", "warning", tag="file")
+                        "structures (.xyz .cif .pdb .gbw .mp2nat .nat .fchk .wfn .wfx .molden), cubes, surfaces (.obj) and result files.", "warning", tag="file")
 
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls():

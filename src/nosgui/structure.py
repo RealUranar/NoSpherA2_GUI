@@ -36,6 +36,7 @@ class Structure:
     cell: np.ndarray | None = None
     source: Path | None = None
     part: np.ndarray | None = None  # disorder part per atom (0: ordered): atoms of two different parts never bond
+    bio: object = None  # biomol.Bio: the residues and chains of a protein or nucleic acid
     picked: bool = False  # one of several structures in `source`, which load_structure cannot read back
 
     @property
@@ -44,6 +45,8 @@ class Structure:
 
     @property
     def labels(self):
+        if self.bio is not None:
+            return self.bio.labels()
         return [f"{s}{i + 1}" for i, s in enumerate(self.symbols)]
 
 
@@ -172,7 +175,18 @@ def cell_matrix(a, b, c, alpha, beta, gamma):
     return np.array([[a, 0, 0], [b * cg, b * sg, 0], [c * cb, cy, np.sqrt(c * c - (c * cb) ** 2 - cy * cy)]])
 
 
+def _bio(path):
+    from nosgui import biomol  # late: it builds on this module
+    return biomol.parse(biomol.read_text(path), path, cif=False)
+
+
 def _cif(path):
+    from nosgui import biomol
+    text = biomol.read_text(path)
+    if biomol.is_mmcif(text):
+        return biomol.parse(text, path, cif=True)
+    if path.suffix.lower() == ".gz":
+        raise ValueError(f"{path.name} holds the CIF of a crystal structure: unpack it first, then open the .cif file.")
     from nosgui.crystal import read_crystal  # late: crystal builds on this module; one CIF reader for both
     c = read_crystal(path)
     return c.z, c.frac @ c.cell, c.cell
@@ -184,18 +198,28 @@ def _cube(path):
 
 
 _READERS = {".xyz": _xyz, ".molden": _molden, ".input": _molden, ".fchk": _fchk, ".fch": _fchk, ".wfn": _wfn,
-            ".wfx": _wfx, ".cif": _cif, ".cube": _cube, ".cubeb": _cube}
+            ".wfx": _wfx, ".cif": _cif, ".mmcif": _cif, ".pdb": _bio, ".ent": _bio, ".cube": _cube, ".cubeb": _cube}
+
+
+def extension(path):
+    """The ending that says what a file is, in small letters: of x.cif.gz the .cif."""
+    p = Path(path)
+    return Path(p.stem if p.suffix.lower() == ".gz" else p.name).suffix.lower()
 
 
 def read_structure(path):
     """ValueError with a plain message for a file cut short or garbled (CIF: the CIF reader's own messages)."""
     path = Path(path)
+    ext = extension(path)
     try:
-        z, xyz, cell = _READERS[path.suffix.lower()](path)
+        r = _READERS[ext](path)
+        if isinstance(r, Structure):  # a macromolecule: read whole
+            return r
+        z, xyz, cell = r
         if not np.isfinite(np.asarray(xyz, float).reshape(-1, 3)).all():
             raise ValueError(f"{path.name} has a coordinate that is not a number.")
     except (IndexError, KeyError, TypeError, AttributeError, StopIteration, ValueError) as e:
-        if isinstance(e, ValueError) and path.suffix.lower() == ".cif":
+        if isinstance(e, ValueError) and ext in (".cif", ".mmcif", ".pdb", ".ent"):
             raise
         raise ValueError(f"{path.name} is not a complete {path.suffix.lstrip('.')} file.") from None
     return Structure(np.asarray(z, int), np.asarray(xyz, float).reshape(-1, 3), cell, path)
@@ -226,6 +250,8 @@ def gbw_structure(path, dll):
 def load_structure(path, dll=None):
     path = Path(path)
     ext = path.suffix.lower()
+    if ext == ".gz" and extension(path) in (".cif", ".mmcif", ".pdb", ".ent"):
+        return read_structure(path)
     if ext in (".gbw", ".mp2nat", ".nat"):  # ORCA's natural orbitals are .gbw files under another name
         if dll is None or not Path(dll).exists():
             raise ValueError(f"An ORCA {path.suffix} file can only be shown once the NoSpherA2 library is found.")

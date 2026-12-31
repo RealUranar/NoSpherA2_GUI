@@ -53,7 +53,7 @@ The map tasks write [cubes](term:cube): one quantity on a grid around the molecu
 ## Where to go next
 
 - [Which task do I need?](help:which-task)
-- [The 3D viewer](help:viewer), [crystals](help:crystal), [measuring](help:measuring), [figures](help:figures)
+- [The 3D viewer](help:viewer), [crystals](help:crystal), [proteins](help:proteins), [measuring](help:measuring), [figures](help:figures)
 - [Results, log and jobs](help:results), [the job queue](help:queue), [presets and repeating a job](help:presets)
 - [When something goes wrong](help:problems)
 - [User guide](help:user-guide)

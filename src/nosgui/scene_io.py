@@ -148,7 +148,10 @@ class Export:
         c = p.renderer.GetActors()  # shared with the live view: scaled for the writer, then put back
         actors = [c.GetItemAsObject(i) for i in range(c.GetNumberOfItems())]
         was = [(a.GetScale(), a.GetPosition()) for a in actors]
+        fronts = [(a, op) for n, op in self._fronts.items() if (a := self.pl.actors.get(n)) is not None]
         try:
+            for a, op in fronts:  # opaque for the view's shader, which no file takes along
+                a.prop.opacity = op
             for a, (sc, pos) in zip(actors, was):
                 a.SetScale(*(x / ANGSTROM for x in sc))
                 a.SetPosition(*(x / ANGSTROM for x in pos))
@@ -169,6 +172,8 @@ class Export:
             for a, (sc, pos) in zip(actors, was):
                 a.SetScale(*sc)
                 a.SetPosition(*pos)
+            for a, _ in fronts:
+                a.prop.opacity = 1.0
             p.close()
         if not path.stat().st_size:
             path.unlink()
@@ -238,7 +243,9 @@ class Export:
                          element_colours=dict(self.elem_colours), hydrogens=self.hydrogens, hidden=sorted(self.hidden),
                          selection=list(self.selected), measurements=[m["atoms"] for m in self.meas], clip=self.clip,
                          axes=self.axes_on, scale_bar=self.scale_bar_on,
-                         hbonds=self.hbonds_on, contacts=self.contacts_on, **({} if self.cell_on else {"cell": False})),  # the cell: only when hidden
+                         hbonds=self.hbonds_on, contacts=self.contacts_on, **({} if self.cell_on else {"cell": False}),
+                         **({"atoms_shown": self.atoms_shown} if self.atoms_shown != "all" or self.bio is not None else {}),
+                         **({"cartoon": self.cartoon, "cartoon_colour": self.cartoon_colour} if self.bio is not None else {})),  # the cell: only when hidden
             crystal=None if self.crystal is None else dict(
                 mode=self.show_mode, part=self.part, n=list(self.pack_n), whole=self.whole, radius=self.cluster_radius,
                 probability=self.probability, h_spheres=self.h_spheres, codes=self.sym_codes, ghosts=self.ghosts),
@@ -296,6 +303,10 @@ class Export:
         self.atom_scale, self.bond_scale = v.get("atom_scale", 1.0), v.get("bond_scale", 1.0)
         self.elem_colours, self.hydrogens = dict(v.get("element_colours", {})), v.get("hydrogens", True)
         self.cell_on = v.get("cell", True)
+        self.cartoon, self.cartoon_colour = v.get("cartoon", "chain"), v.get("cartoon_colour", self.cartoon_colour)
+        if (shown := v.get("atoms_shown", self.atoms_shown)) != self.atoms_shown:
+            self.atoms_shown = shown
+            self._find_bonds()
         n = len(self.structure.z) if self.structure is not None else 0
         self.hidden = {i for i in v.get("hidden", []) if i < n}
         self.atom_over = {int(i): dict(a) for i, a in d.get("atoms", {}).items() if 0 <= int(i) < n}

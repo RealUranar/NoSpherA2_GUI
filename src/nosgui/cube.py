@@ -88,6 +88,10 @@ def read_cube(path) -> Cube:
     path = Path(path)
     try:
         return _read_binary(path) if path.suffix == ".cubeb" else _read_text(path)
+    except MemoryError:  # the file's bytes and a double per value (about 13 bytes of text each) at the same time
+        need = path.stat().st_size * (2 if path.suffix == ".cubeb" else 1.7) / 2**30
+        raise ValueError(f"{path.name} needs about {need:.0f} GB of free memory to be read, more than this computer has left. Close other "
+                         "programs, or calculate the cube on a coarser grid.") from None
     except Bad as e:
         raise ValueError(f"{path.name} is not a complete cube file: {e}") from None
     except (ValueError, IndexError, struct.error, TypeError):

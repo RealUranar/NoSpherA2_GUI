@@ -29,6 +29,7 @@ class SceneGlue:
 
     def _init_glue(self):
         self.file_labels, self._made, self._meshes, self._contacts_tab = [], set(), {}, None
+        self._potential = None  # the (density, potential) last offered to be drawn as one surface
         self._coloured = self._marked = None  # (table, its molecule's file, values, title, sequential) of the atom colours; (table, file, atoms) of the marks
         self._late = {}  # "marks", "arrows" -> what a table asked for while its molecule's file was being read
         self._calls, self._handing, self._reads = [], False, {}  # _reads: file -> the output it is being read for
@@ -101,6 +102,8 @@ class SceneGlue:
         self._view_changed()
         if crystal is not None and crystal.notes:
             self.statusBar().showMessage(f"{path.name}: {'. '.join(crystal.notes)}.", 20000)
+        if s.bio is not None and s.bio.notes:
+            self.statusBar().showMessage(f"{path.name}: {'. '.join(s.bio.notes)}.", 20000)
         if self.picking:
             self._pick_prompt()
         elif crystal is not None and crystal.warnings:
@@ -108,6 +111,7 @@ class SceneGlue:
         self.restore_scene(path)
         for o in pending:
             self.display(o)
+        self._offer_potential()
         self.structureLoaded.emit(str(path))
 
     def _opened(self, path):
@@ -120,6 +124,10 @@ class SceneGlue:
         with it (restore_scene), theirs with theirs."""
         cur, paths = self.shown_structure(), {k: p.removesuffix("#cp") for p, k in self.keys.items()}
         gone = [k for k in self.scene.keys() if self.owner.get(k, cur) != cur]
+        if self.scene.bio is not None:  # a protein read after its density: the two belong together
+            stay = {k for k in gone if self.scene.objs[k]["kind"] == "cube" and self.scene.fits(k)}
+            self.owner.update(dict.fromkeys(stay, cur))
+            gone = [k for k in gone if k not in stay]
         for k in gone:
             self.scene.remove(k)
             if k in paths:
@@ -128,6 +136,23 @@ class SceneGlue:
         if gone:
             self.statusBar().showMessage(f"Results of another structure were hidden ({', '.join(gone)}); they come back "
                                          "with their structure, or tick them in the Project tree.", 15000)
+
+    def _offer_potential(self):
+        """A protein's density and potential are both shown: the banner offers the picture they are usually wanted for,
+        once for each pair."""
+        pair = self.scene.potential_pair()
+        if pair is None or pair == self._potential:
+            return
+        self._potential = pair
+
+        def draw():
+            self.banner.clear("potential")
+            if self.scene.potential_pair() != pair:  # one of them went meanwhile
+                return
+            self.scene.potential_surface(*pair)
+            self._list_shown(pair[1], False)
+        self.banner.say("The density and the electrostatic potential of this structure are both shown.", "info",
+                        "Colour the surface by the potential", draw, "potential")
 
     def _view_changed(self):
         """Another structure, or another part or packing of the crystal, is shown."""
@@ -537,7 +562,7 @@ class SceneGlue:
                     required(p.wf, i, st) or i["key"] in needed):
                 continue
             used = {Path(f).resolve() for f in [*p.files.values(), *got.values()] if f}
-            shown = self.shown_structure()
+            shown = self.shown_structure() if self.scene is None or self.scene.bio is None else None  # a protein is no crystal's CIF
             fits = [f for f in here if ext_ok(i["ext"], f) and f.resolve() not in used]
             if shown and ext_ok(i["ext"], shown) and Path(shown) not in used:
                 got[i["key"]] = shown
