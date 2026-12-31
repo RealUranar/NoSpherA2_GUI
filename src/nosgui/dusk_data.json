@@ -31,6 +31,7 @@
   "scf.lno_threshold",
   "scf.method",
   "scf.multiplicity",
+  "scf.nosym",
   "scf.opt_convergence",
   "scf.opt_max_steps",
   "scf.output",
