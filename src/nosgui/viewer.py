@@ -15,20 +15,21 @@ from pyvista.plotting.renderer import map_loc_to_pos
 from pyvistaqt import QtInteractor
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from nosgui import looks
-from nosgui.cube import ANGSTROM, Cube, read_cube
+from nosgui import looks, scene_many
+from nosgui.cube import ANGSTROM, Cube, read_cube, threads
 from nosgui.decimals import DecimalValidator
 from nosgui.results import cube_ending
-from nosgui.scene_cartoon import MANY, Cartoon
+from nosgui.scene_cartoon import Cartoon
 from nosgui.scene_crystal import CrystalTools, read_cif_crystal
 from nosgui.scene_framework import Framework
 from nosgui.scene_interact import Interact
 from nosgui.scene_io import Export, read_obj
 from nosgui.scene_looks import Looks
+from nosgui.scene_many import MANY
 from nosgui.scene_style import FONT, LAYER, MOL, SLICE, THEME, colormap, look, new_layer, partials, plain_layers
-from nosgui.scene_tools import STYLES, SURFACES, Tools, lines_mesh, part_of, polylines, segments
+from nosgui.scene_tools import STYLES, SURFACES, Tools, level_lines, lines_mesh, part_of, segments
 from nosgui.scene_undo import step, tag, undoable
-from nosgui.structure import BY_Z, UNKNOWN, Structure
+from nosgui.structure import Structure, by_element
 
 # Defaults per kind of data, matched on the file name (first match wins). NoSpherA2 cubes are atomic units
 # (rho e/bohr^3, ESP Eh/e, MO bohr^-3/2). kind: (name pattern, isovalue, scalar-bar title)
@@ -219,6 +220,21 @@ def refine(v, f):
     return np.maximum(v, 0) if pos else np.minimum(v, 0) if neg else v
 
 
+def _in_blocks(f, n):
+    """f(slice) for blocks of 0 to n on several threads: numpy lets go of Python's lock while it copies."""
+    with threads() as pool:
+        list(pool.map(f, (slice(i, i + 16) for i in range(0, n, 16))))
+
+
+def _x_fastest(v):
+    """v.ravel(order="F"), as VTK wants it. That walks a large cube against the grain of its memory: in blocks here."""
+    if v.size <= BIG:
+        return v.ravel(order="F")
+    out = np.empty(v.shape[::-1], v.dtype)
+    _in_blocks(lambda k: np.copyto(out[k], v[:, :, k].T), v.shape[2])
+    return out.ravel()
+
+
 def make_grid(values, origin, axes):
     """ImageData for axis-aligned cubes (fast filters), a StructuredGrid otherwise; values on the points as 'values'."""
     if np.allclose(axes, np.diag(np.diag(axes))) and (np.diag(axes) > 0).all():
@@ -227,7 +243,7 @@ def make_grid(values, origin, axes):
         idx = np.stack(np.meshgrid(*map(np.arange, values.shape), indexing="ij"), -1)
         p = origin + idx @ axes
         g = pv.StructuredGrid(p[..., 0], p[..., 1], p[..., 2])
-    g.point_data["values"] = values.ravel(order="F")  # VTK is x-fastest
+    g.point_data["values"] = _x_fastest(values)
     return g
 
 
@@ -253,8 +269,9 @@ def _big_grids(c):
     """load_grids for a cube of a macromolecule: `fine` is the cube itself, `grid` every n-th point of it, about
     MAX_FINE / 2 of them. The cube's own values become the thinned-out ones: colour ranges are found on those."""
     # shortcut: the largest value (at a nucleus) may lie between the points kept; only the text for an empty surface names it
-    v, c.values = c.values.astype(np.float32), None  # the double-precision ones go before the next copy is made
-    np.nan_to_num(v, copy=False)
+    v = np.empty(c.values.shape, np.float32)
+    _in_blocks(lambda i: np.nan_to_num(np.copyto(v[i], c.values[i], "same_kind") or v[i], copy=False), len(v))
+    c.values = None  # the double-precision ones go before the next copy is made
     n = int(np.ceil((v.size / (MAX_FINE / 2)) ** (1 / 3)))
     fine = make_grid(v, c.origin, c.axes)
     c.values = v[::n, ::n, ::n].copy()
@@ -262,6 +279,120 @@ def _big_grids(c):
     h = np.linalg.norm(c.axes, axis=1).max()
     g.field_data["h"], fine.field_data["h"], fine.field_data["fourier"] = [h * n], [h], [0]
     return c, g, fine
+
+
+def _as_image(g):
+    """make_grid's g for VTK's threaded filters, which take images only: g itself, or for a skewed grid an image of the
+    same values with where it starts and its three steps (rows)."""
+    if isinstance(g, pv.ImageData):
+        return g, None, None
+    im = pv.ImageData(dimensions=g.dimensions)
+    im.point_data.update(g.point_data, copy=False)
+    nx, ny, _ = g.dimensions
+    o, *ends = (np.array(g.GetPoint(i)) for i in (0, 1, nx, nx * ny))
+    return im, o, np.array(ends) - o
+
+
+def _run(f, g):
+    f.SetInputData(g)
+    f.SetInputArrayToProcess(0, 0, 0, 0, "values")
+    f.InterpolateAttributesOn()
+    f.Update()
+    return pv.wrap(f.GetOutput())
+
+
+def contoured(g, iso):
+    """The surface of make_grid's g at `iso`, with normals and every array of g on its points: g.contour(), threaded."""
+    if min(g.dimensions) < 2:
+        return g.contour([iso], scalars="values", compute_normals=True)
+    im, o, step = _as_image(g)
+    f = vtk.vtkFlyingEdges3D()
+    f.SetValue(0, iso)
+    f.ComputeNormalsOn()
+    m = _run(f, im)
+    if step is not None and m.n_points:
+        m.points = (o + m.points @ step).astype(np.float32)
+        n = m.point_data["Normals"] @ np.linalg.inv(step).T
+        m.point_data["Normals"] = (n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30)).astype(np.float32)
+        if np.linalg.det(step) < 0:
+            m = m.flip_faces()
+    m.set_active_scalars("values")
+    return m
+
+
+def cut(g, normal, origin):
+    """The plane through make_grid's g, in triangles: g.slice(), threaded."""
+    if min(g.dimensions) < 2:
+        return g.slice(normal=normal, origin=origin)
+    im, o, step = _as_image(g)
+    p, f = vtk.vtkPlane(), vtk.vtkFlyingEdgesPlaneCutter()
+    p.SetNormal(normal if step is None else step @ np.array(normal, float))
+    p.SetOrigin(origin if step is None else (np.array(origin, float) - o) @ np.linalg.inv(step))
+    f.SetPlane(p)
+    f.ComputeNormalsOff()
+    m = _run(f, im)
+    if step is not None and m.n_points:
+        m.points = (o + m.points @ step).astype(np.float32)
+    if m.n_points:
+        m.set_active_scalars("values")
+    return m
+
+
+def _frame(g):
+    """Where make_grid's g starts and its three steps (rows)."""
+    if isinstance(g, pv.ImageData):
+        return np.array(g.origin), np.diag(g.spacing)
+    return _as_image(g)[1:]
+
+
+def sampled(g, x):
+    """g's values at the points x (n,3), interpolated between the eight around each; nan outside."""
+    o, step = _frame(g)
+    n, x = np.array(g.dimensions), (np.asarray(x, float) - o) @ np.linalg.inv(step)
+    i = np.clip(np.floor(x), 0, n - 2).astype(int)
+    f, v, out = x - i, np.asarray(g.point_data["values"]), 0.0
+    for c in np.ndindex(2, 2, 2):
+        out = out + np.where(c, f, 1 - f).prod(1) * v[(i + c) @ (1, n[0], n[0] * n[1])]
+    return np.where(((x > -1e-6) & (x < n - 1 + 1e-6)).all(1), out, np.nan)
+
+
+def crossing(g, iso, p, q):
+    """How far along the line from p to q (0 to 1) it first meets g's surface at `iso`; None: it does not. From the values
+    along the line, whatever the size of the surface."""
+    o, step = _frame(g)
+    a, b = ((np.asarray(e) - o) @ np.linalg.inv(step) for e in (p, q))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ends = np.array([-a, np.array(g.dimensions) - 1 - a]) / (b - a)  # of the grid
+    lo, hi = max(0.0, np.nanmax(ends.min(0))), min(1.0, np.nanmin(ends.max(0)))
+    if not lo < hi:
+        return None
+    at = lambda t: sampled(g, p + np.reshape(t, (-1, 1)) * (q - p)) - iso
+    t = np.linspace(lo, hi, int(2 * np.linalg.norm(b - a) * (hi - lo)) + 2)
+    v = at(t)
+    i = np.flatnonzero((v[:-1] < 0) != (v[1:] < 0))
+    if not len(i):
+        return None
+    (x, y), up = t[i[0] : i[0] + 2], v[i[0]] < 0
+    for _ in range(12):
+        z = (x + y) / 2
+        x, y = (z, y) if (at(z)[0] < 0) == up else (x, z)
+    return float((x + y) / 2)
+
+
+def trimmed(m, box):
+    """The part of the triangles m within the box (x0, x1, y0, y1, z0, z1)."""
+    for i, at in enumerate(box):
+        side = 1 if i % 2 == 0 else -1
+        if m.n_points and side * (at - m.bounds[i]) > 1e-6:
+            p, f = vtk.vtkPlane(), vtk.vtkPolyDataPlaneClipper()
+            p.SetNormal(side * np.eye(3)[i // 2])
+            p.SetOrigin(at * np.eye(3)[i // 2])
+            f.SetPlane(p)
+            f.SetInputData(m)
+            f.CappingOff()
+            f.Update()
+            m = pv.wrap(f.GetOutput(0))
+    return m
 
 
 def thin(g, box, n=48):
@@ -345,10 +476,48 @@ class Interactor(QtInteractor):
     def initializeGL(self):
         v = tuple(self.context().format().version())
         if v >= GL_NEEDED:
-            return super().initializeGL()
+            super().initializeGL()
+            return self._live or self.iren is None or self._begin()
         self._drop_fallback_context()
         looks._software = True  # else software_gl() asks this window, which cannot answer
         self.glTooOld.emit(*v)
+
+    # One change, one frame. pyvistaqt draws a frame for every render() and then the same frame again when Qt repaints the
+    # widget, and it repaints five times a second though nothing happened: a drag over a large map stuttered.
+    def __init__(self, parent=None):
+        self._live, self._drawn = False, None
+        super().__init__(parent)
+
+    def _begin(self):
+        """There is something to draw on: from now on every request only asks Qt for a repaint, and paintGL draws."""
+        self._live = True
+        self.iren.interactor.EnableRenderOff()  # the mouse and the handles render through it
+        self.iren.interactor.AddObserver("RenderEvent", lambda *_: self._in_paint or self.update())
+
+    def _render(self, *args, **kw):
+        self.update() if self._live else super()._render(*args, **kw)
+
+    def _changed(self):
+        """When what is shown was last changed."""
+        r = self.renderer
+        return max([r.GetMTime(), r.GetActiveCamera().GetMTime(), *(p.GetRedrawMTime() for p in r.GetViewProps())])
+
+    def _auto_render(self):
+        """pyvistaqt's timer: draws what was changed without a render()."""
+        if not self._live:
+            super()._auto_render()
+        elif self.isVisible() and self._changed() != self._drawn:
+            self.update()
+
+    def paintGL(self):
+        if not self._live:
+            return super().paintGL()
+        self.iren.interactor.EnableRenderOn()
+        try:
+            super().paintGL()
+        finally:
+            self.iren.interactor.EnableRenderOff()
+        self._drawn = self._changed()
 
 
 class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget):
@@ -385,6 +554,7 @@ class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidget
         self._init_looks()  # the renderer state of the look (scene_looks)
         vtk.vtkMapper.SetResolveCoincidentTopologyToPolygonOffset()  # contour lines drawn on the slice stay in front
         self.structure, self.objs, self.sel, self.bars, self._grids = None, {}, "", {}, {}
+        self._trees = {}  # actor: (its mesh, the search tree of that), for picking on a heavy one (_meet)
         self._ahead = set()  # the keys in _grids that preload() read and nothing has drawn yet
         self.style, self.labels_on, self.halo, self.atom_values, self.atom_title = "ball-stick", False, [], None, ""
         self.atom_seq = False
@@ -521,7 +691,7 @@ class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidget
             return np.full(len(s.z), 2 * CP_THIN * self.bond_scale)
         if self.style == "ellipsoids" and (r := self._adp_radii()) is not None:
             return r
-        rc = np.array([BY_Z.get(int(z), UNKNOWN)[2] for z in s.z]) * ANGSTROM
+        rc = by_element(s.z, lambda e: e[2]) * ANGSTROM
         st = self._atom_styles()
         ball = np.isin(st, ("ball-stick", "ellipsoids"))  # ellipsoids without ADPs (not a crystal): ball and stick
         r = np.select([ball, st == "sticks", st == "spacefill"],  # rcov + 0.8 A ~ vdW radius; else wireframe
@@ -533,9 +703,10 @@ class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidget
 
     def _atom_styles(self):
         """The style each atom is drawn in: the view's, or its own (set_atoms; not among ellipsoids)."""
-        st = np.full(len(self.structure.z), self.style, dtype=object)
-        if self.style != "ellipsoids":
-            for i, v in self._over("style").items():
+        st = np.broadcast_to(np.array(self.style, "U12"), len(self.structure.z))
+        if self.style != "ellipsoids" and (own := self._over("style")):
+            st = st.copy()
+            for i, v in own.items():
                 st[i] = v
         return st
 
@@ -564,13 +735,15 @@ class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidget
             return
         fg = self._fg()
         vis = self.visible_mask()
-        fine = vis.sum() < 500
+        fine, many = vis.sum() < 500, vis.sum() > MANY
         r = self.atom_r = self._radii(s)
         rgb = self.atom_rgb()
         pts = pv.PolyData(np.asarray(s.xyz, float)[vis])
         pts["r"] = r[vis]
-        n = 28 if fine else 12 if vis.sum() <= MANY else 7
+        n = 28 if fine else 12
         sphere = pv.Sphere(radius=1, theta_resolution=n, phi_resolution=n)
+        balls = lambda: pts if many else pts.glyph(scale="r", orient=False, geom=sphere)
+        self._many = (np.flatnonzero(vis), np.asarray(pts.points), pts["r"]) if many else None  # what a click looks through
         m = self._material()  # atoms shine a little more than surfaces in the soft material; another one is kept
         look = dict(m, specular=0.35 if m == looks.MATERIALS["soft"] else m["specular"], reset_camera=False, render=False)
         thin = self._cp_on()
@@ -582,31 +755,40 @@ class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidget
             self.atoms_actor = a
         elif self.atom_values is None:
             pts["rgb"] = rgb[vis]
-            self.atoms_actor = self.pl.add_mesh(pts.glyph(scale="r", orient=False, geom=sphere), scalars="rgb", rgb=True,
-                                                name="atoms", **atom_look)
+            self.atoms_actor = self.pl.add_mesh(balls(), scalars="rgb", rgb=True, name="atoms", **atom_look)
+            if many:
+                scene_many.spheres(self.atoms_actor, "rgb")
         else:
             pts["q"] = self.atom_values[vis]
             top = _top(self.atom_values if self.atom_seq else np.abs(self.atom_values))  # a few atoms: the largest is on the scale
-            a = self.atoms_actor = self.pl.add_mesh(pts.glyph(scale="r", orient=False, geom=sphere), scalars="q",
+            a = self.atoms_actor = self.pl.add_mesh(balls(), scalars="q",
                                                     cmap=self.theme["cmap_atoms" if self.atom_seq else "cmap_diverging"],
                                                     clim=(0.0 if self.atom_seq else -top, top),
                                                     nan_color=self.theme["nan"], show_scalar_bar=False, name="atoms", **atom_look)
+            if many:
+                scene_many.spheres(a, "q")
             self._bar("atoms", a, self.atom_title or "value")
-        b = self._bonds
+        # nothing of a bond shows where every atom fills its space
+        b = np.zeros((0, 2), int) if self.style == "spacefill" and not thin and not self._over("style") else self._bonds
         if len(b) and not thin:  # nothing to see between two space-filling atoms
             st = self._atom_styles()
             b = b[(st[b[:, 0]] != "spacefill") | (st[b[:, 1]] != "spacefill")]
         b = b[vis[b[:, 0]] & vis[b[:, 1]]] if len(b) else b
         if len(b):
             # each half of a bond is its atom's: the colour, and the width its style has (0: a line)
-            bw = self.bond_scale * (np.full(len(s.z), CP_THIN) if thin else ANGSTROM * np.array(
-                [{"sticks": 0.2, "ellipsoids": 0.07, "wireframe": 0.0}.get(x, 0.12) for x in st]))
+            bw = self.bond_scale * (np.full(len(s.z), CP_THIN) if thin else ANGSTROM * np.select(
+                [st == "sticks", st == "ellipsoids", st == "wireframe"], [0.2, 0.07, 0.0], 0.12))
             one = self.atom_values is not None or self.theme["bond_one"]
             col = np.tile(np.array(pv.Color(self.theme["bond"]).int_rgb, np.uint8), (len(s.z), 1)) if one else rgb
             h, mid = b.T.ravel(), (s.xyz[b[:, 0]] + s.xyz[b[:, 1]]) / 2
             ends, line = np.r_[mid, mid], bw[h] == 0
             for sel in (~line, line):
                 if not (m := int(sel.sum())):
+                    continue
+                if many and sel is not line:
+                    a = self.pl.add_mesh(scene_many.sticks_mesh(s.xyz[h[sel]], ends[sel], bw[h[sel]], col[h[sel]]), scalars="rgb", rgb=True,
+                                         name="bonds", pickable=False, **look)
+                    scene_many.sticks(a)
                     continue
                 k = np.arange(m)
                 seg = pv.PolyData(np.concatenate([s.xyz[h[sel]], ends[sel]]), lines=np.column_stack([np.full(m, 2), k, m + k]).ravel())
@@ -954,6 +1136,8 @@ class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidget
                 self.pl.renderer.RemoveActor(acts[n])
             o["actors"].discard(n)
             self._outlines.pop(n, None)
+            self._trees.pop(n, None)
+            self._light.pop(n, None)
 
     def _clear(self, key, o, parts=None):
         self._drop(o, [n for n in o["actors"] if parts is None or part_of(n)[0] in parts])
@@ -1186,18 +1370,42 @@ class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidget
             return -NCI_LIM, NCI_LIM
         return _symmetric(v) if l["symmetric"] else (float(np.nanmin(v)), float(np.nanmax(v)))
 
+    contoured, sampled = staticmethod(contoured), staticmethod(sampled)
+
+    def _meet(self, name, mesh, p, q):
+        """(where from 0 to 1, point id, cell id) the line from p to q first meets the heavy mesh of actor `name`, else
+        None. The ids are -1 on a cube's surface, which is found in the cube."""
+        o, (part, i) = self.objs.get(name.rsplit(":", 1)[0]), part_of(name)
+        c = o and part in ("+", "-") and o["preset"] != "nci" and o.get("lobes", {}).get((i, 1 if part == "+" else -1))
+        if c:  # not of an RDG: parts of that surface are cut away
+            t = crossing(c[0], c[2][0], p, q)
+            return t if t is None else (t, -1, -1)
+        kept = self._trees.get(name)
+        if kept is None or kept[0] is not mesh:
+            f = vtk.vtkStaticCellLocator()
+            f.SetDataSet(mesh)
+            f.BuildLocator()
+            kept = self._trees[name] = (mesh, f)
+        t, sub, cell, x, pc = vtk.mutable(0.0), vtk.mutable(0), vtk.mutable(0), [0.0] * 3, [0.0] * 3
+        if not kept[1].IntersectWithLine(p, q, 0.0, t, x, pc, sub, cell):
+            return None
+        ids = vtk.vtkIdList()
+        mesh.GetCellPoints(int(cell), ids)
+        ids = [ids.GetId(k) for k in range(ids.GetNumberOfIds())]
+        return float(t), min(ids, key=lambda k: np.linalg.norm(np.subtract(mesh.GetPoint(k), x))), int(cell)
+
     def _lobe(self, o, l, g, sign):
         """Layer l's surface at sign * its isovalue on grid g, with the values it is coloured by ("mapped"). Kept on
         the object until what it is made from changes: a redraw for another look, theme or picture size, or an undo,
         contours nothing."""
         by = l["colour_by"]
         cf = o["maps"].get(by)
-        smooth = bool(l["smooth"] or l["smooth"] is None and g.field_data["h"][0] > 1.5 * FINE and g.n_points <= BIG)
+        smooth = bool(l["smooth"] or l["smooth"] is None and g.field_data["h"][0] > 1.5 * FINE and g.n_points <= BIG) and not self._coarse
         made, kept = (sign * l["iso"], smooth, by), o.setdefault("lobes", {})
         c = kept.get((l["id"], sign))
         if c is not None and c[0] is g and c[1] is cf and c[2] == made:
             return c[3]
-        m = g.contour([sign * l["iso"]], scalars="values", compute_normals=True)
+        m = contoured(g, sign * l["iso"])
         if not m.n_points and sign > 0 and not self._coarse:
             low, high = o["grid"].get_data_range("values")
             if not (l["pm"] and low <= -l["iso"] <= high):
@@ -1273,7 +1481,7 @@ class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidget
             return self._draw_slice(key)
         if "thin" not in o:
             o["thin"] = thin(o["fine"] if o["fine"].n_points <= BIG else o["grid"], o["box"])
-        s = o["thin"].slice(normal=normal, origin=origin)
+        s = cut(o["thin"], normal, origin)
         a.SetVisibility(s.n_points > 0)
         if s.n_points:
             if o["slog0"] if l["slog"] is None else l["slog"]:
@@ -1297,9 +1505,11 @@ class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidget
         o = self.objs[key]
         l = o.layer(field="axis")
         self._clear(key, o, ("slice", "lines"))
-        s = o["fine"].slice(normal=l["normal"], origin=l["origin"])
-        if s.n_points:
-            s = s.clip_box(o["box"], invert=False)
+        at = (tuple(l["normal"]), tuple(l["origin"]), tuple(o["box"]))
+        kept = o.get("cut")  # another range or colour scale, or other lines: the same plane
+        if kept is None or kept[0] is not o["fine"] or kept[1] != at:
+            kept = o["cut"] = (o["fine"], at, trimmed(cut(o["fine"], l["normal"], l["origin"]), o["box"]))
+        s = kept[2].copy(deep=False)
         if not s.n_points:
             return
         lo, hi = slim = l["slim"] or o["slim0"]  # the layer's range, else the one found in the data
@@ -1323,12 +1533,12 @@ class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidget
                 d = d or nice(hi / 7)
                 pos = np.arange(d, hi + 1e-12, d)
             pos = pos[pos > low * (1 + 1e-6)][:100]
-            c = s.contour(list(pos if slog else np.r_[-pos[::-1], pos]), scalars="values") if len(pos) else None
-            if c is not None and c.n_lines:  # crystallographic convention: positive solid, negative dotted (short enough to follow a tight curve)
-                s = c.strip(join=True)
-                seg = [segments(s.points[ids], 0.03 * ANGSTROM if s["values"][ids[0]] < 0 else None)
-                       for ids in polylines(s)]
-                self._mesh(key, "lines", lines_mesh(np.concatenate(seg)), color=self.theme["contour"],
+            # crystallographic convention: positive solid, negative dotted: short enough to follow a tight curve, but not
+            # finer than a large map can show
+            seg = level_lines(s if s.is_all_triangles else s.triangulate(), pos if slog else np.r_[-pos[::-1], pos],
+                              max(0.03 * ANGSTROM, s.length / 4000)) if len(pos) else ()
+            if len(seg):
+                self._mesh(key, "lines", lines_mesh(seg), color=self.theme["contour"],
                            line_width=self.theme["contour_width"] * self._px, pickable=False, lighting=False)
 
     # ---- scalar bars -----------------------------------------------------------------------------------------
@@ -1784,7 +1994,7 @@ class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidget
                 self._draw(key)
             for i, fields in () if whole else hit.items():
                 l = o.layer(i)
-                if l["type"] == "slice" and fields <= {"contours", "interval", "clog"}:
+                if l["type"] == "slice" and fields <= {"contours", "interval", "clog", "slim", "slog", "cmap", "reversed", "name"}:
                     if l["visible"] and o["visible"]:
                         self._draw_slice(key)
                 elif l["type"] == "slice" or not (fields <= RESTYLE and self._restyle(key, o, l, fields)):

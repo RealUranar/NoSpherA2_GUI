@@ -2,14 +2,17 @@
 surface as the usual picture of a macromolecule. A mixin of viewer.SceneView; reading and geometry are biomol.py's."""
 import numpy as np
 import pyvista as pv
+import vtk
 from PySide6 import QtCore, QtGui, QtWidgets
+from vtkmodules.util.numpy_support import numpy_to_vtk
 
+from nosgui import scene_many
+from nosgui.scene_many import MANY
 from nosgui.scene_undo import step, undoable
 from nosgui.structure import Structure, bonds, same_atoms
 
 CARTOONS = {"chain": "By chain", "ss": "Helix, strand, coil", "one": "One colour", "off": "Off"}
 ATOMS = {"ligands": "Ligands and ions", "all": "All", "none": "None"}
-MANY = 20_000  # atoms: more than this are drawn only when asked for
 DITHER = """//VTK::Color::Impl
   if (fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) >= %.4f) discard;
 """
@@ -29,8 +32,9 @@ def front_only(actor, opacity):
 class Cartoon:
     def _init_cartoon(self):
         self.cartoon, self.cartoon_colour, self.atoms_shown = "chain", "#7fb2dc", "all"
-        self._ribbons = self._ribbon_key = None  # biomol.cartoon() of the structure; what the actor was drawn for
-        self._held = []  # (actor, its full mesh) while the camera moves (_turning)
+        self._ribbons = self._ribbon_key = self._ribbon_colour = None  # biomol.cartoon() of the structure; what the actor was drawn for
+        self._held = []  # (actor, its own mapper) while the camera moves (_turning)
+        self._light = {}  # actor's name: (the full mesh, the lighter one, the mapper that draws it)
         self._fronts = {}  # surface actor drawn by front_only -> its opacity
 
     @property
@@ -51,22 +55,37 @@ class Cartoon:
         """Mask of the atoms the choice "Atoms" draws; None for all."""
         n = len(self.structure.z)
         if self.atoms_shown == "ligands" and self.bio is not None:
-            return self.bio.ligand_atoms()
+            return self.bio.ligand_atoms
         return np.zeros(n, bool) if self.atoms_shown == "none" else None
 
     def _find_bonds(self):
-        """The bonds among the atoms that can be seen: those of a ribosome's 150 000 atoms take seconds."""
-        s, m = self.structure, None
-        if s is not None and len(s.z):
-            m = self._chosen_atoms()
-        self._frag = None
-        if s is None or not len(s.z) or m is not None and not m.any():
-            self._bonds = np.zeros((0, 2), int)
-        elif m is None:
-            self._bonds = bonds(s)
-        else:
-            i = np.flatnonzero(m)
-            self._bonds = i[bonds(Structure(s.z[i], s.xyz[i]))]
+        """Other atoms are drawn: their bonds are looked for when something asks for them."""
+        self._bonds = self._frag = None
+
+    @property
+    def _bonds(self):
+        """The bonds among the atoms that can be seen. Found when first needed: a million atoms take seconds, and drawn as
+        space-filling balls they need none."""
+        if self._bond_list is None:
+            s, m = self.structure, None
+            if s is not None and len(s.z):
+                m = self._chosen_atoms()
+            if s is None or not len(s.z) or m is not None and not m.any():
+                self._bond_list = np.zeros((0, 2), int)
+            elif m is None:
+                QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)  # shortcut: 5 s for 5 million atoms, a thread once that is too long
+                try:
+                    self._bond_list = bonds(s)
+                finally:
+                    QtWidgets.QApplication.restoreOverrideCursor()
+            else:
+                i = np.flatnonzero(m)
+                self._bond_list = i[bonds(Structure(s.z[i], s.xyz[i]))]
+        return self._bond_list
+
+    @_bonds.setter
+    def _bonds(self, b):
+        self._bond_list = b
 
     @undoable("cartoon", "cartoon")
     def set_cartoon(self, by):
@@ -108,17 +127,23 @@ class Cartoon:
         """The ribbons, drawn anew only when something about them changed: a ribosome's are 1.5 million triangles."""
         on = self.bio is not None and self.cartoon != "off"
         shown = self._shown_residues() if on else None
-        key = on and (self.cartoon, self.cartoon_colour, shown.tobytes(), repr(self._material()))
-        if key and key == self._ribbon_key and "cartoon" in self.pl.actors:
+        colour, key = (self.cartoon, self.cartoon_colour), on and (shown.tobytes(), repr(self._material()))
+        if key and key == self._ribbon_key and (a := self.pl.actors.get("cartoon")) is not None:
+            if colour != self._ribbon_colour:  # the same ribbons in other colours
+                a.mapper.Update()
+                a.mapper.dataset["rgb"][:] = self._ribbon_rgb()
+                a.mapper.dataset.GetPointData().GetArray("rgb").Modified()
+                a.mapper.dataset.Modified()
+                self._ribbon_colour = colour
             return
         if self._ribbon_key:  # remove_actor lists every actor of the scene
             self.pl.remove_actor("cartoon", reset_camera=False, render=False)
-        self._ribbon_key = key
+        self._ribbon_key, self._ribbon_colour = key, colour
         if not on or not shown.any():
             self._ribbon_key = None
             return
-        from nosgui import biomol
         if self._ribbons is None:
+            from nosgui import biomol
             self._ribbons = biomol.cartoon(self.structure) or ()
         if not self._ribbons:
             self._ribbon_key = None
@@ -128,12 +153,20 @@ class Cartoon:
         if not len(tri):
             self._ribbon_key = None
             return
-        m = pv.PolyData(pts, np.column_stack([np.full(len(tri), 3), tri]).ravel())
-        m["rgb"] = biomol.residue_rgb(self.bio, self.cartoon, self.cartoon_colour)[res]
-        m.point_data.active_normals = nor.astype(np.float32)
+        faces = vtk.vtkCellArray()
+        faces.SetData(3, numpy_to_vtk(tri.ravel(), deep=True))  # in 32 bits as they are: half the memory
+        m = pv.PolyData()
+        m.points = pts
+        m.SetPolys(faces)
+        m["rgb"] = self._ribbon_rgb()
+        m.point_data.active_normals = nor
         look = dict(self._material(), smooth_shading=False)  # it brings its normals: sharp edges, smooth faces
         a = self.pl.add_mesh(m, scalars="rgb", rgb=True, name="cartoon", pickable=False, reset_camera=False, render=False, **look)
         a.prop.interpolation = "Phong"
+
+    def _ribbon_rgb(self):
+        from nosgui import biomol
+        return biomol.residue_rgb(self.bio, self.cartoon, self.cartoon_colour)[self._ribbons[3]]
 
     # ---- a surface over the ribbons ----------------------------------------------------------------------------
     def _front(self, name, actor, l):
@@ -199,8 +232,10 @@ class Cartoon:
     def _watch_turning(self):
         if self.pl.iren is not None:
             style = self.pl.iren.interactor.GetInteractorStyle()
-            style.AddObserver("StartInteractionEvent", lambda *_: self._turning(True))
-            style.AddObserver("EndInteractionEvent", lambda *_: self._turning(False))
+            still = QtCore.QTimer(self, singleShot=True, interval=200)  # each notch of the wheel is a start and an end
+            still.timeout.connect(lambda: self._turning(False))
+            style.AddObserver("StartInteractionEvent", lambda *_: (still.stop(), self._turning(True)))
+            style.AddObserver("EndInteractionEvent", lambda *_: still.start())
 
     def _turning(self, on):
         """Heavy surfaces of cubes: cut from the thinned-out grid while the camera moves, in full afterwards; the outlines
@@ -210,7 +245,7 @@ class Cartoon:
             line.SetVisibility(not on)
         if not on:
             for a, full in self._held:
-                a.mapper.dataset = full
+                a.SetMapper(full)
             if self._held or line is not None:
                 self._held = []
                 self.pl.render()
@@ -218,25 +253,35 @@ class Cartoon:
         if self._held:
             return
         shown = self.pl.actors
+        self._light = {n: k for n, k in self._light.items() if n in shown}
+
+        def hold(n, thin):
+            a = shown[n]
+            full, kept = a.mapper.dataset, self._light.get(n, (None,) * 3)
+            m = kept[1] if kept[0] is full else thin(full)
+            if m.n_points:
+                old, new = scene_many.lighter(a, m, kept[2])
+                self._held.append((a, old))
+                self._light[n] = full, m, new
+        for n in ("atoms", "bonds"):  # millions of atoms: every n-th while the camera moves, the larger for it
+            if n in shown and scene_many.drawn(shown[n]) and shown[n].mapper.dataset.n_points > scene_many.TURNING:
+                hold(n, scene_many.thinned)
         for k, o in self.objs.items():
             if o["kind"] != "cube" or not o["visible"] or o["grid"] is o["fine"]:
                 continue
             for (i, sign), c in list(o.get("lobes", {}).items()):
-                l, a = o.layer(i), shown.get(f"{k}:{'+' if sign > 0 else '-'}" + (f"#{i}" if i else ""))
+                l, n = o.layer(i), f"{k}:{'+' if sign > 0 else '-'}" + (f"#{i}" if i else "")
                 by = l and l["colour_by"]
-                if a is None or l is None or c[3].n_cells < self.HEAVY or by and by not in o["grid"].point_data:
+                if n not in shown or l is None or c[3].n_cells < self.HEAVY or by and by not in o["grid"].point_data:
                     continue
-                m = self._thin_lobe(o, l, sign)
-                if m.n_cells:
-                    a.mapper.Update()  # its dataset is only current then
-                    self._held.append((a, a.mapper.dataset))
-                    a.mapper.dataset = m
+                shown[n].mapper.Update()  # its dataset is only current then
+                hold(n, lambda _: self._thin_lobe(o, l, sign))
 
     def _thin_lobe(self, o, l, sign):
         made = (sign * l["iso"], l["colour_by"])
         kept = o.setdefault("thin_lobes", {})
         if kept.get((l["id"], sign), (None,))[0] != made:
-            m = o["grid"].contour([made[0]], scalars="values", compute_normals=True)
+            m = self.contoured(o["grid"], made[0])
             if m.n_points and made[1] in m.point_data:
                 m["mapped"] = m[made[1]]
                 m.set_active_scalars("mapped")
@@ -275,6 +320,7 @@ class Cartoon:
         f.setRowVisible(self.m_atoms, bio or s is not None and self.crystal is None and len(s.z) > MANY)
         blocks = [QtCore.QSignalBlocker(w) for w in (self.m_cartoon, self.m_atoms)]
         self.m_atoms.model().item(0).setEnabled(bio)
+        self.m_colour.model().item(3).setEnabled(bio)
         self.m_cartoon.setCurrentIndex(list(CARTOONS).index(self.cartoon))
         self.m_atoms.setCurrentIndex(list(ATOMS).index(self.atoms_shown))
         self.m_cartoon_colour.setVisible(self.cartoon == "one")

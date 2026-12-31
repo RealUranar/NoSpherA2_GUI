@@ -413,7 +413,7 @@ class ResultsHost:
         self._drop_foreign()
         self._show_scene()
         self.tree.set_structure(path, len(s.z))
-        self.file_labels = s.labels
+        self.labelled = s
         self._view_changed()
         if title:
             self.statusBar().showMessage(f"{title} of {Path(path).name}", 15000)

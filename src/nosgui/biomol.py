@@ -1,13 +1,12 @@
 """Proteins and nucleic acids: mmCIF and PDB files with their chains, residues, helices and strands, and the triangles of
 a cartoon. Pure numpy, no Qt and no VTK; scene_cartoon.py draws it."""
-import gzip, re
-from collections import Counter
+import functools, gzip, re, zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
-from nosgui.cube import ANGSTROM
+from nosgui.cube import ANGSTROM, pieces as cut_pieces, threads
 from nosgui.structure import ELEMENTS, Structure, close_pairs
 
 WATER = {"HOH", "WAT", "DOD", "H2O", "TIP", "TIP3", "SOL"}
@@ -28,32 +27,91 @@ class Bio:
     ss: np.ndarray  # "H" helix, "E" strand, "C" neither, "N" nucleic acid
     ss_from: str = "file"  # or "computed": assign_ss
     notes: list = field(default_factory=list)
+    ribbons: tuple | None = None  # what cartoon() made of it
 
-    def labels(self):
-        r = self.res
-        return [f"{c}:{n}{i} {a}" for c, n, i, a in zip(self.chain[r], self.resname[r], self.num[r], self.name)]
+    def labels(self, atoms=slice(None)):
+        r = self.res[atoms]
+        return [f"{c}:{n}{i} {a}" for c, n, i, a in zip(*(x.tolist() for x in (self.chain[r], self.resname[r], self.num[r], self.name[atoms])))]
 
+    @functools.cached_property
     def ligand_atoms(self):
-        return self.kind[self.res] == "l"
+        return (self.kind == "l")[self.res]
 
 
 # ---- reading -----------------------------------------------------------------------------------------------------
-def read_text(path):
+# A file may hold millions of atoms: its columns are cut out of the bytes with numpy, a few megabytes at a time on several
+# threads (numpy lets go of Python's lock), and stay byte strings until few enough are left to be made text.
+
+
+def read_bytes(path):
     path = Path(path)
+    b = path.read_bytes()
+    if path.suffix.lower() != ".gz":
+        return b
     try:
-        b = gzip.decompress(path.read_bytes()) if path.suffix.lower() == ".gz" else path.read_bytes()
-    except (OSError, EOFError) as e:
-        if isinstance(e, FileNotFoundError):
-            raise
+        return gzip.decompress(b)
+    except (OSError, EOFError, zlib.error):
         raise ValueError(f"{path.name} cannot be unpacked: it is not a complete .gz file.") from None
-    return b.decode("utf-8", errors="replace")
 
 
-def is_mmcif(text):
-    """A CIF of a macromolecule: Cartesian atoms with residue names and no fractional coordinates. A CIF with those is
-    a crystal structure as before, whatever else it holds."""
-    has = lambda tag: re.search(rf"^\s*_atom_site[._]{tag}\b", text, re.M | re.I)
-    return bool(has("Cartn_x") and has("(?:label|auth)_comp_id") and not has("fract_x"))
+def is_mmcif(b):
+    """A CIF (its bytes) of a macromolecule: Cartesian atoms with residue names and no fractional coordinates. A CIF with
+    those is a crystal structure as before, whatever else it holds."""
+    has = lambda tag: re.search(rb"^\s*_atom_site[._]" + tag + rb"\b", b, re.M | re.I)
+    return bool(has(b"Cartn_x") and has(b"(?:label|auth)_comp_id") and not (b"fract_x" in b.lower() and has(b"fract_x")))
+
+
+def _in_pieces(f, b, i=0, j=None):
+    """[f(part)] for the parts, whole lines each, of bytes i to j of b."""
+    parts = cut_pieces(b, i, j)
+    if len(parts) < 2:
+        return [f(a) for a in parts]
+    with threads() as pool:
+        return list(pool.map(f, parts))
+
+
+def _words(a, s, e):
+    """The byte strings a[s:e] for arrays of starts and ends."""
+    w = max(int((e - s).max(initial=0)), 1)
+    at = s[:, None] + np.arange(w)
+    m = a[np.minimum(at, len(a) - 1)]
+    m[at >= e[:, None]] = 0
+    return m.view(f"S{w}")[:, 0]
+
+
+def _numbers(a, s, e):
+    """The same as numbers. Digits with a point are put together here (exactly: up to 15 digits over a power of ten);
+    anything else is left to numpy, which raises ValueError for what is no number."""
+    w = int((e - s).max(initial=0))
+    v, point, places, plain = np.zeros(len(s)), np.zeros(len(s), bool), np.zeros(len(s), np.int8), w <= 16 and bool((e > s).all())
+    for k in range(w if plain else 0):
+        inside = s + k < e
+        c = a[np.minimum(s + k, len(a) - 1)]
+        digit, dot = (c >= 48) & (c <= 57) & inside, (c == 46) & inside
+        if (inside & ~digit & ~(dot & ~point) & ~((k == 0) & ((c == 45) | (c == 43)))).any():
+            plain = False
+            break
+        v = np.where(digit, v * 10 + (c - 48.0), v)
+        places += digit & point
+        point |= dot
+    if not plain or ((e - s) - point - (a[s] < 48) + (a[s] == 46) < 1).any():  # a sign or point alone
+        return _words(a, s, e).astype(float)
+    return np.where(a[s] == 45, -v, v) / 10.0**places
+
+
+def _unique(c):
+    """np.unique(c, return_inverse=True) of byte strings: short ones are sorted as numbers."""
+    if c.itemsize > 8:
+        return np.unique(c, return_inverse=True)
+    v = c.astype("S8").view(np.int64)
+    u = np.unique(v)
+    return u.view("S8"), np.searchsorted(u, v)
+
+
+def _each(c, f=lambda x: x.decode("utf-8", "replace")):
+    """np.array([f(x) for x in c]), f called once for each different byte string."""
+    u, at = _unique(c)
+    return np.array([f(x) for x in u.tolist()])[at]
 
 
 _TOKEN = re.compile(r"'(?:[^']|'(?=\S))*'(?=\s|$)|\"(?:[^\"]|\"(?=\S))*\"(?=\s|$)|\S+")
@@ -90,29 +148,82 @@ def _category(lines, name):
     return {t: [unquote(v) if v[0] in "'\"" else v for v in vals[k::n]] for k, t in enumerate(tags)}
 
 
-def _cif_rows(text):
-    lines = text.splitlines()
-    a = _category(lines, "atom_site")
+def _loop(b, tags, i, j, want, numbers):
+    """{item: column} of the rows in bytes i to j of a CIF, one row per line. None when that is not how they are written:
+    blanks inside quotes, a row over several lines."""
+    n = len(tags)
+
+    def part(a):
+        blank = np.ones(len(a) + 2, bool)
+        np.less_equal(a, 32, out=blank[1:-1])
+        d = np.flatnonzero(blank[1:] != blank[:-1])
+        s, e = d[::2], d[1::2]
+        per_line = np.diff(np.r_[0, np.searchsorted(s, np.flatnonzero(a == 10)), len(s)])
+        if not ((per_line == n) | (per_line == 0)).all():
+            return None
+        q = a[s]
+        quoted = ((q == 39) | (q == 34)) & (a[e - 1] == q) & (e - s > 1)
+        s, e = (s + quoted).reshape(-1, n), (e - quoted).reshape(-1, n)
+        return {t: (_numbers if t in numbers else _words)(a, s[:, k], e[:, k]) for k, t in enumerate(tags) if t in want or t in numbers}
+    parts = _in_pieces(part, b, i, j)
+    if not parts or None in parts:
+        return None
+    return {t: np.concatenate([p[t] for p in parts]) for t in parts[0]}
+
+
+_XYZ = ("cartn_x", "cartn_y", "cartn_z")
+_ITEMS = {"group_pdb", "label_atom_id", "auth_atom_id", "label_alt_id", "label_comp_id", "auth_comp_id", "auth_asym_id", "label_asym_id",
+          "auth_seq_id", "label_seq_id", "pdbx_pdb_ins_code", "type_symbol", "pdbx_pdb_model_num"}
+
+
+def _atom_site(b):
+    pre = b"_atom_site."
+    i = at = b.find(b"\n" + pre) + 1
+    if at and b[max(at - 200, 0):at].split()[-1:] == [b"loop_"]:
+        tags = []
+        while b.startswith(pre, i) and (k := b.find(b"\n", i)) > 0:
+            tags.append(b[i:k].split()[0][len(pre):].decode("utf-8", "replace").lower())
+            i = k + 1
+        j = len(b)
+        for end in (b"\n#", b"\nloop_", b"\n_", b"\ndata_"):
+            k = b.find(end, i - 1, j)
+            j = k + 1 if k >= 0 else j
+        if (c := _loop(b, tags, i, j, _ITEMS, _XYZ)) is not None:
+            return c
+    c = _category(b.decode("utf-8", "replace").splitlines(), "atom_site")
+    return {t: np.array(v, float) if t in _XYZ else np.array([x.encode() for x in v]) for t, v in c.items() if t in _ITEMS or t in _XYZ}
+
+
+def _lines_of(b, name):
+    """The lines that hold one category other than the atoms."""
+    at = b.find(b"\n_" + name + b".") + 1
+    end = b.find(b"\n#", at)
+    return b[max(at - 200, 0):end if end > 0 else len(b)].decode("utf-8", "replace").splitlines() if at else []
+
+
+def _cif_rows(b):
+    a = _atom_site(b)
     n = len(a["cartn_x"])
-    col = lambda *tags: next((a[t] for t in tags if t in a), ["."] * n)
+    col = lambda *tags: next((a[t] for t in tags if t in a), np.full(n, b"."))
     seq = col("label_seq_id")
-    rows = dict(het=[r == "HETATM" for r in col("group_pdb")], name=col("label_atom_id", "auth_atom_id"), alt=col("label_alt_id"),
+    rows = dict(het=col("group_pdb") == b"HETATM", name=col("label_atom_id", "auth_atom_id"), alt=col("label_alt_id"),
                 resname=col("label_comp_id", "auth_comp_id"), chain=col("auth_asym_id", "label_asym_id"),
-                num=col("auth_seq_id", "label_seq_id"), icode=col("pdbx_pdb_ins_code"), xyz=[a["cartn_x"], a["cartn_y"], a["cartn_z"]],
-                el=col("type_symbol"), model=col("pdbx_pdb_model_num"), polymer=[s not in ".?" for s in seq] if "label_seq_id" in a else None)
-    key = list(zip(col("label_asym_id", "auth_asym_id"), seq))  # what the lists of helices and strands name
+                num=col("auth_seq_id", "label_seq_id"), icode=col("pdbx_pdb_ins_code"), xyz=np.column_stack([a[t] for t in _XYZ]),
+                el=_unique(col("type_symbol")), model=col("pdbx_pdb_model_num"),
+                polymer=~np.isin(seq, [b".", b"?", b""]) if "label_seq_id" in a else None)
+    key = col("label_asym_id", "auth_asym_id"), seq  # what the lists of helices and strands name
     ranges = []
     for cat, code in (("struct_conf", "H"), ("struct_sheet_range", "E")):
         try:
-            c = _category(lines, cat)
+            c = _category(_lines_of(b, cat.encode()), cat)
         except ValueError:  # the atoms are complete: helices and strands are then computed
             c = {}
         need = [c.get(k) for k in ("beg_label_asym_id", "beg_label_seq_id", "end_label_seq_id")]
         if None in need:
             continue
-        for ty, ch, b, e in zip(c.get("conf_type_id", ["HELX"] * len(need[0])), *need):
-            if (code == "E" or ty.upper().startswith("HELX")) and b.isdigit() and e.isdigit():
-                ranges.append((code, ch, int(b), int(e)))
+        for ty, ch, s, e in zip(c.get("conf_type_id", ["HELX"] * len(need[0])), *need):
+            if (code == "E" or ty.upper().startswith("HELX")) and s.isdigit() and e.isdigit():
+                ranges.append((code, ch.encode(), int(s), int(e)))
     return rows, key, ranges
 
 
@@ -126,73 +237,116 @@ def _pdb_element(l):
     return a if a.strip().capitalize() in ELEMENTS else a[0]
 
 
-def _pdb_rows(text):
-    at, model, ranges = [], "1", []
-    for l in text.splitlines():
-        r = l[:6]
-        if r in ("ATOM  ", "HETATM"):
-            at.append((r == "HETATM", l[12:16].strip(), l[16:17].strip() or ".", l[17:20].strip(), l[21:22].strip() or "A", l[22:26].strip(),
-                       l[26:27].strip(), l[30:38], l[38:46], l[46:54], _pdb_element(l), model))
-        elif r == "MODEL ":
-            model = l[6:].strip()
-        elif r == "HELIX ":
-            ranges.append(("H", l[19:20].strip() or "A", l[21:25], l[33:37]))
-        elif r == "SHEET ":
-            ranges.append(("E", l[21:22].strip() or "A", l[22:26], l[33:37]))
-    if not at:
+def _pdb_rows(b):
+    if b"\r" in b:
+        b = b.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+
+    def part(a):
+        nl = np.flatnonzero(a == 10)
+        s, e = np.r_[0, nl + 1], np.r_[nl, len(a)]
+        kind = _words(a, s, np.minimum(s + 6, e))
+        atom, other = np.isin(kind, [b"ATOM  ", b"HETATM"]), np.isin(kind, [b"MODEL", b"MODEL ", b"HELIX ", b"SHEET "])
+        before = np.cumsum(atom)
+        lines = [(int(before[i]), a[s[i]:e[i]].tobytes().decode("utf-8", "replace")) for i in np.flatnonzero(other)]
+        s, e = s[atom], e[atom]
+
+        def field(lo, hi, f=_words):
+            x, y = np.minimum(s + lo, e), np.minimum(s + hi, e)
+            for _ in range(hi - lo):  # blanks before and after
+                x = x + ((x < y) & (a[np.minimum(x, len(a) - 1)] == 32))
+                y = y - ((x < y) & (a[y - 1] == 32))
+            return f(a, x, y)
+        raw = np.full((len(s), 6), 32, np.uint8)  # the atom's name as it stands and its element: _pdb_element
+        for k, c in enumerate((12, 13, 14, 15, 76, 77)):
+            m = s + c < e
+            raw[m, k] = a[s[m] + c]
+        return lines, len(s), dict(
+            het=kind[atom] == b"HETATM", name=field(12, 16), alt=field(16, 17), resname=field(17, 20), chain=field(21, 22), num=field(22, 26),
+            icode=field(26, 27), x=field(30, 38, _numbers), y=field(38, 46, _numbers), z=field(46, 54, _numbers), raw=raw.view("S6")[:, 0])
+    parts = _in_pieces(part, b)
+    if not sum(p[1] for p in parts):
         raise ValueError("it has no ATOM lines")
-    h, name, alt, rn, ch, num, ic, x, y, z, el, mo = map(list, zip(*at))
-    rows = dict(het=h, name=name, alt=alt, resname=rn, chain=ch, num=num, icode=ic, xyz=[x, y, z], el=el, model=mo, polymer=None)
-    return rows, list(zip(ch, num)), [(c, a, int(b), int(e)) for c, a, b, e in ranges if b.strip().lstrip("-").isdigit() and e.strip().lstrip("-").isdigit()]
+    c = {k: np.concatenate([p[2][k] for p in parts]) for k in parts[0][2]}
+    models, ranges, done = [(0, "1")], [], 0
+    for lines, n, _ in parts:
+        for before, l in lines:
+            if l[:5] == "MODEL":
+                models.append((done + before, l[6:].strip()))
+            else:
+                code, ch, s, e = ("H", l[19:20], l[21:25], l[33:37]) if l[:5] == "HELIX" else ("E", l[21:22], l[22:26], l[33:37])
+                if s.strip().lstrip("-").isdigit() and e.strip().lstrip("-").isdigit():
+                    ranges.append((code, ch.strip().encode() or b"A", int(s), int(e)))
+        done += n
+    c["chain"], c["alt"] = np.where(c["chain"] == b"", b"A", c["chain"]), np.where(c["alt"] == b"", b".", c["alt"])
+    u, at = _unique(c.pop("raw"))
+    raw = [x.decode("latin-1").ljust(6) for x in u.tolist()]
+    c["el"] = [_pdb_element(" " * 12 + x[:4] + " " * 60 + x[4:]).encode() for x in raw], at
+    model = np.searchsorted([m[0] for m in models], np.arange(done), "right") - 1
+    c |= dict(xyz=np.column_stack([c.pop(k) for k in "xyz"]), model=np.array([m[1].encode() for m in models])[model], polymer=None)
+    return c, (c["chain"], c["num"]), ranges
 
 
-def parse(text, path, cif):
-    """The Structure (its field bio: a Bio) of a macromolecule's file: its first model, one position per atom."""
+def _mark_ranges(b, chain, num, ranges):
+    """The file's helices and strands put on b.ss: (code, chain, first, last) by the residues' `chain` and `num`."""
+    whole = lambda x: int(x) if x.lstrip(b"-").isdigit() and len(x) < 10 else 1 << 31
+    n = _each(num, whole)
+    names, at = _unique(chain)
+    code = {c: k for k, c in enumerate(names.tolist())}
+    place = np.where((n < 1 << 31) & (b.kind == "p"), at * (1 << 33) + n, -1 << 62)
+    order = np.argsort(place, kind="stable")
+    place = place[order]
+    for ss, ch, lo, hi in ranges:
+        if ch in code:
+            k = code[ch] * (1 << 33)
+            b.ss[order[np.searchsorted(place, k + lo):np.searchsorted(place, k + min(hi, lo + 10_000), "right")]] = ss
+
+
+def parse(data, path, cif):
+    """The Structure (its field bio: a Bio) of a macromolecule's file, given its bytes: its first model, one position per
+    atom."""
     from nosgui.crystal import _element  # late: crystal builds on structure, which loads this module
     path = Path(path)
     try:
-        r, key, ranges = (_cif_rows if cif else _pdb_rows)(text)
-        xyz = np.array(r["xyz"], float).T
+        r, key, ranges = (_cif_rows if cif else _pdb_rows)(data)
     except (ValueError, KeyError, IndexError) as e:
         why = f": {e}" if isinstance(e, ValueError) and "could not convert" not in str(e) else ""
         raise ValueError(f"{path.name} is not a complete {'mmCIF' if cif else 'PDB'} file{why}.") from None
-    if not np.isfinite(xyz).all():
+    if not np.isfinite(r["xyz"]).all():
         raise ValueError(f"{path.name} has a coordinate that is not a number.")
-    model, notes = np.array(r["model"]), []
-    keep = model == model[0]
+    notes = []
+    keep = r["model"] == r["model"][0]
     if not keep.all():
-        notes.append(f"This is the first of {len(set(r['model']))} models in the file")
-    ids = np.array(["\t".join(t) for t in zip(r["chain"], r["num"], r["icode"], *zip(*key))])  # not the name: alternates may differ in it
-    first, alt = {}, r["alt"]
-    for i in np.flatnonzero(keep):  # one position each: a residue's first alternate, beside its atoms without one
-        if alt[i] not in ".?" and first.setdefault(ids[i], alt[i]) != alt[i]:
+        notes.append(f"This is the first of {len(_unique(r['model'])[0])} models in the file")
+    place = [r["chain"], r["num"], r["icode"], *key]  # whose residue an atom is; not the name: alternates may differ in it
+    several = np.flatnonzero(keep & ~np.isin(r["alt"], [b".", b"?", b""]))
+    first = {}  # one position each: a residue's first alternate, beside its atoms without one
+    for i, at, alt in zip(several.tolist(), zip(*(c[several].tolist() for c in place)), r["alt"][several].tolist()):
+        if first.setdefault(at, alt) != alt:
             keep[i] = False
     if first:
         notes.append("Of atoms with several positions the first is shown")
-    k = np.flatnonzero(keep)
-    pick = lambda v: np.array([v[i] for i in k])
-    ids, xyz = ids[k], xyz[k]
-    new = np.r_[True, ids[1:] != ids[:-1]]
+    k = slice(None) if keep.all() else np.flatnonzero(keep)
+    new = np.zeros(int(keep.sum()), bool)
+    new[0] = True
+    for c in place:
+        c = c[k]
+        new[1:] |= c[1:] != c[:-1]
     res, head = np.cumsum(new) - 1, np.flatnonzero(new)
-    el = {e: _element(e) for e in set(r["el"])}
-    names = np.char.replace(pick(r["name"]), "*", "'")  # C1* is C1' in files from before 2007
-    b = Bio(names, res, pick(r["resname"])[head], pick(r["chain"])[head], pick(r["num"])[head], None, None, notes=notes)
+    of = head if isinstance(k, slice) else k[head]  # the first row of each residue
+    names = _each(r["name"][k], lambda x: x.decode("utf-8", "replace").replace("*", "'"))  # C1* is C1' in files from before 2007
+    b = Bio(names, res, *(_each(r[c][of]) for c in ("resname", "chain", "num")), None, None, notes=notes)
+    xyz = r["xyz"][k]
     at = Atoms(b, xyz)
-    b.kind = _kinds(b, at, pick(r["het"])[head], None if r["polymer"] is None else pick(r["polymer"])[head])
+    b.kind = _kinds(b, at, r["het"][of], None if r["polymer"] is None else r["polymer"][of])
     b.ss = np.where(b.kind == "n", "N", "C")
-    where = {}
-    for i, j in enumerate(k[head]):
-        ch, n = key[j]
-        if n.lstrip("-").isdigit() and b.kind[i] == "p":
-            where.setdefault((ch, int(n)), []).append(i)
-    for code, ch, lo, hi in ranges:
-        for n in range(lo, min(hi, lo + 10_000) + 1):
-            b.ss[where.get((ch, n), [])] = code
+    _mark_ranges(b, *(c[of] for c in key), ranges)
     if (b.kind == "p").any() and not np.isin(b.ss, ("H", "E")).any():
         b.ss_from = "computed"
         b.ss[:] = np.where(b.kind == "p", assign_ss(b, at), b.ss)
         notes.append("The file names no helices or strands: they were found from the hydrogen bonds")
-    return Structure(np.array([el[r["el"][i]] for i in k], int), xyz * ANGSTROM, None, path, bio=b)
+    names, at = r["el"]
+    z = np.array([_element(x.decode("utf-8", "replace")) for x in list(names)], int)[at[k]]
+    return Structure(z, xyz * ANGSTROM, None, path, bio=b)
 
 
 class Atoms:
@@ -252,8 +406,9 @@ def assign_ss(b, at):
     for k in (3, 4, 5):
         i = np.arange(n - k)
         turn = hb(i, i + k) & (seg[i] == seg[i + k])
-        for s in np.flatnonzero(turn[1:] & turn[:-1]) + 1:
-            out[s:s + k] = "H"
+        s = np.flatnonzero(turn[1:] & turn[:-1]) + 1
+        for j in range(k):
+            out[s + j] = "H"
     i, j = pr[np.abs(pr[:, 0] - pr[:, 1]) > 2].T if len(pr) else np.zeros((2, 0), int)
     bridge = (hb(i - 1, j) & hb(j, i + 1) | hb(j - 1, i) & hb(i, j + 1) | hb(i, j) & hb(j, i) | hb(i - 1, j + 1) & hb(j - 1, i + 1))
     e = np.zeros(n + 2, bool)
@@ -265,7 +420,7 @@ def assign_ss(b, at):
 
 
 # ---- cartoon -------------------------------------------------------------------------------------------------------
-STEPS = 8  # rings of points per residue
+DETAIL = ((40_000, 8, 4), (400_000, 4, 2), (np.inf, 2, 2))  # up to so many residues: rings of points per residue, points per side
 WIDTH = {"C": 0.25, "H": 1.25, "E": 1.05, "N": 1.05}  # half the ribbon's width, Å
 THICK = {"C": 0.25, "H": 0.2, "E": 0.2, "N": 0.2}
 ROUND = 1.89  # an alpha helix's slope around its axis over Catmull-Rom's: halfway between two residues it is as wide as at them
@@ -276,24 +431,22 @@ def _unit(v):
     return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
 
 
-def _profile():
-    """The cross-section's 16 points, four per side so that the edges stay sharp: on the unit square, on the unit circle."""
-    s = np.linspace(-1, 1, 4)
+def _profile(side):
+    """The cross-section's points, `side` per side so that the edges stay sharp: on the unit square, its normals, on the
+    unit circle."""
+    s = np.linspace(-1, 1, side)
     sq, nq = [], []
     for k in range(4):
         c, d = np.array([(1, 0), (0, 1), (-1, 0), (0, -1)][k], float), np.array([(0, 1), (-1, 0), (0, -1), (1, 0)][k], float)
         sq.append(c + s[:, None] * d)
-        nq.append(np.tile(c, (4, 1)))
+        nq.append(np.tile(c, (side, 1)))
     ang = np.concatenate([np.pi / 2 * k + np.pi / 4 * s for k in range(4)])
     return np.concatenate(sq), np.concatenate(nq), np.column_stack([np.cos(ang), np.sin(ang)])
 
 
-_SQUARE, _SQUARE_N, _CIRCLE = _profile()
-
-
-def _ribbon(P, W, ss, across):
+def _ribbon(P, W, ss, across, steps, profile):
     """(points, normals, triangles, residue of each point) of the ribbon through P with the width along W, for residues
-    whose shape ss says. across: W may point either way and is turned to follow its neighbour (a protein's C=O)."""
+    whose shape ss says; steps, profile: DETAIL. across: W may point either way and is turned to follow its neighbour (a protein's C=O)."""
     n, strand = len(P), ss == "E"
     if across:
         flip = np.r_[1.0, np.cumprod(np.where((W[1:] * W[:-1]).sum(1) < 0, -1.0, 1.0))]
@@ -314,7 +467,7 @@ def _ribbon(P, W, ss, across):
         W[helix] = ax * np.where((ax * W[helix]).sum(1) < 0, -1.0, 1.0)[:, None]  # the ribbon stands parallel to the axis
     tip = strand & ~np.r_[strand[1:], False]
     tip[0] = False
-    u = np.linspace(0, n - 1, (n - 1) * STEPS + 1)
+    u = np.linspace(0, n - 1, (n - 1) * steps + 1)
     base = np.maximum(np.flatnonzero(tip) - 1.0, 0)  # the arrow starts a residue before the strand's end: two rings there
     u = np.sort(np.r_[u, base + 1e-6])
     i = np.minimum(u.astype(int), n - 2)
@@ -327,7 +480,8 @@ def _ribbon(P, W, ss, across):
     nrm = np.cross(T, w)
     r = np.minimum((u + 0.5).astype(int), n - 1)
     # the shape changes over half a residue around the border of two
-    wide, thick, flat = (np.array([m[s] for s in ss]) for m in (WIDTH, THICK, dict(C=0.0, H=1.0, E=1.0, N=1.0)))
+    wide, thick, flat = (np.select([ss == c for c in "HEN"], [m[c] for c in "HEN"], m["C"])
+                         for m in (WIDTH, THICK, dict(C=0.0, H=1.0, E=1.0, N=1.0)))
     wide[tip], thick[tip], flat[tip] = WIDTH["C"], THICK["C"], 0.0  # after its arrow a strand goes on as a coil
     f = np.clip(2 * t[:, 0] - 0.5, 0, 1)
     f = f * f * (3 - 2 * f)
@@ -337,23 +491,25 @@ def _ribbon(P, W, ss, across):
         A[m] = ARROW + (WIDTH["C"] - ARROW) * (u[m] - (e - 1))
         B[m], Q[m] = THICK["E"], 1.0
     q = Q[:, None, None]
-    form = (_SQUARE * q + _CIRCLE * (1 - q)) * np.stack([A, B], -1)[:, None]
-    fn = _unit((_SQUARE_N * q + _CIRCLE * (1 - q)) / np.stack([A, B], -1)[:, None])
+    square, square_n, circle = profile
+    form = (square * q + circle * (1 - q)) * np.stack([A, B], -1)[:, None]
+    fn = _unit((square_n * q + circle * (1 - q)) / np.stack([A, B], -1)[:, None])
     frame = np.stack([w, nrm], 1)
     pts, nor = X[:, None] + form @ frame, fn @ frame
-    m = len(u)
-    k = np.concatenate([np.arange(3) + 4 * s for s in range(4)])
-    q0 = (np.arange(m - 1)[:, None] * 16 + k).ravel()
-    tri = np.concatenate([np.column_stack([q0, q0 + 1, q0 + 17]), np.column_stack([q0, q0 + 17, q0 + 16])])
+    m, c = len(u), len(square)
+    side = c // 4
+    k = np.concatenate([np.arange(side - 1) + side * s for s in range(4)])
+    q0 = (np.arange(m - 1)[:, None] * c + k).ravel()
+    tri = np.concatenate([np.column_stack([q0, q0 + 1, q0 + c + 1]), np.column_stack([q0, q0 + c + 1, q0 + c])])
     caps, cn, ct = [], [], []
     for e, s in ((0, -1), (m - 1, 1)):  # the two ends closed
-        o = 16 * m + len(caps) * 16
+        o = c * m + len(caps) * c
         caps.append(pts[e])
-        cn.append(np.tile(s * T[e], (16, 1)))
-        fan = np.column_stack([np.full(14, o), o + np.arange(1, 15), o + np.arange(2, 16)])
+        cn.append(np.tile(s * T[e], (c, 1)))
+        fan = np.column_stack([np.full(c - 2, o), o + np.arange(1, c - 1), o + np.arange(2, c)])
         ct.append(fan if s > 0 else fan[:, ::-1])
     return (np.concatenate([pts.reshape(-1, 3), *caps]), np.concatenate([nor.reshape(-1, 3), *cn]), np.concatenate([tri, *ct]),
-            np.concatenate([np.repeat(r, 16), np.full(16, r[0]), np.full(16, r[-1])]))
+            np.concatenate([np.repeat(r, c), np.full(c, r[0]), np.full(c, r[-1])]))
 
 
 _BOX = np.array([[a, b, c] for a in (0, 1) for b in (-1, 1) for c in (-1, 1)], float)
@@ -391,19 +547,28 @@ def pieces(b, at):
 
 def cartoon(s):
     """(points in bohr, normals, triangles, residue of each point) of Structure s's cartoon: ribbons for helices, arrows
-    for strands, tubes for the rest; a ribbon along a nucleic acid with a plate per base. None without a chain."""
+    for strands, tubes for the rest; a ribbon along a nucleic acid with a plate per base. None without a chain. Made once:
+    a structure's reader calls this on its thread, so that the window need not wait for it."""
+    if s.bio.ribbons is None:
+        s.bio.ribbons = _cartoon(s) or ()
+    return s.bio.ribbons or None
+
+
+def _cartoon(s):
     b, at = s.bio, Atoms(s.bio, np.asarray(s.xyz, float) / ANGSTROM)
     segs, trace = pieces(b, at)
     side = at("O", "OXT") - at("C")
     c1 = at("C1'")
     out = []
+    steps, points = next(d[1:] for d in DETAIL if sum(len(i) for _, i in segs) <= d[0])
+    profile = _profile(points)
     for kind, i in segs:
         P = trace[i]
         T = np.gradient(P, axis=0)
         W = side[i] if kind == "p" else np.cross(c1[i] - P, T)
         bad = ~np.isfinite(W).all(1)
         W = np.where(bad[:, None], np.cross(T, [0.3, 0.5, 0.8]), W)  # an atom is missing: any direction across
-        *mesh, r = _ribbon(P, _unit(W), b.ss[i] if not bad.all() else np.full(len(i), "C"), kind == "p")
+        *mesh, r = _ribbon(P, _unit(W), b.ss[i] if not bad.all() else np.full(len(i), "C"), kind == "p", steps, profile)
         out.append((*mesh, i[r]))
     ring = {n: at(n) for n in ("N1", "C2", "N3", "C4", "C5", "C6")}
     centre = sum(ring.values()) / 6
@@ -417,15 +582,16 @@ def cartoon(s):
     if not out:
         return None
     off = np.cumsum([0] + [len(o[0]) for o in out[:-1]])
-    return (np.concatenate([o[0] for o in out]) * ANGSTROM, np.concatenate([o[1] for o in out]),
-            np.concatenate([o[2] + k for o, k in zip(out, off)]), np.concatenate([o[3] for o in out]))
+    return (np.concatenate([(o[0] * ANGSTROM).astype(np.float32) for o in out]), np.concatenate([o[1].astype(np.float32) for o in out]),
+            np.concatenate([(o[2] + k).astype(np.int32) for o, k in zip(out, off)]), np.concatenate([o[3].astype(np.int32) for o in out]))
 
 
 def chain_colours(b):
     """{chain: "#rrggbb"}, the longest chain first (chains of one length as in the file); past the list the same colours
     again, each time darker."""
-    out, at = {}, b.chain[np.isin(b.kind, ("p", "n"))].tolist()
-    for c, _ in Counter(at).most_common():
+    out = {}
+    names, first, size = np.unique(b.chain[np.isin(b.kind, ("p", "n"))], return_index=True, return_counts=True)
+    for c in names[np.lexsort((first, -size))].tolist():
         n = len(out)
         f = (1.0, 0.75, 0.55)[n // len(CHAIN_COLOURS) % 3]
         h = CHAIN_COLOURS[n % len(CHAIN_COLOURS)]
@@ -439,6 +605,7 @@ def residue_rgb(b, by, one="#7fb2dc"):
     if by == "one":
         return np.tile(np.array(rgb(one), np.uint8), (len(b.chain), 1))
     if by == "ss":
-        return np.array([rgb(SS_COLOURS[x]) for x in b.ss], np.uint8)
-    col = chain_colours(b)
-    return np.array([rgb(col.get(c, "#a9b4bf")) for c in b.chain], np.uint8)
+        names, at, col = *np.unique(b.ss, return_inverse=True), SS_COLOURS
+    else:
+        names, at, col = *np.unique(b.chain, return_inverse=True), chain_colours(b)
+    return np.array([rgb(col.get(c, "#a9b4bf")) for c in names.tolist()], np.uint8)[at]

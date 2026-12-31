@@ -14,11 +14,11 @@ from PySide6 import QtWidgets
 from test_app import make, wait  # noqa: F401 (make is the fixture)
 
 from nosgui import biomol as B
-from nosgui import viewer
+from nosgui import scene_cartoon, scene_many, scene_tools, viewer
 from nosgui.cube import ANGSTROM
 from nosgui.scene_style import new_layer, partial
 from nosgui.structure import Structure, extension, load_structure
-from nosgui.viewer import SceneView, load_grids, stamp
+from nosgui.viewer import SceneView, load_grids
 
 pv.OFF_SCREEN = True
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
@@ -151,11 +151,11 @@ def test_cartoon_geometry(path):
 def test_a_helix_is_round_and_a_strand_ends_in_an_arrow():
     t = np.radians(100) * np.arange(12)
     P = np.column_stack([2.3 * np.cos(t), 2.3 * np.sin(t), 1.5 * np.arange(12)])
-    X = B._ribbon(P, np.tile([0.0, 0, 1], (12, 1)), np.full(12, "H"), True)[0][:16 * (11 * B.STEPS + 1)].reshape(-1, 16, 3).mean(1)
-    r = np.linalg.norm(X[3 * B.STEPS:-3 * B.STEPS, :2], axis=1)
+    X = B._ribbon(P, np.tile([0.0, 0, 1], (12, 1)), np.full(12, "H"), True, 8, B._profile(4))[0][:16 * (11 * 8 + 1)].reshape(-1, 16, 3).mean(1)
+    r = np.linalg.norm(X[3 * 8:-3 * 8, :2], axis=1)
     assert abs(r - 2.3).max() < 0.05
     line = np.column_stack([3.4 * np.arange(8), np.zeros(8), np.zeros(8)])
-    pts, _, _, _ = B._ribbon(line, np.tile([0.0, 1, 0], (8, 1)), np.array(list("CEEEEEEC")), True)
+    pts, _, _, _ = B._ribbon(line, np.tile([0.0, 1, 0], (8, 1)), np.array(list("CEEEEEEC")), True, 8, B._profile(4))
     half = lambda x: np.abs(pts[np.abs(pts[:, 0] - 3.4 * x) < 0.05][:, 1]).max()
     assert half(4) == pytest.approx(B.WIDTH["E"], abs=0.02) and half(5) == pytest.approx(B.ARROW, abs=0.05) and half(6) < 0.4
 
@@ -166,16 +166,35 @@ def test_a_gap_in_the_chain_is_not_bridged():
     text = ERL.read_text().splitlines(True)
     atoms = [l for l in text if l.startswith("ATOM")]
     gone = {atoms[i] for i in np.flatnonzero(~keep[:len(atoms)])}
-    b = B.parse("".join(l for l in text if l not in gone), Path("x.pdb"), cif=False)
+    b = B.parse("".join(l for l in text if l not in gone).encode(), Path("x.pdb"), cif=False)
     segs, _ = B.pieces(b.bio, B.Atoms(b.bio, b.xyz / ANGSTROM))
     assert len(segs) == 2
+
+
+def test_the_quick_reader_and_the_patient_one_agree(tmp_path):
+    lines = RIBO.read_text().splitlines()
+    rows = [i for i, l in enumerate(lines) if l.startswith(("ATOM", "HETATM"))]
+    a = load_structure(RIBO)
+    lines[rows[5]] = lines[rows[5]].replace(" ", "\n", 1)  # a row over two lines: valid, but nobody writes it
+    (tmp_path / "odd.cif").write_text("\n".join(lines) + "\n")
+    b = load_structure(tmp_path / "odd.cif")
+    assert np.array_equal(a.z, b.z) and np.array_equal(a.xyz, b.xyz) and a.labels == b.labels and np.array_equal(a.bio.ss, b.bio.ss)
+
+
+def test_neighbours_through_cells_are_those_of_all_pairs(monkeypatch):
+    from nosgui import structure
+    rng = np.random.default_rng(1)
+    x, r = rng.random((1500, 3)) * 25, rng.choice([0.4, 0.8, 1.1, 2.5], 1500, p=[0.4, 0.5, 0.09, 0.01])
+    dense = structure.close_pairs(x, r)
+    monkeypatch.setattr(structure, "_DENSE", 0)
+    assert len(dense) > 500 and np.array_equal(structure.close_pairs(x, r), dense)
 
 
 # ---- in the 3D view --------------------------------------------------------------------------------------------------
 def test_ribbons_and_ligands_by_default(v):
     v.set_structure(load_structure(ERL))
     assert "cartoon" in v.pl.actors and v.atoms_shown == "ligands"
-    lig = v.bio.ligand_atoms()
+    lig = v.bio.ligand_atoms
     assert 0 < lig.sum() < 20 and np.array_equal(v.visible_mask(), lig)
     a = v.pl.actors["cartoon"]
     v.set_labels(True)
@@ -286,6 +305,91 @@ def test_many_atoms_are_not_drawn_unasked(v, monkeypatch):
     assert v.visible_mask().all()
 
 
+def test_many_atoms_are_drawn_by_the_graphics_card_and_can_be_worked_with(v, monkeypatch, tmp_path):
+    for m in (scene_many, viewer, scene_cartoon, scene_tools):
+        monkeypatch.setattr(m, "MANY", 100)
+    s = load_structure(ERL)
+    v.set_structure(s)
+    v.set_atoms_shown("all")
+    a, b = v.pl.actors["atoms"], v.pl.actors["bonds"]
+    assert scene_many.drawn(a) and scene_many.drawn(b) and shown(v, "atoms").n_points == len(s.z) and shown(v, "bonds").n_points == 2 * len(v._bonds)
+    # a click: the nearest atom on the line of sight
+    v.pl.render_window.SetSize(400, 400)
+    v.pl.reset_camera()
+    r = v.pl.renderer
+    start, d = scene_many.ray(r, 200, 200)
+    i, t = scene_many.hit(np.asarray(s.xyz, float), v.atom_r, start, d)
+    if i < 0:  # nothing in the very middle: at an atom then
+        r.SetWorldPoint(*s.xyz[7], 1)
+        r.WorldToDisplay()
+        start, d = scene_many.ray(r, *(p := r.GetDisplayPoint()[:2]))
+        i, t = scene_many.hit(np.asarray(s.xyz, float), v.atom_r, start, d)
+    else:
+        p = 200, 200
+    assert v._many_at(*p)[0] == i == v.interact.target(*p)["atom"] and v.interact.hover_text(*p).startswith(s.labels[i])
+    v.select_all()
+    assert len(v.selected) == len(s.z)
+    v.select_none()
+    # colours, hidden atoms, other styles
+    v.set_colouring("chain")
+    assert len({tuple(c) for c in v.atom_rgb()}) == len(set(s.bio.chain.tolist()))
+    v.set_colouring("fragment")
+    assert len(np.unique(v.fragments())) > 1
+    v.hide_atoms(range(50))
+    assert shown(v, "atoms").n_points == len(s.z) - 50
+    v.set_style("spacefill")
+    assert "bonds" not in v.pl.actors or not shown(v, "bonds").n_points
+    v.set_style("sticks")
+    # 3D files hold triangles, and the view has its own drawing back afterwards
+    v.export_scene(tmp_path / "s.gltf")
+    assert (tmp_path / "s.gltf").stat().st_size > 10_000 and scene_many.drawn(v.pl.actors["bonds"])
+    monkeypatch.setattr(scene_many, "MANY", 1)
+    with pytest.raises(ValueError, match="too many for a 3D file"):
+        v.export_scene(tmp_path / "t.gltf")
+    assert not (tmp_path / "t.gltf").exists()
+
+
+def test_bonds_are_looked_for_when_needed(v, monkeypatch):
+    asked, real = [], scene_cartoon.bonds
+    monkeypatch.setattr(scene_cartoon, "bonds", lambda s: asked.append(1) or real(s))
+    v.style = "spacefill"
+    v.set_structure(load_structure(ERL))
+    v.set_atoms_shown("all")
+    assert not asked
+    v.set_style("sticks")
+    assert asked == [1] and len(v._bonds) > 300
+
+
+def test_picking_on_a_heavy_surface(v, cubes, tmp_path):
+    """Its own search instead of VTK's picker, which tries every triangle: the same point, value and clip plane."""
+    v.set_structure(load_structure(ERL))
+    v.set_atoms_shown("none")
+    v.add_cube("rho", cubes[0])
+    v.edit("rho", iso=0.02, pm=False, colour_by=str(cubes[1]))
+    v.pl.render_window.SetSize(400, 400)
+    v.pl.reset_camera()
+    n = 0
+    for clip in (None, (v.pl.camera.direction, v.pl.camera.focal_point)):
+        if clip:
+            v.set_clip_plane(*clip)
+        for x, y in ((200, 200), (170, 230), (230, 190), (5, 5)):
+            m = v.pl.actors["rho:+"].GetMapper().GetInput()
+            with pytest.MonkeyPatch.context() as mp:
+                mp.setattr(scene_tools, "HEAVY_PICK", 10**9)
+                t = v.interact.target(x, y)
+                mp.setattr(scene_tools, "HEAVY_PICK", 10)
+                a = v.interact.target(x, y)
+                lobes = v.objs["rho"].pop("lobes")  # as an .obj surface: by its triangles
+                b = v.interact.target(x, y)
+                v.objs["rho"]["lobes"] = lobes
+            assert t["kind"] == a["kind"] == b["kind"] and v._trees["rho:+"][0] is m
+            if t["kind"] == "surface":
+                n += 1
+                assert np.allclose(b["at"], t["at"], atol=1e-3) and np.allclose(a["at"], t["at"], atol=0.3) and a["point"] == -1
+                assert v.interact.value(a) == pytest.approx(v.interact.value(t), abs=0.01) and abs(v.interact.value(b) - v.interact.value(t)) < 1e-9
+    assert n > 3
+
+
 def test_big_cubes_keep_a_thinned_out_grid(v, cubes, monkeypatch):
     rho, esp = cubes
     small = load_grids(rho)[2]
@@ -299,10 +403,12 @@ def test_big_cubes_keep_a_thinned_out_grid(v, cubes, monkeypatch):
     v.add_cube("rho", rho)
     v.add_cube("esp", esp)
     v.potential_surface("rho", "esp")
-    full = shown(v, "rho:+").n_cells
+    full, m = shown(v, "rho:+").n_cells, v.pl.actors["rho:+"].mapper
+    clim = m.scalar_range
     v._turning(True)
-    assert 0 < shown(v, "rho:+").n_cells < full / 2  # coarser while the camera moves
+    assert 0 < shown(v, "rho:+").n_cells < full / 2 and v.pl.actors["rho:+"].mapper.scalar_range == clim  # coarser while the camera moves
     v._turning(False)
+    assert v.pl.actors["rho:+"].mapper is m  # and nothing is sent to the graphics card again
     assert shown(v, "rho:+").n_cells == full and small.n_points >= fine.n_points
 
 

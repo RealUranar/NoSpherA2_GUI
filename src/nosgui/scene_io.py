@@ -8,6 +8,7 @@ import pyvista as pv
 import vtk
 from PySide6 import QtGui, QtWidgets
 
+from nosgui import scene_many
 from nosgui.cube import ANGSTROM
 from nosgui.scene_style import THEME, plain_layers, upgrade
 
@@ -68,6 +69,8 @@ class Export:
         """An off-screen plotter showing the same props and camera: exports never disturb the live view, and work
         before the widget has ever been painted (and under Qt's offscreen platform, which has no OpenGL). `size`:
         its (width, height) in pixels, whatever the view's own."""
+        if self._held:  # the view was turned a moment ago
+            self._turning(False)
         p = pv.Plotter(off_screen=True, window_size=size or (max(self.width(), 200) * scale, max(self.height(), 150) * scale))
         if publication:
             p.set_background("white")
@@ -148,8 +151,19 @@ class Export:
         c = p.renderer.GetActors()  # shared with the live view: scaled for the writer, then put back
         actors = [c.GetItemAsObject(i) for i in range(c.GetNumberOfItems())]
         was = [(a.GetScale(), a.GetPosition()) for a in actors]
+        many = [(a, a.GetMapper()) for a in actors if scene_many.drawn(a)]
+        if (n := sum(m.dataset.n_points for _, m in many)) > 20 * scene_many.MANY:
+            p.close()
+            if not path.stat().st_size:  # made by the check above; a file that was there stays as it is
+                path.unlink()
+            raise ValueError(f"{n:,} atoms and bonds are too many for a 3D file: show the cartoon only, or fewer atoms (Display › Molecule › Atoms).")
         fronts = [(a, op) for n, op in self._fronts.items() if (a := self.pl.actors.get(n)) is not None]
         try:
+            for a, m in many:  # points for the view's shader: a file needs faces
+                solid, mesh = pv.DataSetMapper(), scene_many.solid(a)
+                solid.ShallowCopy(m)
+                solid.dataset = mesh
+                a.SetMapper(solid)
             for a, op in fronts:  # opaque for the view's shader, which no file takes along
                 a.prop.opacity = op
             for a, (sc, pos) in zip(actors, was):
@@ -174,6 +188,8 @@ class Export:
                 a.SetPosition(*pos)
             for a, _ in fronts:
                 a.prop.opacity = 1.0
+            for a, m in many:
+                a.SetMapper(m)
             p.close()
         if not path.stat().st_size:
             path.unlink()

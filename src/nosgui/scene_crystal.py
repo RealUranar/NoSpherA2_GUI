@@ -241,14 +241,20 @@ class CrystalTools:
 
     def atom_info(self, i):
         """{'index', 'label', 'atom' (asymmetric-unit index), 'parent' (its label), 'code'} of displayed atom i."""
-        lab = self.atom_labels()
+        lab = self.atom_labels(np.array([i]))[0]
         if self.origin is None:
-            return dict(index=i, label=lab[i], atom=i, parent=lab[i], code="")
+            return dict(index=i, label=lab, atom=i, parent=lab, code="")
         a, code = int(self.origin.atom[i]), X.symmetry_code(self.origin.op[i], self.origin.cell[i])
-        return dict(index=i, label=lab[i], atom=a, parent=self.crystal.labels[a], code=code)
+        return dict(index=i, label=lab, atom=a, parent=self.crystal.labels[a], code=code)
 
-    def atom_labels(self):
+    def atom_labels(self, atoms=None):
+        """The labels of all atoms, or of `atoms` (an index array)."""
         s = self.structure
+        if atoms is not None:
+            if s.bio is not None:
+                return s.bio.labels(atoms)
+            lab = self.atom_labels()
+            return [lab[i] for i in atoms]
         if self.origin is None or len(self.origin.atom) != len(s.z):
             return s.labels
         return X.site_labels(self.crystal, self.origin) if self.sym_codes else [self.crystal.labels[a] for a in self.origin.atom]
@@ -408,7 +414,7 @@ class CrystalTools:
 
     def _update_contacts(self, draw=True):
         s, rows = self.structure, []
-        if s is not None and len(s.z):
+        if s is not None and len(s.z) and (self.hbonds_on or self.contacts_on):
             lab = X.site_labels(self.crystal, self.origin) if self.origin is not None else s.labels
             if self.hbonds_on:
                 for d, h, a, dha, ang in X.hbonds(s, origin=self.origin):

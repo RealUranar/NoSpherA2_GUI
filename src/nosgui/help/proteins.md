@@ -26,7 +26,7 @@ The first model of a file with several is shown, and the first position of an at
 | **Cartoon** | By chain, by helix, strand and coil, in one colour, or off |
 | **Atoms** | Ligands and ions, all, or none |
 
-All atoms of a very large structure take a while to appear; the ribbons do not.
+Atoms can have the colours of their chains too: Display › Molecule and crystal › Colour, **Chain**.
 
 ## The potential on the density surface
 
@@ -59,6 +59,16 @@ If you do want cubes, 0.5 Å between the points is enough for this picture.
 
 ## Very large structures
 
-A whole ribosome (150,000 atoms, two cubes of 1.7 GB) works. Cubes with more than 20 million points are kept in
-single precision, and while you turn the view their surface is drawn coarser. The isosurfaces of such a potential
-itself are always drawn coarser. If there is not enough memory for a cube, the program says how much it needs.
+Structures of millions of atoms open as ribbons within seconds. With more than 20,000 atoms shown, the graphics card
+draws each atom and bond by itself instead of from triangles, which needs far less memory. Above a
+million, only a part of them is drawn while you turn the view; the full picture is back as soon as you stop.
+
+- **Bonds** are looked for when they are first needed: with several million atoms that takes some seconds.
+  **Space-filling** atoms need none.
+- **Labels** are not shown for more than 20,000 atoms at a time.
+- **3D files** (glTF, OBJ and the like) hold triangles: above 400,000 atoms and bond halves the program asks you to show
+  fewer. Pictures have no such limit.
+
+A whole ribosome (150,000 atoms, two cubes of 1.7 GB) works. Cubes with more than 20 million points are kept in single
+precision, and while you turn the view or drag a value their surface is drawn coarser. The isosurfaces of such a
+potential itself are always drawn coarser. If there is not enough memory for a cube, the program says how much it needs.

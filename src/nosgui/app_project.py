@@ -183,7 +183,7 @@ class ProjectFolder:
             self.scene.remove(k)
         if self.scene.structure is not None:
             self.scene.set_structure(None)
-        self.file_labels = []
+        self.labelled = None
         self.centre.setCurrentIndex(0)
         lives = list(getattr(self, "_xcw_lives", {}).values())  # monitors of running fits stay: Stop is there
         for i in range(self.results.count() - 1, -1, -1):

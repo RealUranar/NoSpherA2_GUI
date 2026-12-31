@@ -1,5 +1,6 @@
 """Molecular geometry for the 3D view. Contract in docs/design.md."""
-import json, re, subprocess, tempfile
+import json, os, re, subprocess, tempfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 import numpy as np
@@ -29,6 +30,13 @@ BY_Z = {z: (sym, col, r) for sym, (z, col, r) in ELEMENTS.items()}
 UNKNOWN = ("X", "gray", 1.5)
 
 
+def by_element(z, f):
+    """f((symbol, colour, covalent radius in Å)) for every atom of the elements z, as an array."""
+    z = np.asarray(z, int)
+    table = np.array([f(BY_Z.get(n, UNKNOWN)) for n in range(120)])
+    return table[np.where((z < 0) | (z > 118), 119, z)]
+
+
 @dataclass
 class Structure:
     z: np.ndarray
@@ -41,7 +49,7 @@ class Structure:
 
     @property
     def symbols(self):
-        return [BY_Z.get(int(z), UNKNOWN)[0] for z in self.z]
+        return by_element(self.z, lambda e: e[0]).tolist()
 
     @property
     def labels(self):
@@ -54,7 +62,7 @@ _DENSE = 2000  # above this many atoms bonds() bins atoms into cells instead of 
 
 
 def bonds(s):
-    p = close_pairs(s.xyz, np.array([BY_Z.get(int(z), UNKNOWN)[2] for z in s.z]) * ANGSTROM * 1.2)
+    p = close_pairs(s.xyz, by_element(s.z, lambda e: e[2]) * ANGSTROM * 1.2)
     p = p[np.linalg.norm(s.xyz[p[:, 0]] - s.xyz[p[:, 1]], axis=1) > 0.1]  # two atoms on one site: a bond without length
     if s.part is not None and len(p):
         a, b = s.part[p[:, 0]], s.part[p[:, 1]]
@@ -64,24 +72,58 @@ def bonds(s):
 
 def close_pairs(xyz, r):
     """Pairs (i < j), sorted, of points closer than r[i] + r[j]."""
-    xyz = np.asarray(xyz, float)
-    if len(r) <= _DENSE:
+    xyz, r = np.asarray(xyz, float), np.asarray(r, float)
+    n = len(r)
+    if n <= _DENSE:
         d = np.linalg.norm(xyz[:, None] - xyz[None], axis=-1)
         return np.argwhere(np.triu(d < r[:, None] + r[None], 1))
-    key = np.floor((xyz - xyz.min(0)) / (2 * r.max())).astype(int)
-    cells = {}
-    for i, k in enumerate(map(tuple, key)):
-        cells.setdefault(k, []).append(i)
-    off = [(i, j, k) for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)]
-    out = [np.empty((0, 2), int)]
-    for (x, y, z), a in cells.items():
-        a = np.array(a)
-        b = np.array([j for o in off for j in cells.get((x + o[0], y + o[1], z + o[2]), ())])
-        d = np.linalg.norm(xyz[a][:, None] - xyz[b][None], axis=-1)
-        i, j = np.nonzero((d < r[a][:, None] + r[b][None]) & (a[:, None] < b[None]))
-        out.append(np.column_stack([a[i], b[j]]))
-    p = np.concatenate(out)
-    return p[np.lexsort((p[:, 1], p[:, 0]))]
+    cut = min(1.05 * np.quantile(r, 0.98), r.max())  # a few large radii (metals) must not make the cells large for all
+    a, wide = np.flatnonzero(r <= cut), np.flatnonzero(r > cut)
+    out = [_cell_pairs(xyz, r, a, None, 2 * cut)]
+    if len(wide):
+        out += [_cell_pairs(xyz, r, a, wide, cut + r.max()), _cell_pairs(xyz, r, wide, None, 2 * r.max())]
+    i, j = (np.concatenate(x) for x in zip(*out))
+    return np.column_stack(np.divmod(np.sort(np.minimum(i, j) * n + np.maximum(i, j)), n))
+
+
+def _cell_pairs(xyz, r, a, b, size):
+    """Pairs closer than r[i] + r[j] (at most `size`) of points a with points b, or among a (None: each pair once), found
+    through cells of that size."""
+    if not len(a):
+        return np.zeros((2, 0), int)
+    lo = xyz.min(0)
+    cell = np.floor((xyz - lo) / size).astype(np.int64) + 1
+    dim = cell.max(0) + 2
+    key = (cell[:, 0] * dim[1] + cell[:, 1]) * dim[2] + cell[:, 2]
+    a = a[np.argsort(key[a], kind="stable")]
+    cells = key[a]
+    start = np.flatnonzero(np.r_[True, cells[1:] != cells[:-1]])
+    cells, count = cells[start], np.diff(np.r_[start, len(a)])
+    off = [(i * dim[1] + j) * dim[2] + k for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)]
+    q, among = a if b is None else b, b is None
+    x, qk = xyz[a], key[q]
+
+    def one(o):  # the points of the cell o further on
+        at = np.minimum(np.searchsorted(cells, qk + o), len(cells) - 1)
+        c = np.where(cells[at] == qk + o, count[at], 0)
+        out, total = [], np.cumsum(c)
+        cuts = np.searchsorted(total, np.arange(0, total[-1] if len(c) else 0, 1 << 22), "right").tolist() + [len(c)]
+        for s, e in zip([0] + cuts[1:-1], cuts[1:]):  # some 4 million candidates at a time
+            i = np.repeat(np.arange(s, e), c[s:e])
+            j = np.arange(len(i)) - np.repeat(np.cumsum(c[s:e]) - c[s:e], c[s:e]) + np.repeat(start[at[s:e]], c[s:e])
+            if among and o == 0:
+                i, j = i[i < j], j[i < j]
+            d = xyz[q[i]] - x[j]
+            m = np.sqrt((d * d).sum(1)) < r[q[i]] + r[a[j]]
+            out.append((q[i[m]], a[j[m]]))
+        return out
+    off = [o for o in off if o >= 0] if among else off
+    if len(q) < 50_000:
+        found = [p for o in off for p in one(o)]
+    else:
+        with ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
+            found = [p for f in pool.map(one, off) for p in f]
+    return tuple(np.concatenate(v) for v in zip(*found)) if found else (np.zeros(0, int),) * 2
 
 
 def same_atoms(a, b, tol=0.1 * ANGSTROM):
@@ -177,14 +219,14 @@ def cell_matrix(a, b, c, alpha, beta, gamma):
 
 def _bio(path):
     from nosgui import biomol  # late: it builds on this module
-    return biomol.parse(biomol.read_text(path), path, cif=False)
+    return biomol.parse(biomol.read_bytes(path), path, cif=False)
 
 
 def _cif(path):
     from nosgui import biomol
-    text = biomol.read_text(path)
-    if biomol.is_mmcif(text):
-        return biomol.parse(text, path, cif=True)
+    data = biomol.read_bytes(path)
+    if biomol.is_mmcif(data):
+        return biomol.parse(data, path, cif=True)
     if path.suffix.lower() == ".gz":
         raise ValueError(f"{path.name} holds the CIF of a crystal structure: unpack it first, then open the .cif file.")
     from nosgui.crystal import read_crystal  # late: crystal builds on this module; one CIF reader for both

@@ -10,7 +10,7 @@ import pyvista as pv
 import vtk
 from PySide6 import QtCore, QtWidgets
 
-from nosgui import looks
+from nosgui import looks, scene_many
 from nosgui.results import start_in
 from nosgui.scene_style import load_presets
 from nosgui.scene_tools import part_of
@@ -170,6 +170,8 @@ class Looks:
         if self._outlines.pop(oname, None) is not None and (old := self.pl.actors.get(oname)) is not None:
             self.pl.renderer.RemoveActor(old)
         if actor is None:
+            return None
+        if scene_many.drawn(actor):
             return None
         actor.mapper.Update()  # pyvista feeds mappers through a pipeline that is only current after a render
         d = actor.mapper.dataset

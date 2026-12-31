@@ -20,6 +20,9 @@ SCENES = 12  # structures whose scene (camera, objects, display) is remembered
 
 def read_with_crystal(path, dll):
     s = load_structure(path, dll)
+    if s.bio is not None:
+        from nosgui import biomol
+        biomol.cartoon(s)  # kept with it: the longest part of showing it, done here on the reading thread
     from nosgui.scene_crystal import read_cif_crystal  # pyvista: only once the 3D view is wanted
     return s, read_cif_crystal(s)
 
@@ -28,7 +31,7 @@ class SceneGlue:
     """Mixin of main.Main."""
 
     def _init_glue(self):
-        self.file_labels, self._made, self._meshes, self._contacts_tab = [], set(), {}, None
+        self.labelled, self._made, self._meshes, self._contacts_tab = None, set(), {}, None  # labelled: the crystal or structure of the file shown
         self._potential = None  # the (density, potential) last offered to be drawn as one surface
         self._coloured = self._marked = None  # (table, its molecule's file, values, title, sequential) of the atom colours; (table, file, atoms) of the marks
         self._late = {}  # "marks", "arrows" -> what a table asked for while its molecule's file was being read
@@ -38,6 +41,11 @@ class SceneGlue:
         self._own = {}  # _own_key of a structure file -> its atoms, the error, or None while it is read
         self.owner = {}  # scene key -> the structure file its output belongs to
         self.reading, self._pending = None, []  # the structure file being read; outputs of it waiting to be drawn
+
+    @property
+    def file_labels(self):
+        """The labels of the atoms of the file shown. Put together when asked for: a virus has millions."""
+        return self.labelled.labels if self.labelled is not None else []
 
     def _glue_scene(self):
         sc = self.scene
@@ -90,7 +98,7 @@ class SceneGlue:
         self.banner.clear("table")
         self._stamp = stamp
         self.save_scene()
-        self.file_labels = crystal.labels if crystal is not None else s.labels
+        self.labelled = crystal if crystal is not None else s
         self.scene.set_structure(s, crystal)
         self._drop_foreign()
         self._show_scene()
@@ -673,8 +681,8 @@ class SceneGlue:
             p.add_picked_atom(a, toggle)
         self._mark_picked()
         if lost:
-            lab = sc.atom_labels()
-            what = f"{lab[lost[0]]} was" if len(lost) == 1 else f"{len(lost)} atoms ({', '.join(lab[i] for i in lost[:3])}{', …' * (len(lost) > 3)}) were"
+            lab = sc.atom_labels(np.array(lost[:3]))
+            what = f"{lab[0]} was" if len(lost) == 1 else f"{len(lost)} atoms ({', '.join(lab)}{', …' * (len(lost) > 3)}) were"
             return self._pick_refused(f"{what} not taken: {name}, which this task uses, has no such atom at this place. The 3D view shows "
                                       "another molecule, or its atoms have moved.", (f"Show {name}", lambda: self.load_structure(path)))
         if isinstance(own, Exception):
@@ -796,7 +804,7 @@ class SceneGlue:
             self._drop_foreign()
             self._show_scene()
             self.tree.set_structure(s.source, len(s.z))
-            self.file_labels = s.labels
+            self.labelled = s
             self._recolour(quiet=True)
         self.dusk.handed = self._view_choice()
         self._dusk_offer()
