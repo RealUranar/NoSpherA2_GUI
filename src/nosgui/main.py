@@ -706,8 +706,17 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         return b.question(self, "Quit", "A calculation is still running. Stop it and quit?\n\nIt cannot keep running "
                           "in the background once the app is closed.", b.Yes | b.No, b.No) == b.Yes
 
+    def confirm_unsaved(self):
+        """Asked before closing with a built molecule that is in no file (tests replace it); the default answer is to stay."""
+        if QtGui.QGuiApplication.platformName() == "offscreen":  # no one to ask
+            return True
+        b = QtWidgets.QMessageBox
+        return b.question(self, "Quit", f"The molecule you are building ({self.builder.mol.formula}) is not saved. Quit without it?\n\n"
+                          "“Use this molecule…” on the page “Build a molecule” saves it.", b.Yes | b.No, b.No) == b.Yes
+
     def closeEvent(self, e):
-        if any(j["status"] in ("queued", "running") for j in self.queue.jobs) and not self.confirm_quit():
+        if any(j["status"] in ("queued", "running") for j in self.queue.jobs) and not self.confirm_quit() \
+                or self.builder is not None and self.builder.unsaved() and not self.confirm_unsaved():
             e.ignore()
             return
         self.when_scene(self.save_scene)  # (before the 3D view there is nothing to save; queued, never run)

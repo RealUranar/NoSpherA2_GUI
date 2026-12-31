@@ -265,3 +265,22 @@ def test_the_card_the_bond_clicked_and_the_way_back(make):  # noqa: F811
     p.guide.choose("invert", pick=True)
     assert not w.scene.bond_wanted()
     assert w.show_workflow("dusk") is p and not p.guided and p.task.currentData() == "energy"
+
+
+def test_an_unrelaxed_scan_runs_in_the_window(make, tmp_path):  # noqa: F811
+    if not dusk.library_reads("scan_relax"):
+        pytest.skip("this library has no unrelaxed scans")
+    w = make()
+    w.start.exampleChosen.emit("scan")
+    p = w.dusk
+    p.preset_group.button(0).click()  # HF/def2-SVP
+    p.rigid.setChecked(True)
+    assert p.problems() == []
+    p.run_btn.click()
+    assert finished(w) and w.queue.jobs[-1]["status"] == "done"
+    d = R.read_scan(tmp_path / "data/examples/energy_scan/ammonia.scan.json")
+    e = np.array(d["energies"])
+    assert 6 < (e[6] - e.min()) * R.KCAL < 8  # relaxed: 5.9
+    x = [np.asarray(g, float).reshape(-1, 3) for g in d["geometries"]]
+    nh = np.array([[np.linalg.norm(g[i] - g[0]) for i in (1, 2, 3)] for g in x])
+    assert np.ptp(nh, axis=0).max() < 1e-4  # the bonds keep their lengths

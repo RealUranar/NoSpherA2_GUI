@@ -33,6 +33,7 @@ class Builder(QtWidgets.QWidget):
     def __init__(self, view):
         super().__init__()
         self.view, self.mol, self.source, self.drawn, self.run, self.what = view, B.Molecule(), None, None, None, "C"
+        self.kept = self.mol  # as it was started or last written
         inner = QtWidgets.QWidget()
         scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
@@ -149,10 +150,16 @@ class Builder(QtWidgets.QWidget):
         """The 3D view shows the molecule being built (not a file or a result opened since)."""
         return self.drawn is not None and self.view.structure is self.drawn
 
+    def unsaved(self):
+        """What was built since the start or the last "Use this molecule" is in no file."""
+        return bool(self.mol.z) and self.mol != self.kept
+
     def start(self, mol, source):
         """Build on from `mol`. source: a path of no file; its folder and name are what files made of the molecule get."""
         v = self.view
         self.stop()
+        if mol != self.mol:  # not built on after something else was shown
+            self.kept = mol
         self.mol, self.source, self.drawn = mol, source, B.structure(mol, source)
         v.set_structure(self.drawn)
         if len(mol.z) < 8:  # room to build in
@@ -374,4 +381,5 @@ class Builder(QtWidgets.QWidget):
         except OSError as e:
             return self.view.notice.emit("error", f"{path.name} could not be written: {e.strerror or e}.")
         self.stop()
+        self.kept = self.mol
         self.written.emit(str(path))
