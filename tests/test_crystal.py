@@ -39,6 +39,15 @@ def test_parse_symop():
     assert X.parse_symmetry_code("4_656") == (3, (1, 0, 1))
 
 
+def test_element_symbols_in_capitals(tmp_path):
+    f = tmp_path / "u.cif"
+    head = "data_u\n" + "".join(f"_cell_length_{k} 10\n" for k in "abc") + "".join(f"_cell_angle_{k} 90\n" for k in ("alpha", "beta", "gamma"))
+    rows = [("CL1", "CL"), ("BR1", "BR"), ("C1", "C"), ("X1", "CU2+"), ("X2", "O1-"), ("X3", "Fe3+"), ("CA1", "?"), ("HO1", "?"), ("Cl2", "?")]
+    f.write_text(head + "loop_\n_atom_site_label\n_atom_site_type_symbol\n" + "".join(f"_atom_site_fract_{k}\n" for k in "xyz")
+                 + "".join(f"{l} {t} 0.{n + 1} 0.1 0.1\n" for n, (l, t) in enumerate(rows)))
+    assert X.read_crystal(f).z.tolist() == [17, 35, 6, 29, 8, 26, 6, 1, 17]  # a bare label CA1 stays a carbon
+
+
 @needs_repo
 def test_read_sucrose():
     c = X.read_crystal(SUCROSE)
@@ -368,7 +377,7 @@ _atom_site_aniso_beta_12
 C1 0.004 0.003 0.002 0.0001 0 0
 """)
     c = X.read_crystal(p)
-    assert len(c.rot) == 1 and c.warnings and c.spacegroup is None
+    assert len(c.rot) == 1 and "shown as P1" in c.notes[0] and c.spacegroup is None
     assert c.z.tolist() == [6, 8] and c.occupancy.tolist() == [1.0, 0.5] and c.part.tolist() == [1, 0]
     U = X.adp_cartesian(c)
     assert U[0, 0, 0] == pytest.approx(0.004 / (2 * np.pi ** 2 / 25))
@@ -448,3 +457,78 @@ def test_contacts_of_a_packing_are_found_without_a_table_of_all_pairs(monkeypatc
             if np.linalg.norm(w) <= 2.7 and np.degrees(np.arccos(u @ w / np.linalg.norm(u) / np.linalg.norm(w))) >= 110:
                 want.add((int(dn), int(h), a))
     assert {(dn, h, a) for dn, h, a, _, _ in hb} == want and len(hb) == len(want)
+
+
+SITES = """data_{name}
+_cell_length_a 5
+_cell_length_b 6
+_cell_length_c 7
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+_symmetry_space_group_name_H-M '{group}'
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+C1 C 0.1 0.1 0.1 1
+H1 H ? ? ? 0.7
+O1 O 0.3 0.1 0.1 0.5
+"""
+
+
+def test_atoms_without_a_position_are_left_out_and_named(tmp_path):
+    p = tmp_path / "x.cif"
+    for mark in ("?", "."):
+        p.write_text(SITES.format(name="a", group="P 1").replace("? ? ?", " ".join([mark] * 3)))
+        c = X.read_crystal(p)
+        assert c.labels == ["C1", "O1"] and c.z.tolist() == [6, 8] and c.occupancy.tolist() == [1, 0.5]
+        assert "no position in the file: H1." in c.notes[0] and c.warnings == [] and len(read_structure(p).z) == 2
+    from nosgui.checks import cif_atoms
+    assert cif_atoms(p) == 2
+    p.write_text(SITES.format(name="a", group="P 1").replace("? ? ?", "0.2 ? 0.1"))
+    with pytest.raises(ValueError, match="not a number"):  # half a position is a damaged file
+        read_structure(p)
+
+
+def test_missing_operations_and_more_structures_are_said(tmp_path):
+    p = tmp_path / "x.cif"
+    p.write_text(SITES.format(name="one", group="P 21/c") + SITES.format(name="two", group="P 1"))
+    c = X.read_crystal(p)
+    assert "no symmetry operations, although its space group is P 21/c" in c.warnings[0]
+    assert "data_one, the first of 2 structures" in c.notes[0]
+
+
+def test_a_cif_cut_off_inside_its_atom_list_is_refused(tmp_path):
+    p, text = tmp_path / "x.cif", SITES.format(name="a", group="P 1").replace("? ? ?", "0.2 0.2 0.2").rstrip()
+    for n in range(1, 6):
+        p.write_text(" ".join(text.split(" ")[:-n]))
+        for read in (X.read_crystal, read_structure):
+            with pytest.raises(ValueError, match="x.cif is not complete"):
+                read(p)
+
+
+def test_translations_of_more_than_one_digit_and_unquoted_operations():
+    for op, cell in ((1, (5, 1, 1)), (0, (-6, 0, 4)), (1, (1, 0, 0))):
+        assert X.parse_symmetry_code(X.symmetry_code(op, cell)) == (op, cell)
+    assert X.symmetry_code(1, (5, 1, 1)) == "2_(10,6,6)" and X.symmetry_code(1, (4, -5, 0)) == "2_905"
+    with pytest.raises(ValueError, match="needs quotes"):
+        X.parse_symop("x,")
+
+
+def test_only_the_neighbour_cells_that_matter_are_searched(tmp_path):
+    cube = lambda a: type("C", (), {"A": np.eye(3) * a})
+    assert len(X._near_cells(cube(40.0), 5.0)) == 1 and len(X._near_cells(cube(5.0), 5.0)) == 27
+    assert len(X._near_cells(type("C", (), {"A": np.diag([5.0, 40.0, 40.0])}), 5.0)) == 3
+
+
+def test_hydrogen_bonds_leave_out_parts_that_exclude_each_other():
+    from types import SimpleNamespace
+    from nosgui.structure import Structure
+    s = Structure(np.array([8, 1, 8]), np.array([[0, 0, 0], [0.97, 0, 0], [2.8, 0, 0]]) * ANGSTROM)
+    at = lambda *part: (setattr(s, "part", np.array(part)), SimpleNamespace(op=np.zeros(3, int), cell=np.zeros((3, 3), int)))[1]
+    assert len(X.hbonds(s, origin=at(1, 1, 1))) == len(X.hbonds(s, origin=at(1, 1, 0))) == len(X.hbonds(s)) == 1
+    assert X.hbonds(s, origin=at(1, 1, 2)) == []

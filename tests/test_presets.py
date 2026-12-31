@@ -172,8 +172,9 @@ def test_apply_modify_reset(toy):
     with pytest.raises(P.PresetError):
         p.apply_preset({"workflow": "maps", "name": "x", "values": {}})
     p.rename_preset("Fine", "Finer")
-    assert c.currentText() == "Finer" and p.current_preset() == "Finer"
+    assert c.currentText() == "Finer" and p.current_preset() == "Finer" and p.preset_note.text() == "Renamed to “Finer”."
     p.delete_preset("Finer")
+    assert p.preset_note.text() == "Deleted “Finer”. The settings below stay as they are."
     assert c.currentText() == "Default settings (modified)" and c.findData("Finer") < 0
 
 
@@ -307,6 +308,18 @@ def test_a_broken_file_in_the_preset_folder_is_skipped_and_named_once(scope, con
     assert P.unreadable_note("eqc") == ""  # gone once the file is
 
 
+@pytest.mark.parametrize("wid, key", [("eqc", "frags"), ("tsc_disorder", "frag")])
+def test_table_rows_survive_the_check_of_their_own_values(scope, wid, key):
+    p = W.WorkflowPanel(DEFS[wid])
+    p.load_example(W.EXAMPLES)
+    p.findChild(QtWidgets.QTableWidget, f"option_{key}").item(1, [c["key"] for c in p.opts[key]["columns"]].index("charge")).setText("-1")
+    rows = p.values[key]
+    assert len(rows) == 2 and rows[1]["charge"] == "-1"  # the table gives text
+    assert p.set_values(p.values) == [] and p.values[key] == rows  # as "Run again with these settings" does
+    p.save_preset("Mine")
+    assert p.current_preset() == "Mine" and p.values[key] == rows
+
+
 def test_a_hostile_preset_is_checked_down_to_each_cell_and_applies_cleanly(scope, tmp_path):
     d = DEFS["eqc"]
     hostile = {"workflow": "eqc", "name": "Hostile", "schema": 1, "note": {"x": 1}, "values": {
@@ -361,11 +374,40 @@ def test_free_text_cannot_smuggle_options(scope, tmp_path):
     assert "would be read as an option" in panel.errors["aux_names"]
 
 
-def test_example_values_are_not_a_modification():
+def test_example_values_are_not_a_modification(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOSGUI_SETTINGS", str(tmp_path / "s.ini"))  # a preset is saved
     wid = next(w for w, d in sorted(DEFS.items()) if d["example"].get("options") and P.list_presets(w))
     p = W.WorkflowPanel(DEFS[wid])
     p.load_example(W.EXAMPLES)
-    assert p.preset_combo.currentText() == "Default settings"
+    c = p.preset_combo
+    assert c.currentText() == "Example settings" and c.findText("Default settings") == 0
     k = next(k for k, o in p.opts.items() if o["type"] in ("int", "float"))
     p.set_option(k, p.values[k] + 1)
-    assert p.preset_combo.currentText() == "Default settings (modified)"
+    assert c.currentText() == "Example settings (modified)"
+    p._choose(c.itemData(0))
+    assert c.currentText() == "Default settings" and p.values == {k: W.default(o) for k, o in p.opts.items()}
+    assert c.findText("Example settings") < 0
+    p.save_preset("Example settings")  # the user's own preset of that name stays in the list
+    p.apply_preset()
+    assert c.findData("Example settings") > 0 and c.currentText() == "Default settings"
+
+
+def test_reset_says_that_files_are_kept(toy):
+    p, d, _ = toy
+    p.set_option("frag", [{"wfn": "w.gbw", "parts": "1", "mult": "1"}])
+    p.apply_preset()
+    assert p.values["frag"] and p.preset_note.text() == f"Nothing changed. Your files under {p.opts['frag']['label']} are kept."
+
+
+def test_saving_over_a_preset_offers_its_note(toy, monkeypatch):
+    p, seen = toy[0], []
+    def look(d):
+        seen.append([e.text() for e in d.findChildren(QtWidgets.QLineEdit)])
+        assert d.minimumWidth() >= 400  # the note's own hint fits
+        return 0
+    monkeypatch.setattr(QtWidgets.QDialog, "exec", look)
+    p._save_dialog()
+    p.save_preset("Fine", note="for the thesis")
+    p.set_option("n", 4)
+    p._save_dialog()
+    assert seen == [["", ""], ["Fine", "for the thesis"]]

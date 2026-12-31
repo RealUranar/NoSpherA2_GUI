@@ -2,17 +2,18 @@
   "id": "interaction_energy",
   "title": "Interaction energies between molecules",
   "summary": "How strongly two molecules attract each other, split into electrostatics, polarisation, dispersion and repulsion; or every neighbouring pair in a crystal, with a lattice energy.",
+  "keywords": ["packing", "framework", "dimer", "intermolecular", "SAPT", "hydrogen", "bonds", "ORCA", "Gaussian"],
   "when": "Use this to see which contacts hold a crystal together, or to compare two packings. Each molecule's density is fitted with atom-centred functions and the energy is built from the fitted densities, so it takes seconds, not a supermolecule calculation. The numbers are a model: good for ranking contacts, not a replacement for a high-level dimer calculation.",
   "group": "Analysis",
   "order": 44,
   "icon": "pairs",
   "inputs": [
-    {"key": "a", "label": "First molecule", "structure": true, "required": true, "show_if": {"mode": ["pair", "salted"]},
+    {"key": "a", "label": "First molecule", "spherical": {"mode": "pair"}, "structure": true, "required": true, "show_if": {"mode": ["pair", "salted"]},
      "missing": "Choose the first molecule.",
      "ext": [".gbw", ".fchk", ".fch", ".molden", ".xyz"],
      "needs": "For two molecules: a calculation with its basis set (.gbw, .fchk, .molden), at its position next to the second one. An .xyz only together with a coefficient file or a SALTED model.",
      "help": "One molecule of the pair, in the coordinates in which it touches the other."},
-    {"key": "b", "label": "Second molecule", "required": true, "show_if": {"mode": ["pair", "salted"]},
+    {"key": "b", "label": "Second molecule", "spherical": {"mode": "pair"}, "required": true, "show_if": {"mode": ["pair", "salted"]},
      "missing": "Choose the second molecule.",
      "ext": [".gbw", ".fchk", ".fch", ".molden", ".xyz"],
      "needs": "Like the first; both must sit where they are in the dimer or crystal.",
@@ -52,10 +53,10 @@
     {"key": "charge_b", "label": "Charge of the second molecule", "type": "int", "default": 0, "min": -10, "max": 10, "show_if": {"mode": "salted"},
      "help": "The partner's total charge."},
     {"key": "coef_a", "label": "Coefficients of the first molecule", "type": "file", "ext": [".npy"], "advanced": true,
-     "show_if": {"mode": "pair"},
+     "show_if": {"mode": "pair"}, "required": {"a": {"ext": [".xyz"]}},
      "help": "Rarely needed: a density fit made earlier (e.g. a SALTED prediction), used instead of fitting now, in the fitting basis chosen above. The first molecule may then be a plain .xyz. Give both or neither."},
     {"key": "coef_b", "label": "Coefficients of the second molecule", "type": "file", "ext": [".npy"], "advanced": true,
-     "show_if": {"mode": "pair"},
+     "show_if": {"mode": "pair"}, "required": {"b": {"ext": [".xyz"]}},
      "help": "The second molecule's fit, in the same fitting basis. One file can serve both copies of the same molecule: coefficients do not change when a molecule is only shifted (not rotated)."},
     {"key": "d4", "label": "Dispersion (D4) parameters of", "type": "choice", "default": "pbe", "advanced": true,
      "help": "The dispersion energy is DUSK's D4 correction; its damping depends on a functional. Choose the one your wavefunctions were calculated with; for SALTED predictions or other fitted densities keep PBE.",
@@ -91,12 +92,11 @@
   ],
   "outputs": [
     {"key": "pair", "pattern": "NoSpherA2.log", "kind": "log", "label": "Energy terms and the breakdown by atom pair, in the run log", "show_if": {"mode": ["pair", "salted"]}},
-    {"key": "crystal", "pattern": "interaction_energies.txt", "kind": "table", "label": "Energy terms of every contacting pair in kJ/mol, plus the lattice energy if asked", "show_if": {"mode": "crystal"}},
-    {"key": "pairs", "pattern": "interaction_energies.json", "kind": "table", "label": "The same pairs at full precision with the centres of both molecules (JSON), for the energy framework", "show_if": {"mode": "crystal"}}
+    {"key": "crystal", "pattern": "interaction_energies.txt", "kind": "table", "label": "Interaction energies", "show_if": {"mode": "crystal"}},
+    {"key": "pairs", "pattern": "interaction_energies.json", "kind": "other", "label": "Interaction energies at full precision (JSON)", "show_if": {"mode": "crystal"}}
   ],
   "display": [
     {"output": "crystal", "as": "table", "view": "pair_energies"},
-    {"output": "pairs", "as": "none"},
     {"output": "pair", "as": "table", "view": "interaction_energy"}
   ],
   "structure_from": "job",

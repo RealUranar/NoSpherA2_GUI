@@ -9,10 +9,11 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QLocale, QTimer, Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QSplitter,
+from PySide6.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QSplitter,
                                QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
-from .views import DataTable, Plot, _note, ask_save_figure
+from .decimals import DecimalSpinBox
+from .views import DataTable, Plot, _note, ask_save_figure, save_or_say
 
 ROW = ("lam", "crit", "goof", "r1", "energy", "pert", "target", "crit_all", "r1_all", "wr2", "wr2_all", "a2")
 ITER = ("it", "crit", "goof", "r1", "wr2", "energy", "pert", "target")
@@ -163,6 +164,14 @@ class XcwLog:
         return None if self.current is None or round(self.current, 8) in self.rows or self.finished or self.stopped \
             or self.ended else self.current
 
+    def has_files(self, name):
+        """False for a file NA2_<lambda>... of a step that may not have written it whole: complete are the steps before the
+        running one, or before the last one when none runs."""
+        if not (lam := re.match(r"NA2_(\d{7,})", name)) or self.finished:
+            return True
+        end = self.running() if self.running() is not None else max(self.rows, default=0)
+        return any(abs(k - int(lam[1]) / 1e6) <= HALF for k in self.rows if k < end)
+
     def progress(self, target=False, ending=False):
         """(text, fraction done) for the progress bar and the task, or None before the first step. target: the scan
         may stop early on its target; ending: it stops after the running step (no time for the whole scan then)."""
@@ -214,6 +223,14 @@ class Tail:
         self.pos += len(data)
         *lines, self.part = (self.part + data.decode(errors="replace")).split("\n")
         return lines
+
+
+def read_run(folder, run_log, since):
+    """The XcwLog of a run that has ended."""
+    m = XcwLog()
+    for path in (Path(folder, "SCF.log"), run_log):
+        m.feed("\n".join(Tail(path, since).read() or []))
+    return m
 
 
 def is_xcw_log(path):
@@ -281,6 +298,7 @@ class XcwMonitor(QWidget):
         """Reads the files every second while on (a running job)."""
         self.timer.start() if on else self.timer.stop()
         self.model.ended = not on
+        self.follows = on  # closing it in Results only hides it (ResultList)
         if on:
             self.stop_note, self._told = None, False
         else:
@@ -309,6 +327,8 @@ class XcwMonitor(QWidget):
                 self.model.done = self._step_times()
                 if len(self.model.done) > self._had:  # the new step's files are there
                     self._look_until = 0.0
+            if self.timer.isActive() and self.selected() and not self.buttons["density"].isEnabled():  # its files (the table first) may be there now
+                self._details(self.selected())
             ending = self.stop_btn.isChecked() and self._after is not None
             p = self.model.progress(self.stop_at.isChecked(), ending)
             if (self.status_text(), p) != self._shown:  # the 250 ms ticks of a pending stop change nothing most times
@@ -372,7 +392,7 @@ class XcwMonitor(QWidget):
         v.setContentsMargins(6, 6, 6, 6)
         self.status = QLabel(wordWrap=True, objectName="xcwStatus")
         self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.target = QDoubleSpinBox(decimals=2, minimum=0.0, maximum=1000.0, singleStep=0.1, value=1.0, prefix="Target GooF ")
+        self.target = DecimalSpinBox(decimals=2, minimum=0.0, maximum=1000.0, singleStep=0.1, value=1.0, prefix="Target GooF ")
         self.target.setLocale(QLocale.c())  # the same decimal point as the plots and the sentence
         self.target.setToolTip("A reference line for the goodness of fit. NoSpherA2 itself has no target: it runs the "
                                "lambda steps of its settings unless you tick “Stop when the target is reached”.")
@@ -497,7 +517,7 @@ class XcwMonitor(QWidget):
     def _save(self, what, name, kinds, write):
         path, _ = QFileDialog.getSaveFileName(self, f"Export {what}", str(self.folder / name), kinds)
         if path:
-            write(path)
+            save_or_say(self, path, write)
 
     def export_csv(self, path):
         """The converged steps, all columns; criterion, GooF², energy and target to all digits where the log has them."""
@@ -565,6 +585,10 @@ class XcwMonitor(QWidget):
             return "Excited-state fit: Hartree-Fock at lambda 0, then the excited states and the fit of their population (no lambda scan)."
         if self.stop_note:
             return self.stop_note
+        if not rows and m.stopped:
+            return f"The fit stopped before its first step was done: {m.stopped}"
+        if not rows and m.ended:
+            return "The run ended before a step converged."
         if not rows:
             lam = m.running()
             return "Waiting for the first step to converge" + (f" (λ = {lam:g})." if lam is not None else ".")
@@ -635,7 +659,7 @@ class XcwMonitor(QWidget):
         p.line(lam, col("goof"), "GooF", 0, dots=True, tips=tips)
         if self.show_crit.isChecked():
             p.line(lam, col("crit"), "Criterion", 1, dots=True, tips=tips)
-        y = [*col("goof"), *(col("crit") if self.show_crit.isChecked() else []), self.target.value()]
+        y = [v for v in (*col("goof"), *(col("crit") if self.show_crit.isChecked() else []), self.target.value()) if np.isfinite(v)]
         p.ylim = (min(y) - 0.05 * (max(y) - min(y) or 1), max(y) + 0.05 * (max(y) - min(y) or 1))  # the target in view
         p.rule(y=self.target.value(), text=f"target {self.target.value():g} (yours)")
         if run is not None:
@@ -765,6 +789,7 @@ class XcwMonitor(QWidget):
             self.details.setText(self.details.text() + "<br><i>" + (
                 "No files for this step: NoSpherA2 reached it with a halved step after a step that did not converge, and "
                 "keeps files only of the steps in the settings." if extra else
+                "The files of this step are being written." if self.timer.isActive() and sel is [*m.rows.values()][-1] else
                 f"No files for this step in {self.folder.name}: {wfn.name} is not there (any more).") + "</i>")
 
     def _tabs(self):

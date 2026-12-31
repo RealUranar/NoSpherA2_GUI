@@ -41,6 +41,16 @@ In the picture: 1 toolbar, 2 **Project** (tick a file to draw it), 3 3D view, 4 
 
 Your own data: click the card itself and give the three files with **Browse…**.
 
+### Go on to the next project
+
+One project is one folder. The folder button in the toolbar, next to **Open file…**, switches between them.
+
+1. Click the folder button, then **Open folder…** (Ctrl+Shift+O), or drop a folder on the window.
+2. Its files appear in the **Project** tree. Tick a map to draw it, double-click anything else to open it.
+3. To go back, pick the other folder from the same button: its structure, view, tasks and jobs come back.
+
+Jobs of the folder you left keep running; a message tells you when one has finished.
+
 ## 4 Look at results
 
 ### A table
@@ -57,13 +67,15 @@ Tables and plots open under **Results**.
 
 ### Points in the 3D view
 
-Critical points are drawn in the 3D view and listed in a table.
+Critical points are drawn in the 3D view and listed in a table. Black lines are the bond paths, from each bond
+critical point to the two atoms it links.
 
 1. **Home**, then **Try example** on **Critical points and basins (QTAIM, ELI-D)**, then **Run**.
 2. Click a point in the 3D view: a card shows its values.
 3. Set **Show** to **bond** to list only the bond points.
+4. **bond paths** under **Display** hides or shows the black lines.
 
-![A bond critical point and its card](user-guide/critical-points.png)
+![Critical points, bond paths and the card of a bond point](user-guide/critical-points.png)
 
 ### Where the electrons sit
 
@@ -83,7 +95,7 @@ The **Display** tab lists everything that is drawn; click a row to change it.
 
 1. **Home**, then the card **Form factors for a refinement** (it still shows its result).
 2. Under **What next?** click **Look at the density and the deformation density as maps**.
-3. Under **Which maps** tick **Deformation density** as well, then click **Run**.
+3. Both are ticked under **Which maps**: click **Run**.
 4. Click into the 3D view and press **Y** to look from the side.
 5. Open the **Display** tab and click the row **Isosurface 0.05** under **In the view**.
 6. Under **Style** set **Opacity** to 60 %.
@@ -158,11 +170,11 @@ The export window draws the view again at the size you ask for.
 DUSK calculates a wavefunction from an `.xyz` file; no ORCA or Gaussian is needed.
 
 1. **Home**, then the card **Run a quantum-chemical calculation (DUSK)**.
-2. Click **Choose .xyz…**; with a structure open, its molecule is already there.
+2. Click **Choose .xyz…**, or **Try with example data**; with a structure open, its molecule is already there.
 3. Check **Charge** and **Multiplicity**.
 4. Choose **Quick look** for a test or **Standard DFT for HAR** for a refinement.
 5. Click **Run**.
-6. Scroll down to the results; **What next?** passes the wavefunction on to another task.
+6. When it has finished, the page goes to the results; **What next?** passes the wavefunction on to another task.
 
 ![The results of a quick look](user-guide/dusk.png)
 

@@ -35,6 +35,8 @@ class Structure:
     xyz: np.ndarray
     cell: np.ndarray | None = None
     source: Path | None = None
+    part: np.ndarray | None = None  # disorder part per atom (0: ordered): atoms of two different parts never bond
+    picked: bool = False  # one of several structures in `source`, which load_structure cannot read back
 
     @property
     def symbols(self):
@@ -49,7 +51,12 @@ _DENSE = 2000  # above this many atoms bonds() bins atoms into cells instead of 
 
 
 def bonds(s):
-    return close_pairs(s.xyz, np.array([BY_Z.get(int(z), UNKNOWN)[2] for z in s.z]) * ANGSTROM * 1.2)
+    p = close_pairs(s.xyz, np.array([BY_Z.get(int(z), UNKNOWN)[2] for z in s.z]) * ANGSTROM * 1.2)
+    p = p[np.linalg.norm(s.xyz[p[:, 0]] - s.xyz[p[:, 1]], axis=1) > 0.1]  # two atoms on one site: a bond without length
+    if s.part is not None and len(p):
+        a, b = s.part[p[:, 0]], s.part[p[:, 1]]
+        p = p[(a == b) | (a == 0) | (b == 0)]
+    return p
 
 
 def close_pairs(xyz, r):
@@ -72,6 +79,20 @@ def close_pairs(xyz, r):
         out.append(np.column_stack([a[i], b[j]]))
     p = np.concatenate(out)
     return p[np.lexsort((p[:, 1], p[:, 0]))]
+
+
+def same_atoms(a, b, tol=0.1 * ANGSTROM):
+    """For every atom of structure a: the nearest atom of b of the same element within tol (bohr), or -1."""
+    ax, bx = np.asarray(a.xyz, float), np.asarray(b.xyz, float)
+    order = np.argsort(bx[:, 0])
+    bx, bz, out = bx[order], np.asarray(b.z)[order], np.full(len(ax), -1)
+    lo, hi = np.searchsorted(bx[:, 0], ax[:, 0] - tol), np.searchsorted(bx[:, 0], ax[:, 0] + tol, "right")
+    for n in np.flatnonzero(hi > lo):  # few candidates each: sorted along x
+        k = slice(lo[n], hi[n])
+        d = np.where(bz[k] == a.z[n], np.linalg.norm(bx[k] - ax[n], axis=1), np.inf)
+        if d.min() <= tol:
+            out[n] = order[lo[n] + d.argmin()]
+    return out
 
 
 def _z(symbol):
@@ -121,13 +142,16 @@ def _fchk(path):
 
 
 def _wfn(path):
-    z, xyz = [], []
-    for l in read_text(path).splitlines():
+    z, xyz, text = [], [], read_text(path)
+    for l in text.splitlines():
         if "(CENTRE" in l:
             head, rest = l.split(")", 1)
             xyz.append(re.findall(r"-?\d+\.\d+", rest.split("CHARGE")[0]))
             # the label names the element; the charge is reduced by an ECP
             z.append(_z(head.split()[0]) or round(float(rest.split("=")[1])))
+    n = re.search(r"(\d+)\s+NUCLEI", text)
+    if n and int(n[1]) != len(z) or "END DATA" not in text:  # cut short: the line after the last orbital is missing
+        raise ValueError("fewer atoms than declared, or no end")
     return z, np.array(xyz, float), None
 
 
@@ -187,11 +211,13 @@ def gbw_structure(path, dll):
         from nosgui.worker import environment, launch
         with tempfile.TemporaryDirectory() as d:
             cmd, start, job = launch(Path(dll).resolve(), d, ["-wfn", str(path), "-gbw2wfn"])
-            r = subprocess.run(cmd, input=job, text=True, capture_output=True, cwd=start, env=environment(),
+            r = subprocess.run(cmd, input=job, encoding="utf-8", errors="replace", capture_output=True, cwd=start, env=environment(),
                                timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             out = Path(d) / "converted.wfx"
             if r.returncode != 0 or not out.exists():
-                raise ValueError(f"NoSpherA2 could not read the geometry from {path.name} (code {r.returncode}).")
+                from nosgui.results import error_summary
+                why = r.stderr.strip() or f"it is incomplete or not an ORCA file ({error_summary(r.stdout) or f'code {r.returncode}'})"
+                raise ValueError(f"NoSpherA2 could not read the geometry from {path.name}: {why}")
             s = read_structure(out)
         _GBW[key] = Structure(s.z, s.xyz, None, path)
     return _GBW[key]

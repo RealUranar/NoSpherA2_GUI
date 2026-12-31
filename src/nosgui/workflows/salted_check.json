@@ -2,6 +2,7 @@
   "id": "salted_check",
   "title": "Check a SALTED model against my molecule",
   "summary": "See, atom by atom, whether a SALTED model was trained on surroundings like those in your molecule.",
+  "keywords": ["machine", "learning"],
   "when": "Use this before you trust a density predicted by SALTED. A model is only as good as the molecules it was trained on: for every atom you get a novelty between 0 (the model has seen surroundings like this) and 1 (it has not), as a table and as atom colours in the 3D view. Atoms well above the rest are where the prediction is a guess. It takes a second and computes no density.",
   "group": "Tools",
   "order": 93,

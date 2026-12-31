@@ -2,6 +2,7 @@
   "id": "tsc_hkl",
   "title": "Form factors for a refinement",
   "summary": "Turn a wavefunction and your structure into the aspherical form-factor table that Olex2 refines against.",
+  "keywords": ["HAR", "tsc", "tscb", "hkl", "scattering", "X-ray", "ORCA", "Gaussian"],
   "when": "Use this for a Hirshfeld atom refinement (HAR) or any refinement with non-spherical atoms. You give the wavefunction of your molecule, the CIF of the current model and the reflection file; you get a table with the form factor of every atom for every reflection. Load that table in Olex2's NoSpherA2 tab or in olex2.refine.",
   "group": "Refinement",
   "order": 10,
@@ -24,7 +25,7 @@
      "help": "Form factors are computed exactly for these reflections (and their symmetry equivalents)."}
   ],
   "options": [
-    {"key": "partition", "label": "Partitioning", "type": "choice", "default": "hirshfeld",
+    {"key": "partition", "label": "Partitioning", "type": "choice", "default": "hirshfeld", "show_if": {"source": ["file", "dusk"]},
      "help": "How the molecule's density is shared out among the atoms. Hirshfeld is the partition of Hirshfeld atom refinement (HAR) and what most papers use; change it only to compare schemes.",
      "choices": [
        {"value": "hirshfeld", "label": "Hirshfeld (standard)", "help": "Each atom gets the share its free, spherical atom would have at that point."},
@@ -33,7 +34,7 @@
        {"value": "mbis", "label": "MBIS (atoms adapt to the molecule)", "flags": {"-mbis": ""}, "help": "Minimal basis iterative stockholder: the atoms adapt to the molecule."},
        {"value": "embis", "label": "EMBIS (MBIS with more shells)", "flags": {"-embis": ""}, "help": "Extended MBIS with more flexible atomic shells."}
      ]},
-    {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2",
+    {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2", "show_if": {"source": ["file", "dusk"]},
      "help": "How fine the integration grid is. Normal is right for refinements; Low is for a quick test that everything runs.",
      "choices": [
        {"value": "1", "label": "Low (quick test)", "flags": {"-acc": "1"}},
@@ -41,16 +42,16 @@
        {"value": "3", "label": "High", "flags": {"-acc": "3"}},
        {"value": "4", "label": "Very high (slow)", "flags": {"-acc": "4"}}
      ]},
-    {"key": "charge", "label": "Charge", "type": "int", "flag": "-charge", "default": 0, "min": -20, "max": 20,
-     "help": "Total charge of the molecule in the wavefunction, e.g. -1 for an anion. It must match the calculation."},
-    {"key": "mult", "label": "Spin multiplicity", "type": "int", "flag": "-mult", "default": 0, "min": 0, "max": 20,
+    {"key": "charge", "label": "Charge", "type": "int", "flag": "-charge", "default": 0, "min": -20, "max": 20, "show_if": {"source": ["file", "salted"]},
+     "help": "Total charge of the molecule in the wavefunction, e.g. -1 for an anion. A wavefunction file holds its own electrons, so this does not change them; if the two do not fit, the result says so."},
+    {"key": "mult", "label": "Spin multiplicity", "type": "int", "flag": "-mult", "default": 0, "min": 0, "max": 20, "show_if": {"source": "file"},
      "min_text": "From the wavefunction",
      "help": "1 for a closed shell, 2 for one unpaired electron, and so on. Leave it at 'From the wavefunction' unless the file does not say."},
     {"key": "table", "label": "Table format", "type": "choice", "default": "tscb",
      "help": "Binary is smaller and faster to read; text can be opened in an editor and is what older Olex2 versions expect.",
      "choices": [
        {"value": "tscb", "label": "Binary (.tscb)"},
-       {"value": "tsc", "label": "Text (.tsc)", "flags": {"-old_tsc": ""}}
+       {"value": "tsc", "label": "Text (.tsc)", "flags": {"-old_tsc": ""}, "help": "The binary table is written as well, beside it."}
      ]},
     {"key": "twin", "label": "Twin laws", "type": "text", "flag": "-twin", "advanced": true, "placeholder": "e.g. -1 0 0 0 -1 0 0 0 -1",
      "match": "-?(\\d+\\.?\\d*|\\.\\d+)(\\s+-?(\\d+\\.?\\d*|\\.\\d+)){8}(\\s*;\\s*-?(\\d+\\.?\\d*|\\.\\d+)(\\s+-?(\\d+\\.?\\d*|\\.\\d+)){8})*",
@@ -80,7 +81,7 @@
     {"output": "tsc", "as": "table"}
   ],
   "next": [
-    {"text": "Look at the density and the deformation density as maps", "workflow": "maps", "carry": {"wfn": "wfn"}},
+    {"text": "Look at the density and the deformation density as maps", "workflow": "maps", "carry": {"wfn": "wfn"}, "options": {"maps": ["rho", "def"]}},
     {"text": "Find bond critical points and atomic charges", "workflow": "basins", "carry": {"wfn": "wfn"}}
   ],
   "source_examples": {

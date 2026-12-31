@@ -1,4 +1,5 @@
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -170,6 +171,17 @@ def test_the_3d_view_and_the_crystal_read_every_cif_alike():
         load_structure(REPO / "tests/alanine_occ/O.cif")
 
 
+def test_same_atoms_pairs_by_element_and_place():
+    x = np.random.default_rng(0).uniform(0, 60, (3000, 3))
+    z = np.arange(3000) % 3 + 6
+    order = np.random.default_rng(1).permutation(3000)
+    moved = Structure(z[order], x[order] + 0.02)
+    assert (order[S.same_atoms(Structure(z, x), moved)] == np.arange(3000)).all()
+    a = Structure(np.array([8, 8, 6]), np.array([[0, 0, 0], [5, 0, 0], [9, 0, 0.0]]))
+    b = Structure(np.array([7, 8, 8, 6]), np.array([[0, 0, 0], [0, 0.15, 0], [0, 0.1, 0], [9, 0.3, 0]]))
+    assert S.same_atoms(a, b).tolist() == [2, -1, -1]
+
+
 def test_unknown_extension(tmp_path):
     with pytest.raises(ValueError, match="no atoms the viewer can read"):
         load_structure(tmp_path / "notes.txt")
@@ -199,3 +211,18 @@ def test_an_xyz_with_a_byte_order_mark_or_lines_after_its_atoms_is_read(tmp_path
     (tmp_path / "w.xyz").write_bytes(b"\xef\xbb\xbf2\ncomment\nO 0 0 0\nH 0 0 0.96\n\nmore\n")  # as PowerShell 5 writes UTF-8
     s = load_structure(tmp_path / "w.xyz")
     assert s.z.tolist() == [8, 1] and np.allclose(s.xyz[1], [0, 0, 0.96 * ANGSTROM])
+
+
+def test_a_wfn_cut_short_is_refused(tmp_path):
+    text = (Path(__file__).parents[1] / "src/nosgui/examples/copper_complex/test.wfn").read_text()
+    p = tmp_path / "x.wfn"
+    p.write_text(text)
+    assert len(read_structure(p).z) == 18
+    for n in (300, len(text) // 2):  # after three atoms, and after the last atom
+        p.write_text(text[:n])
+        with pytest.raises(ValueError, match="x.wfn is not a complete wfn file"):
+            read_structure(p)
+
+
+def test_two_atoms_of_one_place_have_no_bond_of_their_own():
+    assert bonds(Structure(np.array([26, 27, 6]), np.array([[0, 0, 0], [0, 0, 0], [3.6, 0, 0]], float))).tolist() == [[0, 2], [1, 2]]

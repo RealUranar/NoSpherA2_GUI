@@ -274,6 +274,7 @@ def test_a_failed_table_job_gives_the_earlier_table_back(tmp_path):
 class FakeRunner(QtCore.QObject):
     """Runner without a worker: a job runs until the test calls end()."""
     output = QtCore.Signal(str)
+    detail = QtCore.Signal(str)
     progress = QtCore.Signal(str, float)
     done = QtCore.Signal(int, bool)
     finished = QtCore.Signal(dict)
@@ -404,7 +405,7 @@ def test_the_methods_sentence_says_only_what_the_record_holds():
            "library_sha256": "ab" * 32, "task": {"title": "Form factors for a refinement", "options": {
                "source": "dusk", "dusk_method": "r2scan", "dusk_basis": "def2-tzvp", "partition": "hirshfeld"}}}
     assert methods_sentence(tsc) == ("Aspherical form factors were computed with NoSpherA2 (library SHA-256 "
-                                     "abababababababab), from a r²SCAN/def2-tzvp wavefunction computed with DUSK, "
+                                     "abababababababab), from a r²SCAN/def2-tzvp wavefunction computed with DUSK (density fitting), "
                                      "Hirshfeld partition, integration accuracy 2.")
     # no task (All options): no Hirshfeld claim without the task's choice, the file named instead of DUSK
     bare = {"title": "All options", "argv": ["-wfn", "x/m.gbw", "-cif", "m.cif", "-dmin", "0.8", "-mbis", "-twin", "1 0 0"]}
@@ -412,6 +413,32 @@ def test_the_methods_sentence_says_only_what_the_record_holds():
                                       "MBIS partition, with twin laws.")
     scf = {"title": "DUSK", "argv": ["-occ", "m.toml"], "dusk_toml": '[scf]\nmethod = "pbe0"\nbasis = "def2-svp"\n'}
     assert methods_sentence(scf) == "The wavefunction was computed at the PBE0/def2-svp level with DUSK in NoSpherA2."
+    scf["dusk_toml"] += 'df-basis = "def2-universal-jkfit"\n'
+    assert methods_sentence(scf).endswith("with DUSK in NoSpherA2, with density fitting (def2-universal-jkfit).")
+    cosx = "with COSX exchange (grid 1) and density fitting of the Coulomb part (def2-universal-jkfit)."
+    ran = {**scf, "dusk_options": "cosx grid 1, RI-J with def2-universal-jkfit"}
+    assert methods_sentence(ran).endswith(cosx)
+    assert methods_sentence({**scf, "dusk_toml": scf["dusk_toml"] + 'jk = "cosx"\n'}).endswith(cosx)
+    assert methods_sentence({**scf, "dusk_toml": scf["dusk_toml"] + 'jk = "exact"\n'}).endswith("with DUSK in NoSpherA2.")
+    assert "COSX" not in methods_sentence({**ran, "dusk_toml": ran["dusk_toml"].replace("pbe0", "r2scan")})  # it has no exact exchange
+    tsc["task"]["dusk_toml"] = 'jk = "cosx"\n'
+    assert "computed with DUSK (COSX exchange, density fitting)" in methods_sentence(tsc)
+
+
+def test_an_occ_input_elsewhere_has_its_outputs_collected(tmp_path):
+    """The wavefunction is written beside the .toml, not into the working folder."""
+    import time
+    from nosgui.runner import Runner, job_folders
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(), b.mkdir()
+    (a / "w.owf.fchk").write_text("made")
+    r = Runner()
+    r.log, r.old, r.stdout = b / "NoSpherA2.log", None, ""
+    r.log.write_text("ran")
+    r.job = {"cwd": b, "argv": ["-occ", str(a / "w.toml")], "started": time.time() - 60, "stopped": None}
+    r._poll = lambda final=False: None
+    assert {Path(o["path"]) for o in r._collect(0, False)} >= {a / "w.owf.fchk"}
+    assert job_folders(b, ["-occ", "../a/w.toml"]) == job_folders(a, []) | job_folders(b, [])
 
 
 def test_a_run_that_ends_well_without_writing_its_log_has_failed(tmp_path, monkeypatch):
@@ -428,3 +455,49 @@ def test_a_run_that_ends_well_without_writing_its_log_has_failed(tmp_path, monke
     (tmp_path / "NoSpherA2.log").write_text("an earlier run's")  # left untouched: the same
     q.add(DLL, tmp_path, ["-wfn", "epoxide.gbw", "-rho"], "again")
     assert wait(lambda: len(fin) == 2, 30000) and fin[1]["status"] == "failed"
+
+
+def test_outputs_and_log_a_later_job_wrote_anew_are_marked_with_its_title(tmp_path, monkeypatch):
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    log, xyzq, mine, elsewhere = tmp_path / "NoSpherA2.log", tmp_path / "m.xyzq", tmp_path / "m_rho.cube", tmp_path / "b/m.xyzq"
+    elsewhere.parent.mkdir()
+    out = lambda p: {"kind": "log", "path": p, "label": p.name}
+    q = JobQueue()
+
+    def run(cwd, title, files, code=0, listed=True):
+        q.add(DLL, cwd, ["-wfn", "m.wfn"], title)
+        assert wait(lambda: q.current is not None and q.current["title"] == title, 5000)
+        for f in files:
+            f.write_text(title)
+            os.utime(f, (time.time() + 0.01,) * 2)  # (a coarse file-system clock)
+        time.sleep(0.02)
+        q.runner.job["outputs"] = [out(f) for f in files] if listed else []
+        q.runner.end(code)
+        return q.ended[-1]
+    first = run(tmp_path, "MBIS", [log, xyzq, mine])
+    other = run(elsewhere.parent, "other folder", [elsewhere])
+    assert not any("overwritten" in o for o in first["outputs"] + other["outputs"])
+    q.clear_finished()  # their nodes stay in the Project tree
+    second = run(tmp_path, "Becke", [log, xyzq])
+    assert [o.get("overwritten") for o in first["outputs"]] == ["Becke", "Becke", None] and first["overwritten"] == "Becke"
+    assert not any("overwritten" in x for x in [second, *second["outputs"], other, *other["outputs"]])
+    run(tmp_path, "failed", [log], code=1, listed=False)  # lists nothing, but wrote the log
+    assert [o.get("overwritten") for o in second["outputs"]] == ["failed", None]
+
+
+def test_the_methods_sentence_names_the_salted_model():
+    from nosgui.runner import methods_sentence
+    table = {"title": "Form factors", "argv": ["-wfn", "x/cys_from_cif.xyz", "-cif", "c.cif", "-hkl", "c.hkl", "-SALTED", "m/Combo_v5", "-mbis", "-acc", "2"],
+             "task": {"title": "Form factors for a refinement", "options": {"source": "salted", "partition": "mbis"}}}
+    said = ("Aspherical form factors were computed with NoSpherA2, from an electron density predicted by the SALTED model Combo_v5 "
+            "for cys_from_cif.xyz.")
+    assert methods_sentence(table) == said
+    table["argv"].remove("-mbis")
+    table["task"]["options"]["partition"] = "hirshfeld"
+    assert methods_sentence(table) == said
+    qtaim = {"title": "QTAIM", "argv": ["-qtaim", "a.xyz", "-SALTED", "m/Combo_v5", "-acc", "1"]}
+    assert methods_sentence(qtaim) == ("“QTAIM” was run with NoSpherA2, from an electron density predicted by the SALTED model Combo_v5, "
+                                       "integration accuracy 1.")
+    surface = {"title": "Surface", "argv": ["-hirshfeld_surface", "a.xyz", "b.xyz", "-SALTED", "m/Combo_v5"]}
+    assert methods_sentence(surface) == ("“Surface” was run with NoSpherA2, with the electrostatic potential from an electron density predicted by "
+                                         "the SALTED model Combo_v5.")

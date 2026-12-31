@@ -183,6 +183,21 @@ def test_animation_frames(w, tmp_path, monkeypatch):
             assert im.mode == "P", i
 
 
+def test_a_path_plays_there_and_back_with_the_bonds_of_each_structure(w, monkeypatch):
+    xyz, had = w.structure.xyz.copy(), w._bonds.copy()
+    far = xyz.copy()
+    far[1] += 5  # the first hydrogen leaves
+    seen = []
+    draw = w._draw_structure
+    monkeypatch.setattr(w, "_draw_structure", lambda: (seen.append((w.structure.xyz[1, 0], len(w._bonds))), draw())[1])
+    fs = list(X.frames(w, "path", 8, (160, 120), path=[xyz, xyz, far]))
+    x = [s[0] - xyz[1, 0] for s in seen[1:9]]  # the off-screen window draws once before
+    assert len(fs) == 8 and x == pytest.approx([0, 0, 0, 2.5, 5, 2.5, 0, 0]) and seen[5][1] == len(had) - 1 and seen[8][1] == len(had)
+    assert (w.structure.xyz == xyz).all() and (w._bonds == had).all()
+    with pytest.raises(ValueError, match="another structure"):
+        list(X.frames(w, "path", 4, (160, 120), path=np.zeros((3, 5, 3))))
+
+
 def test_mp4_only_with_ffmpeg(w, tmp_path, monkeypatch):
     monkeypatch.setattr(X.shutil, "which", lambda name: None)
     dlg = w._ask_animation()
@@ -321,7 +336,8 @@ def test_export_with_looks_outlines_cut_outs_bars_and_saved_views(w, tmp_path):
     n, before = w.undo.count(), w.theme["look"]
     plain = np.asarray(X.render(w, size=(320, 240)))
     pub = np.asarray(X.render(w, size=(320, 240), look="Publication"))
-    assert tuple(pub[2, 2, :3]) == (255, 255, 255) and tuple(plain[2, 2, :3]) != (255, 255, 255)  # the look's white
+    assert tuple(pub[-3, 2, :3]) == (255, 255, 255) and tuple(plain[-3, 2, :3]) != (255, 255, 255)  # the look's white; at
+    # the bottom, as the default background fades to white at the top
     assert w.theme["look"] == before and w.undo.count() == n and not w._outlines  # for the picture only
 
     # the outlines are those of each frame's camera: a turntable's silhouettes turn with it
@@ -399,3 +415,62 @@ def test_a_picture_draws_the_scene_again_only_when_its_size_or_look_asks_for_it(
     b = X.render(w, size=(600, 450), look="Publication")
     assert len(n) == 2 and w.theme["look"] == "Default" and w._px == 1  # the look on, and off again: once each
     assert arr(a).std() > 5 and np.abs(arr(a) - arr(b)).max() > 50 and np.abs(arr(a) - arr(X.render(w, size=(600, 450)))).max() < 3
+
+
+def test_names_of_a_batch_do_not_meet_and_old_files_are_asked_about(w, tmp_path, monkeypatch):
+    w.set_structure(water())
+    for n in ("a/b", "a b", "A-b"):
+        w.interact.save_view(n)
+    files = X.batch(w, tmp_path / "fig.png", "views", size=(80, 60))
+    assert len({f.name.lower() for f in files}) == 3 and all(f.exists() for f in files)
+    was, asked = [f.read_bytes() for f in files], []
+    monkeypatch.setattr(X, "_ask_file", lambda *a, **k: str(tmp_path / "fig.png"))
+    B = QtWidgets.QMessageBox
+    monkeypatch.setattr(B, "question", lambda *a, **k: (asked.append(a[2]), B.No)[1])
+    d = X.ExportDialog(w)
+    d.what.setCurrentIndex(1)
+    assert d.save() is None and len(asked) == 1 and files[0].name in asked[0] and [f.read_bytes() for f in files] == was
+
+
+def test_a_presets_shape_ends_with_it_and_the_users_stays(w):
+    w.set_structure(water())
+    d = X.ExportDialog(w)
+    d.preset.setCurrentText("Slide 16:9")
+    d.preset.setCurrentText("ACS double column (7 in)")
+    assert d.aspect.currentText() == "As view"
+    d.aspect.setCurrentText("4:3")
+    d.preset.setCurrentText("RSC double column (17.1 cm)")
+    assert d.aspect.currentText() == "4:3"
+
+
+def test_a_size_no_card_draws_is_said_before_saving(w):
+    w.set_structure(water())
+    d = X.ExportDialog(w)
+    d.preset.setCurrentText("Elsevier double column (19 cm)")
+    d.width_.setValue(200)
+    assert "more than graphics cards take" in d.note.text()
+    d.width_.setValue(5)
+    assert "graphics cards" not in d.note.text()
+
+
+def test_an_empty_view_asks_for_no_file_and_a_copy_says_so(w, monkeypatch):
+    told = []
+    w.set_structure(None)
+    w.notice.connect(lambda kind, text: told.append(text))
+    monkeypatch.setattr(X, "_ask_file", lambda *a, **k: pytest.fail("asked for a file"))
+    assert w._ask_export() == told[-1] == "There is nothing in the 3D view to export."
+    w.set_structure(water())
+    w.actions()["copy_image"].trigger()
+    assert told[-1].startswith("Copied a ")
+
+
+def test_the_modes_arrows_are_back_after_the_animation(w):
+    w.set_structure(water())
+    mode = np.array([[0, 0, 0.1], [0, 0, 1], [0, 0, -1]])
+    w.add_vectors("mode", None, mode, "Mode 1")
+    look = lambda: (w.pl.actors["atoms"].prop.opacity, np.round(w.pl.actors["atoms"].bounds, 4).tolist())
+    xyz, was, seen = w.structure.xyz.copy(), look(), []
+    for _ in X.frames(w, "vibration", 3, X.view_size(w), mode=mode):  # as large as the view: nothing else draws it again
+        seen.append(look()[0])
+    assert min(seen) > was[0]  # no arrows, so the atoms are solid
+    assert w.objs["mode"]["visible"] and np.array_equal(w.structure.xyz, xyz) and look() == was
