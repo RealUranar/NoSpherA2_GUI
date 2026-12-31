@@ -10,8 +10,8 @@ from nosgui.cube import ANGSTROM, pieces as cut_pieces, threads
 from nosgui.structure import ELEMENTS, Structure, close_pairs
 
 WATER = {"HOH", "WAT", "DOD", "H2O", "TIP", "TIP3", "SOL"}
-CHAIN_COLOURS = ["#c9a27e", "#7fb2dc", "#8fd0a8", "#b56fd8", "#e59a5c", "#6f86c9", "#d9739b", "#5fbfc0", "#c7c15a", "#9a8fd6",
-                 "#d98a7e", "#7ab86a", "#a88bb5", "#58a0a8", "#dcb45f", "#8c9aa8"]  # soft: seen through a coloured surface
+CHAIN_COLOURS = ["#d8bca2", "#a3c8e6", "#aeddc0", "#ca97e3", "#ecb68a", "#97a8d8", "#e49ab7", "#8cd1d2", "#d7d288", "#b6aee1",
+                 "#e4aba2", "#9fcc94", "#c0abca", "#87bbc0", "#e6c98c", "#acb6c0"]  # soft: seen through a coloured surface
 SS_COLOURS = {"H": "#d1495b", "E": "#edae49", "C": "#a9b4bf", "N": "#5b8fb9"}  # helix, strand, coil, nucleic acid
 
 

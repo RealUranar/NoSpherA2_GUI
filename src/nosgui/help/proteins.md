@@ -34,12 +34,13 @@ Atoms can have the colours of their chains too: Display › Molecule and crystal
 2. Open the cube of the electron density, then the cube of the electrostatic potential.
 3. Click **Colour the surface by the potential** in the message that appears.
 
-This draws the surface where the density is 0.002 e/bohr³, 60 % transparent, red where the potential is negative and
+This draws the surface where the density is 0.002 e/bohr³ as a clear skin, red where the potential is negative and
 blue where it is positive. One Undo (Ctrl + Z) takes it back.
 
 - **Colour range**: Display › Colour › Range, **Fixed**. To compare two pictures, give both the same range.
-- **See-through** (Display › Style): over a cartoon only the nearest layer of the surface is drawn, so that the
-  ribbons stay clear. **Front and back** draws every layer.
+- **See-through** (Display › Style): over a cartoon the nearest layer of the surface is drawn, so that the
+  ribbons stay clear. It is denser where it turns away from you, which shows its outlines; those of layers further
+  back show faintly. **Opacity** is that of a part you look at straight on. **Front and back** draws every layer.
 - **Picture**: the export button of the 3D view, with a transparent background and the width of a journal column.
   Supersampling of 2 or more gives the smoothest surface.
 

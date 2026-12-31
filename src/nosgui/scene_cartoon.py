@@ -6,27 +6,34 @@ import vtk
 from PySide6 import QtCore, QtGui, QtWidgets
 from vtkmodules.util.numpy_support import numpy_to_vtk
 
-from nosgui import scene_many
+from nosgui import looks, scene_many
 from nosgui.scene_many import MANY
 from nosgui.scene_undo import step, undoable
 from nosgui.structure import Structure, bonds, same_atoms
 
 CARTOONS = {"chain": "By chain", "ss": "Helix, strand, coil", "one": "One colour", "off": "Off"}
 ATOMS = {"ligands": "Ligands and ions", "all": "All", "none": "None"}
-DITHER = """//VTK::Color::Impl
-  if (fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) >= %.4f) discard;
+DITHER = """  if (fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) >= share) discard;
 """
+EVEN = "//VTK::Color::Impl\n  float share = %.4f;\n" + DITHER
+# denser where the surface turns away from the eye, as a thin skin is: its outlines show and the ribbons stay clear
+RIM = """//VTK::Light::Impl
+  vec3 toEye = cameraParallel != 0 ? vec3(0.0, 0.0, 1.0) : normalize(-vertexVC.xyz);
+  float share = %.4f;
+  if (gl_FrontFacing) share += 0.75 * (1.0 - share) * pow(1.0 - min(abs(dot(normalVCVSOutput, toEye)), 1.0), 3.0);
+""" + DITHER
 
 
 def front_only(actor, opacity):
     """`actor` see-through with only its nearest face shown, whatever lies behind it in the same surface: it is drawn
     opaque, but on that share of the pixels only (the same ones for every layer), and the smoothing of the picture
-    blends them. None: as usual."""
+    blends them. `opacity` is that of a part seen straight on. None: as usual."""
     sp = actor.GetShaderProperty()
     sp.ClearAllFragmentShaderReplacements()
     if opacity is not None:
         actor.prop.opacity = 1.0
-        sp.AddFragmentShaderReplacement("//VTK::Color::Impl", True, DITHER % opacity, False)
+        at, code = ("//VTK::Light::Impl", RIM) if actor.prop.lighting else ("//VTK::Color::Impl", EVEN)  # unlit: no normals there
+        sp.AddFragmentShaderReplacement(at, True, code % opacity, False)
 
 
 class Cartoon:
@@ -161,6 +168,8 @@ class Cartoon:
         m["rgb"] = self._ribbon_rgb()
         m.point_data.active_normals = nor
         look = dict(self._material(), smooth_shading=False)  # it brings its normals: sharp edges, smooth faces
+        if self._material() in (looks.MATERIALS["matt"], looks.MATERIALS["soft"]):  # brighter than surfaces: it is seen through one
+            look |= dict(ambient=0.35, diffuse=1.0, specular=0.35)
         a = self.pl.add_mesh(m, scalars="rgb", rgb=True, name="cartoon", pickable=False, reset_camera=False, render=False, **look)
         a.prop.interpolation = "Phong"
 
@@ -202,7 +211,7 @@ class Cartoon:
         return (rho[0], cubes["esp"][0]) if rho and cubes["esp"] else None
 
     def potential_surface(self, rho, esp):
-        """The picture of a protein's potential: the density's 0.002 au surface, 60 % transparent, red to blue by the
+        """The picture of a protein's potential: the density's 0.002 au surface, a clear skin, red to blue by the
         potential over a round symmetric range, over the cartoon in the Soft look. One undo step."""
         from nosgui.viewer import MAPPED_ISO, nice
 
@@ -220,7 +229,7 @@ class Cartoon:
             self.set_theme(bar={"place": "bottom"}, render={"outline": True, "outline_width": 0.4 if many else 1.0})  # of ribbons and atoms
             self.set_visible(esp, False)
             by = self.objs[esp]["path"]
-            self.edit(rho, colour_by=by, iso=MAPPED_ISO, pm=False, opacity=0.4, outline=False, cmap="bwr", reversed=True, clim=None, symmetric=True)
+            self.edit(rho, colour_by=by, iso=MAPPED_ISO, pm=False, opacity=0.2, outline=False, cmap="bwr", reversed=True, clim=None, symmetric=True)
             a = self.pl.actors.get(f"{rho}:+")
             if a is not None:
                 self.edit(rho, clim=[-(top := float(nice(a.mapper.scalar_range[1]))), top])

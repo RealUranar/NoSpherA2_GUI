@@ -235,17 +235,17 @@ def test_potential_on_the_surface_in_one_step_and_back(v, cubes, tmp_path):
     assert v.fits("rho") and v.potential_pair() == ("rho", "esp")
     v.potential_surface("rho", "esp")
     o = v.objs["rho"]
-    assert o["iso"] == 0.002 and o["opacity"] == 0.4 and o["clim"][0] == -o["clim"][1] and not v.objs["esp"]["visible"]
+    assert o["iso"] == 0.002 and o["opacity"] == 0.2 and o["clim"][0] == -o["clim"][1] and not v.objs["esp"]["visible"]
     c = np.asarray(v.pl.actors["rho:+"].mapper.lookup_table.values)
     assert c[0][0] > 200 > c[0][2] and c[-1][2] > 200 > c[-1][0]  # red below zero, blue above
-    assert v._fronts["rho:+"] == 0.4
+    assert v._fronts["rho:+"] == 0.2
     assert v.pl.actors["rho:+"].prop.opacity == 1.0  # thinned out by pixels, not blended layer on layer
     st = json.loads(json.dumps(v.state()))
     im = v.image(1, transparent=True)
     assert im.shape[2] == 4 and im[0, 0, 3] == 0 and im[..., 3].max() > 0
     v.export_scene(tmp_path / "x.gltf")
     text = (tmp_path / "x.gltf").read_text()
-    assert "0.4" in text and v.pl.actors["rho:+"].prop.opacity == 1.0  # a 3D file gets the opacity itself
+    assert "0.2" in text and v.pl.actors["rho:+"].prop.opacity == 1.0  # a 3D file gets the opacity itself
     v.undo.undo()
     assert v.objs["esp"]["visible"] and v.objs["rho"]["colour_by"] is None
     v.undo.redo()
@@ -253,7 +253,7 @@ def test_potential_on_the_surface_in_one_step_and_back(v, cubes, tmp_path):
     w.resize(400, 400)
     try:
         assert w.restore(st) == []
-        assert w.bio is not None and w.cartoon == "chain" and w.objs["rho"]["colour_by"] == str(esp) and w._fronts["rho:+"] == 0.4
+        assert w.bio is not None and w.cartoon == "chain" and w.objs["rho"]["colour_by"] == str(esp) and w._fronts["rho:+"] == 0.2
         assert np.array_equal(w.visible_mask(), v.visible_mask())
         assert np.abs(w.image(1).astype(int) - v.image(1).astype(int)).mean() < 1.0
     finally:
@@ -288,6 +288,38 @@ def test_a_see_through_front_shows_what_lies_behind_once(v):
     im = np.asarray(p.screenshot(None, return_img=True))[80:120, 80:120, 0]
     p.close()
     assert im.mean() == pytest.approx(255 * 0.6, abs=12)  # 40 % black over white; four blended layers would give 13 %
+
+
+def test_the_skin_is_clear_straight_on_and_dense_at_its_rim(v):
+    from nosgui.scene_cartoon import front_only
+    for parallel in (True, False):
+        p = pv.Plotter(off_screen=True, window_size=(300, 300))
+        p.set_background("white")
+        p.enable_anti_aliasing("ssaa")
+        a = p.add_mesh(pv.Sphere(radius=5, theta_resolution=90, phi_resolution=90), color="black", smooth_shading=True)
+        p.camera.parallel_projection = parallel
+        front_only(a, 0.2)
+        im = 1 - np.asarray(p.screenshot(None, return_img=True))[..., 0] / 255.0  # 1: black
+        p.close()
+        row = im[140:160].mean(0)
+        inside = np.flatnonzero(row > 0.1)
+        assert im[140:160, 140:160].mean() == pytest.approx(0.2, abs=0.04)
+        assert row[inside[0] + 1 : inside[0] + 4].mean() > 0.45 and row[inside[-1] - 3 : inside[-1]].mean() > 0.45
+
+
+@pytest.mark.parametrize("look", ["Illustrative", "Glossy", "Soft"])
+def test_the_skin_draws_in_every_material(v, cubes, look):
+    """The unlit one has no normals for the rim: a shader that does not compile would leave the surface out."""
+    v.set_structure(load_structure(ERL))
+    v.set_atoms_shown("none")
+    v.set_cartoon("off")
+    v.add_cube("rho", cubes[0])
+    v.apply_look(look)
+    v.set_theme(render={"outline": False})
+    v.edit("rho", iso=0.02, pm=False, opacity=0.3, front=True, outline=False)
+    with_it = v.image(1).astype(int)
+    v.set_visible("rho", False)
+    assert (np.abs(with_it - v.image(1).astype(int)).max(-1) > 8).mean() > 0.03
 
 
 def test_another_molecules_cube_does_not_fit(v, cubes):
