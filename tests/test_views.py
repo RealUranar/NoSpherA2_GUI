@@ -40,7 +40,7 @@ def test_data_table_sorts_numbers_filters_and_copies(tmp_path):
     assert t.visible_rows()[-1]["x"] == pytest.approx(-81.0)
     assert t.model.headerData(1, Qt.Horizontal, Qt.ToolTipRole) == "tip"
     t.set_filter("b")
-    assert column(t, "name") == ["b"]
+    assert [r["name"] for r in t.visible_rows()] == ["b"] and "Total" not in t.tsv()  # no sum of rows that are not shown
     t.set_filter("")
     t.select_row(1)
     assert t.tsv(selected=True) == "Name\tCharge / e\nb\t9.0\n"
@@ -353,7 +353,7 @@ def test_bond_indices_view():
     assert rows[0]["bond"] == "N1-B2" and rows[0]["total"] == 1.186  # strongest first
     v.pairs.select_row(0)
     assert atoms[-1] == [0, 1]
-    assert v.groups.visible_rows()[0]["bond"] == "G0 (NH3) – G1 (BH3)"
+    assert v.groups.visible_rows()[0]["bond"] == "G1 (NH3) – G2 (BH3)"  # counted from 1, like the atoms
     v.groups.select_row(0)
     assert atoms[-1] == [0, 1, 2, 3, 4, 5, 6, 7]
 
@@ -506,7 +506,7 @@ def test_log_view_prefers_the_json(tmp_path):
     assert "di" in headings(b.qtaim) and b.qtaim.visible_rows()[0]["di"] == 1.0858  # from the log
     (tmp_path / "epoxide.basins.json").unlink()
     w = views.view_for({"kind": "log", "path": tmp_path / "eli.log"})
-    assert "path_a" not in headings(w.widget(0).table) and w.widget(1).pairs is None and w.widget(1).count() == 2
+    assert "path_a" not in headings(w.widget(0).table) and w.widget(1).count() == 3  # the pairs are in the log too
 
 
 def test_json_views_render(tmp_path):
@@ -563,3 +563,162 @@ def test_pda_view_sends_the_chosen_arrangement():
     text = " ".join(x.text() for x in v.findChildren(QLabel))
     assert "One determinant" not in text and "None stands out" in text and "900 snapshots reached no maximum" in text and "The 1 most frequent of 1,240" in text
     views.PdaView({**d, "arrangements": [], "bonds": []}).start()  # an atom, or nothing found: no row to choose
+
+
+def notes(w):
+    return " ".join(l.text() for l in w.findChildren(QLabel))
+
+
+def test_basin_reports_open_on_their_basins_with_every_part():
+    w = view("epoxide.eli_log")
+    b = w.widget(0)
+    assert isinstance(b, views.BasinsView)
+    b.eli.select_row(3)
+    rows = b.contributions.visible_rows()
+    assert rows[0]["from_t"] == "C2" and "BD C2-H3" in [r["from_t"] for r in rows] and "at least 0.05 e" in b.contributions_note.text()
+    v = views.BasinsView(parse_basins(text("eli_spin.log")))
+    assert [v.tabText(i) for i in range(v.count())] == ["QTAIM atoms", "Delocalisation", "ELI-D basins", "ELI-D by spin"]
+    assert v.pairs.visible_rows()[3]["b1"] == "Li5" and v.spin.model.rowCount() == 11
+
+
+def test_a_basin_report_shows_its_basins_before_the_critical_points(tmp_path):
+    for name, first in (("x.qtaim_log", views.BasinsView), ("x.eli_log", views.BasinsView), ("NoSpherA2.log", views.CriticalPointsView)):
+        shutil.copy(DATA / "eli_analysis.log", tmp_path / name)
+        w = views.view_for({"kind": "log", "path": tmp_path / name})
+        assert isinstance(w.widget(0), first) and w.count() == 2, name
+
+
+def test_labels_sort_by_their_numbers():
+    t = views.DataTable([{"a": x} for x in ("H10", "C1", "H2", "C2-H11", "C2-H3", "")], [("a", "Atom", "", "")])
+    t.sort("a")
+    assert column(t, "a") == ["", "C1", "C2-H3", "C2-H11", "H2", "H10"]
+
+
+def test_ibo_cubes_are_found_through_the_jobs_wavefunction(tmp_path):
+    shutil.copy(DATA / "ibo_cube.log", tmp_path / "NoSpherA2_cube.log")  # names no wavefunction
+    (tmp_path / "epoxide_IBO_10.cube").write_text("")
+    (tmp_path / "other_IBO_10.cube").write_text("")
+    v = views.view_for({"kind": "log", "path": tmp_path / "NoSpherA2_cube.log", "wfn": tmp_path / "epoxide.gbw"}).widget(0)
+    assert v.cubes == {10: tmp_path / "epoxide_IBO_10.cube"}
+
+
+def test_fukui_table_and_the_plain_plots(tmp_path):
+    w = views.view_for({"kind": "table", "path": DATA / "epoxide_fukui.dat"})
+    assert [w.tabText(i) for i in range(w.count())] == ["Hirshfeld", "Becke", "TFVC", "MBIS", "EMBIS"]
+    t, atoms = w.widget(0).table, spy(w.atomsSelected)
+    assert column(t, "label") == ["O1", "C2", "H3", "H4", "C5", "H6", "H7"] and t.visible_rows()[1]["f_plus"] == 0.284173
+    t.select_row(4)
+    assert atoms[-1] == [4] and "HOMO: orbital 12, LUMO: orbital 13" in notes(w)
+    (tmp_path / "a_b_values.dat").write_text("# signed_rho rdg\n# rcut1 0.95 rcut2 0.75\n-1e-2 0.5\n2e-3 0.9\n")
+    p = views.view_for({"kind": "table", "path": tmp_path / "a_b_values.dat"}).plot
+    assert list(p.lines[0]["x"]) == [-0.01, 0.002] and not p.lines[0]["join"]
+    (tmp_path / "Density_C1.dat").write_text("# X\tY\tZ\thirsh\tbecke\t\n0\t0\t0\t1.0\t2.0\t\n0\t3\t4\t0.5\t0.1\t\n")
+    p = views.view_for({"kind": "table", "path": tmp_path / "Density_C1.dat"}).plot
+    assert p.lines[1]["x"][1] == pytest.approx(5 / ANGSTROM) and [l["name"] for l in p.lines] == ["hirsh", "becke"]
+    for name in ("my_values.dat", "Density_x.dat", "fukui.dat"):  # somebody else's: no view, so it opens as text
+        (tmp_path / name).write_text("1 2 3\nfour\n")
+        assert views.view_for({"kind": "table", "path": tmp_path / name}) is None
+
+
+def test_elements_of_a_form_factor_table_come_from_the_cif(tmp_path):
+    cif = (views.Path(views.__file__).parent / "examples/tsc_tables/epoxide.cif").read_text()
+    (tmp_path / "l.cif").write_text(cif.replace("H2a", "Ha ").replace("C3 ", "Ca "))
+    for f in ("ids.tsc", "ids.tscb"):
+        v = views.TscView(DATA / f, tmp_path / "l.cif")
+        assert column(v.table, "scatterer")[2] == "Ha" and column(v.table, "element") == ["O", "C", "H", "H", "C", "H", "H"]
+
+
+def test_dipole_from_the_centre_of_nuclear_charge():
+    atom = lambda n, l, x, q: {"atom": n, "label": l, "xyz": [x, 6.0, 6.0], "charge": q, "dipole": [0.0, 0.0, 0.0], "quadrupole": [0.0] * 6}
+    d = {"scheme": "MBIS", "debye": 0.256, "atoms": [atom(1, "Hg1", 6.0, 0.27), atom(2, "I2", 8.553, -0.14), atom(3, "I3", 3.447, -0.14)]}
+    assert "dipole is 0.000 D." in notes(views.xyzq_view(d))
+    d["atoms"][0]["charge"] = 1.28
+    assert "dipole is 0.000 D, measured from its centre of nuclear charge" in notes(views.xyzq_view(d))
+    for a, core in zip(d["atoms"], (60, 28, 28)):
+        a["charge"] = core
+    assert "valence electrons only" in notes(views.xyzq_view(d))
+
+
+def test_nbo_without_a_fock_matrix_says_so():
+    d = read_nbo(EPOXIDE)
+    v = views.NboView({**d, "e2": [], "nbos": [{**n, "energy": 0} for n in d["nbos"]]})
+    assert v.orbitals.proxy.index(0, v.orbitals.column("energy")).data() == "–" and v.orbitals.visible_rows()[0]["energy"] is None
+    assert notes(v).count("has no Fock matrix") == 2 and "above the threshold" not in notes(v)
+    assert "above the threshold" in notes(views.NboView({**d, "e2": []}))
+
+
+def test_resonance_of_an_open_shell_is_ranked_per_spin():
+    w = lambda s, k, p: {"structure": k, "spin": s, "weight_percent": p, "changes": "parent"}
+    o = lambda s, t: {"atom1": 1, "atom2": 2, "spin": s, "total": t, "covalent": t, "ionic": 0.0}
+    v = views.NboView({"npa": [{"atom": 1, "element": "N"}, {"atom": 2, "element": "H"}], "nrt": {
+        "present": True, "weights": [w("alpha", 1, 60.0), w("beta", 1, 70.0), w("alpha", 2, 40.0), w("beta", 2, 30.0)],
+        "bond_orders": [o("alpha", 0.5), o("beta", 0.45)]}})
+    assert [(r["rank"], r["spin"]) for r in v.weights.visible_rows()] == [(1, "alpha"), (2, "alpha"), (1, "beta"), (2, "beta")]
+    assert "Alpha: 2 resonance structures; the leading one carries 60.0 %. Beta: 2" in notes(v)
+    top = v.bond_orders.visible_rows()[0]
+    assert (top["pair"], top["spin"], top["total"]) == ("N1-H2", "alpha + beta", 0.95)
+
+
+def test_critical_points_name_the_atom_without_its_core():
+    path = lambda a: {"atoms": a, "length": 3.48, "gaps": [0.77, 0.57]}
+    p = lambda kind, atoms, **k: {"kind": kind, "atoms": atoms, "rho": 0.1, "laplacian": 0.1, "near": atoms[0], **k}
+    cps = [p("nuclear", [1]), p("nuclear", [2]), p("bond", [0, 1], bond_path=path([0, 1])), p("bond", [0, 2], bond_path=path([0, 2]))]
+    v = views.CriticalPointsView(cps, {0: "Hg1", 1: "I2", 2: "I3"})
+    assert "Hg1 has no density maximum" in v.summary.text() and "points are missing" not in v.summary.text()
+    assert v.table.proxy.index(2, v.table.column("path_a")).data() == "1.842, not to the nucleus"
+    assert "points are missing" in views.CriticalPointsView(cps[1:3]).summary.text()  # not explained by the bare atom alone
+
+
+def test_a_change_of_unit_or_part_keeps_the_selection():
+    v = view("interaction_energies.txt")
+    points = spy(v.pointSelected)
+    v.table.select_row(1)
+    rank, n = v.table.selected()[0]["rank"], len(points)
+    v.unit.setCurrentText("kcal/mol")
+    assert [r["rank"] for r in v.table.selected()] == [rank] and len(points) == n  # and the camera stays
+    p = view("polarizabilities.dat")
+    p.table.select_row(1)
+    label = p.table.selected()[0]["label"]
+    p.part.setCurrentIndex(1)
+    assert [r["label"] for r in p.table.selected()] == [label] and f"<b>{label}</b>, Own dipole" in p.card.text()
+
+
+def test_the_interaction_view_fits_the_results_panel():
+    v = view("interaction_energies.txt")
+    v.resize(700, 500)
+    v.grab()  # lays it out
+    assert v.cutoff.y() > v.framework.geometry().bottom()  # one row of all controls was wider than the panel
+    heads = v.table.headings()
+    assert heads[4].startswith("Total") and v.table.proxy.sortColumn() == 4
+
+
+def test_the_eqc_table_names_the_atoms_of_the_fragments():
+    from nosgui.app_results import eqc_fragments
+    f = eqc_fragments({"argv": ["-eqc", "ethane.gbw", "-eqc_frag", "0,2-4", "-1", "2", "1,5-7", "0", "2", "-eqc_method", "hf"]})
+    assert f == [[0, 2, 3, 4], [1, 5, 6, 7]]
+    v = views.view_for({"kind": "eqc", "path": DATA / "ethane.eqc_log", "fragments": f, "atoms": ["C1", "C2", *(f"H{i}" for i in range(3, 9))]})
+    assert column(v.fragments, "atoms") == ["", "C1, H3, H4, H5", "C2, H6, H7, H8"]
+    atoms = spy(v.atomsSelected)
+    v.fragments.select_row(2)
+    assert atoms == [[1, 5, 6, 7]]
+    assert "Atoms" not in view("ethane.eqc_log").fragments.headings()  # opened on its own: the log has none
+
+
+def test_tables_of_an_ecp_molecule_say_which_electrons_they_leave_out():
+    said = lambda w: " ".join(l.text() for l in w.findChildren(QLabel))
+    npa = [{"atom": i + 1, "element": e, "charge": q, "core": c, "valence": v, "rydberg": 0.0, "total": t} for i, (e, q, c, v, t) in
+           enumerate([("Hg", 0.84022, 8.0, 11.16, 19.15978), ("I", -0.42011, 18.0, 7.42, 25.42011), ("I", -0.42011, 18.0, 7.42, 25.42011)])]
+    assert "60 core electrons of Hg and 28 core electrons of each I are not counted in the Core" in said(views.ChargesView(npa))
+    row = lambda l, n, **k: {"label": l, "electrons": n, "volume": 1.0, "maximum": 1.0, "x": 0.0, "y": 0.0, "z": 0.0, **k}
+    q = [row("Hg0", 79.5896, charge=0.4104, li=18.4141, di=1.1755), row("I1", 53.19, charge=-0.19, li=24.4795, di=0.7104)]
+    v = views.BasinsView({"qtaim": q, "eli": [row("Hg0 core", 18.9), row("I1 core", 25.2)]})
+    assert "60 core electrons of Hg and 28 core electrons of I are counted in Electrons, but not in DI and LI" in said(v)
+    assert "28 core electrons of I are not counted here" in said(v)
+    assert "ECP" not in said(view("npa.log").widget(0)) + said(view("epoxide.eli_log"))
+
+
+def test_labels_without_an_element_are_not_called_hashed(tmp_path):
+    (tmp_path / "x.tsc").write_text((DATA / "labels.tsc").read_text().replace("O1", "o1"))
+    v = views.TscView(tmp_path / "x.tsc")
+    said = " ".join(l.text() for l in v.findChildren(QLabel))
+    assert "Elements: C 2, H 4, not known 1" in said and "hashed" not in said

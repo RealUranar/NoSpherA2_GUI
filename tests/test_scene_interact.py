@@ -280,6 +280,8 @@ def test_hover_names_an_atom_a_mapped_value_and_an_isovalue(w, tmp_path):
     w.add_cube("rho", write_cube(tmp_path / "x_rho.cube", v, z=(1,)), iso=0.3)  # a sphere of radius 2.2 around the atom
     w.reset_view()
     assert ia.hover_text(*at(w, front(w, 2.19))) == "rho: isovalue 0.3"
+    w.set_theme(bar={"density": "A"})
+    assert ia.hover_text(*at(w, front(w, 2.19))) == "rho: isovalue 2.025 e/Å³"
     assert ia.eventFilter(w.pl, QtCore.QEvent(QtCore.QEvent.Leave)) is False and not ia._timer.isActive()
 
 
@@ -459,7 +461,7 @@ def test_gallery_has_a_card_per_kind_of_data_whose_files_are_bundled():
     from nosgui.project import EXAMPLES
     from nosgui.workflow import load_workflows
     wfs = {d["id"]: d for d in load_workflows()}
-    assert [g["id"] for g in GALLERY] == ["density", "esp", "nci", "hirshfeld", "critical", "packing", "residual"]
+    assert [g["id"] for g in GALLERY] == ["density", "esp", "nci", "hirshfeld", "critical", "packing", "residual", "reaction"]
     for g in GALLERY:
         assert "example" in wfs[g["task"]] if "task" in g else (EXAMPLES / g["folder"] / g["file"]).is_file(), g["id"]
     p = StartPage(list(wfs.values()))
@@ -506,3 +508,55 @@ def test_a_gallery_card_of_a_task_runs_its_example_and_shows_the_result(make):
 def test_tab_goes_from_colour_to_element_colours_and_on(w):
     assert w.m_colour.nextInFocusChain() is w.interact.b_elements
     assert w.interact.b_elements.nextInFocusChain() is w.m_bond_one
+
+
+@pytest.mark.parametrize("by, bar, unit, f", [("m_def.cube", {"density": "A"}, "Δρ (e/Å³)", 6.748334),
+                                              ("m_esp.cube", {"potential": "kJ"}, "ESP (kJ/mol e⁻¹)", 2625.4996)])
+def test_range_editor_and_hover_speak_the_unit_of_the_bar(w, tmp_path, by, bar, unit, f):
+    from test_viewer import gauss, write_grid_cube
+    w.set_structure(Structure(np.array([1]), np.zeros((1, 3))))
+    w.add_cube("rho", write_grid_cube(tmp_path / "m_rho.cube", 0.3 * gauss(w=4.0)), iso=0.05,
+               colour_by=write_grid_cube(tmp_path / by, 0.1 * gauss(centre=(1, 0, 0), w=4.0)))
+    w.set_theme(bar=bar)
+    w.reset_view()
+    ia, before = w.interact, w.pl.actors["rho:+"].mapper.scalar_range
+    x, y = at(w, front(w, 2.6))
+    raw = ia.value(ia.target(x, y))
+    assert raw and ia.hover_text(x, y) == f"{unit}: {f * raw:.4g}\nrho"
+    e = SI.RangeEditor(ia, "rho:+")
+    assert e.shown() == pytest.approx([f * v for v in before], rel=1e-5)
+    e.keep.click()
+    e.keep.click()
+    assert w.pl.actors["rho:+"].mapper.scalar_range == pytest.approx(before, rel=1e-5)  # the picture stays
+    e.lo.setText("-0.5")
+    e.hi.setText("0.25")
+    e.hi.editingFinished.emit()
+    assert w.layers("rho")[0]["clim"] == pytest.approx([-0.5 / f, 0.25 / f]) and e.shown() == pytest.approx((-0.5, 0.25))
+    e.close()
+    w.edit("rho", slice=True, axis="z")
+    e = SI.RangeEditor(ia, "rho:slice")
+    slim = w.objs["rho"]["slim0"]
+    e.keep.click()
+    assert w.objs["rho"]["slim"] == pytest.approx(slim, rel=1e-5)
+    e.close()
+
+
+def test_hover_on_a_slice_gives_the_maps_own_value(w, tmp_path):
+    from test_viewer import ds, gauss, write_grid_cube
+    w.add_cube("rho", write_grid_cube(tmp_path / "m_rho.cube", 0.3 * gauss()))
+    w.edit("rho", slice=True)
+    d, ia = ds(w, "rho:slice"), w.interact
+    low = w.objs["rho"]["slim0"][0]
+    i = int(np.argmin(np.linalg.norm(d.points - [4.0, 4.0, 0], axis=1)))  # far out: far below the colours' lower end
+    v = ia.value(dict(key="rho", layer=w.objs["rho"].layer(field="axis")["id"], part="slice", actor="rho:slice", point=i, cell=0))
+    assert v == pytest.approx(0.3 * np.exp(-(d.points[i] ** 2).sum()), abs=1e-6) and 0 <= v < low / 10
+
+
+def test_selecting_an_element_leaves_out_hidden_atoms(w):
+    w.set_structure(ethanol())
+    w.select_element("H")
+    n = len(w.selected)
+    w.set_hydrogens(False)  # the selection stays whole and the chip says so
+    assert len(w.selected) == n and f"{n} of them hidden" in w.interact.c_text.text()
+    w.select_element("H")
+    assert not w.selected

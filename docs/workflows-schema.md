@@ -46,6 +46,9 @@ through the library.
 | `structure_from` | no | For tasks whose inputs have no `"structure": true`: the input whose file is the task's structure (a CIF, an .xyz; a crystal `.job` stands for the CIF it names), or `"none"`. The panel emits `structureRequested(path or None)`; a test checks that every example names a structure. |
 | `example` | no | Bundled example; gives the "Try with example data" button (below). |
 | `olex2` | no | `"har"` or `"flint"`: Olex2 does steps of this task. Run then queues the chain of jobs of `olex2.ROUTINES[...]` in a new folder beside the input, and the task is locked until a usable Olex2 is found. Its options may have no flag: the chain reads them. |
+| `keywords` | no | More words the start page's search finds the task by (`["HAR", "tsc"]`): what people type that the title and summary do not say. File types of the inputs are found without. |
+| `needs` | no | The "Needs" line of the start card, when the inputs do not say it (files that stand in a table). |
+| `same_atoms` | no | Input keys whose files must hold the same atoms at the same places (`["wfn", "wfn2"]`): a warning beside Run when they do not. |
 | `source_examples` | no | `{"dusk": {...}, "salted": {...}}`: one example per density source, same fields as `example` (see Density sources). |
 
 ### Input slot (`inputs[]`)
@@ -54,8 +57,9 @@ through the library.
 | --- | --- | --- |
 | `key` | yes | Lower-case name; unique among inputs and options; used in templates as `{key}`. |
 | `label` | yes | Plain words ("Wavefunction"). |
-| `ext` | yes (files) | Accepted extensions with the dot, e.g. `[".gbw", ".fchk"]`. Dropped files go to the first empty shown slot that takes them. |
-| `kind` | no | `"file"` (default) or `"folder"`: Browse picks a directory, a dropped folder lands here, no `ext` (`tsc_salted.json`: a folder of SALTED models). A folder slot with `ext` also takes one file of those extensions, and Browse asks which (a SALTED model: a folder or a `.salted` file). |
+| `ext` | yes (files) | Accepted extensions with the dot, e.g. `[".gbw", ".fchk"]`. Dropped files go to the first empty shown slot that takes them, else to a row of a shown `rows` option with a `file` column for them. |
+| `kind` | no | `"file"` (default) or `"folder"`: Browse picks a directory, a dropped folder lands here, no `ext` (`tsc_salted.json`: a folder of SALTED models). A folder slot with `ext` also takes one file of those extensions, and Browse asks which (a SALTED model: a folder or a `.salted` file); a folder without any such file in it is refused. |
+| `spherical` | no | `true` or a condition: a `.fchk` with Cartesian d or f shells gets a warning beside Run, because the task needs spherical ones. |
 | `flag` | no | Emitted as `flag path`. Without a flag the file is only used where a template names it. |
 | `show_if` | no | Condition (as for options, below): the slot is shown, emitted, checked and used for the working folder only while it holds. |
 | `required` | no | `true`: Run is disabled until it is given (only while the slot is shown). A condition such as `{"mode": "pair"}`: required only while that holds. |
@@ -88,7 +92,9 @@ as for inputs), `placeholder`.
 | `rows` | list of `{column key: value}`; `columns` (below) | columns without `flag` go, row after row, after the option's `flag` (`-mtc a.gbw 0.1 b.gbw 0.2`); a column with its own `flag` collects its cells there (`-mtc_mult 1 1`). |
 
 **Columns of `rows`**: `{key, label, type?, flag?, help?, default?, minus?, ...}` (`minus`: the prefix written for a
-leading minus sign, for flags whose list a `-` would end: `"n"` turns -1 into `n1` for `-mtc_charge`). `type` is `text` (default), `int`,
+leading minus sign, for flags whose list a `-` would end: `"n"` turns -1 into `n1` for `-mtc_charge`; for `atoms` columns
+`once`: an atom may be in one row only, and `every`: every atom of the molecule must be in a row, whose `charge` and `mult`
+must fit its electrons). `type` is `text` (default), `int`,
 `float` (checked as numbers), `file` (`ext`; double-click the cell to browse; example values are file names in
 the example folder), `atoms` (`base`, `sep`, `ranges` as for the option; the value is a list of 0-based indices;
 "Pick in 3D" beside the table adds picked atoms to the selected row) or `choice` (`choices: [{value, label}]`, a
@@ -134,7 +140,7 @@ definition can emit so a test can check them.
 
 ### Outputs (`outputs[]`)
 
-`{"key"?, "pattern", "kind", "label", "show_if"?}` (`key`: a short unique name that `display` refers to; give every
+`{"key"?, "pattern", "kind", "label", "show_if"?, "if_taken"?}` (`if_taken`: the pattern when an earlier output already has that file name; `key`: a short unique name that `display` refers to; give every
 output one). `pattern` is a file name relative to the working folder with
 `{key}`/`{key.stem}` placeholders and `*` for "a number" (`{wfn.stem}_MO_*.{format}`); an option's value can
 choose the extension (`format` is `"cube"` or `"cubeb"`). `kind` is one of `results.classify_outputs`' kinds:
@@ -317,7 +323,7 @@ to have one (a long `differs` list is the sign): say in `verified` what really w
 
 Signals: `runRequested(dict)` (`{"workflow", "argv", "cwd", "title", "before"}`; `before`: jobs to run first, see Density sources), `cancelRequested()` (Run reads "Cancel"
 while the job is queued or running), `inputChanged(key, path)`, `structureRequested(path or None)` (the task's
-structure changed: show it, or empty the view when None), `pickRequested(option key)`, `nextRequested(dict)`
+structure changed: show it, or empty the view when None), `pickRequested(option key, "" to end picking)`, `pickedChanged()` (`picked_atoms()` is another list now), `nextRequested(dict)`
 (`{"target", "inputs", "options"}`), `backRequested()`, `showRequested(output dict)`, `adjustRequested(output dict)`,
 `editRequested(input key, editor)`, `exampleRequested()` (before the example loads), `logRequested()` ("Show log"
 after a failed run), `viewMoleculeRequested()` ("From 3D view" on the source's Molecule slot, shown by
@@ -374,7 +380,7 @@ Dynamic property `state` is `"done" | "current" | "todo" | "problem"` (a failed 
 | `backButton` | "‹ All tasks" |
 | `workflowTitle`, `workflowWhen` | heading and the "when" text |
 | `exampleButton` | "Try with example data" |
-| `stepHeader`, `stepBadge`, `stepTitle`, `stepStatus`, `stepBody` | one per step; the badge shows the number or ✓ (it sets its own small stylesheet per state — override with `#stepBadge` and the header's `state`) |
+| `stepHeader`, `stepBadge`, `stepTitle`, `stepStatus`, `stepBody` | one per step; the badge shows the number or ✓ (coloured in theme.py by `#stepBadge` and the header's `state`) |
 | `inputSlot`, `slotTitle`, `slotFile`, `slotIcon`, `slotState`, `slotNeeds`, `browseButton`, `editButton` | an input slot |
 | `dropNote` | "Not used: …" after a drop |
 | `optionLabel`, `optionField`, `optionError`, `helpButton`, `option_<key>` | a settings row; the control is `option_<key>` |

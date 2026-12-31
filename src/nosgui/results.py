@@ -20,6 +20,14 @@ def read_text(path) -> str:
         return b.decode("latin-1")
 
 
+def start_in(w, name=""):
+    """Where a file dialog of widget w starts: `name` in the main window's folder (none open: the last one used)."""
+    while w is not None and not hasattr(w, "project"):
+        w = w.parentWidget()
+    folder = w is not None and (w.project or w.settings.value("last_dir", ""))
+    return str(Path(folder, name)) if folder else name
+
+
 def read_log(path, limit=LOG_TAIL) -> str:
     """The last `limit` bytes of a log from a line start, newlines as read_text gives them: a 200 MB log of a long
     run does not freeze the window."""
@@ -33,7 +41,7 @@ def read_log(path, limit=LOG_TAIL) -> str:
 
 
 def tsc_summary(path, count=True) -> dict:
-    """count=False reads a .tsc only up to DATA: (its reflections are then None), for a quick look at the header."""
+    """count=False reads a .tsc only up to DATA: (its reflections are then None, or 0 when none follow), for a quick look at the header."""
     path = Path(path)
     if path.suffix.lower() == ".tscb":
         # tsc_block.h: int32 header size, header, int32 scatterer payload size, payload, int32 reflection count, rows
@@ -51,22 +59,40 @@ def tsc_summary(path, count=True) -> dict:
             else:
                 scatterers = read(f, n).decode(errors="replace").split()
             reflections = struct.unpack("<i", read(f, 4))[0]
+            if path.stat().st_size - f.tell() != reflections * (12 + 16 * len(scatterers)):  # h k l, then a complex number per scatterer
+                raise ValueError(f"{path.name} is not a complete .tscb file.")
         title = next((l[6:].strip() for l in header.splitlines() if l.startswith("TITLE:")), "")
         return {"scatterers": scatterers, "reflections": reflections, "title": title}
-    info, reflections = {}, None
+    info, reflections, last = {}, None, ""
     with open(path, errors="replace") as f:
         for line in f:
             if line.startswith("DATA:"):
-                reflections = sum(1 for l in f if l.strip()) if count else None
+                if count:
+                    reflections = 0
+                    for l in filter(str.strip, f):
+                        reflections, last = reflections + 1, l
+                else:
+                    reflections = None if any(l.strip() for l in f) else 0
                 break
             key, _, value = line.partition(":")
             info[key.strip()] = value.strip()
-    return {"scatterers": (info.get("SCATTERERS") or info.get("SCATTERER_IDS", "")).split(), "reflections": reflections,
+    scatterers = (info.get("SCATTERERS") or info.get("SCATTERER_IDS", "")).split()
+    # shortcut: a file cut exactly at a line end is not noticed, a .tsc does not say how many lines it has
+    if last and (len(last.split()) != 3 + len(scatterers) or not re.fullmatch(r"[^,]+,[^,]+", last.split()[-1])):
+        raise ValueError(f"{path.name} is not complete: its last line is cut short.")
+    return {"scatterers": scatterers, "reflections": reflections,
             "title": info.get("TITLE", "")}
 
 
+def _json(path):
+    try:
+        return json.loads(read_text(path))
+    except ValueError:
+        raise ValueError(f"{Path(path).name} is not a JSON file (it may have been cut short).") from None
+
+
 def read_nbo(path) -> dict:
-    d = json.loads(read_text(path))
+    d = _json(path)
     if not isinstance(d, dict):
         raise ValueError(f"{Path(path).name} is not an NBO result (no JSON object).")
     return {"npa": d.get("npa", []), "nbos": d.get("nbos", []), "e2": d.get("e2", []), "nrt": d.get("nrt", {}),
@@ -141,7 +167,10 @@ def error_summary(log: str) -> str | None:
     # err_checkf writes "Error in <function>", "\t\tat: <file> line: <n>", then the message on the following lines
     lines = log.splitlines()
     starts = [i for i, l in enumerate(lines) if l.startswith("Error in ")]
-    if not starts:  # "ERROR: <sentence>" and its continuation lines end the output
+    if not starts:
+        if len(end := log.rsplit("stopped with an unhandled error: ", 1)) > 1:  # the reason, then two lines of general advice
+            return " ".join(l.strip() for l in end[1].splitlines() if l.strip()).replace(" This usually means ", ". This usually means ", 1)
+        # "ERROR: <sentence>" and its continuation lines end the output
         last = max((i for i, l in enumerate(lines) if l.startswith("ERROR:")), default=None)
         return None if last is None else " ".join(l.strip() for l in lines[last:] if l.strip()).removeprefix("ERROR:").strip()
     i = starts[-1]
@@ -214,11 +243,7 @@ FORMATS = {"nosphera2.topology": 1, "nosphera2.basins": 1, "nosphera2.pda": 1}  
 def _read_json(path, formats) -> dict:
     """A results JSON of one of `formats`, its version checked; ValueError with a plain message otherwise."""
     name = Path(path).name
-    try:
-        d = json.loads(read_text(path))
-    except ValueError:
-        raise ValueError(f"{name} is not a JSON file (it may have been cut short).") from None
-    d = _plain_topology(d)
+    d = _plain_topology(_json(path))
     if not isinstance(d, dict) or d.get("format") not in formats:
         raise ValueError(f"{name} is not a NoSpherA2 {' or '.join(f.split('.')[1] for f in formats)} result.")
     major = str(d.get("version", "")).split(".")[0]
@@ -249,6 +274,8 @@ def _plain_topology(d):
                      nearest_atom=index.get(c.get("nearest_atom")), non_nuclear=bool(c.pop("nna", False)))
             if "atoms" in c:  # a bond point's two nearest nuclei, by label
                 c["nearest_atoms"] = [index[a] for a in c.pop("atoms")]
+            if p := c.pop("path", None):  # traced; an end at a non-nuclear attractor has no atom
+                c["bond_path"] = {**p, "atoms": [index[a] for a in p["atoms"] if a is not None]}
             cps.append(c)
     except (KeyError, TypeError, AttributeError):
         return d
@@ -271,7 +298,11 @@ def _cp_row(c, topology):
         row["bond_path"] = {"atoms": row["atoms"], "length": float(c["bond_path"]["length"])}
         if "geometric_length" in c["bond_path"]:  # the straight distance between the two atoms
             row["bond_path"]["geometric_length"] = float(c["bond_path"]["geometric_length"])
-    if c.get("nearest_atoms"):  # -topology traces no path: the two nearest atoms, not necessarily the bonded ones
+        if c["bond_path"].get("points"):  # the curve itself, from atom to atom through the bond point
+            row["bond_path"]["points"] = [[float(v) for v in p] for p in c["bond_path"]["points"]]
+        if any(gaps := c["bond_path"].get("gaps") or ()):  # an atom without its core: the path ends beside the nucleus
+            row["bond_path"]["gaps"] = [float(g) for g in gaps]
+    if c.get("nearest_atoms"):  # -topology: the two nearest atoms, not necessarily the ones the path links
         row["nearest_atoms"] = [int(a) for a in c["nearest_atoms"]]
     # whatever else the file has for the point (G, V, K, L, |grad|, ELF, ...): the 3D view's card shows it
     row["more"] = {k: v for k, v in c.items() if k not in _CP_READ and isinstance(v, (int, float, str, bool))}
@@ -285,7 +316,8 @@ _CP_READ = {"index", "signature", "kind", "xyz", "rho", "laplacian", "hessian_ei
 def read_topology_json(path) -> list[dict]:
     """Critical points of a <stem>.topology.json (or of a <stem>.basins.json) as parse_critical_points gives them, plus
     near, d_near (bohr), hessian (eigenvalues), ellipticity (bond and ring points), non_nuclear (attractors);
-    bond_path {"atoms", "length", "geometric_length" bohr} only where the path was traced, nearest_atoms for a -topology bond point;
+    bond_path {"atoms", "length", "geometric_length", "gaps", "points" (bohr)} only where the path was traced, nearest_atoms for a
+    -topology bond point;
     more: the point's other plain fields as the file has them (G, V, K, L, gradient_norm, ...)."""
     d = _read_json(path, ("nosphera2.topology", "nosphera2.basins"))
     try:
@@ -468,9 +500,11 @@ _NAMES = {"N(A)": "electrons", "lambda(A)": "li", "sum_B delta(A,B)/2": "di", "<
 
 
 def parse_basins(log: str) -> dict[str, list[dict]]:
-    """QTAIM basins (electrons, charge, volume, maximum, x y z in bohr, li, di) and the spin-summed ELI-D basins."""
+    """QTAIM basins (electrons, charge, volume, maximum, x y z in bohr, li, di) and the spin-summed ELI-D basins; where the
+    report has them also "delocalisation", "eli_spin" and the ELI-D rows' "contributions", as read_basins_json gives them."""
     out = {"qtaim": [], "eli": []}
-    for title, cols, rows in _tables(log.splitlines()):
+    lines = log.splitlines()
+    for title, cols, rows in _tables(lines):
         rows = [{_NAMES.get(k, k.lower()): v for k, v in r.items()} for r in rows]
         if title.startswith("QTAIM Analysis"):
             out["qtaim"] = rows
@@ -481,7 +515,53 @@ def parse_basins(log: str) -> dict[str, list[dict]]:
                 r.update(li=e.get("li", math.nan), di=e.get("di", math.nan))
         elif title.startswith("ELI-D Analysis"):  # the spin-resolved tables are titled "ELI-D alpha-alpha Analysis" etc.
             out["eli"] = rows
+        elif (m := re.match(r"ELI-D (alpha-alpha|beta-beta|triplet) Analysis", title)) and rows:
+            out.setdefault("eli_spin", {})[m[1]] = rows
+    _log_pairs(lines, out)
+    _log_contributions(lines, out)
     return out
+
+
+def _log_pairs(lines, out):
+    """The "basin pair  delta(A,B)" table: two labels of 18 characters each (one may hold spaces) and the index."""
+    i = next((i for i, l in enumerate(lines) if l.split()[:2] == ["basin", "pair"]), None)
+    known, pairs, atom = {r["label"] for r in out["qtaim"]}, [], lambda l: int(m[1]) if (m := re.fullmatch(r"[A-Z][a-z]?(\d+)", l)) else None
+    for l in lines[i + 1:] if i is not None else ():
+        if not (m := re.fullmatch(r"  (.{18})(.{18})\s*(\d+\.\d+)", l.rstrip())):
+            if (m := re.search(r"(?:below|above) (\d+\.\d+)", l)) and pairs:
+                out["delocalisation"] = {"threshold": float(m[1]), "pairs": pairs}
+            break
+        a, b = m[1].strip(), m[2].strip()
+        if {a, b} <= known:
+            pairs.append({"a": a, "b": b, "atoms": [atom(a), atom(b)], "di": float(m[3])})
+
+
+def _log_contributions(lines, out):
+    """The "ELI-D basin contributions" table: a block per basin, its columns (QTAIM atoms, orbitals of each kind) side by
+    side between bars, each cell a contributor and its electrons."""
+    i = next((i for i, l in enumerate(lines) if l.startswith("ELI-D basin contributions (")), None)
+    if i is None or not out["eli"]:
+        return
+    if m := re.search(r">= ([\d.]+)", lines[i]):
+        out["contribution_threshold"] = float(m[1])
+    rows, titles, by = {r["index"]: r for r in out["eli"]}, None, None
+    for l in lines[i + 1:]:
+        cells = [c.strip() for c in l.split("|")]
+        if titles is None:
+            titles = cells[1:] if len(cells) > 1 else None
+        elif len(cells) == len(titles) + 1:
+            if m := re.match(r"(\d+) ", cells[0]):
+                by = {}
+                rows.get(int(m[1]), {})["_by"] = by
+            for t, c in zip(titles, cells[1:]):
+                if by is not None and (m := re.fullmatch(r"(.+?)\s+(-?\d+\.\d+)", c)):
+                    by.setdefault(m[1], {"from": m[1]})[t] = float(m[2])
+        elif not l.strip().startswith("---"):
+            break
+    for r in out["eli"]:
+        if by := r.pop("_by", None):  # the atoms, then the orbitals; what the columns leave unlisted comes last
+            r["contributions"] = sorted(({"from": n, **{t: c[t] for t in titles if t in c}} for n, c in by.items()),
+                                        key=lambda c: (c["from"] == "(rest)", titles[0] not in c))
 
 
 _NUM = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
@@ -617,7 +697,7 @@ def read_partition_log(text: str) -> dict:
         element, n = _label_atom(label)
         atoms.append({"label": f"{element}{n - base + 1}", "element": element, "atom": n - base + 1,
                       **dict(zip(schemes, values))})
-    electrons = {m[1]: float(m[2]) for m in re.finditer(rf"^\s*(\w+):\s+({_NUM})\s*$", text, re.M)}
+    electrons = {m[1].replace("TVFC", "TFVC"): float(m[2]) for m in re.finditer(rf"^\s*(\w+):\s+({_NUM})\s*$", text, re.M)}
     return {"schemes": schemes, "atoms": atoms, "electrons": electrons}
 
 
@@ -693,10 +773,11 @@ def parse_eqc(text: str) -> dict:
 
 def parse_scf(text: str) -> dict:
     """NoSpherA2_OCC.log of a DUSK SCF: {"toml": its input, "settings": "r2scan, def2-svp, ...", "iterations":
-    [(n, E, dE, commutator)], "converged": the iteration count or None, "energy": the last E in Eh or None}."""
+    [(n, E, dE, commutator)] of its last run, "converged": the iteration count or None, "energy": the last E in Eh or None}."""
     head = re.search(r"^DUSK SCF of (\S+): (.*)$", text, re.M)
     its = [(int(m[1]), float(m[2]), float(m[3]), float(m[4]))
            for m in re.finditer(rf"^\s*(\d+)\s+({_NUM})\s+({_NUM})\s+({_NUM})\s*$", text, re.M)]
+    its = its[max((i for i in range(1, len(its)) if its[i][0] <= its[i - 1][0]), default=0):]  # an SCF started again counts from 1
     done = re.search(rf"(NOT )?converged in (\d+) iterations, E = ({_NUM})", text)
     return {"toml": head and head[1], "settings": head and head[2].strip(), "iterations": its,
             "converged": int(done[2]) if done and not done[1] else None,
@@ -706,7 +787,7 @@ def parse_scf(text: str) -> dict:
 def read_salted_distance(path) -> list[dict]:
     """<stem>_salted_distance.json of -SALTED_distance: per atom {atom (from 1), label ("C1"), element, nov0, kmax0,
     cosine, status, model (file name)}; nov0 is 0 inside the model's training span and towards 1 outside it."""
-    rows = json.loads(read_text(path))["atoms"]
+    rows = _json(path)["atoms"]
     return [{"atom": r["atom"], "label": f"{r['element']}{r['atom']}", "element": r["element"], "nov0": r["nov0"],
              "kmax0": r["kmax0"], "cosine": r["cosine"], "status": r["status"], "model": Path(r["model"]).name} for r in rows]
 
@@ -839,7 +920,8 @@ def tensor(six) -> np.ndarray:
 
 def parse_dipoles(log: str) -> list[dict]:
     """-dipole_moments: [{atom (1-based), element, dipole [x y z] in a.u. (e bohr)}]. Only in the log: keyed on the
-    "  0 (O) |  x,  y,  z" rows under " atom   |  dipole moment x, ..." (atoms counted from 0 there)."""
+    "  0 (O) |  x,  y,  z" rows under " atom   |  dipole moment x, ..." (atoms counted from 0 there). NoSpherA2
+    counts the electrons as positive in this table alone: turned round here, so that it agrees with .xyzq."""
     rows = []
     lines = log.splitlines()
     i = next((i for i, l in enumerate(lines) if "|  dipole moment x" in l), None)
@@ -847,13 +929,14 @@ def parse_dipoles(log: str) -> list[dict]:
         m = re.match(rf"\s*(\d+) \((\w+)\) \|\s*({_NUM}),\s*({_NUM}),\s*({_NUM})\s*$", l)
         if not m:
             break
-        rows.append({"atom": int(m[1]) + 1, "element": m[2], "dipole": _floats(m.groups()[2:])})
+        rows.append({"atom": int(m[1]) + 1, "element": m[2], "dipole": [-x for x in _floats(m.groups()[2:])]})
     return rows
 
 
 def bond_elements(log: str) -> dict[int, int]:
-    """0-based atom -> atomic number from the "Bond between 0 (8) and 1 (6)" lines of a bond-wise analysis log."""
-    return {int(a): int(z) for m in re.finditer(r"^Bond between (\d+) \((\d+)\) and (\d+) \((\d+)\)", log, re.M)
+    """0-based atom -> atomic number from the "Bond between 0 (8) and 1 (6)" or "Bond path 0 (8) - 1 (6)" lines of a
+    bond-wise analysis log."""
+    return {int(a): int(z) for m in re.finditer(r"^Bond (?:between|path) (\d+) \((\d+)\) (?:and|-) (\d+) \((\d+)\)", log, re.M)
             for a, z in (m.group(1, 2), m.group(3, 4))}
 
 
@@ -873,6 +956,40 @@ def read_bond_profile(path) -> dict:
     bcp = re.search(r"bond critical point is point (\d+)", text)
     return {"atoms": (int(m[1]), int(m[2])), "s": d[:, 0], "laplacian": d[:, -1], "rho": d[:, 4] if d.shape[1] == 6 else None,
             "bcp": int(bcp[1]) if bcp else None}
+
+
+def read_fukui(path) -> dict:
+    """<name>_fukui.dat: {"HOMO", "LUMO" (numbers counted from 1), "partitions": {name: [{atom (1-based), label, f_plus,
+    f_minus, dual}]}}."""
+    d, rows = {"partitions": {}}, None
+    for l in read_text(path).splitlines():
+        t = l.split()
+        if l.startswith("#") or not t:
+            continue
+        if t[0] == "partition" and len(t) > 1:
+            rows = d["partitions"][t[1]] = []
+        elif t[0] in ("HOMO_index", "LUMO_index"):
+            d[t[0][:4]] = int(t[1]) + 1
+        elif rows is not None and len(t) == 4:
+            rows.append({"atom": len(rows) + 1, "label": f"{t[0]}{len(rows) + 1}", **dict(zip(("f_plus", "f_minus", "dual"), _floats(t[1:])))})
+    if not any(d["partitions"].values()):
+        raise ValueError(f"{Path(path).name} has no Fukui values per atom.")
+    return d
+
+
+def read_columns(path) -> tuple[list[str], np.ndarray]:
+    """(column names from the first "#" line, numbers) of a plain table such as <a>_<b>_values.dat or Density_C1.dat."""
+    head, rows = [], []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for l in f:
+            if not l.startswith("#"):
+                rows.append(l)
+            elif not head:
+                head = l[1:].split()
+    d = np.loadtxt(rows, ndmin=2) if rows else np.zeros((0, 0))
+    if not head or d.shape[1] != len(head):
+        raise ValueError(f"{Path(path).name} is not a table of numbers under one line of names.")
+    return head, d
 
 
 def read_fractal(path) -> dict:
@@ -926,6 +1043,11 @@ _NAMED = {  # extension or whole name -> (kind, label)
 _REPORTS = {".eli_log": "ELI-D report", ".qtaim_log": "QTAIM report", ".nbo_log": "NBO report"}
 
 
+def cube_ending(stem):
+    """The ending NoSpherA2 gave a cube's name ("_rho", "_MO_3"); None for a file somebody else named."""
+    return next((m[0] for pattern, _ in _CUBES if (m := re.search(f"(?:{pattern})$", stem, re.I))), None)
+
+
 def _label(stem, patterns):
     for pattern, label in patterns:
         m = re.fullmatch(r"(?:.*?)" + pattern if pattern.startswith("_") else pattern, stem)
@@ -957,6 +1079,12 @@ def _classify(p: Path) -> tuple[str, str]:
         return "tsc", "Form factors (binary)"
     if name.endswith(".nbo.json"):
         return "nbo", "NBO analysis"
+    if name.endswith(".path.json"):
+        return "reaction", "Reaction path and transition states"
+    if name.endswith(".scan.json"):
+        return "scan", "Relaxed scan"
+    if m := re.search(r"\.(min|ts)(\d+)\.freq\.molden$", name):  # numbered from 0 in the file's name, from 1 in the program
+        return "frequencies", f"Vibrations of {'minimum M' if m[1] == 'min' else 'transition state TS'}{int(m[2]) + 1}"
     if name.endswith(".freq.molden"):
         return "frequencies", "Vibrational frequencies and normal modes"
     if name.endswith(".opt.xyz"):
@@ -1019,11 +1147,17 @@ def read_freq_molden(path) -> dict:
     return {**d, "xyz": np.array(d["xyz"]), "modes": np.array(d["modes"]).reshape(len(d["freq"]), len(d["xyz"]), 3)}
 
 
+def natural(name):
+    """Sorts file names with their numbers as numbers: MO_6 before MO_10."""
+    return [(int(t), "") if t.isdecimal() else (-1, t) for t in re.split(r"(\d+)", name.lower())]
+
+
 def classify_outputs(folders, since: float) -> list[dict]:
+    """The files written since; not NoSpherA2's flags for Olex2 (*.obj.stage1)."""
     out, seen = [], set()
     for folder in folders:
-        for p in sorted(Path(folder).iterdir()):
-            if p.is_file() and p.stat().st_mtime >= since and p.resolve() not in seen:
+        for p in sorted(Path(folder).iterdir(), key=lambda p: natural(p.name)):
+            if p.is_file() and p.suffix != ".stage1" and p.stat().st_mtime >= since and p.resolve() not in seen:
                 seen.add(p.resolve())
                 kind, label = _classify(p)
                 out.append({"kind": kind, "path": p, "label": label})

@@ -2,6 +2,7 @@
   "id": "density_difference",
   "title": "Difference between two densities",
   "summary": "Subtract the electron density of one calculation from another to see where the electrons moved.",
+  "keywords": ["deformation", "compare", "ORCA", "Gaussian"],
   "when": "Use this to see what changes the density: a better method or basis set, a solvent model or crystal field, an added electron, or a different refinement. Both calculations are put on the same grid; you get the density of each and their difference as maps, and the log says how many electrons moved in total.",
   "group": "Maps and surfaces",
   "order": 25,
@@ -18,6 +19,7 @@
      "needs": "The same molecule: same atoms in the same order at the same positions. Only method, basis, charge or environment may differ.",
      "help": "Its density is subtracted point by point on the first one's grid. If the atoms have moved, the difference shows the movement rather than the electronic change."}
   ],
+  "same_atoms": ["wfn", "wfn2"],
   "options": [
     {"key": "res", "label": "Grid spacing", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.01, "max": 1.0, "step": 0.05, "unit": "Å",
      "help": "Distance between grid points. 0.1 Å gives smooth maps; 0.3-0.5 Å is quick for a first look. Halving it makes the files 8 times larger."},
@@ -31,7 +33,7 @@
   "outputs": [
     {"key": "diff", "pattern": "{wfn2.stem}_diff.cube", "kind": "cube", "label": "Difference: first minus second density"},
     {"key": "rho", "pattern": "{wfn.stem}_rho.cube", "kind": "cube", "label": "Density of the first wavefunction"},
-    {"key": "rho2", "pattern": "{wfn2.stem}_rho.cube", "kind": "cube", "label": "Density of the second wavefunction"},
+    {"key": "rho2", "pattern": "{wfn2.stem}_rho.cube", "if_taken": "{wfn2.stem}_2_rho.cube", "kind": "cube", "label": "Density of the second wavefunction"},
     {"key": "log", "pattern": "NoSpherA2.log", "kind": "log", "label": "How many electrons moved, in the run log"}
   ],
   "display": [

@@ -233,6 +233,23 @@ def test_fresh_logs_still_parse(tmp_path):
     assert kinds["eli.log"] == kinds["epoxide.eli_log"] == "log"
 
 
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+@pytest.mark.parametrize("flag", ["-topology", "-qtaim"])
+def test_both_analyses_hand_over_the_bond_paths(tmp_path, flag):
+    (tmp_path / "in put").mkdir()
+    shutil.copy(REPO / "tests/epoxide_gbw/epoxide.gbw", tmp_path / "in put")
+    r = run_worker(tmp_path, [flag, str(tmp_path / "in put/epoxide.gbw"), *(["0.2", "2.0"] if flag == "-qtaim" else []), "-out", "NoSpherA2.log"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    written = tmp_path / "in put/epoxide.topology.json"
+    if not written.exists() or '"path"' not in written.read_text():
+        pytest.skip("this NoSpherA2 does not write bond paths yet")
+    outputs = classify_outputs([tmp_path, tmp_path / "in put"], 0)
+    assert sum(o["kind"] == "critical_points" for o in outputs) == 1
+    cps, src = critical_points_for(outputs)
+    bonds = [c for c in cps if c["kind"] == "bond"]
+    assert src == written and len(bonds) == 7 and all(len(c["bond_path"]["points"]) > 10 for c in bonds)
+
+
 def test_classify_is_public():
     from nosgui import results
     assert results.classify("x/epoxide_rho.cube") == {"kind": "cube", "path": Path("x/epoxide_rho.cube"),
@@ -281,7 +298,7 @@ def test_xyzq_and_partition_charges():
     assert p["schemes"] == ["Becke", "Hirshfeld", "TFVC", "MBIS", "EMBIS"] and len(p["atoms"]) == 7
     assert p["atoms"][0] == {"label": "O1", "element": "O", "atom": 1, "Becke": -0.058, "Hirshfeld": -0.199,
                              "TFVC": -1.02, "MBIS": -0.365, "EMBIS": -0.414}  # counted from 1, like the other tables
-    assert p["electrons"]["Becke"] == 24.000371
+    assert p["electrons"]["Becke"] == 24.000371 and p["electrons"]["TFVC"] == 23.99751  # the log spells it TVFC
     with pytest.raises(ValueError, match="not a complete .xyzq"):
         read_xyzq(DATA / "npa.log")
     with pytest.raises(ValueError, match="No table of charges"):
@@ -318,8 +335,11 @@ def test_eqc():
         -3.694453, -2.197439, -1.497015, 59.479403, 40.520597, 0.189588)
     assert t["dnX"] + t["dV"] == pytest.approx(t["dE"], abs=1.5e-6) and len(t) == 12  # three values rounded to 1e-6
     assert d["title"].startswith("EQC analysis, Mode 1: ethane.gbw")
-    good = parse_eqc((REPO / "tests/eqc_water_fg/eqc_water_fg.good").read_text()) if REPO.exists() else None
-    assert good is None or good["terms"]["covalency"] == 6.807585 and good["wavefunctions"][2]["n"] == 1
+    if REPO.exists():  # NoSpherA2's own reference: its last digits change with the integrals, so they are read from it
+        ref = (REPO / "tests/eqc_water_fg/eqc_water_fg.good").read_text()
+        good = parse_eqc(ref)
+        said = next(l for l in ref.splitlines() if "Covalency (%)" in l).split()[-1]
+        assert good["terms"]["covalency"] == float(said) == pytest.approx(6.81, abs=0.01) and good["wavefunctions"][2]["n"] == 1
     with pytest.raises(ValueError, match="No EQC energy terms"):
         parse_eqc(text("npa.log"))
 
@@ -371,8 +391,8 @@ def test_polarizabilities():
 
 def test_dipoles_from_the_log():
     assert "  0 (O) |   9.095873e-02,  -6.979635e-02,  -1.453471e-01" in text("dipoles.log")
-    d = parse_dipoles(text("dipoles.log"))
-    assert len(d) == 7 and d[0] == {"atom": 1, "element": "O", "dipole": [0.09095873, -0.06979635, -0.1453471]}
+    d = parse_dipoles(text("dipoles.log"))  # electrons counted as positive there: turned round, as .xyzq has it
+    assert len(d) == 7 and d[0] == {"atom": 1, "element": "O", "dipole": [-0.09095873, 0.06979635, 0.1453471]}
     assert d[6]["element"] == "H" and parse_dipoles(text("npa.log")) == []
 
 
@@ -612,3 +632,47 @@ def test_pda_arrangements_and_bonds(tmp_path):
         (tmp_path / "bad.pda.json").write_text(text)
         with pytest.raises(ValueError, match="bad.pda.json"):
             read_pda(tmp_path / "bad.pda.json")
+
+
+@pytest.mark.parametrize("name", ["ids.tscb", "labels.tscb", "ids.tsc", "labels.tsc"])
+def test_a_form_factor_table_cut_short_is_refused(name, tmp_path):
+    raw = (DATA / name).read_bytes()
+    p = tmp_path / name
+    p.write_bytes(raw[:len(raw) // 2])
+    with pytest.raises(ValueError, match="complete"):
+        tsc_summary(p)
+
+
+def test_basin_logs_give_pairs_contributions_and_spin():
+    b = parse_basins(text("eli_spin.log"))
+    d = b["delocalisation"]
+    assert d["threshold"] == 0.01 and len(d["pairs"]) == 10
+    assert d["pairs"][3] == {"a": "N0", "b": "Li4", "atoms": [0, 4], "di": 0.3312}
+    assert {k: len(v) for k, v in b["eli_spin"].items()} == {"alpha-alpha": 11, "beta-beta": 10, "triplet": 11}
+    assert (b["eli_spin"]["alpha-alpha"][1]["label"], b["eli_spin"]["alpha-alpha"][1]["spin"]) == ("Li4 LP(1)", 0.6016)
+    b = parse_basins(text("epoxide.eli_log"))
+    c = b["eli"][3]["contributions"]  # C1-H2 bond: the atoms, then the orbitals, then the rest
+    assert b["contribution_threshold"] == 0.05 and all("contributions" in r for r in b["eli"])
+    assert c[0] == {"from": "C1", "QTAIM (Raub-Jansen)": 1.128} and c[-1]["from"] == "(rest)"
+    assert next(x for x in c if x["from"] == "BD C1-H2") == {"from": "BD C1-H2", "PM-IBO": 1.711, "Boys-IBO": 1.715, "NLMO": 1.709}
+    for r in b["eli"]:  # every column adds up to the basin
+        for t in ("QTAIM (Raub-Jansen)", "PM-IBO", "NLMO"):
+            assert sum(x.get(t, 0) for x in r["contributions"]) == pytest.approx(r["electrons"], abs=0.02)
+    full = text("epoxide.eli_log")
+    for n in range(0, len(full), 211):  # a run cut short
+        parse_basins(full[:n])
+
+
+def test_bond_elements_of_a_run_along_the_bond_paths():
+    assert bond_elements("Bond path 0 (6) - 1 (1): BPL 2.0562 GPL 2.0551\nBond path 0 (6) - 2 (8): BPL 2.9\n") == {0: 6, 1: 1, 2: 8}
+
+
+def test_an_unhandled_error_starts_with_its_reason():
+    from nosgui.help import for_error
+    out = ("banner\n    [EQC] Rahm & Hoffmann, J. Am. Chem. Soc. 137 (2015) 10282\n\nNoSpherA2 stopped with an unhandled error: charge and "
+           "multiplicity do not fit the number of electrons\n\tThis usually means one of the input files is malformed or an option is "
+           "missing.\n\tThe last thing that was read is at the end of NoSpherA2.log.\n")
+    assert error_summary(out).startswith("charge and multiplicity do not fit the number of electrons. This usually means")
+    assert for_error(error_summary(out)) == "problems#dusk-refuses-the-input"
+    assert for_error(error_summary(out.replace("charge and multiplicity do not fit the number of electrons", "stoi"))) == \
+        "problems#an-input-file-cannot-be-read"

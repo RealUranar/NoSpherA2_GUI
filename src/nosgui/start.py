@@ -1,7 +1,7 @@
 """Start page: what can I do here and what do I need for it, one click into a workflow."""
-import time
+import re, time
 from pathlib import Path
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QPainter, QPalette, QPen
 from PySide6.QtWidgets import (QApplication, QBoxLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
@@ -9,6 +9,7 @@ from nosgui.workflow import source_slot
 
 GROUPS = ["Refinement", "Maps and surfaces", "Analysis", "Tools"]
 CARD_MIN = 300   # px per card column
+NARROW_RECENT = 3  # recent entries shown when that column sits above them
 SIDE = 280       # px of the drop/recent column when it sits beside the cards
 # The examples gallery: one picture per kind of data. "task": that task's bundled example is run here and its
 # display plan draws the result; "folder" + "file": a bundled file opened as it is ("show": the crystal view).
@@ -29,6 +30,8 @@ GALLERY = [
     {"id": "residual", "title": "Residual density map", "folder": "sucrose_residual", "file": "sucrose_diff.cube",
      "icon": "maps",
      "summary": "A difference map of sucrose from its cube file. Opens at once."},
+    {"id": "reaction", "title": "Reaction path", "folder": "reaction_path", "file": "vinylalcohol.path.json", "icon": "chart",
+     "summary": "Vinyl alcohol to acetaldehyde: energy profile, transition states and the path as an animation. Opens at once."},
 ]
 
 
@@ -42,7 +45,9 @@ def _icon(name):
 
 def needs(wf):
     """What a task always needs (not inputs needed only under a show_if); a density slot with "sources" says it can be
-    made here."""
+    made here. The definition's own "needs" goes first."""
+    if wf.get("needs"):
+        return wf["needs"]
     slot = source_slot(wf)
     text = ", ".join(i["label"] for i in wf.get("inputs", []) if i.get("required") is True and i is not slot
                      and not i.get("show_if"))
@@ -112,7 +117,6 @@ class Card(QFrame):
         foot = QHBoxLayout()
         if n:
             hint = QLabel(f"Needs: {n}", objectName="hintLabel", wordWrap=True)
-            hint.setForegroundRole(QPalette.PlaceholderText)
             foot.addWidget(hint, 1)
         else:
             foot.addStretch(1)
@@ -130,8 +134,10 @@ class Card(QFrame):
         self.setToolTip(self.accessibleDescription())
 
     def matches(self, q):
-        hay = " ".join([self.wf["title"], self.wf["summary"], *self.wf.get("keywords", [])]).lower()
-        return all(w in hay for w in q.lower().split())
+        """Every word typed starts a word of the title, the summary, the keywords or the file types the task reads."""
+        hay = " ".join([self.wf["title"], self.wf["summary"], *self.wf.get("keywords", []),
+                        *(e for i in self.wf["inputs"] for e in i.get("ext", []))]).lower()
+        return all(re.search(r"(?<![^\W_])" + re.escape(w), hay) for w in q.lower().split())
 
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
@@ -176,6 +182,11 @@ class DropZone(QLabel):
         e.acceptProposedAction()
 
 
+class Recent(QListWidget):
+    def viewportSizeHint(self):  # Qt leaves the spacing between the rows out: the last ones would be cut
+        return super().viewportSizeHint() + QSize(0, 2 * self.spacing() * self.count())
+
+
 class StartPage(QWidget):
     workflowChosen = Signal(str)
     exampleChosen = Signal(str)
@@ -184,10 +195,11 @@ class StartPage(QWidget):
     recentChosen = Signal(dict)
     expertRequested = Signal()
     guideRequested = Signal()
+    whichTaskRequested = Signal()
 
     def __init__(self, workflows, recent=()):
         super().__init__()
-        self.cols = 0
+        self.cols, self.beside, self.entries = 0, None, ()  # beside: the files stand beside the cards, not above them
         head = heading("Welcome to NoSpherA2", 1.6, "")
         head.setWordWrap(True)
         intro = QLabel("Pick what you want to do. Each task walks you through the files and settings it needs.",
@@ -199,10 +211,11 @@ class StartPage(QWidget):
         self.nomatch = QWidget()
         nm = QHBoxLayout(self.nomatch)
         nm.setContentsMargins(0, 0, 0, 0)
-        nm.addWidget(QLabel("No task matches. Every NoSpherA2 option is under", objectName="hintLabel"))
-        b = link("All options (expert)")
-        b.clicked.connect(self.expertRequested)
-        nm.addWidget(b)
+        nm.addWidget(QLabel("No task matches. Look it up under", objectName="hintLabel"))
+        for text, sig in (("Which task do I need?", self.whichTaskRequested), ("All options (expert)", self.expertRequested)):
+            b = link(text)
+            b.clicked.connect(sig)
+            nm.addWidget(b)
         nm.addStretch(1)
         self.nomatch.hide()
 
@@ -249,7 +262,7 @@ class StartPage(QWidget):
         side.addSpacing(8)
         self.recent_heading = heading("Recent")
         side.addWidget(self.recent_heading)
-        self.recent = QListWidget()
+        self.recent = Recent()
         self.recent.setAccessibleName("Recent jobs and files")
         self.recent.setFrameShape(QFrame.NoFrame)
         self.recent.setSpacing(3)
@@ -294,8 +307,9 @@ class StartPage(QWidget):
         self._reflow(self.width())
 
     def set_recent(self, recent):
+        self.entries = recent
         self.recent.clear()
-        for r in recent:
+        for r in recent if self.beside else recent[:NARROW_RECENT]:
             it = QListWidgetItem(f"{r['title']}\n{Path(r['path']).name} · {ago(r['time'])}")
             it.setToolTip(str(r["path"]))
             it.setData(Qt.UserRole, dict(r))
@@ -309,7 +323,11 @@ class StartPage(QWidget):
 
     def _reflow(self, width):
         beside = width >= 2 * CARD_MIN + SIDE + 80
-        self.body.setDirection(QBoxLayout.LeftToRight if beside else QBoxLayout.TopToBottom)
+        self.body.setDirection(QBoxLayout.LeftToRight if beside else QBoxLayout.BottomToTop)  # narrow: files above the cards, and short
+        self.drop.setMinimumHeight(90 if beside else 44)
+        if beside != self.beside:
+            self.beside = beside
+            self.set_recent(self.entries)
         self.side.setFixedWidth(SIDE) if beside else self.side.setMaximumWidth(16777215)
         self.side.setMinimumWidth(SIDE if beside else 0)
         avail = width - 60 - (SIDE + 24 if beside else 0)

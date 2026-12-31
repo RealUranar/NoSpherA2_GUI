@@ -73,6 +73,11 @@ def new_layer(type="iso", **kw):
     return deepcopy(SLICE if type == "slice" else LAYER) | dict(type=type, name=NAMES[type]) | kw
 
 
+def plain_layers(layers):
+    """A copy of layers as JSON gives them back (lists for tuples)."""
+    return [{k: list(v) if isinstance(v, tuple) else v for k, v in deepcopy(l).items()} for l in layers]
+
+
 def partial(d):
     """d checked as part of a surface layer, as a task's display plan, a saved look or add_cube gives it: ValueError
     says what does not fit. Returns d."""

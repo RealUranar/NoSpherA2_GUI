@@ -18,7 +18,7 @@ overwrite each other.
 In the Jobs tab select a job, then:
 
 - **Cancel** stops the running job, or takes a queued one out before it starts.
-- **Remove** takes a finished job off the list (its files stay on disk).
+- **Remove** takes a finished or waiting job off the list (its files stay on disk).
 - **Run again…** opens its task with the same files and settings, not yet run ([repeating a job](help:presets#repeating-a-job)).
 - **Clear finished** empties the list of everything that has ended.
 

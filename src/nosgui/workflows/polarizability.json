@@ -2,6 +2,7 @@
   "id": "polarizability",
   "title": "Atomic polarisabilities from finite-field calculations",
   "summary": "How much each atom's density shifts in an electric field, from seven calculations of the same molecule: one without a field and six with a small field along ±x, ±y and ±z.",
+  "keywords": ["polarizability", "dipole", "refractive", "ORCA", "Gaussian"],
   "when": "Use this for atomic polarisability tensors, e.g. to explain refractive indices or to parametrise a polarisable model. Make the seven calculations first with your quantum-chemistry program (same geometry, method and basis; only the field changes). The result is given for five ways of cutting the density into atoms, each with the atom boundaries frozen and moving with the field.",
   "group": "Analysis",
   "order": 47,
@@ -45,14 +46,14 @@
   ],
   "fixed": {"-polarizabilities": "{zero} {xp} {xm} {yp} {ym} {zp} {zm}"},
   "outputs": [
-    {"key": "tensors", "pattern": "polarizabilities.dat", "kind": "table", "label": "Atomic polarisability tensors for plotting, in a.u."},
+    {"key": "tensors", "pattern": "polarizabilities.dat", "kind": "table", "label": "Atomic polarisabilities"},
     {"key": "log", "pattern": "NoSpherA2.log", "kind": "log", "label": "Polarisability tables per partitioning, in the run log"}
   ],
   "display": [
     {"output": "tensors", "as": "table", "view": "polarizabilities"}
   ],
   "next": [
-    {"text": "Atomic charges of the molecule without the field", "workflow": "charges", "carry": {"wfn": "zero"}},
+    {"text": "Atomic charges of the molecule without the field", "workflow": "charges", "carry": {"wfn": "zero"}, "options": {"scheme": "hirshfeld"}},
     {"text": "Draw the density or the electrostatic potential of the molecule", "workflow": "maps", "carry": {"wfn": "zero"}}
   ],
   "example": {

@@ -2,13 +2,16 @@
 
 When a job fails, the red message above the 3D view gives NoSpherA2's own reason; **What does this mean?** opens
 the entry below that matches it, **Show details** the end of the log. Step 4 of the task says the same, with
-**Show log**. NoSpherA2 writes everything into `NoSpherA2.log` in the working folder; the Log tab shows the same text.
+**Show log**. NoSpherA2 writes into `NoSpherA2.log` in the working folder, and what it does while it computes maps into
+`NoSpherA2_cube.log` beside it; the Log tab shows both.
 
 Run stays disabled while something is missing: the line next to it says what.
 
 ## The library was not found
 
 **You see:** "The NoSpherA2 library was not found" (or "… is not a NoSpherA2 library"), and Run stays disabled.
+Or a run fails with "… could not be loaded: a file it needs, such as libiomp5md, is missing beside it": copy the whole
+folder of the library, not only the library itself.
 
 **Do:** **File › Locate NoSpherA2 library…** and pick `NoSpherA2.dll` (Windows), `libNoSpherA2.so` (Linux) or
 `libNoSpherA2.dylib` (macOS) of your installation. It is remembered. Opening and looking at files works without it.
@@ -67,13 +70,15 @@ library…** at it.
 
 ## The CIF does not match the wavefunction
 
-**You see:** "0 asym atoms is imposible! something is wrong with reading the CIF!", "More asymmetric unit atoms
-detected than in the wavefunction", or a log line saying a CIF atom "was not matching". Before Run, *Ready to run,
+**You see:** "No atom of the CIF lies where the wavefunction or molecule has one" (in the log: "0 asym atoms is
+imposible! something is wrong with reading the CIF!"), "More asymmetric unit atoms detected than in the
+wavefunction", or a log line saying a CIF atom "was not matching". Before Run, *Ready to run,
 but the wavefunction has n atoms, the CIF's asymmetric unit m*; after it, step 4 in orange when the table's
 scatterers and the CIF's atoms differ.
 
 **Why:** NoSpherA2 finds each CIF atom in the wavefunction by its position. A calculation at another geometry, of
-another molecule, or with the atoms of a different asymmetric unit matches nothing.
+another molecule, or with the atoms of a different asymmetric unit matches nothing. In *Form factors for disorder and
+several molecules* it can also be the **Parts** of a row, when no atom left in the CIF has them.
 
 **Do:** use the CIF of the model the wavefunction was computed for, or recompute the wavefunction at the geometry of
 your current CIF. Check that the CIF has an atom loop with fractional coordinates.
@@ -81,10 +86,11 @@ your current CIF. Check that the CIF has an atom loop with fractional coordinate
 ## An input file cannot be read
 
 **You see:** "NoSpherA2 stopped with an unhandled error: …", "This usually means one of the input files is
-malformed or an option is missing".
+malformed or an option is missing", "The CIF … is missing _cell_length_a …", "No reflections read from …", or
+"CIF ends inside an atom loop row, last line: …".
 
 **Do:** open each input in a text editor (or in this window's 3D view): a file cut short, an empty file or the wrong
-kind of file under a name that looks right are the usual causes. For DUSK, check the basis set and method names.
+kind of file under a name that looks right are the usual causes. Export or copy a file cut short again. For DUSK, check the basis set and method names.
 
 ## The density has no orbitals
 
@@ -158,7 +164,8 @@ that this window did not write (one you wrote for DUSK yourself) is never overwr
 
 ## The calculation did not converge
 
-**You see:** "SCF did not converge", or a localisation that "did not converge".
+**You see:** "SCF did not converge", or a localisation that "did not converge". For an XCW fit: "The fit has no result,
+its first step did not converge".
 
 With *Density from › Calculate it now (DUSK)* the message reads "the DUSK SCF of mol_r2scan_def2-svp.toml did not converge in
 … iterations", and the task itself did not run.
@@ -228,7 +235,8 @@ Qt's X11 plugin cannot find and gives the `sudo dnf install` line for them.
 
 ## Special characters in a file name
 
-**You see:** "NoSpherA2 cannot take this argument (characters outside the ANSI code page)".
+**You see:** "NoSpherA2 cannot take this argument (characters outside the ANSI code page)"; next to Run, before the run,
+the letters and the path they are in.
 
 **Why:** on Windows NoSpherA2 takes file names in the system's code page; some characters (many accents outside your
 language, Greek, Chinese, emoji) do not fit.

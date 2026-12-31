@@ -22,7 +22,7 @@ Hooks (objectName, [dynamic property]) - after changing a property at runtime ca
     #groupHeading    QLabel, small bold muted section heading
     #stepHeader      QFrame or QLabel, [state] todo | current | done; its QLabels follow the state
     #stepNumber      QLabel "1".."4" inside #stepHeader: round badge (accent when current, green when done)
-    #inputSlot       QFrame for one input file, [state] empty (dashed) | ok (green border) | problem (red)
+    #inputSlot       QFrame for one input file, [state] empty (dashed) | ok (green border) | warning | problem (red)
     #problemLabel    QLabel, error colour                        #hintLabel    QLabel, small muted
     #runButton       big primary QPushButton                     #helpButton   small round "?" QToolButton/QPushButton
     #commandPreview  QLabel/QLineEdit/QPlainTextEdit, monospace on sunken
@@ -107,7 +107,7 @@ QTableCornerButton::section { background: $surface; border: none; border-bottom:
 QPushButton { background: $surface; color: $text; border: 1px solid $field_border; border-radius: ${radius}px;
     padding: 5px 14px; }
 QPushButton:hover { background: $surface_alt; }
-QPushButton:pressed { background: $accent_soft; }
+QPushButton:pressed, QPushButton:checked { background: $accent_soft; }
 QPushButton:focus { border: 2px solid $focus; padding: 4px 13px; }
 QPushButton:disabled { color: $text_disabled; background: $bg; border-color: $divider; }
 QPushButton[primary="true"], #runButton { background: $accent; color: $on_accent; border-color: $accent; font-weight: 600; }
@@ -149,16 +149,16 @@ QSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:disabled { image: url(
 
 QCheckBox, QRadioButton { color: $text; spacing: 8px; background: transparent; }
 QCheckBox:disabled, QRadioButton:disabled { color: $text_disabled; }
-QCheckBox::indicator, QRadioButton::indicator { width: 16px; height: 16px; border: 1px solid $field_border; background: $surface; }
-QCheckBox::indicator { border-radius: 4px; }
+QCheckBox::indicator, QRadioButton::indicator, QAbstractItemView::indicator { width: 16px; height: 16px; border: 1px solid $field_border; background: $surface; }
+QCheckBox::indicator, QAbstractItemView::indicator { border-radius: 4px; }
 QRadioButton::indicator { border-radius: 9px; }
-QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: $accent; }
+QCheckBox::indicator:hover, QRadioButton::indicator:hover, QAbstractItemView::indicator:hover { border-color: $accent; }
 QCheckBox::indicator:focus, QRadioButton::indicator:focus { border: 2px solid $focus; width: 14px; height: 14px; }
-QCheckBox::indicator:checked { background: $accent; border-color: $accent; image: url($tick); }
+QCheckBox::indicator:checked, QAbstractItemView::indicator:checked { background: $accent; border-color: $accent; image: url($tick); }
 QRadioButton::indicator:checked { background: $accent; border-color: $accent; image: url($dot); }
 QCheckBox::indicator:checked:focus, QRadioButton::indicator:checked:focus { border-color: $text; }
-QCheckBox::indicator:disabled, QRadioButton::indicator:disabled { background: $bg; border-color: $text_disabled; }
-QCheckBox::indicator:checked:disabled, QRadioButton::indicator:checked:disabled { background: $text_disabled; border-color: $text_disabled; }
+QCheckBox::indicator:disabled, QRadioButton::indicator:disabled, QAbstractItemView::indicator:disabled { background: $bg; border-color: $text_disabled; }
+QCheckBox::indicator:checked:disabled, QRadioButton::indicator:checked:disabled, QAbstractItemView::indicator:checked:disabled { background: $text_disabled; border-color: $text_disabled; }
 
 QSlider { background: transparent; }
 QSlider::groove:horizontal { height: 4px; background: $divider; border-radius: 2px; }
@@ -225,16 +225,22 @@ QPlainTextEdit:focus, QTextEdit:focus { border-color: $focus; }
 #stepHeader[state="current"] #stepNumber { background: $accent; color: $on_accent; }
 #stepHeader[state="done"] #stepNumber { background: $success_soft; color: $success; }
 #stepHeader[state="todo"] #stepNumber { background: $divider; }
+#stepHeader #stepBadge { border: 1px solid $text_muted; border-radius: 13px; }
+#stepHeader[state="done"] #stepBadge { background: $accent; color: $on_accent; border: none; }
+#stepHeader[state="current"] #stepBadge { border: 2px solid $accent; font-weight: bold; }
+#stepHeader[state="problem"] #stepBadge { border: 2px solid $error; color: $error; font-weight: bold; }
 
 #inputSlot { background: $surface; border: 1px solid $field_border; border-radius: ${radius}px; padding: 8px 10px; }
 #inputSlot[state="empty"] { background: $sunken; border-style: dashed; }
 #inputSlot[state="ok"] { border-color: $success; }
+#inputSlot[state="warning"] { border-color: $warning; }
 #inputSlot[state="problem"] { background: $error_soft; border-color: $error; }
 #inputSlot QLabel { background: transparent; }
 #problemLabel { color: $error; background: transparent; }
 #problemLabel[state="ok"] { color: $success; }
 #problemLabel[state="warning"], #tableCheck[state="warning"] { color: $warning; }
 #hintLabel { color: $text_muted; font-size: ${font_small}pt; background: transparent; }
+#slotNeeds, #inputSlot[state="empty"] #slotState, #presetNote, #resultsPlaceholder, #previousNote { color: $text_muted; }
 
 #runButton { padding: 8px 22px; font-size: ${font_title}pt; border-radius: ${radius}px; }
 #runButton:focus { padding: 7px 21px; }

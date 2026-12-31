@@ -43,6 +43,7 @@ line through them; with three, **View onto plane** looks straight at their plane
    **Slice**.
 3. **Molecule and crystal**, below (click its title to fold it): style, atom and bond size, labels, colouring by
    element or by molecule, hydrogens, the list of measurements, and for a CIF the [crystal tools](help:crystal).
+   While a table colours the atoms, by charge for example, **Colour** says **By value**; choosing another one ends that.
    **Element colours…** lists the elements of the structure: click a swatch for a colour of your own, **Reset**
    for the usual one.
 
@@ -82,7 +83,7 @@ painted strips (two-sided scales for signed data, one-sided for the rest); **Rev
 
 - **Automatic**: the lowest and highest value on the surface.
 - **Symmetric about zero**: the same distance to both sides, so the middle colour is zero. This is the default.
-- **Fixed**: the two numbers you type.
+- **Fixed**: the two numbers you type, in the unit the colour bar shows. A decimal comma is read as a point.
 
 An automatic range follows the surface: change the isovalue and the colours shift. **Keep this range** fixes the
 range shown now, so that two pictures can be compared colour for colour.
@@ -96,18 +97,18 @@ layer.
 move it. **Through atoms** lays it through the atoms you have selected, three or more. Untick **Handle** to hide the arrow and
 its frame; the plane then stays where it is. While you drag you see a coarser map without lines, and the full one when you let go. **Contour lines**
 switches the lines on it on and off; positive ones are solid, negative ones dotted. Beside it, after **every**, you
-give the interval between two lines in the map's unit; empty means a fitting one is chosen. **logarithmic** draws the
+give the interval between two lines in the unit of the slice's colour bar; empty means a fitting one is chosen. **logarithmic** draws the
 lines at 1, 2, 4, 10, 20, 40, … times the lowest one, up to the highest value on the plane: the usual choice for a
 Laplacian. The number, now after **from**, is that lowest line: 0.002 gives ±0.002, 0.004, 0.008, 0.02 and so on.
 
-For critical points you choose whether nuclear points are shown.
+For critical points you choose whether nuclear points and [bond paths](help:view-critical-points) are shown.
 
 A small arrow (↺) appears beside every setting that differs from its default; click it to go back.
 
 ### Undo
 
 **Edit › Undo** (Ctrl + Z) and **Redo** (Ctrl + Y), also on the toolbar, take back and repeat changes to the 3D
-view: layers, colours, ranges, the molecule's style. A slider you drag is one step. The menu names the step it
+view: layers, colours, ranges, the molecule's style, hidden atoms, measurements, the clip plane, the background. A slider or a slice plane you drag is one step. The menu names the step it
 would undo. Removing a result from the view empties the list of steps.
 
 The styles are ball and stick, sticks, space filling, wireframe and displacement ellipsoids (keys 1 to 5, also on the
