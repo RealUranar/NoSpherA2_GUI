@@ -1,6 +1,6 @@
 """Machine-learned potentials for DUSK's searches. The installer runs against a small local server and a stand-in for conda;
 one search runs for real when the library and an environment with MACE are there (NOSGUI_MACE_PYTHON, NOSGUI_MACE_MODEL)."""
-import contextlib, functools, hashlib, http.server, json, os, sys, threading, time, urllib.request
+import contextlib, functools, hashlib, http.server, json, os, ssl, sys, threading, time, urllib.request
 from pathlib import Path
 import pytest
 from PySide6 import QtCore, QtWidgets
@@ -60,6 +60,13 @@ def panel(folder, task="path"):
 
 
 # -- settings and the command line
+def test_certificates_are_checked_without_the_expired_ones_of_the_system():
+    c = X._tls()
+    assert c.verify_mode == ssl.CERT_REQUIRED and c.check_hostname
+    known = c.get_ca_certs()
+    assert os.name != "nt" or known and all(ssl.cert_time_to_seconds(k["notAfter"]) > time.time() for k in known)
+
+
 def test_installations_are_stored_like_the_other_settings(tmp_path, settings):
     es = [entry(tmp_path), entry(tmp_path, "Another", device="cuda")]
     X.store(es)

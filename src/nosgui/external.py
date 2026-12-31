@@ -378,6 +378,28 @@ def remove(home):
             time.sleep(1)
 
 
+def _tls():
+    """Certificates are checked in full. Windows keeps expired copies of authorities in its stores (ISRG Root X2, which GitHub's certificate
+    ends at), and OpenSSL may take one of those instead of the valid one: they are left out."""
+    if os.name != "nt":
+        tls = ssl.create_default_context()
+        if not tls.cert_store_stats()["x509_ca"] and Path(ca := "/etc/pki/tls/certs/ca-bundle.crt").is_file():  # a bundled Python on Red Hat
+            tls.load_verify_locations(ca)
+        return tls
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    for der, kind, trust in ssl.enum_certificates("ROOT") + ssl.enum_certificates("CA"):
+        if kind != "x509_asn" or trust is not True and ssl.Purpose.SERVER_AUTH.oid not in trust:  # as load_default_certs
+            continue
+        one = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        try:
+            one.load_verify_locations(cadata=der)
+        except ssl.SSLError:  # damaged
+            continue
+        if all(ssl.cert_time_to_seconds(c["notAfter"]) > time.time() for c in one.get_ca_certs()):
+            tls.load_verify_locations(cadata=der)
+    return tls
+
+
 def _open(url):
     """An answer over https; a redirection that leaves it is refused."""
     class Https(urllib.request.HTTPRedirectHandler):
@@ -387,10 +409,7 @@ def _open(url):
             return super().redirect_request(req, fp, code, msg, headers, newurl)
     if not url.startswith("https://"):
         raise ValueError(f"{url} is not https.")
-    tls = ssl.create_default_context()
-    if not tls.cert_store_stats()["x509_ca"] and Path(ca := "/etc/pki/tls/certs/ca-bundle.crt").is_file():  # a bundled Python on Red Hat
-        tls.load_verify_locations(ca)
-    return urllib.request.build_opener(Https, urllib.request.HTTPSHandler(context=tls)).open(
+    return urllib.request.build_opener(Https, urllib.request.HTTPSHandler(context=_tls())).open(
         urllib.request.Request(url, headers={"User-Agent": "nosgui"}), timeout=60)
 
 
