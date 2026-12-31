@@ -151,6 +151,8 @@ def run_record(j):
            "error": j.get("error"), "stopped": j.get("stopped"), "started": when(j.get("started")),
            "ended": when(j.get("ended")), "gui_version": gui_version(), "library": str(j["dll"]),
            "library_sha256": library_sha256(j["dll"]), "library_build": build and build.group(1)}
+    if where := j.get("where"):  # the cluster's own NoSpherA2 ran, not the library here
+        rec.update(library=f"NoSpherA2 on the cluster {where['host']}", library_sha256=None, cluster={**where, "job": j.get("number")})
     if j.get("task"):
         rec["task"] = j["task"]
     for key, flag in (("xcw_settings", "-XCW_settings"), ("dusk_toml", "-occ")):
@@ -244,6 +246,7 @@ class Runner(QtCore.QObject):
     done = QtCore.Signal(int, bool)  # exit code, crashed or killed
     finished = QtCore.Signal(dict)  # the job record
     cubes = None  # the NoSpherA2_cube.log of the job
+    since = None  # its outputs are the files written from here on; None: from its start on
 
     def __init__(self, parent=None, env=None):
         super().__init__(parent)
@@ -467,10 +470,10 @@ class Runner(QtCore.QObject):
             xcw = None
             if "-do_XCW" in argv:
                 from nosgui.xcw_monitor import read_run
-                xcw = read_run(j["cwd"], self.log, j["started"])
+                xcw = read_run(j["cwd"], self.log, self.since or j["started"])
             steps = xcw is not None and j.get("cancelled")  # a cancelled fit keeps the steps it had finished
             outputs = [] if crashed and not steps else \
-                classify_outputs(list(dict.fromkeys(output_folders(j["cwd"], argv))), j["started"])
+                classify_outputs(list(dict.fromkeys(output_folders(j["cwd"], argv))), self.since or j["started"])
             if steps:
                 outputs = [o for o in outputs if xcw.has_files(Path(o["path"]).name)]
         finally:
@@ -497,13 +500,18 @@ class Runner(QtCore.QObject):
 
 class JobQueue(QtCore.QObject):
     """Queued jobs run one at a time through one Runner; a failed or cancelled job does not stop the queue. A job added
-    with now=True while another runs starts at once in a Runner of its own (side; its record has "beside")."""
+    with now=True while another runs starts at once in a Runner of its own (side; its record has "beside"). So does a job
+    for the compute cluster (its record has "where", the cluster's settings): it is "queued" while it waits there, holds up
+    no job here and outlives the window (cluster.ClusterRunner)."""
     changed = QtCore.Signal()
     jobStarted = QtCore.Signal(dict)
     jobFinished = QtCore.Signal(object)  # not dict: that hands each slot a copy, and what the window adds would be lost
     output = QtCore.Signal(str)
     progress = QtCore.Signal(str, float)  # the queue's job (the Log tab's bar)
     jobProgress = QtCore.Signal(int, str, float)  # any running job, by id (its task panel)
+    clusterNews = QtCore.Signal(object)  # a job on the cluster has another state, or more of its log is here
+    cluster_dir = None  # where the records of jobs on the cluster are kept (Main)
+    keep = staticmethod(lambda id: {})  # what else goes into the record of job `id` (Main)
 
     def __init__(self, parent=None, env=None):
         super().__init__(parent)
@@ -515,12 +523,17 @@ class JobQueue(QtCore.QObject):
         self.runner.finished.connect(self._finished)
         self.jobs, self.current, self.next_id, self.finishing, self.side = [], None, 0, False, {}
         self.ended = []  # every job that ran, also those taken off the list: their nodes stay in the Project tree
+        self.asking, self.cluster_timer = set(), QtCore.QTimer(self, timeout=self._ask_cluster)
 
-    def add(self, dll, cwd, argv, title="", first=False, now=False, stage=()):
+    def add(self, dll, cwd, argv, title="", first=False, now=False, stage=(), where=None):
         """Raises ValueError for an -out without a file name or a missing folder, before queueing. first: ahead of
-        every waiting job (a task after the SCF that made its wavefunction); now: start at once, beside a running job."""
+        every waiting job (a task after the SCF that made its wavefunction); now: start at once, beside a running job;
+        where: the settings of the cluster it is to run on (ValueError when it cannot)."""
         if problem := folder_problem(cwd, log_path(cwd, argv)):
             raise ValueError(problem)
+        if where:
+            from nosgui.cluster import new_record
+            return self._to_cluster(new_record(where, cwd, argv, title, stage), dll).rec["id"]
         self.next_id += 1
         at = next((i for i, j in enumerate(self.jobs) if j["status"] == "queued"), len(self.jobs)) if first else len(self.jobs)
         self.jobs.insert(at, {"id": self.next_id, "dll": dll, "cwd": Path(cwd), "argv": list(argv), "title": title,
@@ -537,7 +550,7 @@ class JobQueue(QtCore.QObject):
         and the fixed output names (NoSpherA2.log, experimental.tsc, NA2_*) and claim each other's files, so this one
         waits until that job has ended."""
         mine = job_folders(cwd, argv)
-        return any(mine & job_folders(j["cwd"], j["argv"]) for j in self.running_jobs())
+        return any(mine & job_folders(j["cwd"], j["argv"]) for j in self.running_jobs() if not j.get("where"))
 
     def _beside(self, j):
         r = self.side[j["id"]] = Runner(self)
@@ -550,6 +563,86 @@ class JobQueue(QtCore.QObject):
         self.jobStarted.emit(j)
         self.changed.emit()
 
+    def _to_cluster(self, record, dll=None, lock=None):
+        """A job for the cluster into the list: a new one is sent, one with "restored" looked for."""
+        from nosgui.cluster import EVERY, ClusterRunner
+        self.cluster_dir.mkdir(parents=True, exist_ok=True)
+        lock = lock or QtCore.QLockFile(str(self.cluster_dir / f"{record['request']}.lock"))  # a second window leaves it alone
+        lock.setStaleLockTime(0)
+        if not lock.isLocked() and not lock.tryLock(0):
+            return None
+        self.next_id += 1
+        record.update(id=self.next_id, dll=str(dll or ""))
+        r = self.side[self.next_id] = ClusterRunner(self, record, lock)
+        j = {"id": self.next_id, "dll": record["dll"], **r.job, "status": "running" if record.get("started") else "queued", "beside": True, "stage": [],
+             "where": record["where"], "number": record.get("number")}
+        if record.get("task"):
+            j["task"] = record["task"]
+        self.jobs.append(j)
+
+        def news(status=None):
+            j.update({k: r.job[k] for k in ("note", "log", "started")}, number=r.rec.get("number"))
+            if status:
+                j["status"] = status
+                self.jobStarted.emit(j)
+            self.clusterNews.emit(j)
+        r.news.connect(news)
+        r.began.connect(lambda: news("running"))
+        r.finished.connect(lambda rec: self._finished(rec, j))
+        if not self.cluster_timer.isActive():
+            self.cluster_timer.start(EVERY * 1000)
+        self.changed.emit()
+        if not record.get("restored"):
+            QtCore.QTimer.singleShot(0, r.submit)  # once the caller has noted what belongs to it (keep)
+        elif not record.get("number"):
+            QtCore.QTimer.singleShot(0, r.look)
+        else:
+            QtCore.QTimer.singleShot(0, self._ask_cluster)
+        return r
+
+    def restore(self):
+        """The jobs an earlier window left on the cluster, back in the list; returns [(id, record)]."""
+        out = []
+        for p in sorted(self.cluster_dir.glob("*.job")) if self.cluster_dir and self.cluster_dir.is_dir() else ():
+            try:
+                rec = json.loads(p.read_text(encoding="utf-8"))
+                if rec["request"] == p.stem and (r := self._to_cluster({**rec, "restored": True}, rec.get("dll"))):
+                    out.append((r.rec["id"], r.rec))
+            except (OSError, ValueError, KeyError, TypeError):  # damaged: left where it is
+                continue
+        return out
+
+    def _ask_cluster(self):
+        """The state of every job on a cluster, and the logs of those that run: two logins for all of them together."""
+        from nosgui.cluster import client
+        from nosgui.project import Call
+        live = [r for r in self.side.values() if hasattr(r, "rec")]
+        if not live:
+            return self.cluster_timer.stop()
+        groups = {}
+        for r in live:
+            if r.follows():
+                groups.setdefault((r.rec["where"]["host"], r.rec["where"].get("program")), []).append(r)
+        for key, rs in groups.items():
+            if key in self.asking:
+                continue
+            self.asking.add(key)
+
+            def ask(where=rs[0].rec["where"], numbers=[r.rec["number"] for r in rs]):
+                c = client(where)
+                rows = c.status(numbers)
+                on = [n for n, row in rows.items() if row["state"] in ("RUNNING", "COMPLETING")]
+                return rows, c.tail(on) if on else {}
+
+            def told(answer, error, key=key, rs=rs):
+                self.asking.discard(key)
+                for r in rs:
+                    if error is None:
+                        r.seen(answer[0].get(r.rec["number"]), answer[1].get(r.rec["number"], ""))
+                    elif not r.over:
+                        r.say(f"the cluster does not answer: {error}")
+            Call(ask, told, self)
+
     def running_jobs(self):
         """The queue's job first, then the ones beside it."""
         out = [j for j in self.jobs if j["status"] == "running" and j is not self.current]
@@ -557,7 +650,10 @@ class JobQueue(QtCore.QObject):
 
     def cancel(self, id):
         j = next(j for j in self.jobs if j["id"] == id)
-        if j["status"] == "queued":
+        if j.get("where"):  # the list says "cancelled" once the cluster has said so
+            if j["id"] in self.side:
+                self.side[j["id"]].cancel()
+        elif j["status"] == "queued":
             self.jobs.remove(j)
             self.changed.emit()
         elif j is self.current or j["id"] in self.side:
@@ -578,7 +674,7 @@ class JobQueue(QtCore.QObject):
     def _next(self):
         if self.current or self.runner.running():
             return
-        if j := next((j for j in self.jobs if j["status"] == "queued"), None):
+        if j := next((j for j in self.jobs if j["status"] == "queued" and not j.get("where")), None):
             if self.busy_folder(j["cwd"], j["argv"]):
                 return  # a job beside the queue works there: this one starts when it has ended (its _finished calls _next)
             self.runner.start(j["dll"], j["cwd"], j["argv"], j["title"], j["stage"])
@@ -595,12 +691,12 @@ class JobQueue(QtCore.QObject):
             self.side.pop(j["id"]).deleteLater()
         status = j["status"]
         j.update(record)
-        j["status"] = "cancelled" if status == "cancelled" else "failed" if record["error"] or record["crashed"] or \
+        j["status"] = "cancelled" if status == "cancelled" or record.get("cancelled") else "failed" if record["error"] or record["crashed"] or \
             record["code"] and not record["stopped"] else "stopped" if record["stopped"] else "done"
         if j["status"] == "cancelled":  # what it had printed is no reason
             j["error"] = None
         self._repoint({k: p for p, k in record.get("set_aside", {}).items() if p.exists() and not k.exists()}, j)  # put back
-        self.mark_overwritten(j)
+        self.mark_overwritten({**j, "started": record["ended"] - 1} if j.get("where") else j)  # it wrote here only at its end
         self.ended.append(j)
         try:
             j["record"] = write_record(j)

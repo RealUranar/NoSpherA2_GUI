@@ -76,6 +76,9 @@ class LogPane:
 
     def _job_started(self, j):
         self.tick.start()  # the job list's times, for every running job
+        if j.get("where"):
+            self.statusBar().showMessage(f"Started on the cluster: {j['title']}", 15000)
+            return self.queue.current or self._cluster_log(j)
         if j["argv"][:1] == ["-occ"]:
             self.dusk_timer.start()
         if j.get("beside"):  # the Log tab and the progress bar stay with the queue's job
@@ -94,6 +97,19 @@ class LogPane:
         self.show_bottom(0)
         self.banner.clear("job")
         self._tick()
+
+    def _cluster_log(self, j):
+        """The end of a cluster job's log in the Log tab, while no job here needs it."""
+        self.log_job = j["id"]
+        self.step.setText(f"On the cluster: {j['title']}")
+        self._cluster_news(j)
+
+    def _cluster_news(self, j):
+        if j["id"] == self.log_job and j["status"] == "running" and Path(j["log"]).is_file():
+            self.log.setPlainText(Path(j["log"]).read_text(encoding="utf-8", errors="replace"))
+            self.log.moveCursor(QtGui.QTextCursor.End)
+        self._jobs_changed()
+        self._sync_panels()
 
     def _append(self, text):
         bar, end = self.log.verticalScrollBar(), self.log_end  # scrolled up to read, or lines selected to copy: both stay
@@ -134,6 +150,9 @@ class LogPane:
             started = time.strftime("%H:%M:%S", time.localtime(j["started"])) if j.get("started") else ""
             word = "Stopped early" if j["status"] == "stopped" else j["status"].capitalize()
             it = QtWidgets.QTreeWidgetItem(self.jobs, [j["title"], word, started, ""])
+            if j.get("where"):
+                it.setText(1, f"{word} (cluster)")
+                it.setToolTip(1, j.get("note") or "")
             it.setData(0, QtCore.Qt.UserRole, j)
             it.setIcon(1, theme.icon(STATUS_ICON.get(j["status"], "queue")))
             if sel and j["id"] == sel["id"]:

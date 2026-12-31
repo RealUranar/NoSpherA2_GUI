@@ -222,7 +222,8 @@ class ResultsHost:
         """True for an output whose file a later run wrote over: says so and offers that run's result, instead of showing
         its data under the old title. A job's log, no output of it, carries the job ("job"), which has the mark."""
         for j in self.queue.running_jobs():  # a long fit writes over the earlier one hours before it ends
-            self.queue.mark_overwritten(j)
+            if not j.get("where"):  # one on the cluster writes here only at its end
+                self.queue.mark_overwritten(j)
         if not (by := o.get("job", o).get("overwritten")):
             self.banner.clear("overwritten")
             return False
@@ -359,7 +360,7 @@ class ResultsHost:
 
     # ---- XCW: the monitor follows a running fit; a clicked step is drawn or carried on ----------------------------
     def xcw_started(self, j):
-        if "-do_XCW" not in j["argv"]:
+        if "-do_XCW" not in j["argv"] or j.get("where"):  # on the cluster: its files come at the end
             return
         self._xcw_live = None  # a new run gets a new monitor
         for path, key in list(self.keys.items()):  # an earlier run's step drawings in this folder are out of date
@@ -513,7 +514,7 @@ class ResultsHost:
         if action == "density" and cube.is_file() and cube.stat().st_mtime >= p.stat().st_mtime:
             return self.display({"kind": "cube", "path": cube})
         if id := self._queue(p.parent, ["-wfn", wfn.name, *extra, "-resolution", "0.2", "-radius", "2", "-out", "xcw_maps.log"],
-                             title, stage=stage):
+                             title, stage=stage, where=False):
             self.meta[id].update({"workflow": None, "inputs": {}})
             self._xcw_draw = {**getattr(self, "_xcw_draw", {}), id: cube}
             if next(j for j in self.queue.jobs if j["id"] == id)["status"] == "queued":
@@ -573,7 +574,7 @@ class ResultsHost:
         cif = self.sender_cif()
         for chain in chains:
             first, *then = chain
-            if id := self._queue(first["cwd"], first["argv"], first["title"]):
+            if id := self._queue(first["cwd"], first["argv"], first["title"], where=False):  # one part needs the other's files
                 self.meta[id].update({"disorder": cif, "part": first["title"], "then": then, "structure": cif})
         self._disorder_follow()
 

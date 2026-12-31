@@ -1,0 +1,432 @@
+"""Runs on a compute cluster instead of on this computer, through JobDesk (the group's interface to Slurm; its package
+`jobdesk` logs in with the user's own ssh). "Cluster" is the computer here, never a cluster of molecules.
+
+ClusterRunner is the Runner of one such job. Every JobDesk call is one login and blocks, so it runs in a thread
+(project.Call); the rest is on the GUI thread. The job's record (<request number>.job in the data folder) is written
+before anything is sent: after a restart JobQueue.restore finds the job by it and never submits it again."""
+import json, os, re, secrets, shutil, threading, time
+from pathlib import Path
+from PySide6 import QtCore, QtWidgets
+
+from nosgui.project import Call
+from nosgui.runner import Runner, log_path, set_aside
+
+KIND = "nosphera2"  # JobDesk's job type: one NoSpherA2 command, its options in "args", its input files in "data"
+OURS = ("args", "data")  # the fields the program fills in; the user sets the others once (ClusterDialog)
+LOG = "NoSpherA2.log"  # what the job type shows while the job runs
+NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*")  # file names JobDesk takes
+EVERY = 30  # s between two questions; JobDesk itself looks at Slurm's queue once a minute
+UNKNOWN_FOR = 600  # s to wait for Slurm to say how a job ended
+WHY = {"TIMEOUT": "The job reached its time limit on the cluster.", "NODE_FAIL": "The cluster's computer failed during the job.",
+       "OUT_OF_MEMORY": "The job needed more memory than it had asked for on the cluster.",
+       "CANCELLED": "The job was cancelled on the cluster.",
+       "UNKNOWN": "The cluster does not say how the job ended; its log may."}
+_clients = {}
+
+
+def client(where):
+    """The JobDesk connection for these settings, one for the whole program (it limits the logins at one time)."""
+    try:
+        import jobdesk
+    except ImportError:
+        raise ValueError("JobDesk is not installed in this program's Python, so nothing can run on the cluster. Install its "
+                         "package: pip install <JobDesk folder>/client") from None
+    key = where["host"], where.get("program") or None
+    return _clients.get(key) or _clients.setdefault(key, jobdesk.Cluster(key[0], program=key[1]))  # called from several threads
+
+
+def again(error):
+    """A JobDesk error where trying later helps (no connection)."""
+    return type(error).__name__ == "Unreachable"
+
+
+def stopped(error):
+    return type(error).__name__ == "Stopped"
+
+
+def command(cwd, argv, stage=()):
+    """(the options as one line, {name on the cluster: file here}) of a command: the job has one flat folder of its own, so
+    each file goes by its bare name, with those named in its text inputs. ValueError when it cannot run there."""
+    files = {}
+
+    def send(path, name=None):
+        name = name or path.name
+        if not NAME.fullmatch(name) or name == "job.sh":
+            raise ValueError(f"The cluster cannot take the file name “{name}”: use only letters without accents, digits and _ . + - "
+                             "(rename the file), or run the task on this computer.")
+        if name in files and not os.path.samefile(files[name], path):
+            raise ValueError(f"Two different files of this task are called {name}, and on the cluster they lie in one folder: rename one.")
+        files[name] = path
+        return name
+
+    for source, target in stage:
+        send(Path(source), Path(target() if callable(target) else target).name)
+    args, before, skip = [], "", False
+    for a in map(str, argv):
+        if skip or a in ("-out", "-cpus"):  # the log has a fixed name there, and the CPUs are the job's
+            skip = not skip
+            continue
+        p = Path(cwd, a)
+        if a.startswith("-"):
+            pass
+        elif p.is_file():
+            a = send(p)
+        elif p.is_dir() and before.startswith("-SALTED"):  # its folder holds one file, which the job finds in its own
+            models = [m for m in p.iterdir() if m.suffix == ".salted"]
+            if len(models) != 1:
+                raise ValueError(f"The SALTED model in {p} cannot be sent to the cluster: only a folder with one .salted file can.")
+            send(models[0])
+            a = "."
+        elif Path(a).is_absolute():
+            raise ValueError(f"The command names {a}, which the cluster cannot reach: run this task on this computer.")
+        if not a or re.search(r"\s", a):
+            raise ValueError(f"The cluster cannot take the option value “{a}” (spaces): run this task on this computer.")
+        args.append(a)
+        before = a
+    for p in [p for p in files.values() if p.suffix.lower() in (".toml", ".job", ".txt")]:  # DUSK's input, molecules of a crystal, XCW settings
+        for word in set(re.split(r"[\s\"'=,;\[\]]+", p.read_text(encoding="utf-8", errors="replace"))) - {"", "."}:
+            if Path(p.parent, word).is_file():
+                if Path(word).name != word:
+                    raise ValueError(f"{p.name} names the file {word} by its folder, which the cluster does not have: put the file "
+                                     f"beside {p.name} and give only its name.")
+                send(Path(p.parent, word))
+    return " ".join(args), files
+
+
+def job_name(title):
+    return re.sub(r"[^A-Za-z0-9]+", "_", title).strip("_")[:50] or "NoSpherA2"
+
+
+class ClusterRunner(Runner):
+    """One job on the cluster. `began` when it starts to run; `news` when its state or log changed; `finished` with the record
+    as from Runner, once the results are in the job's folder here."""
+    began = QtCore.Signal()
+    news = QtCore.Signal()
+
+    def __init__(self, queue, record, lock=None):
+        super().__init__(queue)
+        self.queue, self.rec, self.lock, self.stdout = queue, record, lock, ""
+        self.path = queue.cluster_dir / f"{record['request']}.job"
+        self.halt, self.wanted, self.doubt = threading.Event(), False, bool(record.get("doubt"))
+        self.busy, self.over, self.reason, self.unknown = False, False, None, None  # busy: a call of this job is under way
+        cwd = Path(record["cwd"])
+        self.cubes = self.log = None  # log: this run's, once it is here
+        self.stage = cwd / f".cluster-{record['request'][:8]}"  # on the disk of the results: they only have to be renamed
+        self.job = {"title": record["title"], "argv": record["argv"], "cwd": cwd, "log": self.path.with_suffix(".log"),
+                    "started": record.get("started"), "ended": None, "code": None, "crashed": False, "outputs": [], "error": None,
+                    "stopped": None, "note": record.get("note", "")}
+
+    def _call(self, fn, then):
+        self.busy = True
+
+        def back(result, error):
+            self.busy = False
+            if not self.over:
+                then(result, error)
+        Call(fn, back, self)
+
+    def say(self, note):
+        if note != self.job["note"]:
+            self.job["note"] = note
+            self.news.emit()
+
+    def save(self):
+        """The record, whole or not at all: it is all that finds the job again."""
+        self.rec.update(self.queue.keep(self.rec["id"]))
+        self.rec.update(started=self.job["started"], doubt=self.doubt, note=self.job["note"])
+        new = self.path.with_suffix(".new")
+        new.write_text(json.dumps(self.rec, default=str), encoding="utf-8")
+        os.replace(new, self.path)
+
+    # ---- handing over ------------------------------------------------------------------------------------
+    def submit(self):
+        if self.over:
+            return
+        if self.wanted:
+            return self.look()
+        r = self.rec
+        try:
+            self.save()
+        except OSError as e:
+            return self.end(1, f"The job was not sent, because its record could not be written: {e}")
+        self.say("sending the files")
+        self._call(lambda: client(r["where"]).submit(KIND, job_name(r["title"]), {**r["where"]["values"], "args": r["args"], "data": r["files"]},
+                                                     request=r["request"], stop=self.halt), self._submitted)
+
+    def _submitted(self, number, error):
+        if error is None:
+            return self._found(number)
+        if again(error):  # it may have arrived all the same: the same request number is never started twice
+            self.doubt = True
+            self.say(f"no connection, trying again: {error}")
+            return QtCore.QTimer.singleShot(EVERY * 1000, self.submit)
+        if self.doubt:  # an earlier try may have become a job
+            return self.look()
+        self.end(1, None if stopped(error) else str(error))
+
+    def _found(self, number):
+        self.rec["number"], self.doubt = str(number), False
+        try:
+            self.save()
+        except OSError:  # the record has the request number, which finds the job as well
+            pass
+        self.say("waiting in the cluster's queue")
+        if self.wanted:
+            self.cancel()
+
+    def look(self):
+        """Whether a request whose answer never came has become a job."""
+        r = self.rec
+
+        def then(number, error):
+            if error is None and number:
+                self._found(number)
+            elif error is not None and again(error):
+                self.say(f"no connection, trying again: {error}")
+                QtCore.QTimer.singleShot(EVERY * 1000, self.look)
+            else:
+                self.end(1, None if self.wanted and error is None else str(error) if error else
+                         "The program was closed before the cluster had the job, so it was not started. Run it again.")
+        self._call(lambda: next((j["id"] for j in client(r["where"]).jobs() if j.get("request") == r["request"]), None), then)
+
+    # ---- following ---------------------------------------------------------------------------------------
+    def follows(self):
+        """Its state is to be asked for."""
+        return bool(self.rec.get("number")) and not self.busy and not self.over
+
+    def seen(self, row, text):
+        """What the cluster says: JobDesk's row of this job (None: not known there), the end of its output."""
+        if self.busy or self.over:
+            return
+        if row is None:
+            return self.end(1, f"The cluster no longer knows the job {self.rec['number']}.")
+        state = row["state"]
+        if text:
+            try:
+                self.job["log"].write_text(text, encoding="utf-8")
+            except OSError:
+                pass
+        if not row["finished"]:
+            if self.wanted:
+                return self.cancel()
+            if state in ("RUNNING", "COMPLETING") and not self.job["started"]:
+                self.job["started"] = time.time()
+                self.job["note"] = f"running as job {self.rec['number']}"
+                try:
+                    self.save()
+                except OSError:
+                    pass
+                self.began.emit()
+            elif not self.job["started"]:
+                self.say(f"job {self.rec['number']} waits in the cluster's queue")
+            else:
+                self.say(f"running as job {self.rec['number']}")
+            return self.news.emit() if text else None
+        if self.wanted and state == "CANCELLED":
+            return self.end(1, None)
+        if state == "UNKNOWN":
+            self.unknown = self.unknown or time.monotonic()
+            if time.monotonic() - self.unknown < UNKNOWN_FOR:
+                return
+        self.wanted = False  # it had ended before the cancelling reached it: its results count
+        self._fetch(state)
+
+    def _fetch(self, state):
+        r = self.rec
+        self.say("copying the results")
+
+        def get():
+            c = client(r["where"])
+            names = [f["name"] for f in c.files(r["number"]) if f["name"] not in r["files"] and f["name"] != "job.sh"]
+            if names:
+                c.fetch(r["number"], self.stage, names, stop=self.halt)
+            return names
+
+        def then(names, error):
+            if error is None:
+                return self._install(state, names)
+            if again(error):
+                return self.say(f"no connection, trying again: {error}")  # the next look at the state fetches again
+            if stopped(error):
+                return self.end(1, None)
+            self.end(1, f"The job has ended, but its results could not be copied: {error} They are on the cluster (job {r['number']}).")
+        self._call(get, then)
+
+    def _install(self, state, names):
+        """The results from the hidden folder into the job's own, as NoSpherA2 would have written them here."""
+        if self.over:
+            return
+        if self.halt.is_set() and self.wanted:
+            return self.end(1, None)
+        cwd, argv = self.job["cwd"], self.job["argv"]
+        if self.queue.busy_folder(cwd, argv):  # that run would take these files for its own
+            self.busy = True
+            self.say("waits for a running job in the same folder")
+            return QtCore.QTimer.singleShot(1000, lambda: (setattr(self, "busy", False), self._install(state, names)))
+        said = f"slurm-{self.rec['number']}.out"
+        self.job["log"].unlink(missing_ok=True)  # the copy of its end
+        self.job["log"] = self.log = log_path(cwd, argv) or cwd / LOG
+        now = time.time()
+        self.since = now - 0.5
+        self.job["started"] = self.job["started"] or self.rec["sent"]
+        try:
+            self.kept.update(set_aside(cwd, argv))
+            self.job["set_aside"] = dict(self.kept)
+            for name in names:
+                source = self.stage / name
+                if name == said:
+                    self.stdout = source.read_text(encoding="utf-8", errors="replace")
+                    continue
+                target = self.log if name == LOG else cwd / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.utime(source, (now, now))  # this computer's clock: results are told from older files by their time
+                os.replace(source, target)
+        except OSError as e:
+            return self.end(1, f"The job has ended, but its results could not be put into the folder: {e} They are in {self.stage}.")
+        shutil.rmtree(self.stage, ignore_errors=True)
+        self.end(0 if state == "COMPLETED" else 1, WHY.get(state))
+
+    # ---- the end -----------------------------------------------------------------------------------------
+    def end(self, code, reason=None):
+        """reason: why it failed; without one the log says it, or it was cancelled."""
+        if self.over:
+            return
+        self.over, self.reason = True, reason
+        self.job["cancelled"] = self.wanted and not reason
+        self.job["note"] = ""
+        self.job["started"] = self.job["started"] or time.time()
+        self.path.unlink(missing_ok=True)
+        if self.lock:
+            self.lock.unlock()
+        self._finished(code, QtCore.QProcess.NormalExit)
+
+    def _collect(self, code, crashed):
+        outputs = super()._collect(code, crashed) if self.log else []  # no log: nothing came back
+        if self.reason:
+            self.job["error"] = self.reason
+        elif code and not self.job["error"]:
+            self.job["error"] = "The job failed on the cluster without a reason in its log."
+        return outputs
+
+    def _poll(self, final=False):
+        """The log is not followed here (seen); at the end it is this run's."""
+        self.old = None
+
+    def cancel(self):
+        self.wanted = True
+        if self.rec.get("number"):
+            self.say("cancelling")
+            number, where = self.rec["number"], self.rec["where"]
+            if self.busy:  # results on their way: stop copying
+                return self.halt.set()
+            self._call(lambda: client(where).cancel(number), lambda _, e: e is not None and self.say(f"not cancelled yet: {e}"))
+        else:
+            self.say("cancelling")
+            self.halt.set()  # an upload under way ends with Stopped; a waiting retry looks for the job first (submit)
+
+    def stop(self, reason):
+        """NoSpherA2 has no stop of its own, and a cancelled job's files stay on the cluster."""
+        self.cancel()
+
+    def leave(self):
+        """The window closes: the job goes on, its record stays. One whose answer has not come yet is looked for at the next start."""
+        self.over = True
+        self.halt.set()
+        if not self.rec.get("number"):
+            end = time.monotonic() + 3
+            while self.busy and time.monotonic() < end:  # a call that is just handing the job over
+                QtCore.QCoreApplication.processEvents(QtCore.QEventLoop.ExcludeUserInputEvents, 50)
+        if self.lock:
+            self.lock.unlock()
+
+
+def new_record(where, cwd, argv, title, stage=()):
+    args, files = command(cwd, argv, stage)
+    if not files:
+        raise ValueError("The cluster needs at least one input file for a job.")
+    return {"request": secrets.token_hex(16), "where": where, "cwd": str(cwd), "argv": [str(a) for a in argv], "title": title, "args": args,
+            "files": {n: str(p.resolve()) for n, p in files.items()}, "sent": time.time()}
+
+
+class ClusterDialog(QtWidgets.QDialog):
+    """The ssh name of the cluster and, once it has answered, the settings its jobs get."""
+
+    def __init__(self, where, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Compute cluster")
+        self.where, self.fields = dict(where or {}), {}
+        self.host = QtWidgets.QLineEdit(self.where.get("host", ""), placeholderText="the name you use with ssh")
+        self.program = QtWidgets.QLineEdit(self.where.get("program") or "", placeholderText="empty: where it is normally installed")
+        self.connect_btn = QtWidgets.QPushButton("Connect", clicked=self.connect_now)
+        self.note = QtWidgets.QLabel("Logging in with ssh must work in a terminal without any question. An empty name switches the cluster off.",
+                                     wordWrap=True, textFormat=QtCore.Qt.PlainText)
+        self.form = QtWidgets.QFormLayout()
+        self.form.addRow("Cluster", self.host)
+        self.form.addRow("JobDesk's place there", self.program)
+        self.form.addRow("", self.connect_btn)
+        self.box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        self.box.accepted.connect(self.accept)
+        self.box.rejected.connect(self.reject)
+        v = QtWidgets.QVBoxLayout(self)
+        v.addLayout(self.form)
+        v.addWidget(self.note)
+        v.addWidget(self.box)
+        for e in (self.host, self.program):
+            e.textChanged.connect(self._forget)
+        self._forget()
+        if self.host.text():
+            self.connect_now()
+
+    def _forget(self):
+        """Another address: the settings read from the one before do not belong to it."""
+        for w in self.fields.values():
+            self.form.removeRow(w)
+        self.fields = {}
+        self.box.button(QtWidgets.QDialogButtonBox.Ok).setEnabled(not self.host.text().strip())
+
+    def connect_now(self):
+        asked = {"host": self.host.text().strip(), "program": self.program.text().strip()}
+        if not asked["host"]:
+            return self.note.setText("Give the name of the cluster first.")
+        self.connect_btn.setEnabled(False)
+        self.note.setText(f"Asking {asked['host']}…")
+
+        def then(types, error):
+            self.connect_btn.setEnabled(True)
+            if asked != {"host": self.host.text().strip(), "program": self.program.text().strip()}:
+                return self.note.setText("The name was changed: connect again.")
+            kind = next((t for t in types or () if t["id"] == KIND), None)
+            if error is not None or kind is None or not set(OURS) <= {f["name"] for f in kind["fields"]}:
+                return self.note.setText(str(error) if error is not None else f"JobDesk on {asked['host']} has no job type for NoSpherA2.")
+            self._fill(kind["fields"])
+        Call(lambda: client(asked).job_types(), then, self)
+
+    def _fill(self, fields):
+        self._forget()
+        saved = self.where.get("values", {})
+        for f in fields:
+            if f["name"] in OURS:
+                continue
+            value = saved.get(f["name"], f.get("default", ""))
+            if f["type"] == "int":
+                w = QtWidgets.QSpinBox(minimum=f.get("min", 0), maximum=f.get("max", 10**6))
+                w.setValue(int(value or 0))
+            elif f["type"] == "choice":
+                w = QtWidgets.QComboBox()
+                w.addItems(f["choices"])
+                w.setCurrentText(str(value))
+            else:
+                w = QtWidgets.QLineEdit(str(value or ""))
+            w.setToolTip(f.get("help", ""))
+            self.fields[f["name"]] = w
+            self.form.addRow(f["label"], w)
+        self.note.setText("Connected. These settings count for every job sent from now on. The cluster has its own NoSpherA2: an older version "
+                          "may not know every option of this program, and a task then says which file is missing.")
+        self.box.button(QtWidgets.QDialogButtonBox.Ok).setEnabled(True)
+
+    def result_settings(self):
+        """{"host", "program", "values"}, or None for no cluster."""
+        if not self.host.text().strip():
+            return None
+        read = lambda w: w.value() if isinstance(w, QtWidgets.QSpinBox) else w.currentText() if isinstance(w, QtWidgets.QComboBox) else w.text().strip()
+        return {"host": self.host.text().strip(), "program": self.program.text().strip(), "values": {k: read(w) for k, w in self.fields.items()}}
