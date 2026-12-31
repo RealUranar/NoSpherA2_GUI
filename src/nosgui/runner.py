@@ -34,11 +34,16 @@ def makes_table(argv):
     return "-cif" in argv and ("-hkl" in argv or "-dmin" in argv) and not one_shot & set(argv)
 
 
-def job_folders(cwd, argv):
-    """The folders a job writes into: its own and its -wfn's (as they compare)."""
+def output_folders(cwd, argv):
+    """The folders a job writes into: its own, its -wfn's and that of its -occ input."""
     argv = list(argv)
-    return {os.path.normcase(os.path.abspath(f)) for f in
-            [cwd, *([Path(cwd, argv[argv.index("-wfn") + 1]).parent] if "-wfn" in argv[:-1] else [])]}
+    return [Path(os.path.abspath(f)) for f in
+            [cwd, *(Path(cwd, argv[argv.index(x) + 1]).parent for x in ("-wfn", "-occ") if x in argv[:-1])]]
+
+
+def job_folders(cwd, argv):
+    """output_folders as they compare."""
+    return {os.path.normcase(f) for f in output_folders(cwd, argv)}
 
 
 def _named(cwd, argv):
@@ -151,6 +156,11 @@ def run_record(j):
     for key, flag in (("xcw_settings", "-XCW_settings"), ("dusk_toml", "-occ")):
         if (t := text(flag)) is not None:
             rec[key] = t
+    if "dusk_toml" in rec:  # how the exchange was made, from the SCF's own log
+        from nosgui.dusk import SCF_LOG, parse_scf_log
+        with contextlib.suppress(OSError):
+            if (cwd / SCF_LOG).stat().st_mtime >= (j.get("started") or 0) - 1:
+                rec["dusk_options"] = parse_scf_log((cwd / SCF_LOG).read_text(errors="replace"))["options"]
     return rec
 
 
@@ -173,11 +183,15 @@ def methods_sentence(rec):
     arg = lambda f: argv[argv.index(f) + 1] if f in argv[:-1] else None
     lib = [x for x in (rec.get("library_build"), rec.get("library_sha256") and f"library SHA-256 {rec['library_sha256'][:16]}") if x]
     nos = f"NoSpherA2 ({', '.join(lib)})" if lib else "NoSpherA2"
-    from nosgui.dusk import method_name
+    from nosgui.dusk import fitting_text, method_name
     if (toml := rec.get("dusk_toml")) is not None:
-        m = dict(re.findall(r'^\s*(method|basis|td_functional|df-basis)\s*=\s*"([^"]*)"', toml, re.M))
+        m = {k: v.strip() for k, v in re.findall(
+            r'^\s*(method|basis|td_functional|df-basis|jk|cosx_grid|task|ccsd_backend)\s*=\s*"?([^"#\r\n]*)', toml, re.M)}
+        if ran := re.search(r"cosx grid (\d)", rec.get("dusk_options") or ""):
+            m.update(jk="cosx", cosx_grid=ran[1])
+        fit = " and ".join(fitting_text(m, new=False))  # an automatic COSX is in the options; a record without them is an older library's
         level = f" at the {method_name(m['method'], m.get('td_functional'))}/{m['basis']} level" if "method" in m and "basis" in m else ""
-        return f"The wavefunction was computed{level} with DUSK in {nos}{', with density fitting (' + m['df-basis'] + ')' if m.get('df-basis') else ''}."
+        return f"The wavefunction was computed{level} with DUSK in {nos}{', with ' + fit if fit else ''}."
     table = makes_table(argv)
     parts = []
     if model := arg("-SALTED"):  # -wfn is then only the molecule the density was predicted for
@@ -186,7 +200,8 @@ def methods_sentence(rec):
                      + f"from an electron density predicted by the SALTED model {Path(model).name}"
                      + (f" for {Path(w).name}" if (w := arg("-wfn")) else ""))
     elif opts.get("source") == "dusk" and opts.get("dusk_method") and opts.get("dusk_basis"):
-        parts.append(f"from a {method_name(opts['dusk_method'])}/{opts['dusk_basis']} wavefunction computed with DUSK (density fitting)")
+        cosx = "COSX exchange, " if 'jk = "cosx"' in (task.get("dusk_toml") or "") else ""
+        parts.append(f"from a {method_name(opts['dusk_method'])}/{opts['dusk_basis']} wavefunction computed with DUSK ({cosx}density fitting)")
     elif w := arg("-wfn"):
         parts.append(f"from the wavefunction {Path(w).name}")
     predicted = table and model  # its table holds the model's own atoms: partition and grid accuracy do not enter
@@ -453,12 +468,9 @@ class Runner(QtCore.QObject):
             if "-do_XCW" in argv:
                 from nosgui.xcw_monitor import read_run
                 xcw = read_run(j["cwd"], self.log, j["started"])
-            folders = [j["cwd"]]
-            if "-wfn" in argv[:-1]:
-                folders.append(Path(j["cwd"], argv[argv.index("-wfn") + 1]).parent)
             steps = xcw is not None and j.get("cancelled")  # a cancelled fit keeps the steps it had finished
             outputs = [] if crashed and not steps else \
-                classify_outputs(list(dict.fromkeys(Path(os.path.abspath(f)) for f in folders)), j["started"])
+                classify_outputs(list(dict.fromkeys(output_folders(j["cwd"], argv))), j["started"])
             if steps:
                 outputs = [o for o in outputs if xcw.has_files(Path(o["path"]).name)]
         finally:

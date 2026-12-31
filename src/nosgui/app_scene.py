@@ -394,6 +394,9 @@ class SceneGlue:
                                        + ", ".join(Path(str(m)).name for m in missing), "warning")
             self.statusBar().showMessage(f"Opened the session of {Path(path).name}.", 15000)
 
+        if g := st.get("geometry"):  # a point of a path or scan: its atoms are in the picture
+            self.show_geometry(src, g["z"], g["xyz"])
+            return show()
         if not src or self.shown_structure() == str(Path(src).resolve()):
             return show()
         scenes = self._scenes()  # the scene remembered for this structure would come back first: the session replaces it
@@ -677,6 +680,12 @@ class SceneGlue:
         self.dusk_use.clicked.connect(self._dusk_use_view)
         lay = panel.slot.parentWidget().layout()
         lay.insertWidget(lay.indexOf(panel.slot) + 1, self.dusk_use, 0, QtCore.Qt.AlignLeft)
+
+    def _dusk_pick(self, panel):
+        """Atoms for DUSK's scan: numbered as in its own molecule, which may not be written yet."""
+        if panel.mol is not None:
+            self._own[self._own_key(panel.xyz)] = panel.mol
+        self.start_pick(panel.picker)
 
     def _view_molecule(self):
         """DUSK's molecule from the view and how it was chosen: the selected atoms; else for a crystal the complete

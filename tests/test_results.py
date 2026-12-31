@@ -335,8 +335,11 @@ def test_eqc():
         -3.694453, -2.197439, -1.497015, 59.479403, 40.520597, 0.189588)
     assert t["dnX"] + t["dV"] == pytest.approx(t["dE"], abs=1.5e-6) and len(t) == 12  # three values rounded to 1e-6
     assert d["title"].startswith("EQC analysis, Mode 1: ethane.gbw")
-    good = parse_eqc((REPO / "tests/eqc_water_fg/eqc_water_fg.good").read_text()) if REPO.exists() else None
-    assert good is None or good["terms"]["covalency"] == 6.807585 and good["wavefunctions"][2]["n"] == 1
+    if REPO.exists():  # NoSpherA2's own reference: its last digits change with the integrals, so they are read from it
+        ref = (REPO / "tests/eqc_water_fg/eqc_water_fg.good").read_text()
+        good = parse_eqc(ref)
+        said = next(l for l in ref.splitlines() if "Covalency (%)" in l).split()[-1]
+        assert good["terms"]["covalency"] == float(said) == pytest.approx(6.81, abs=0.01) and good["wavefunctions"][2]["n"] == 1
     with pytest.raises(ValueError, match="No EQC energy terms"):
         parse_eqc(text("npa.log"))
 

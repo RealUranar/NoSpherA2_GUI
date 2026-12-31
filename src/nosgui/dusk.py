@@ -4,9 +4,10 @@ which DUSK replaced): its input, logs and outputs, and a guided panel.
 Read from NoSpherA2 dusk-bite (Src/core/wfn/ccsd_density.cpp, wavefunction_from_toml) and checked by runs:
 - the TOML reader takes `key = value`, [tables], comments and double-quoted strings, no arrays; a key it does not read
   stops the run. The keys, functionals, basis sets and ECPs are in dusk_data.json (tools/gen_dusk.py).
-- HF, DFT and correlated runs write <toml stem>.owf.fchk into the working folder only with output = "fchk" (correlated:
+- HF, DFT and correlated runs write <toml stem>.owf.fchk beside the toml only with output = "fchk" (correlated:
   natural orbitals, occupations in place of orbital energies); CI and TD always write <toml stem>.molden beside the toml.
-- without df-basis the SCF uses exact integrals; df-basis is RI-J/K of the SCF for HF, DFT and TD, and the auxiliary
+- without df-basis the SCF uses exact integrals; df-basis fits J and K of the SCF for HF, DFT and TD (what jk makes of
+  it: exchange()), and is the auxiliary
   basis of the correlation integrals for ri-mp2 (required), df-ccsd (else DUSK's AutoAux) and double hybrids (then RI-MP2
   part); the SCF of those stays exact. Other correlated methods ignore it.
 - the iterations go to NoSpherA2_OCC.log in the working folder (rewritten per run); the correlation energies, CI states
@@ -16,7 +17,7 @@ from pathlib import Path
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from nosgui import source
+from nosgui import reaction, source
 from nosgui.cube import ANGSTROM
 from nosgui.decimals import DecimalSpinBox
 from nosgui.results import start_in
@@ -76,8 +77,38 @@ def can_opt() -> bool:
     return library_reads("task")
 
 
+# task: (its line in the list, the keys a library that can run it reads)
+REACTIONS = {"path": ("Reaction path to a second structure", ("xyz_end",)),
+             "ts": ("Transition states out of this minimum", ("ts_max_barrier",)),
+             "explore": ("Explore: all around this minimum", ("xyz_end", "ts_max_barrier")),
+             "scan": ("Relaxed scan", ("scan_atoms",))}
+# the keys each of them takes besides those of every SCF (NoSpherA2's reaction_path.cpp, which tools/gen_dusk.py does not read);
+# another task's key stops the run
+_SEARCH = {"freq_temperature", *(f"path_{x}" for x in ("explore", "workers", "max_evaluations", "max_minima", "rough", "frequencies"))}
+_ENDS = {"xyz_end", *(f"path_{x}" for x in ("images", "error", "optimize_ends", "detour", "seed"))}
+_UPHILL = {"saddle_along", *(f"ts_{x}" for x in ("max_barrier", "directions", "trivial"))}
+TASK_KEYS = {"path": _SEARCH | _ENDS | {"path_start", "path_relax"}, "ts": _SEARCH | _UPHILL, "explore": _SEARCH | _ENDS | _UPHILL | {"explore_depth"},
+             "scan": {"opt_max_steps", *(f"scan_{x}" for x in ("atoms", "from", "to", "points", "back"))}}
+REACTION_KEYS = set().union(*TASK_KEYS.values(), {"saddle_from"}) - {"freq_temperature", "opt_max_steps"}  # saddle_from: of task = saddle
+
+
+def can_run(task) -> bool:
+    """The library in use runs this -occ task."""
+    return all(map(library_reads, REACTIONS[task][1])) if task in REACTIONS else task == "energy" or can_opt()
+
+
+def takes(task, key) -> bool:
+    """The reaction `task` uses this key (TASK_KEYS)."""
+    return key in TASK_KEYS.get(task, ())
+
+
+def new_jk() -> bool:
+    """The library in use knows jk = ri and exact, and takes COSX for an energy run with a fitting basis (it then reads nosym)."""
+    return library_reads("nosym")
+
+
 def toml_keys() -> set[str]:
-    return {k.removeprefix("scf.") for k in data()["keys"]}
+    return {k.removeprefix("scf.") for k in data()["keys"]} | REACTION_KEYS
 
 
 # -- methods and basis sets
@@ -118,7 +149,7 @@ def kind(method) -> str:
 
 
 ENV = ("dispersion", "solvent", "solvent_model", "relativistic", "jk", "cosx_grid")
-ENV_DEFAULT = {"dispersion": "none", "solvent_model": "cpcm", "relativistic": "none", "jk": "auto"}
+ENV_DEFAULT = {"dispersion": "none", "solvent_model": "cpcm", "relativistic": "none", "jk": "auto", "nosym": "false"}
 DISPERSION = [("none", "None"), ("d3bj", "D3(BJ)"), ("d3zero", "D3 (zero damping)"), ("d4", "D4 (energy only)")]
 SOLVENT_MODELS = [("cpcm", "C-PCM"), ("iefpcm", "IEF-PCM"), ("cosmo", "COSMO")]
 # common names of DUSK's solvent table (dusk::solvent_names) with their dielectric constants, most polar first
@@ -127,12 +158,16 @@ SOLVENTS = [("water", 78.355), ("dimethylsulfoxide", 46.826), ("n,n-dimethylform
             ("tetrahydrofuran", 7.4257), ("chloroform", 4.7113), ("toluene", 2.3741), ("benzene", 2.2706), ("n-hexane", 1.8819)]
 
 
+# how the SCF makes its exchange; the last two only with new_jk()
+EXCHANGE = [("auto", "Automatic"), ("cosx", "COSX"), ("ri", "Fitted (RI)"), ("exact", "Exact")]
+
+
 def env_options(method) -> set[str]:
-    """The [scf] keys of dispersion, solvent, X2C and COSX that `method` takes and the library in use reads."""
+    """The [scf] keys of dispersion, solvent, X2C and exchange that `method` takes and the library in use reads."""
     k = kind(method)
     scf = k in ("hf", "dft")
     on = {"dispersion": scf or double_hybrid(method), "solvent": scf or k == "td", "solvent_model": scf or k == "td",
-          "relativistic": True, "jk": scf, "cosx_grid": scf}
+          "relativistic": True, "jk": scf or k == "td" and new_jk(), "cosx_grid": scf}
     return {x for x in ENV if on[x] and library_reads(x)}
 
 
@@ -147,6 +182,33 @@ def fit_used(method) -> bool:
     """DUSK reads df-basis for this method: the SCF's RI-J/K, or the integrals of RI-MP2, DF-CCSD or a double hybrid."""
     m = str(method or "").lower()
     return kind(m) in ("hf", "dft", "td") or double_hybrid(m) or (m != bare(m) and bare(m) in ("mp2", "ccsd"))
+
+
+def exact_exchange(method) -> bool:
+    """HF or a hybrid functional: other functionals have no exchange integrals, so COSX changes nothing for them."""
+    m = bare(method)
+    return kind(m) == "hf" or kind(m) == "dft" and "hybrid" in _family(data()["functionals"].get(m, m).split(","))
+
+
+def exchange(settings, new=None) -> str:
+    """What jk comes to for this input: cosx, ri (Coulomb and exchange fitted) or exact. new: by the rule of new_jk()
+    (None: ask the library in use)."""
+    jk, k = str(settings.get("jk", "auto")).lower(), kind(settings.get("method", "hf"))
+    fit = "ri" if settings.get("df-basis") and k not in ("correlated", "ci") else "exact"
+    if jk == "auto":
+        energy = str(settings.get("task", "energy")).lower() == "energy"
+        jk = "cosx" if fit == "ri" and k != "td" and energy and (new_jk() if new is None else new) else fit
+    return fit if jk == "cosx" and not exact_exchange(settings.get("method", "hf")) else jk
+
+
+def fitting_text(settings, new=None) -> list[str]:
+    """COSX and density fitting as this input uses them, for a sentence; empty with exact integrals."""
+    mode, m, df = exchange(settings, new), settings.get("method", "hf"), settings.get("df-basis")
+    if mode == "cosx":
+        grid = settings.get("cosx_grid") or (1 if str(settings.get("task", "energy")).lower() == "energy" else 2)
+        return [f"COSX exchange (grid {grid})"] + [f"density fitting of the Coulomb part ({df})"] * bool(df)
+    used = mode == "ri" or kind(m) == "correlated" and (fit_used(m) or settings.get("ccsd_backend") == "df")
+    return [f"density fitting ({df})"] if df and used else []
 
 
 def _family(ids):
@@ -306,11 +368,17 @@ def validate(settings: dict, structure) -> list[str]:
     if structure is None:
         out.append("Choose a molecule: an .xyz file or the structure shown in the 3D view.")
     task = str(settings.get("task", "energy")).lower()
-    if any(x in settings for x in OPT_FREQ) and not can_opt():
+    if task in REACTIONS and not can_run(task):
+        out.append(f"This NoSpherA2 library does not know task = {task}: it needs a newer build.")
+    elif any(x in settings for x in OPT_FREQ) and not can_opt():
         out.append("This NoSpherA2 library cannot optimise geometries or compute frequencies: it needs a build with "
                    "-occ task = opt / freq.")
     elif task != "energy" and k not in ("hf", "dft"):
-        out.append("Geometry optimisation and frequencies need HF or DFT: DUSK has energy gradients for those only.")
+        out.append("Geometry optimisation, frequencies and reactions need HF or DFT: DUSK has energy gradients for those only.")
+    if task == "path" and not settings.get("xyz_end"):
+        out.append("A reaction path needs a second structure (.xyz): the same atoms in the same order.")
+    if task == "scan":
+        out += _validate_scan(settings, structure)
     if unread := sorted(set(settings) - toml_keys() - set(OPT_FREQ)):
         out.append(f"DUSK does not read {', '.join(unread)}: it would stop.")
     if not settings.get("spherical", True):
@@ -385,10 +453,29 @@ def validate(settings: dict, structure) -> list[str]:
     return out + _validate_env(settings, m, k, task, basis, zs)
 
 
+def _validate_scan(settings, structure) -> list[str]:
+    at = [int(x) for x in re.findall(r"\d+", str(settings.get("scan_atoms", "")))]
+    if not 2 <= len(at) <= 4 or len(set(at)) < len(at):
+        return ["A scan needs the atoms of a distance (2), an angle (3) or a dihedral (4)."]
+    if structure is not None and (gone := [x for x in at if not 1 <= x <= len(structure.z)]):
+        return [f"There is no atom {gone[0]} to scan: the structure has {len(structure.z)}."]
+    a, b = float(settings.get("scan_from", 0)), float(settings.get("scan_to", 0))
+    if a == b:
+        return ["The scan ends where it starts: give two different values."]
+    if len(at) == 2 and min(a, b) <= 0 or len(at) == 3 and not 5 <= min(a, b) <= max(a, b) < 175:
+        return ["A distance is larger than 0." if len(at) == 2 else "An angle can be scanned from 5° to just below 175°; four atoms make a dihedral."]
+    if structure is not None:
+        from nosgui.scene_tools import geometry
+        for three in zip(at, at[1:], at[2:]):  # DUSK's limits (opt/internals.cpp)
+            if not 5 <= geometry(structure.xyz[[x - 1 for x in three]]) <= 175:
+                return [f"{', '.join(structure.labels[x - 1] for x in three)} lie in a line: DUSK cannot scan an angle or dihedral over them."]
+    return []
+
+
 def _validate_env(settings, m, k, task, basis, zs) -> list[str]:
     """The refusals of dispersion, solvent, relativistic and jk/cosx_grid (NoSpherA2's ccsd_density.cpp)."""
     out, name = [], method_name(m)
-    if lacking := [x for x in ENV if x in settings and not library_reads(x)]:
+    if lacking := [x for x in (*ENV, "nosym") if x in settings and not library_reads(x)]:
         return [f"This NoSpherA2 library does not read {', '.join(lacking)}: it needs a newer build."]
     disp, flat = str(settings.get("dispersion", "none")).lower(), re.sub(r"[-_]", "", m)
     freq_analytic = "freq" in task and str(settings.get("freq_method", "auto")).lower() == "analytic"
@@ -431,15 +518,20 @@ def _validate_env(settings, m, k, task, basis, zs) -> list[str]:
             out.append(f"This version has no X2C basis set for elements beyond Kr (here {_symbols(heavy)}): switch X2C off and use "
                        f"{' or '.join(ecp_sets())}, whose ECPs include the relativistic effects of the core.")
     jk, grid = str(settings.get("jk", "auto")).lower(), settings.get("cosx_grid")
-    if jk not in ("auto", "cosx"):
-        out.append("DUSK knows jk = auto or cosx.")
+    if jk not in dict(EXCHANGE if new_jk() else EXCHANGE[:2]):
+        out.append(f"This NoSpherA2 library knows jk = {'auto, cosx, ri or exact' if new_jk() else 'auto or cosx'}.")
+    elif jk == "ri" and k in ("correlated", "ci"):
+        out.append(f"Fitted exchange is for the SCF of HF, DFT and excited states; {name} needs exact exchange.")
+    elif jk == "ri" and not settings.get("df-basis"):
+        out.append("Fitted exchange needs a fitting basis: choose one under Advanced, e.g. def2-universal-jkfit.")
     elif jk == "cosx":
         if k not in ("hf", "dft"):
-            out.append(f"COSX is semi-numerical exchange for the SCF of HF and DFT; {name} needs exact exchange.")
+            out.append(f"COSX is semi-numerical exchange for the SCF of HF and DFT; {name} needs "
+                       f"{'exact or fitted' if k == 'td' and new_jk() else 'exact'} exchange.")
         if freq_analytic:
             out.append("COSX has no analytic Hessian: freq_method must be fd or auto, not analytic.")
     if grid is not None:
-        if jk != "cosx":
+        if jk != "cosx" and exchange(settings) != "cosx":
             out.append("A COSX grid needs COSX exchange (jk = cosx).")
         elif not 1 <= int(grid) <= 5:
             out.append("The COSX grid level is 1 to 5.")
@@ -482,13 +574,13 @@ _CI = re.compile(r"^root (\d+): E = (-?[\d.]+) Eh, <S\^2> = (-?[\d.]+)(\s+\(dens
 def parse_scf_log(text: str) -> dict:
     """NoSpherA2_OCC.log (optionally with the -out log appended): the last SCF's iterations [(n, E, |ΔE|, error, TRAH)],
     converged, total (Eh), method, basis, aux, grid, the E(...) lines (correlation; solvation, part of the SCF energy;
-    dispersion (name, Eh), not part of it), the "DUSK options" line, CI states, TD excitations, the natural
+    dispersion (name, Eh), not part of it), the "DUSK options" line, the use of symmetry, CI states, TD excitations, the natural
     occupations line and the error text. Fine on a log still being written."""
     from nosgui.results import error_summary
     r = {"iterations": [], "converged": False, "total": None, "method": None, "basis": None, "aux": None, "grid": None,
          "correlation": {}, "states": [], "excitations": [], "occupations": None, "error": None,
          "opt": [], "opt_message": None, "frequencies": [], "thermo": {}, "temperature": None,
-         "options": None, "solvation": None, "dispersion": None}
+         "options": None, "symmetry": None, "solvation": None, "dispersion": None, "search": None}
     thermo = False
     for line in text.splitlines():
         s = line.strip()
@@ -510,8 +602,11 @@ def parse_scf_log(text: str) -> dict:
         else:
             thermo = False
         if m := _HEAD.match(s):
-            r.update(iterations=[], converged=False, total=None, method=m[1], basis=m[2], aux=m[3], grid=int(m[4]), options=None)
+            r.update(iterations=[], converged=False, total=None, method=m[1], basis=m[2], aux=m[3], grid=int(m[4]), options=None,
+                     symmetry=None)
         elif (m := _ITER.match(line)) and r["total"] is None:
+            if r["iterations"] and int(m[1]) <= r["iterations"][-1][0]:  # started again (second-order steps, or without symmetry)
+                r["iterations"] = []
             try:
                 r["iterations"].append((int(m[1]), float(m[2]), abs(float(m[3])), float(m[4]), bool(m[5])))
             except ValueError:  # a line cut short while written
@@ -523,8 +618,14 @@ def parse_scf_log(text: str) -> dict:
                                      "density": bool(m[5])})
         elif m := _CI.match(s):
             r["states"].append({"root": int(m[1]), "hartree": float(m[2]), "s2": float(m[3]), "density": bool(m[4])})
+        if m := re.match(r"(?:path|scan): ([^;]+)", s):
+            r["search"] = m[1]
         if m := re.match(r"DUSK options: (.+)$", s):
             r["options"] = m[1]
+        elif m := re.match(r"symmetry: (\d+) operations", s):
+            r["symmetry"] = f"{m[1]} operations used"
+        elif s.startswith("the symmetric solution is a saddle point"):
+            r["symmetry"] = "the symmetric solution was a saddle point, so the SCF was repeated without symmetry"
         elif m := re.search(r"E\(([^)]*(?:\([^)]*\))?[^)]*)\) = (-?\d+\.\d+)", s):
             if m[1] == "solvation":  # the reaction field: part of the SCF energy
                 r["solvation"] = float(m[2])
@@ -605,7 +706,8 @@ GRID_KEYS = ("dft_grid_max_angular",)
 MANAGED = {"threads", "input", "method", "basis", "charge", "multiplicity", "spherical", "output", "df-basis",
            "task", "opt_convergence", "freq_temperature",
            "ccsd_frozen_core", "ccsd_local", "ci_active_orbitals", "ci_active_electrons", "ci_virtuals", "ci_roots", "ci_root",
-           "td_roots", "td_root", "td_triplet", "td_relaxed", "td_functional", "ci_multiplicity", "td_solver", "guess", *ENV}
+           "td_roots", "td_root", "td_triplet", "td_relaxed", "td_functional", "ci_multiplicity", "td_solver", "guess", "nosym", *ENV,
+           "xyz_end", "path_explore", "ts_max_barrier", "ts_trivial", "scan_atoms", "scan_from", "scan_to", "scan_points"}
 UNITS = [("Hartree", 1.0, "{:.8f}"), ("kJ/mol", HARTREE_KJ, "{:.2f}"), ("eV", HARTREE_EV, "{:.4f}")]
 
 
@@ -923,6 +1025,27 @@ class LevelDiagram(QtWidgets.QWidget):
         figure_menu(self, e, "dusk_orbitals")
 
 
+class ScanPick:
+    """The scan's atoms field as the 3D view's picking sees a task (SceneGlue.start_pick)."""
+    wf = {"title": "Relaxed scan", "inputs": [{"structure": True}]}
+
+    def __init__(self, panel):
+        self.panel = panel
+
+    def structure(self):
+        return str(self.panel.xyz) if self.panel.mol is not None else None
+
+    def picked_atoms(self):
+        return self.panel.scan_atoms()[0]
+
+    def add_picked_atom(self, i, toggle=False):
+        at = self.picked_atoms()
+        self.panel.set_scan_atoms([a for a in at if a != i] if i in at and toggle else [*at, i][-4:] if i not in at else at)
+
+    def show_picking(self, on):
+        self.panel.pick_btn.setChecked(on)
+
+
 class DuskPanel(QtWidgets.QWidget):
     """Guided DUSK calculation: 1 Molecule, 2 Method, 3 Run, 4 Results. jobs() feeds the app's JobQueue."""
     runRequested = QtCore.Signal(list)
@@ -933,6 +1056,8 @@ class DuskPanel(QtWidgets.QWidget):
     showRequested = QtCore.Signal(dict)
     nextRequested = QtCore.Signal(str, dict)
     structureChanged = QtCore.Signal(object)  # the molecule (Structure or None) after an .xyz was picked or set
+    pickRequested = QtCore.Signal(bool)  # "Pick in 3D" for the atoms of a scan pressed, or let go
+    pickedChanged = QtCore.Signal()  # those atoms changed
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -941,6 +1066,8 @@ class DuskPanel(QtWidgets.QWidget):
         self.auto_cif = ""  # the CIF of the form factors as set_structure filled it in
         self.cwd = None  # the folder of the run started last: the form may show another molecule by now
         self.scf_text, self.scf_read = "", 0  # NoSpherA2_OCC.log as far as read
+        self.loaded = {}  # key -> (its value in the file loaded, what its box made of it)
+        self.end_mol, self.end_msg, self.picker = None, "", ScanPick(self)  # the other end of a path, or why it cannot be read
         scroll = self.scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self.body = QtWidgets.QWidget(objectName="duskPanel")
@@ -1071,8 +1198,8 @@ class DuskPanel(QtWidgets.QWidget):
         fit = [(g, [(n, n) for n in names]) for g, names in basis_sets() if g == AUX]
         self.df = Picker([(None, [("", "none: exact integrals")])] + fit, "duskFitBasis")
         self.df.setToolTip("Auxiliary basis for density fitting (RI): faster for larger molecules, a small fitting error. "
-                           "HF, DFT, excited states: Coulomb and exchange of the SCF (def2-universal-jkfit suits the def2 "
-                           "sets). RI-MP2, DF-CCSD, double hybrids: the correlation integrals (a -rifit set); RI-MP2 "
+                           "HF, DFT, excited states: the Coulomb part of the SCF, and its exchange unless that goes by COSX (see "
+                           "Exchange; def2-universal-jkfit suits the def2 sets). RI-MP2, DF-CCSD, double hybrids: the correlation integrals (a -rifit set); RI-MP2 "
                            "needs one, DF-CCSD makes its own without.")
         self.grid = QtWidgets.QComboBox(objectName="duskGrid")
         self.grid.addItems([g for g, _ in GRIDS])
@@ -1094,6 +1221,12 @@ class DuskPanel(QtWidgets.QWidget):
                               "when it keeps ending in the same wrong state.")
         self.fresh.toggled.connect(self._changed)
         a.addRow(self.fresh)
+        self.nosym = QtWidgets.QCheckBox("Do not use the molecule's symmetry", objectName="duskNosym")
+        self.nosym.setToolTip("The density of a closed-shell molecule with at least 4 symmetry operations and no transition metal is "
+                              "computed with its symmetry, which is faster. That moves atoms by at most 1e-4 bohr and changes "
+                              "the energy by about 1e-5 Eh (DFT) to 1e-4 Eh (HF with COSX). Tick this for a run without it.")
+        self.nosym.toggled.connect(self._changed)
+        a.addRow(self.nosym)
         v.addWidget(self.advanced)
         self.method_problem = _label("", "problemLabel")
         v.addWidget(self.method_problem)
@@ -1133,6 +1266,47 @@ class DuskPanel(QtWidgets.QWidget):
             ("Temperature", self.temp, "Temperature of the thermochemistry (ideal gas at 1 atm).")],
             "HF and DFT only. Frequencies of a structure that is not optimised with the same method and basis are "
             "not meaningful.")
+        self.end = QtWidgets.QLineEdit(objectName="duskEnd", placeholderText="same atoms, same order, .xyz")
+        self.starts = QtWidgets.QSpinBox(minimum=1, maximum=20, objectName="duskPathStarts")
+        self.barrier = DecimalSpinBox(decimals=1, minimum=1, maximum=1000, value=60, suffix=" kcal/mol", objectName="duskMaxBarrier")
+        self.trivial = QtWidgets.QCheckBox("Show trivial ones too", objectName="duskTrivial")
+        self.atoms = QtWidgets.QLineEdit(objectName="duskScanAtoms", placeholderText="2, 3 or 4 atoms")
+        self.pick_btn = QtWidgets.QPushButton("Pick in 3D", objectName="pickButton", checkable=True)
+        self.pick_btn.setAccessibleName("Pick the atoms of the scan in the 3D view")
+        self.pick_btn.clicked.connect(self.pickRequested)
+        self.scan_from, self.scan_to = (DecimalSpinBox(decimals=3, minimum=-720, maximum=720, objectName=n) for n in ("duskScanFrom", "duskScanTo"))
+        self.points = QtWidgets.QSpinBox(minimum=2, maximum=1000, value=11, objectName="duskScanPoints")
+        self.end_row, self.atoms_row = self._with_browse(self.end, "XYZ geometry (*.xyz)"), QtWidgets.QWidget()
+        h = QtWidgets.QHBoxLayout(self.atoms_row)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(self.atoms, 1)
+        h.addWidget(self.pick_btn)
+        self.atoms_row.setFocusProxy(self.atoms)
+        self.end.textChanged.connect(self._end_changed)
+        self.atoms.textChanged.connect(self._atoms_changed)
+        self.reaction_rows = {"path": (self.end_row, self.starts), "ts": (self.barrier, self.trivial), "explore": (self.end_row, self.barrier, self.trivial),
+                              "scan": (self.atoms_row, self.scan_from, self.scan_to, self.points)}
+        f = self.sections["task"].layout()
+        for n, (text, w, on, tip) in enumerate((
+                ("Second structure", self.end_row, self.end, "The other end of the path. Which atom goes where is told by their order in the two files. "
+                 "Exploring goes without one, too."),
+                ("Starting paths", self.starts, self.starts, "More starting paths look for other ways to the same structure; each costs more calculations."),
+                ("Highest barrier", self.barrier, self.barrier, "Transition states higher than this above the start are not looked for."),
+                (None, self.trivial, self.trivial, "Also rotations of CH3 and the like, and other low exchanges of equivalent atoms."),
+                ("Atoms", self.atoms_row, self.atoms, "Two atoms: their distance; three: the angle at the middle one; four: the dihedral. Click them in the "
+                 "3D view in this order, or type them (C1, N2)."),
+                ("From", self.scan_from, self.scan_from, "The first value; the present one is filled in when the atoms are chosen."),
+                ("To", self.scan_to, self.scan_to, "The last value."),
+                ("Points", self.points, self.points, "How many geometries, with both ends. At each one everything but the scanned value is optimised."))):
+            on.setToolTip(tip)
+            if text:
+                l = QtWidgets.QLabel(text)
+                l.setBuddy(on)
+                f.insertRow(2 + n, l, w)  # under the note and the choice of the calculation
+            else:
+                f.insertRow(2 + n, w)
+            if w is on:
+                getattr(w, "valueChanged", getattr(w, "toggled", None)).connect(self._changed)
 
     def _correlated_box(self, v):
         self.frozen = QtWidgets.QComboBox(objectName="duskFrozenCore")
@@ -1207,7 +1381,9 @@ class DuskPanel(QtWidgets.QWidget):
         for key, text in SOLVENT_MODELS:
             self.solv_model.addItem(text, key)
         self.x2c = QtWidgets.QCheckBox("Scalar-relativistic X2C (all-electron basis sets only)", objectName="duskX2c")
-        self.cosx = QtWidgets.QCheckBox("COSX exchange (faster hybrid DFT for large molecules)", objectName="duskCosx")
+        self.jk = QtWidgets.QComboBox(objectName="duskExchange")
+        for key, text in EXCHANGE[:2]:  # _changed adds the others when the library knows them
+            self.jk.addItem(text, key)
         self.cosx_grid = QtWidgets.QSpinBox(minimum=0, maximum=5, objectName="duskCosxGrid",
                                             specialValueText="Automatic (1; 2 for optimisation and frequencies)")
         self._section(v, "env", "Environment and corrections", [
@@ -1222,11 +1398,14 @@ class DuskPanel(QtWidgets.QWidget):
             (None, self.x2c, "Spin-free X2C: relativistic core contraction of heavy atoms with an all-electron basis (no "
              "ECP). Up to Kr in this version; for heavier elements use def2-svp or def2-tzvp without X2C. Frequencies go by finite "
              "differences, which takes longer."),
-            (None, self.cosx, "Semi-numerical exchange: hybrid DFT and HF of large molecules much faster, with an error "
-             "of about 1e-6 Eh."),
+            ("Exchange", self.jk, "How the SCF makes the exchange of HF and hybrid functionals. Automatic: exact without a "
+             "fitting basis (Advanced); with one what NoSpherA2 picks, named in the box: COSX for a density at this geometry "
+             "(older versions: fitted), fitted for optimisation, frequencies and TD-DFT.\nCOSX: semi-numerical, the fastest for "
+             "large molecules. Fitted (RI): Coulomb and exchange in the fitting basis, faster than COSX below about 100 "
+             "atoms. Exact: nothing is fitted, a fitting basis is not used. Total energies of COSX and RI lie 0.1 to 3 mEh apart."),
             ("COSX grid", self.cosx_grid, "Grid of the COSX exchange, 1 (coarse) to 5; an optimisation or frequencies "
              "need 2 or more.")],
-            "HF and DFT; solvent also for excited states, dispersion also for double hybrids, X2C for every method.")
+            "HF and DFT; solvent and exchange also for excited states, dispersion also for double hybrids, X2C for every method.")
 
     def _run(self, v):
         self.produce = _label("", "produceLabel")
@@ -1307,7 +1486,7 @@ class DuskPanel(QtWidgets.QWidget):
         h.setContentsMargins(0, 0, 0, 0)
         b = QtWidgets.QPushButton("…", objectName="browseButton")
         b.setAccessibleName(f"Choose {filt.split(' ')[0]} file")
-        b.setFixedWidth(32)
+        b.setFixedWidth(44)
         b.clicked.connect(lambda: (p := QtWidgets.QFileDialog.getOpenFileName(self, "Choose file", start_in(self), filt)[0]) and edit.setText(p))
         h.addWidget(edit, 1)
         h.addWidget(b)
@@ -1362,29 +1541,131 @@ class DuskPanel(QtWidgets.QWidget):
         self.parsed = parse_scf_log("")
         self._fill_tables()
 
+    # -- reactions: paths, transition states, scans
+    def _offer_tasks(self):
+        """They stand in the list only while the library in use knows them."""
+        with QtCore.QSignalBlocker(self.task):
+            for key, (text, _) in REACTIONS.items():
+                i = self.task.findData(key)
+                if can_run(key) and i < 0:
+                    self.task.addItem(text, key)
+                elif not can_run(key) and i >= 0:
+                    if i == self.task.currentIndex():
+                        self.task.setCurrentIndex(0)
+                    self.task.removeItem(i)
+
+    def end_path(self):
+        """The file of the second structure; a bare name is one beside the molecule."""
+        name = self.end.text().strip()
+        return (self.xyz.parent if self.xyz else Path()) / name if name else None
+
+    def _end_changed(self, *_):
+        path, self.end_mol, self.end_msg = self.end_path(), None, ""
+        if path:
+            try:
+                self.end_mol = load_structure(path)
+            except FileNotFoundError:
+                self.end_msg = f"The second structure {path.name} is not there."
+            except (OSError, ValueError) as e:
+                self.end_msg = f"The second structure cannot be read: {e}"
+        self._changed()
+
+    def scan_atoms(self):
+        """(0-based atoms of the scan, the words in its field that are no atom)."""
+        from nosgui.workflow import parse_atoms
+        return parse_atoms(self.atoms.text(), self.mol.labels if self.mol is not None else ())
+
+    def set_scan_atoms(self, atoms):
+        from nosgui.workflow import atoms_text
+        self.atoms.setText(atoms_text(atoms, self.mol.labels if self.mol is not None else ()))
+
+    def _atoms_changed(self, *_):
+        """The scan starts at the present value of what the atoms make."""
+        at, _ = self.scan_atoms()
+        for w in (self.scan_from, self.scan_to):
+            w.setSuffix(" Å" if len(at) < 3 else "°")
+            w.setDecimals(3 if len(at) < 3 else 2)
+        if self.mol is not None and 2 <= len(at) <= 4 and max(at) < len(self.mol.z):
+            from nosgui.scene_tools import geometry
+            now = round(geometry(self.mol.xyz[at]), 3 if len(at) == 2 else 1)
+            self.scan_from.setValue(now)
+            self.scan_to.setValue(now + {2: 1.0, 3: 30.0 if now < 140 else -30.0, 4: 180.0}[len(at)])
+        self.pickedChanged.emit()
+        self._changed()
+
+    def _kept(self, key, box):
+        """The number in a box, or the loaded file's while the box shows it untouched: a box rounds."""
+        file, shown = self.loaded.get(key, (None, None))
+        return box.value() if file is None or box.value() != shown else file
+
+    def _reaction_settings(self, task):
+        s = {}
+        if (end := self.end_path()) and takes(task, "xyz_end"):
+            s["xyz_end"] = self._ref(end)
+        if task == "path":
+            s["path_explore"] = self._kept("path_explore", self.starts)
+        if takes(task, "ts_max_barrier"):
+            s["ts_max_barrier"] = self._kept("ts_max_barrier", self.barrier)
+            if self.trivial.isChecked() or "ts_trivial" in self.extra:
+                s["ts_trivial"] = self.trivial.isChecked()
+        if task == "scan":  # DUSK counts atoms from 1
+            s.update(scan_atoms=",".join(str(i + 1) for i in self.scan_atoms()[0]), scan_from=self._kept("scan_from", self.scan_from),
+                     scan_to=self._kept("scan_to", self.scan_to), scan_points=self._kept("scan_points", self.points))
+        if takes(task, "path_start") and self.extra.get("path_start"):
+            s["path_start"] = self._ref(Path(self.extra["path_start"]))
+        # path_explore has a box for a path only; searches uphill keep the file's
+        return {**{x: v for x, v in self.extra.items() if takes(task, x) and (x not in MANAGED or x == "path_explore")}, **s}
+
+    def _reaction_problems(self, task):
+        out = [self.end_msg] if self.end_msg and takes(task, "xyz_end") else []
+        if self.mol is not None and self.end_mol is not None and takes(task, "xyz_end") and (msg := reaction.end_problem(self.mol, self.end_mol)):
+            out.append(msg)
+        if task == "scan" and (bad := self.scan_atoms()[1]):
+            out.append(f"“{bad[0]}” is not an atom of this structure.")
+        return out
+
+    def _reaction_text(self, s, name):
+        """What the run will do, for step 3."""
+        task, stem, start = s["task"], self.toml_path().stem, self.xyz.name
+        if task == "scan":
+            return (f"DUSK optimises {start} with {name} at {s['scan_points']} values of the scanned coordinate, everything else free to follow: energies and "
+                    f"structures in {stem}.scan.json. {stem}.owf.fchk is the wavefunction of the last point.")
+        end = Path(s["xyz_end"]).name if s.get("xyz_end") else None
+        if task == "path":
+            what = f"the way from {start} to {end or 'a second structure'}: the minima and transition states between them, the barrier, and the path"
+        else:
+            what = f"transition states up to {s['ts_max_barrier']:g} kcal/mol above {start}, each with its barrier and product" + (
+                f", and the ways to {end}" if end else "")
+        return (f"DUSK looks with {name} for {what} ({stem}.path.json). Not everything there is, only what the search meets. "
+                + (f"Frequencies give the free energies at {s.get('freq_temperature', 298.15):g} K. " if s.get("path_frequencies", True) else "")
+                + f"{stem}.owf.fchk is the wavefunction of " + (f"the highest transition state on the best route, or of {start} optimised when there is no barrier."
+                                                                if task == "path" or end else "the lowest transition state found."))
+
     # -- state
     def settings(self) -> dict:
         """The TOML values the form gives, other keys DUSK reads from a loaded file kept."""
         m, b = self.method.key(), self.basis.key()
         k = kind(m)
-        s = {"threads": self.threads.value(), **{x: y for x, y in self.extra.items() if x not in MANAGED and x not in OPT_FREQ}}
+        s = {"threads": self.threads.value(), **{x: y for x, y in self.extra.items() if x not in MANAGED and x not in OPT_FREQ and x not in REACTION_KEYS}}
         s.update({"input": self._xyz_ref(), "method": m, "basis": b, "charge": self.charge.value(),
                   "multiplicity": self.mult.value(), "spherical": True})
         if k not in ("ci", "td"):  # CI and TD write their .molden anyway
             s["output"] = "fchk"
         task = self.task.currentData()
-        if k in ("hf", "dft") and task != "energy" and can_opt():
+        if k in ("hf", "dft") and task != "energy" and can_run(task):
             s["task"] = task
-            if "opt" in task and self.opt_conv.currentData() != "normal":
+            if task in REACTIONS:
+                s.update(self._reaction_settings(task))
+            if ("opt" in task or task in REACTIONS) and self.opt_conv.currentData() != "normal":
                 s["opt_convergence"] = self.opt_conv.currentData()
-            if "freq" in task and self.temp.value() != 298.15:
-                s["freq_temperature"] = self.temp.value()
+            if ("freq" in task or takes(task, "freq_temperature")) and (t := self._kept("freq_temperature", self.temp)) != 298.15:
+                s["freq_temperature"] = t
             s.update({x: self.extra[x] for x, used in (("opt_max_steps", "opt"), ("freq_method", "freq")) if x in self.extra and used in task})
         if self.df.key() and fit_used(m):
             s["df-basis"] = self.df.key()
         if k in ("dft", "td"):
             s.update(GRIDS[self.grid.currentIndex()][1])
-        if k in ("hf", "dft") and self.fresh.isChecked() and "opt" not in s.get("task", ""):  # an optimisation starts fresh anyway
+        if k in ("hf", "dft") and self.fresh.isChecked() and s.get("task", "freq") == "freq":  # an optimisation starts fresh anyway
             s["guess"] = "sad"
         if k == "correlated":
             s["ccsd_frozen_core"] = self.frozen.currentData()
@@ -1416,16 +1697,21 @@ class DuskPanel(QtWidgets.QWidget):
                 s["solvent_model"] = self.solv_model.currentData()
         if "relativistic" in env and self.x2c.isChecked():
             s["relativistic"] = "x2c"
-        if "jk" in env and self.cosx.isChecked():
-            s["jk"] = "cosx"
-            if self.cosx_grid.value() and "cosx_grid" in env:
-                s["cosx_grid"] = self.cosx_grid.value()
+        if "jk" in env and self.jk.currentData() != "auto":
+            s["jk"] = self.jk.currentData()
+        if self.cosx_grid.value() and "cosx_grid" in env and exchange(s) == "cosx":
+            s["cosx_grid"] = self.cosx_grid.value()
+        if self.nosym.isChecked() and library_reads("nosym"):
+            s["nosym"] = True
         return s
 
     def _xyz_ref(self):
-        if self.xyz is None:
-            return ""
-        return self.xyz.name if self.toml is None or self.xyz.parent == self.toml.parent else self.xyz.as_posix()
+        return "" if self.xyz is None else self._ref(self.xyz)
+
+    def _ref(self, path):
+        """A file as the input names it: by its name alone when it lies beside the input."""
+        home = self.toml or self.xyz
+        return path.name if home is None or path.parent == home.parent else path.as_posix()
 
     def toml_path(self):
         if self.toml is not None:
@@ -1438,7 +1724,7 @@ class DuskPanel(QtWidgets.QWidget):
         return wavefunction_path(self.settings(), self.toml_path())
 
     def problems(self) -> list[str]:
-        out = validate(self.settings(), self.mol)
+        out = validate(s := self.settings(), self.mol) + self._reaction_problems(s.get("task"))
         if self.do_ff.isChecked() and "opt" in self.settings().get("task", ""):
             out.append("Form factors need the crystal's geometry, and the optimisation moves the atoms away from the CIF's "
                        "positions: untick one of the two.")
@@ -1528,7 +1814,7 @@ class DuskPanel(QtWidgets.QWidget):
         crystal = self.mol is not None and self.mol.cell is not None
         self.slot_label.setText(msg or (f"{self.xyz.name} · {note}" if note else f"{self.xyz.name} · {n} atoms") + (" (atoms as in the crystal file: complete the molecule first)" if crystal else ""))
         self.slot_label.setToolTip(str(self.xyz or ""))
-        self._changed()
+        self._end_changed()  # a bare name is now another file
         self.structureChanged.emit(self.mol)
 
     def structure(self):
@@ -1541,6 +1827,8 @@ class DuskPanel(QtWidgets.QWidget):
         path = Path(path)
         dropped = sorted(set(s) - toml_keys())
         self.extra = {k: v for k, v in s.items() if k not in dropped}
+        if s.get("path_start"):
+            self.extra["path_start"] = str((path.parent / s["path_start"]).absolute())
         self.set_xyz(path.parent / s["input"] if s.get("input") else None)  # an absolute one stays as it is
         self.toml = path
         w = [self.charge, self.mult, self.method, self.basis, self.df, self.grid, self.threads]
@@ -1569,8 +1857,18 @@ class DuskPanel(QtWidgets.QWidget):
                                  ("ci_root", self.ci_root, 0), ("td_roots", self.td_roots, 5), ("td_root", self.td_root, 0)):
             wd.setValue(int(s.get(key, default)))  # what DUSK takes for a key the file lacks
         self.task.setCurrentIndex(max(self.task.findData(str(s.get("task", "energy")).lower()), 0))
+        self.end.setText(str((path.parent / s["xyz_end"]).absolute()) if s.get("xyz_end") else "")
+        self.trivial.setChecked(bool(s.get("ts_trivial")))
+        self.atoms.setText(str(s.get("scan_atoms", "")))
         self.opt_conv.setCurrentIndex(max(self.opt_conv.findData(str(s.get("opt_convergence", "normal")).lower()), 0))
-        self.temp.setValue(float(s.get("freq_temperature", 298.15)))
+        self.loaded = {}
+        for k, w, default in (("path_explore", self.starts, 1), ("ts_max_barrier", self.barrier, 60), ("scan_from", self.scan_from, 0), ("scan_to", self.scan_to, 0),
+                              ("scan_points", self.points, 11), ("freq_temperature", self.temp, 298.15)):  # after the atoms, which fill in the present value
+            v = type(w.value())(s.get(k, default))
+            w.setRange(min(w.minimum(), v), max(w.maximum(), v))  # the box shows what will run
+            w.setValue(v)
+            if k in s:
+                self.loaded[k] = s[k], w.value()
         self.td_triplet.setChecked(bool(s.get("td_triplet")))
         self.td_relaxed.setChecked(bool(s.get("td_relaxed")))
         sv = s.get("solvent") or ""
@@ -1580,13 +1878,13 @@ class DuskPanel(QtWidgets.QWidget):
         for combo, value in ((self.ci_mult, int(s.get("ci_multiplicity", 1))), (self.td_solver, str(s.get("td_solver", "auto")).lower()),
                              (self.td_func, str(s.get("td_functional", "hf")).lower()),
                              (self.disp, str(s.get("dispersion", "none")).lower()), (self.solvent, str(sv)),
-                             (self.solv_model, str(s.get("solvent_model", "cpcm")).lower())):
+                             (self.solv_model, str(s.get("solvent_model", "cpcm")).lower()), (self.jk, str(s.get("jk", "auto")).lower())):
             if combo.findData(value) < 0:  # shown as it is; validate names what DUSK would refuse
-                combo.addItem(str(value), value)
+                combo.addItem(dict(EXCHANGE).get(value, str(value)), value)
             combo.setCurrentIndex(combo.findData(value))
         self.fresh.setChecked(str(s.get("guess", "auto")).lower() == "sad")
         self.x2c.setChecked(str(s.get("relativistic", "none")).lower() == "x2c")
-        self.cosx.setChecked(str(s.get("jk", "auto")).lower() == "cosx")
+        self.nosym.setChecked(str(s.get("nosym", False)).lower() == "true")
         self.cosx_grid.setValue(int(s.get("cosx_grid", 0)))
         lno = s.get("lno_threshold")
         e = round(-math.log10(lno)) if isinstance(lno, (int, float)) and lno > 0 else None
@@ -1598,14 +1896,19 @@ class DuskPanel(QtWidgets.QWidget):
         self.preset_group.button(len(PRESETS)).setChecked(True)
         self._changed()
         task = str(s.get("task", "energy")).lower()
-        lost = [] if task == "energy" else [f"task = {task}"] if not can_opt() else \
-            [f"task = {task} (HF and DFT only)"] if kind(s.get("method", "hf")) not in ("hf", "dft") else []
-        lost = [f"{x}, because this NoSpherA2 library cannot optimise geometries or compute frequencies" if not can_opt() else x
-                for x in lost]
+        lost = [] if task == "energy" else \
+            [f"task = {task}, because this NoSpherA2 library cannot " + ("run it" if task in REACTIONS else "optimise geometries or compute frequencies")] \
+            if not can_run(task) else [f"task = {task} (HF and DFT only)"] if kind(s.get("method", "hf")) not in ("hf", "dft") else \
+            [f"task = {task}, for which this panel has no settings"] if self.task.findData(task) < 0 else []
         now = self.settings()
+        runs = now.get("task", "energy")
+        if idle := sorted(x for x in s if not takes(runs, x) and (x in REACTION_KEYS or runs in REACTIONS and x in OPT_FREQ[2:])
+                          and str(s[x]).lower() != "auto"):
+            lost.append(f"{', '.join(idle)}, because task = {runs} does not use {'it' if len(idle) == 1 else 'them'}")
         lost += [f"{x} = {s[x]}, because " + (f"{method_name(s.get('method', 'hf'))} does not take it" if library_reads(x)
                                               else "this NoSpherA2 library does not read it")
-                 for x in ENV if x in s and x not in now and str(s[x]).lower() != ENV_DEFAULT.get(x)]
+                 for x in (*ENV, "nosym") if x in s and x not in now and str(s[x]).lower() != ENV_DEFAULT.get(x)
+                 and not (x == "jk" and str(s[x]).lower() == "exact" == exchange(now))]  # the run is exact without the key too
         if dropped or lost:
             self._banner("warning", f"Left out of {path.name}: " + "; ".join(
                 ([f"{', '.join(dropped)}, because DUSK does not read {'it' if len(dropped) == 1 else 'them'}"] if dropped else []) +
@@ -1613,11 +1916,12 @@ class DuskPanel(QtWidgets.QWidget):
 
     def save_input(self, path):
         s = self.settings()
-        if self.xyz is not None:  # the file must find its molecule from where it is saved
-            if self.unsaved is not None:
-                self._write_xyz()
-            here = Path(path).resolve().parent == self.xyz.resolve().parent
-            s["input"] = self.xyz.name if here else self.xyz.resolve().as_posix()
+        if self.xyz is not None and self.unsaved is not None:
+            self._write_xyz()
+        for key, p in (("input", self.xyz), ("xyz_end", self.end_path()), ("path_start", self.extra.get("path_start"))):
+            if p and s.get(key):  # the file must find its structures from where it is saved
+                here = Path(path).resolve().parent == Path(p).resolve().parent
+                s[key] = Path(p).name if here else Path(p).resolve().as_posix()
         write_input(path, s)
 
     # -- results
@@ -1635,9 +1939,11 @@ class DuskPanel(QtWidgets.QWidget):
         r = self.parsed = parse_scf_log(self.scf_text + "\n" + self.outlog)
         self.plot.set_data(r["iterations"], r["converged"])
         self.plot.show()
-        if r["iterations"] and not r["error"]:
+        if r["iterations"] and not r["error"]:  # those of a search follow it: the SCF of its wavefunction
             n, e = r["iterations"][-1][:2]
             self._banner("info", f"Iteration {n}: E = {e:.8f} Eh" + (" · converged" if r["converged"] else ""))
+        elif r["search"] and not r["error"]:
+            self._banner("info", f"Running… {reaction.renumbered(r['search'])}")
         self._fill_tables()
 
     def show_results(self, job: dict):
@@ -1652,11 +1958,17 @@ class DuskPanel(QtWidgets.QWidget):
             except OSError:
                 out = self.outlog
             scf = (cwd / SCF_LOG).read_text(errors="replace") if (cwd / SCF_LOG).is_file() else ""
+            found, doubt = self._found(job)
             r = self.parsed = parse_scf_log(scf + "\n" + out)
             self.plot.set_data(r["iterations"], r["converged"])
             self._fill_tables()
             if job.get("status") == "cancelled":
                 self._banner("info", "Cancelled.")
+            elif found:
+                if failed and not found.startswith("Not connected"):  # that one says why itself
+                    found = f"The calculation failed: {(r['error'] or job.get('error') or 'see the log').rstrip('.')}. {found}"
+                self._banner("warning" if failed or doubt else "success", (f"{job['title']} · " if job.get("title") else "") + found
+                             + (f" · {job['ended'] - job['started']:.1f} s" if job.get("ended") and job.get("started") else ""))
             elif failed:
                 self._banner("error", "The calculation failed: " + (r["error"] or job.get("error") or "see the log."))
             else:
@@ -1696,6 +2008,23 @@ class DuskPanel(QtWidgets.QWidget):
         if argv[:1] == ["-occ"] and job.get("status") != "cancelled":  # its follow-ups end while the user reads
             QtCore.QTimer.singleShot(0, self._reveal_results)
 
+    @staticmethod
+    def _found(job):
+        """What a path, a search or a scan found, in a line, and whether to warn of it; None for another job or a file that cannot be read."""
+        outs = job.get("outputs", [])
+        wfn = lambda of: f". The wavefunction is that of {of}" if any(o["kind"] == "wavefunction" for o in outs) else ""
+        for o in outs:
+            try:
+                if o["kind"] == "reaction":
+                    d = reaction.read_path(o["path"])
+                    return reaction.summary(d) + wfn(reaction.wavefunction_of(d)), reaction.incomplete(d)
+                if o["kind"] == "scan":
+                    d = reaction.read_scan(o["path"])
+                    return reaction.scan_summary(d) + wfn("the last point"), not all(d["converged"])
+            except (OSError, ValueError, KeyError):  # its view says what is wrong with it
+                pass
+        return None, False
+
     def _reveal_results(self):
         """Step 4's header at the top of the page, as in the task panels."""
         QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.LayoutRequest)
@@ -1716,8 +2045,9 @@ class DuskPanel(QtWidgets.QWidget):
             if r["total"] is not None:
                 rows.append(("SCF + dispersion", r["total"] + e))
         rows += [(f"E({k})", v) for k, v in r["correlation"].items()]
-        self.run_options.setText(f"DUSK options: {r['options']}" if r["options"] else "")
-        self.run_options.setVisible(bool(r["options"]))
+        notes = [f"DUSK options: {r['options']}"] * bool(r["options"]) + [f"Symmetry: {r['symmetry']}."] * bool(r["symmetry"])
+        self.run_options.setText("\n".join(notes))
+        self.run_options.setVisible(bool(notes))
         t, T = r["thermo"], r["temperature"]
         rows += [(label, t[key]) for key, label in (("zero-point energy", "Zero-point energy"), ("E0 + ZPE", "E + zero-point energy"),
                                                      ("H", f"Enthalpy H ({T:g} K)" if T else "H"), ("G", f"Free energy G ({T:g} K)" if T else "G"))
@@ -1755,7 +2085,10 @@ class DuskPanel(QtWidgets.QWidget):
         if not self.files:
             return
         self.files_box.addWidget(QtWidgets.QLabel("<b>Files</b>", objectName="groupHeading"))
+        view = any(o["kind"] == "reaction" for o in self.files)  # it opens the vibrations of its structures itself
         for o in self.files:
+            if view and reaction.STATIONARY.search(Path(o["path"]).name):
+                continue
             row = QtWidgets.QFrame(objectName="resultRow")
             h = QtWidgets.QHBoxLayout(row)
             h.setContentsMargins(0, 0, 0, 0)
@@ -1763,7 +2096,7 @@ class DuskPanel(QtWidgets.QWidget):
             lab = _label(f"{o.get('label') or o['kind']}: {name}", "outputLabel")
             lab.setToolTip(str(o["path"]))
             h.addWidget(lab, 1)
-            if o["kind"] in ("cube", "wavefunction", "surface", "structure", "frequencies"):
+            if o["kind"] in ("cube", "wavefunction", "surface", "structure", "frequencies", "reaction", "scan"):
                 b = QtWidgets.QPushButton("Show", objectName="showButton")
                 b.setAccessibleName(f"Show {name}")
                 b.clicked.connect(lambda _=False, o=o: self.showRequested.emit(o))
@@ -1778,7 +2111,7 @@ class DuskPanel(QtWidgets.QWidget):
         offers = [("Draw maps of this wavefunction", "maps"), ("Bonding analysis of this wavefunction", "basins")]
         if wfn.with_suffix(".ci_dets").is_file():  # a CASCI or full CI: its determinants give meaningful weights
             offers.append(("Where the electrons sit (probability density analysis)", "pda"))
-        if not self.parsed["opt"]:  # an optimised molecule no longer has the crystal's geometry
+        if not self.parsed["opt"] and not any(o["kind"] in ("reaction", "scan") for o in self.files):  # moved atoms no longer have the crystal's geometry
             offers.insert(0, ("Use this wavefunction for form factors", "tsc_hkl"))
         for text, wf in offers:
             b = NextButton(text, objectName="nextButton", toolTip=text)
@@ -1863,24 +2196,44 @@ class DuskPanel(QtWidgets.QWidget):
             parts.append(f"{model} solvent " + (f"of dielectric constant {sv}" if _epsilon(sv) is not None else sv))
         if s.get("relativistic") == "x2c":
             parts.append("scalar-relativistic X2C")
-        if s.get("jk") == "cosx":
-            parts.append("COSX exchange" + (f" (grid {s['cosx_grid']})" if "cosx_grid" in s else ""))
+        parts += fitting_text(s)
         return ", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else "".join(parts)
+
+    def _offer_exchange(self):
+        """The choices the library in use knows (a loaded one stays), Automatic with what it comes to here."""
+        self.jk.blockSignals(True)
+        for key, text in EXCHANGE[2:]:
+            i = self.jk.findData(key)
+            if new_jk() and i < 0:
+                self.jk.addItem(text, key)
+            elif not new_jk() and i >= 0 and i != self.jk.currentIndex():
+                self.jk.removeItem(i)
+        self.jk.setItemText(0, f"Automatic: {dict(EXCHANGE)[exchange({**self.settings(), 'jk': 'auto'})]}")
+        self.jk.blockSignals(False)
 
     def _changed(self, *_):
         m, b = self.method.key(), self.basis.key()
         k = kind(m)
         env = env_options(m)
+        self._offer_tasks()
         for key, box in self.sections.items():
             box.setVisible(key == k or key == "task" and k in ("hf", "dft") and can_opt() or key == "env" and bool(env))
+        self._offer_exchange()
+        cosx = "cosx_grid" in env and exchange(self.settings()) == "cosx"
         task = self.task.currentData()
         solvent = "solvent" in env and bool(self.solvent.currentData())
-        for w, on, box in ((self.opt_conv, "opt" in task, "task"), (self.temp, "freq" in task, "task"),
+        rows = self.reaction_rows.get(task, ())
+        reacts = bool(rows) and k in ("hf", "dft")
+        self.do_ff.setEnabled(not reacts)  # the wavefunction is not one of the crystal's geometry
+        if reacts and self.do_ff.isChecked():
+            self.do_ff.setChecked(False)
+        for w, on, box in ((self.opt_conv, "opt" in task or task in REACTIONS, "task"), (self.temp, "freq" in task or takes(task, "freq_temperature"), "task"),
+                           *((w, w in rows, "task") for w in dict.fromkeys(w for ws in self.reaction_rows.values() for w in ws)),
                            (self.disp, "dispersion" in env, "env"), (self.solvent, "solvent" in env, "env"),
                            (self.eps, solvent and self.solvent.currentData() == "custom", "env"),
                            (self.solv_model, solvent, "env"), (self.x2c, "relativistic" in env, "env"),
                            (self.ci_orb, m == "casci", "ci"), (self.ci_el, m == "casci", "ci"), (self.ci_valence, m == "casci", "ci"),
-                           (self.cosx, "jk" in env, "env"), (self.cosx_grid, "jk" in env and self.cosx.isChecked(), "env")):
+                           (self.jk, "jk" in env, "env"), (self.cosx_grid, cosx, "env")):
             w.setVisible(on)
             if label := self.sections[box].layout().labelForField(w):
                 label.setVisible(on)
@@ -1889,7 +2242,8 @@ class DuskPanel(QtWidgets.QWidget):
             w.setVisible(on)
         self.local.setEnabled(m == "ccsd")
         self.lno.setEnabled(m == "ccsd" and self.local.isChecked())
-        self.fresh.setVisible(k in ("hf", "dft") and "opt" not in (self.task.currentData() or ""))
+        self.fresh.setVisible(k in ("hf", "dft") and task in ("energy", "freq"))
+        self.nosym.setVisible(k in ("hf", "dft") and task == "energy" and library_reads("nosym"))
         if self.mol is not None:
             self.electrons.setText(spin_problem(self.mol, self.charge.value(), self.mult.value(), b)
                                    or spin_text(electrons(self.mol, self.charge.value(), b), self.mult.value()))
@@ -1904,6 +2258,10 @@ class DuskPanel(QtWidgets.QWidget):
                                       "Closed-shell reference (restricted)."}.get(k if k != "dft" else "hf", "Closed-shell reference (restricted)."))
         try:
             self.estimate.setText(estimate(self.mol, b, m)["text"] if self.mol is not None and basis_elements(b) is not None else "")
+            if reacts and self.estimate.text():
+                self.estimate.setText(f"{self.estimate.text()} for one energy; " + {
+                    "path": "a path takes about a hundred of them with their gradients.", "scan": "a scan takes about ten for each point.",
+                }.get(task, "a search takes a thousand of them with their gradients, or more."))
         except KeyError:  # an element the basis lacks: validate says so
             self.estimate.setText("")
         problems = self.problems()
@@ -1922,6 +2280,8 @@ class DuskPanel(QtWidgets.QWidget):
             if "opt" in task:
                 text += f" at its optimised geometry ({(self.toml_path() or self.xyz).stem}.opt.xyz)"
             text += f" and writes {wfn.name}." if wfn else "."
+            if reacts:
+                text = self._reaction_text(self.settings(), f"{name}/{b}")
             if wfn and wfn.is_file():
                 text += (" It replaces the file of that name there now: to keep both, save this input under another name and load it; the results "
                          "are named after the input file.")

@@ -30,9 +30,12 @@ def dusk_stage(xyz, method, basis, charge, mult, cwd) -> dict:
     where = xyz.name if xyz.parent.resolve() == cwd.resolve() else xyz.resolve().as_posix()
     # the molecule's hash: another molecule under the same name (and an older time, as a copy keeps) is a new input
     mol = hashlib.sha256(xyz.read_bytes()).hexdigest()[:16] if xyz.is_file() else "none"
+    from nosgui.dusk import exact_exchange, exchange
+    # named where NoSpherA2 picks COSX: a wavefunction an older library made with fitted exchange is then not taken for this one
+    cosx = exact_exchange(method) and exchange({"method": method, "df-basis": "def2-universal-jkfit"}) == "cosx"
     text = "\n".join([f"{MARK} (molecule {mol})", "[scf]", f"input = {json.dumps(where)}", f'method = "{method}"', f'basis = "{basis}"',
                       f"charge = {int(charge)}", f"multiplicity = {int(mult)}", "spherical = true", 'output = "fchk"',
-                      'df-basis = "def2-universal-jkfit"', ""])
+                      'df-basis = "def2-universal-jkfit"', *['jk = "cosx"'] * cosx, ""])
     path = cwd / f"{dusk_name(xyz, method, basis, charge, mult)}.toml"
     return {"path": path, "toml": text, "argv": ["-occ", path.name], "wfn": dusk_wfn(xyz, method, basis, charge, mult, cwd)}
 

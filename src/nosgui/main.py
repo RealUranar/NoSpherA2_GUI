@@ -1055,6 +1055,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             self.dusk.exampleRequested.connect(self.dusk_example)
             self.dusk.nextRequested.connect(lambda wid, inputs: self.show_workflow(wid, carry={"inputs": inputs, "options": {}}))
             self.dusk.cancelRequested.connect(self._cancel_dusk)
+            self.dusk.pickRequested.connect(lambda on, p=self.dusk: self._dusk_pick(p) if on else self.stop_pick())
+            self.dusk.pickedChanged.connect(lambda p=self.dusk: self.picking is p.picker and self._mark_picked())
             self._dusk_wire(self.dusk)
             self.dusk.set_queue_busy(self.queue.current is not None)
         if self.scene.structure is not None and self.dusk.xyz is None:
@@ -1268,6 +1270,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             was, meta["structure"] = meta.get("structure"), str(Path(opt["path"]).resolve())
             if here and self.shown_structure() == was:  # the view still shows what Run started from (an earlier .opt.xyz: rewritten)
                 self.load_structure(opt["path"])
+        elif ok and meta.get("dusk") and any(o["kind"] in ("reaction", "scan") for o in outs) and (wfn := next((o for o in outs if o["kind"] == "wavefunction"), None)):
+            meta["structure"] = str(Path(wfn["path"]).resolve())  # a transition state or the last point: the jobs on it are for that geometry
         cif =next((v for v in meta.get("inputs", {}).values() if v and str(v).lower().endswith(".cif")), None)
         for o in outs:
             o["structure"], o["since"], o["molecule"] = meta.get("structure"), j["started"], job_wavefunction(j)
@@ -1319,6 +1323,9 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         if ok:
             self.replace_earlier(j, outs)
             if not task and here:
+                if meta.get("dusk") and any(self.can_show(o) for o in outs) and str(meta.get("structure")).endswith(".owf.fchk") \
+                        and str(self.shown_structure()).endswith((".path.json", ".scan.json")):
+                    self.load_structure(meta["structure"])  # maps after a search: over their own atoms, not those of the profile's structure
                 self.show_plan(p.display_plan(outs), meta) if p is not None else None if meta.get("disorder") else self.auto_show(outs)
         if task and ok and p is not None:
             if meta.get("keep"):

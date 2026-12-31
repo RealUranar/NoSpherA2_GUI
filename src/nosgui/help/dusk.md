@@ -68,10 +68,14 @@ def2-TZVP. The electron count under the molecule leaves out the core electrons t
   the **solver**. Both solvers give the same states: *Dense* builds the whole response matrix (quick for small
   molecules), *Davidson* finds the lowest states one by one (for larger ones). *Automatic* chooses by size.
 
-**Advanced**: a **fitting basis** makes the SCF faster for larger molecules (density fitting of Coulomb and
-exchange; *none* means exact integrals), the **DFT grid**, and the number of **threads**. When you run Hartree-Fock
+**Advanced**: a **fitting basis** makes the SCF faster for larger molecules (density fitting of the Coulomb part, and
+of the exchange unless that goes by COSX, see **Exchange** below; *none* means exact integrals), the **DFT grid**, and the number of **threads**. When you run Hartree-Fock
 or DFT again in the same folder, the SCF starts from the orbitals of the last run, which saves iterations; tick
-**Start from scratch** if it should start afresh, e.g. when it keeps ending in the same wrong state.
+**Start from scratch** if it should start afresh, e.g. when it keeps ending in the same wrong state. **Do not use the molecule's symmetry** is for a comparison: the density
+of a closed-shell molecule with at least four symmetry operations and no transition metal is otherwise computed with
+its symmetry, which is faster, moves atoms by at most 1e-4 bohr and changes the energy by about 1e-5 Eh (DFT) to 1e-4 Eh
+(Hartree-Fock with COSX). When the symmetric solution turns out not to be a minimum, DUSK repeats the SCF without
+symmetry, and the results say so. An older NoSpherA2 library does not use symmetry, and the box is hidden.
 
 A few keys of the input file have no control: `ccsd_tol` and `ci_tol` (convergence), `ci_max_memory_mb` (memory),
 `ci_internal` (moves the active space away from the HOMO-LUMO gap) and `ccsd_backend` (the method *DF-CCSD* is the
@@ -79,7 +83,7 @@ same). Write them into the file by hand; a loaded file keeps them.
 
 **Spherical basis functions** are always used: DUSK refuses Cartesian ones, so the panel does not offer the choice.
 
-**Geometry and frequencies** (Hartree-Fock and DFT only). The box offers four choices under **Calculation**:
+**Geometry and frequencies** (Hartree-Fock and DFT only). The box offers under **Calculation**:
 
 - **Density at this geometry** (the default): the atoms stay where they are.
 - **Optimise the geometry first**: DUSK moves the atoms to the nearest energy minimum (a quasi-Newton RFO optimiser
@@ -90,6 +94,8 @@ same). Write them into the file by hand; a loaded file keeps them.
 - **Frequencies and thermochemistry**: harmonic frequencies at the geometry as given. **Temperature** appears only
   with frequencies (298.15 K by default, ideal gas at 1 atm).
 - **Optimise, then frequencies**: both, in that order.
+- **Reaction path to a second structure**, **Transition states out of this minimum**, **Explore** and **Relaxed
+  scan**: see [Reactions](help:dusk#reactions).
 
 Frequencies are only meaningful at a geometry optimised with the same method and basis set; a molecule taken from a
 crystal structure is usually not at a minimum. DUSK uses its analytic Hessian where it has one (Hartree-Fock, LDA,
@@ -98,6 +104,42 @@ N atoms). Correlated, CI and excited-state methods cannot be optimised: DUSK has
 
 The box appears only when the NoSpherA2 library in use supports it (it needs a build with the `-occ` key `task`);
 with an older library it is hidden.
+
+### Reactions
+
+Four calculations of the same box look at how the molecule changes (Hartree-Fock and DFT only). They need hundreds of
+energies with their gradients, so start with a small basis set. While one runs, the line under **Results** says how far
+it is. The first three also compute the frequencies of the transition states listed and of the minima beside them, and
+from these free energies at the **Temperature** given (298.15 K by default).
+
+Each ends with the wavefunction of one structure, `<name>.owf.fchk`: the highest transition state on the best route (the
+optimised start when there is no barrier), the lowest transition state found when there is no second structure, or the
+last point of a scan. **Then compute density and ESP maps** and the bonding analysis work on it. Form factors do not:
+its atoms are not where the crystal has them. For another structure, use it as the molecule of a new calculation.
+
+- **Reaction path to a second structure**: the way from your molecule to the **Second structure** (an `.xyz`): minima
+  and [transition states](term:transition-state) between them, and the barrier. Both files need **the same atoms in the
+  same order**: the order says which atom goes where, and the panel says which one does not fit. Both ends are optimised
+  first. More **starting paths** look for other ways, at a higher cost.
+- **Transition states out of this minimum**: only your molecule is needed, best optimised before. DUSK turns every bond
+  that can turn and pushes close atoms together, and lists what it finds up to the **highest barrier**. Rotations of CH3
+  and the like are left out unless you tick **Show trivial ones too**.
+- **Explore**: the network of minima and transition states around your molecule, and with a second structure also the
+  routes to it. The second structure can stay empty.
+- **Relaxed scan**: a distance (2 atoms), an angle (3) or a dihedral (4) is set to each value from **From** to **To**
+  and everything else optimised. Press **Pick in 3D** and click the atoms in order, or type them (`C1, N2`). An angle
+  goes from 5° to just below 175°, and three atoms in a line make no angle or dihedral that can be scanned.
+
+A yellow line in the results means that DUSK ended early, reached a limit (`path_max_evaluations`, `path_max_minima`)
+or could not finish a part: something may be missing. The line says what.
+
+None of the searches is exhaustive, and a transition state is proven only by frequencies: exactly one imaginary one.
+The results open as an [energy profile](help:view-reaction) or a [curve](help:view-scan). *Reaction path* under the
+examples on the start page shows one without a calculation.
+
+These choices appear only when the NoSpherA2 library in use reads their keys (`xyz_end`, `ts_max_barrier`,
+`scan_atoms`). Other keys of DUSK for them (`path_images`, `path_workers`, `ts_directions` …) can be written into the
+input file by hand; a loaded file keeps those that the chosen calculation uses, and the panel names the others.
 
 ### Environment and corrections
 
@@ -121,10 +163,19 @@ This box holds four options, each shown only for the methods that take it:
   minimal set STO-3G does run with X2C, but is far too small for results.)
   Frequencies with X2C go by finite differences, which takes longer. The total energy shifts a lot (HBr: about -25 Eh), the valence
   density much less.
-- **COSX exchange**: semi-numerical exchange that makes **hybrid DFT** and Hartree-Fock of **large molecules** much
-  faster, with an energy error of about 1e-6 Eh on water. The **COSX grid** (1 to 5) is chosen automatically: 1 for a
-  density, 2 for an optimisation or frequencies, which need at least 2. Not for correlated, CI or excited-state
-  methods.
+- **Exchange**: how the SCF makes the exchange of Hartree-Fock and hybrid functionals.
+  - *Automatic* is what NoSpherA2 picks, and the box names it: exact without a **fitting basis** (under Advanced);
+    with one, COSX for a density at this geometry, and fitted exchange for an optimisation, frequencies and TD-DFT.
+    Older NoSpherA2 versions fit the exchange in every run with a fitting basis.
+  - *COSX* is semi-numerical exchange, the fastest for **large molecules**. The **COSX grid** (1 to 5), shown when
+    COSX is used, is chosen automatically: 1 for a density, 2 for an optimisation or frequencies, which need at least 2.
+    Not for correlated, CI or excited-state methods.
+  - *Fitted (RI)* makes Coulomb and exchange in the fitting basis: faster than COSX below about 100 atoms.
+  - *Exact* fits nothing; a fitting basis is then not used.
+
+  Total energies of COSX and fitted runs lie 0.1 to 3 mEh apart: compare energies only between runs of one kind. For a
+  functional without exact exchange (PBE, r²SCAN) COSX and *Fitted (RI)* are the same. *Fitted (RI)* and *Exact*
+  appear only when the NoSpherA2 library in use knows them.
 
 The results list the options DUSK used ("DUSK options: ..."). The box appears only when the NoSpherA2 library in use
 reads these keys (`dispersion`, `solvent`, `relativistic`, `jk`); with an older library it is hidden.

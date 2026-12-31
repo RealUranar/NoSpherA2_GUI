@@ -30,6 +30,8 @@ GALLERY = [
     {"id": "residual", "title": "Residual density map", "folder": "sucrose_residual", "file": "sucrose_diff.cube",
      "icon": "maps",
      "summary": "A difference map of sucrose from its cube file. Opens at once."},
+    {"id": "reaction", "title": "Reaction path", "folder": "reaction_path", "file": "vinylalcohol.path.json", "icon": "chart",
+     "summary": "Vinyl alcohol to acetaldehyde: energy profile, transition states and the path as an animation. Opens at once."},
 ]
 
 

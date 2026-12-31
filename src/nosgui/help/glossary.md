@@ -296,6 +296,17 @@ Featureless noise means the model explains the data.
 Named settings of one task, saved to use again or to share. Built-in presets come with the program; your own are made
 with **Save as…** in step 2.
 
+## transition state
+
+The highest point on the easiest way from one structure to another: every small motion raises the energy, except the
+one that leads over to the other side. Its energy above the start is the barrier, which decides how fast the reaction
+is. In a frequency calculation it has exactly one imaginary frequency.
+
+## reaction path
+
+The structures a molecule passes on the way from one minimum to another, over one or more transition states. DUSK looks
+for it between two structures with the same atoms in the same order.
+
 ## restricted
 
 A calculation with one spatial orbital for both spins, for closed shells (multiplicity 1). Unrestricted calculations

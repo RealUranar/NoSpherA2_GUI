@@ -2395,6 +2395,12 @@ def view_for(output: dict) -> QWidget | None:
     if kind == "frequencies":
         from .results import read_freq_molden
         return FrequenciesView(read_freq_molden(path))
+    if kind == "reaction":
+        from .reaction_view import PathView
+        return PathView(path)
+    if kind == "scan":
+        from .reaction_view import ScanView
+        return ScanView(path)
     if kind == "table":
         try:
             return table_view(path)

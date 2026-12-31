@@ -183,10 +183,11 @@ class Export:
         self._export_dlg.raise_()
         return self._export_dlg
 
-    def _ask_animation(self, mode=None, title=""):
-        """The "Animation" window: turntable, rock, or (mode: one displacement vector per atom) a vibration."""
+    def _ask_animation(self, mode=None, title="", path=None):
+        """The "Animation" window: turntable, rock, or (mode: one displacement vector per atom) a vibration, or (path: the
+        coordinates in bohr of one structure after another) a reaction."""
         from nosgui.scene_export import AnimationDialog
-        dlg = AnimationDialog(self, mode, title)
+        dlg = AnimationDialog(self, mode, title, path)
         dlg.show()
         return dlg
 
@@ -229,6 +230,7 @@ class Export:
         s = self.structure
         return dict(
             version=2, structure=str(s.source) if s is not None and s.source else None, objects=objs, selected=self.sel,
+            **({"geometry": dict(z=np.asarray(s.z).tolist(), xyz=s.xyz.tolist())} if s is not None and s.picked else {}),
             theme={k: deepcopy(v) for k, v in self.theme.items() if v != THEME[k]},  # what differs from the defaults
             atoms={str(i): dict(a) for i, a in sorted(self.atom_over.items())},  # single atoms' own look (set_atoms)
             display=dict(style=self.style, labels=self.labels_on, label_mode=self.label_mode, background=self.bg,

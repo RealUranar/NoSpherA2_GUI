@@ -36,6 +36,7 @@ class Structure:
     cell: np.ndarray | None = None
     source: Path | None = None
     part: np.ndarray | None = None  # disorder part per atom (0: ordered): atoms of two different parts never bond
+    picked: bool = False  # one of several structures in `source`, which load_structure cannot read back
 
     @property
     def symbols(self):

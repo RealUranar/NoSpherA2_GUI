@@ -14,7 +14,7 @@ KIND_ICON = {"cube": "isosurface", "surface": "surface", "tsc": "tsc", "nbo": "t
              "table": "table", "wavefunction": "wavefunction", "log": "file", "other": "file", "points": "analysis",
              "structure": "wavefunction", "frequencies": "table",
              **dict.fromkeys(("charges", "bond_indices", "eqc", "interaction", "polarizability", "critical_points", "basins", "pda"), "table"),
-             **dict.fromkeys(("bond_profile", "fractal"), "chart")}
+             **dict.fromkeys(("bond_profile", "fractal", "reaction", "scan"), "chart")}
 STATUS_ICON = {"queued": "queue", "running": "run", "done": "check", "stopped": "check", "failed": "error",
                "cancelled": "stop"}
 ROLE = QtCore.Qt.UserRole

@@ -1,4 +1,4 @@
-import os, shutil, sys
+import json, os, shutil, sys
 from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import numpy as np
@@ -493,6 +493,248 @@ def test_optimisation_is_offered_only_with_a_library_that_has_it(app, tmp_path, 
     assert (q.task.currentData(), q.opt_conv.currentData(), q.temp.value()) == ("opt+freq", "tight", 350)
 
 
+@pytest.fixture
+def reacts(monkeypatch):
+    """A library that knows the reaction tasks, whichever one is installed."""
+    monkeypatch.setattr(dusk, "can_run", lambda task: True)
+
+
+def choose(p, task):
+    p.task.setCurrentIndex(p.task.findData(task))
+    return p.settings()
+
+
+def test_reactions_are_offered_only_with_a_library_that_knows_them(app, tmp_path, monkeypatch):
+    p = panel(tmp_path, "hf", "def2-svp")
+    monkeypatch.setattr(dusk, "can_opt", lambda: True)
+    known = {"xyz_end", "ts_max_barrier"}
+    monkeypatch.setattr(dusk, "library_reads", lambda k: k in known)
+    p._changed()
+    assert [p.task.itemData(i) for i in range(4, p.task.count())] == ["path", "ts", "explore"]
+    choose(p, "path")
+    known.clear()
+    p._changed()
+    assert p.task.count() == 4 and p.task.currentData() == "energy" and p.settings()["output"] == "fchk"
+    assert dusk.validate({**p.settings(), "task": "scan"}, water())[0] == "This NoSpherA2 library does not know task = scan: it needs a newer build."
+    dusk.write_input(tmp_path / "s.toml", {"input": "water.xyz", "method": "hf", "basis": "def2-svp", "task": "scan", "scan_atoms": "1,2"})
+    p.load_input(tmp_path / "s.toml")
+    assert "task = scan, because this NoSpherA2 library cannot run it" in p.banner.text() and "scan_atoms" not in p.settings()
+
+
+def test_a_path_needs_a_second_structure_that_fits(app, tmp_path, reacts):
+    p = panel(tmp_path, "hf", "def2-svp")
+    choose(p, "path")
+    assert not p.end_row.isHidden() and p.barrier.isHidden() and p.atoms_row.isHidden() and "needs a second structure" in p.problem.text()
+    assert p.do_maps.isEnabled() and p.do_basins.isEnabled() and not p.do_ff.isEnabled()  # its wavefunction is not of the crystal's geometry
+    x = water()
+    for z, xyz, says in (([8, 1], x.xyz[:2], "has 2 atoms"), ([1, 8, 1], x.xyz, "in the same order"), ([8, 1, 1], x.xyz, "is the same structure")):
+        dusk.write_xyz(Structure(np.array(z), xyz, None, Path("b.xyz")), tmp_path / "b.xyz")
+        p.end.setText("")
+        p.end.setText(str(tmp_path / "b.xyz"))
+        assert says in p.problem.text()
+    p.end.setText("b.xyz")  # a bare name: beside the molecule
+    assert says in p.problem.text()
+    p.end.setText(str(tmp_path / "gone.xyz"))
+    assert "gone.xyz is not there" in p.problem.text() and not p.run_btn.isEnabled()
+    dusk.write_xyz(Structure(x.z, x.xyz * 1.1, None, Path("b.xyz")), tmp_path / "b.xyz")
+    p.end.setText(str(tmp_path / "b.xyz"))
+    p.starts.setValue(3)
+    s = p.settings()
+    assert not p.problems() and (s["task"], s["xyz_end"], s["path_explore"]) == ("path", "b.xyz", 3) and s["output"] == "fchk" and "ts_max_barrier" not in s
+    assert "the way from water.xyz to b.xyz" in p.produce.text() and "water.path.json" in p.produce.text() and "about a hundred" in p.estimate.text()
+    assert "water.owf.fchk is the wavefunction of the highest transition state on the best route" in p.produce.text()
+    p.do_maps.setChecked(True)
+    jobs = p.jobs()
+    assert [j.get("needs") for j in jobs] == [None, tmp_path / "water.owf.fchk"] and 'task = "path"' in jobs[0]["toml"]
+    assert dusk.read_input(tmp_path / "water.toml")["xyz_end"] == "b.xyz"
+    p.save_input(tmp_path / "s.toml")
+    (tmp_path / "o").mkdir()
+    p.save_input(tmp_path / "o/s.toml")  # it finds both structures from there
+    assert dusk.read_input(tmp_path / "s.toml")["xyz_end"] == "b.xyz"
+    q = dusk.DuskPanel()
+    q.load_input(tmp_path / "o/s.toml")
+    assert q.end_path() == tmp_path / "b.xyz" and not q.problems()
+
+
+def test_the_second_structure_is_read_again_beside_another_molecule(app, tmp_path, reacts):
+    x, p = water(), dusk.DuskPanel()
+    for folder, s in (("a", x), ("b", oh())):
+        (tmp_path / folder).mkdir()
+        dusk.write_xyz(s, tmp_path / folder / "m.xyz")
+        dusk.write_xyz(Structure(s.z, s.xyz * 1.1, None, Path("end.xyz")), tmp_path / folder / "end.xyz")
+    choose(p, "path")
+    p.end.setText("end.xyz")
+    assert "end.xyz is not there" in p.problem.text()
+    for folder in ("a", "b"):
+        p.set_xyz(tmp_path / folder / "m.xyz")
+        p.mult.setValue(1 if folder == "a" else 2)
+        assert not p.problems() and len(p.end_mol.z) == len(p.mol.z)
+
+
+def test_searches_take_a_barrier_and_exploring_an_end_or_none(app, tmp_path, reacts):
+    p = panel(tmp_path, "hf", "def2-svp")
+    p.barrier.setValue(80)
+    s = choose(p, "ts")
+    assert s["ts_max_barrier"] == 80 and not {"ts_trivial", "path_explore", "xyz_end"} & set(s) and p.end_row.isHidden() and not p.problems()
+    p.trivial.setChecked(True)
+    s = choose(p, "explore")
+    assert s["ts_trivial"] is True and "xyz_end" not in s and not p.problems() and "the lowest transition state found" in p.produce.text()
+    for task in ("path", "ts", "explore"):  # all three compute free energies
+        p.temp.setValue(400)
+        assert choose(p, task)["freq_temperature"] == 400 and not p.temp.isHidden() and "free energies at 400 K" in p.produce.text()
+    assert "freq_temperature" not in choose(p, "scan") and p.temp.isHidden()
+    p.method.set_key("mp2")
+    p._changed()
+    assert p.sections["task"].isHidden() and "task" not in p.settings() and p.do_maps.isEnabled()
+
+
+def test_a_scan_takes_its_atoms_from_the_3d_view_and_starts_where_the_molecule_is(app, tmp_path, reacts):
+    p = panel(tmp_path, "hf", "def2-svp")
+    choose(p, "scan")
+    assert "needs the atoms of a distance" in p.problem.text()
+    for i in (1, 0, 2):
+        p.picker.add_picked_atom(i, True)
+    assert p.atoms.text() == "H2, O1, H3" and p.scan_from.value() == pytest.approx(104.5, abs=0.2) and p.scan_from.suffix() == "°" and not p.problems()
+    s = p.settings()
+    assert (s["scan_atoms"], s["scan_points"]) == ("2,1,3", 11) and s["scan_to"] == pytest.approx(s["scan_from"] + 30)
+    p.picker.add_picked_atom(2, True)  # a second click takes it out
+    assert p.atoms.text() == "H2, O1" and p.scan_from.value() == pytest.approx(0.957, abs=0.01) and p.scan_from.suffix() == " Å"
+    p.scan_to.setValue(p.scan_from.value())
+    assert "ends where it starts" in p.problem.text()
+    p.scan_to.setValue(-1)
+    assert "A distance is larger than 0" in p.problem.text()
+    p.atoms.setText("H2, X9")
+    assert "“X9” is not an atom" in p.problem.text()
+    assert dusk._validate_scan({"scan_atoms": "1,9", "scan_to": 2.0}, water()) == ["There is no atom 9 to scan: the structure has 3."]
+    bent = {"scan_atoms": "2,1,3", "scan_from": 104.0}
+    assert "just below 175°" in dusk._validate_scan({**bent, "scan_to": 175.0}, water())[0] and not dusk._validate_scan({**bent, "scan_to": 170.0}, water())
+    hcn = Structure(np.array([1, 6, 7]), np.array([[0, 0, -1.07], [0, 0, 0], [0, 0, 1.15]]) * ANGSTROM, None, Path("hcn.xyz"))
+    assert "H1, C2, N3 lie in a line" in dusk._validate_scan({"scan_atoms": "1,2,3", "scan_from": 170.0, "scan_to": 150.0}, hcn)[0]
+    assert not dusk._validate_scan({"scan_atoms": "2,3", "scan_from": 1.1, "scan_to": 1.3}, hcn)
+
+
+def test_reaction_settings_round_trip_with_the_keys_that_have_no_control(app, tmp_path, reacts):
+    x = water()
+    dusk.write_xyz(Structure(x.z, x.xyz * 1.1, None, Path("b.xyz")), tmp_path / "b.xyz")
+    panel(tmp_path)
+    base = {"input": "water.xyz", "method": "hf", "basis": "def2-svp"}
+    for keys, others in (({"task": "path", "xyz_end": "b.xyz", "path_explore": 40, "path_images": 15, "path_start": "p.xyz", "path_relax": True,
+                           "freq_temperature": 400.125}, {"ts_directions": 8, "opt_max_steps": 300}),
+                         ({"task": "ts", "ts_max_barrier": 72.25, "ts_trivial": False, "path_workers": 4, "path_explore": 6, "freq_temperature": 400},
+                          {"scan_back": True, "path_images": 15, "path_relax": True}),
+                         ({"task": "explore", "explore_depth": 2, "path_frequencies": False, "path_rough": False, "saddle_along": "1,2", "path_seed": 3},
+                          {"path_start": "p.xyz", "saddle_from": "minimum"}),
+                         ({"task": "scan", "scan_atoms": "2,1,3", "scan_from": 100.0, "scan_to": 60.5125, "scan_points": 9, "scan_back": True,
+                           "opt_max_steps": 300}, {"path_images": 15, "freq_temperature": 400})):
+        dusk.write_input(tmp_path / "r.toml", {**base, **keys, **others})
+        q = dusk.DuskPanel()
+        q.load_input(tmp_path / "r.toml")
+        s = q.settings()
+        assert {k: s.get(k) for k in keys} == keys and not set(others) & set(s) and set(s) <= dusk.toml_keys() and not q.problems(), q.problems()
+        assert q.banner.text() == (f"Left out of r.toml: {', '.join(sorted(others))}, because task = {keys['task']} does not use "
+                                   f"{'it' if len(others) == 1 else 'them'}.")
+    dusk.write_input(tmp_path / "r.toml", {**base, "task": "path", "xyz_end": "b.xyz", "path_explore": 40})
+    q.load_input(tmp_path / "r.toml")
+    assert q.starts.value() == 40  # the box shows what runs, and its usual limit can be chosen
+    q.starts.setValue(20)
+    assert q.settings()["path_explore"] == 20
+    dusk.write_input(tmp_path / "r.toml", {**base, "task": "path", "xyz_end": "b.xyz", "path_images": 15, "path_relax": True, "path_workers": 2})
+    q.load_input(tmp_path / "r.toml")
+    assert {k for k in choose(q, "ts") if k.startswith("path_")} == {"path_workers"}  # NoSpherA2 stops at another task's key
+    assert {k for k in choose(q, "explore") if k.startswith("path_")} == {"path_workers", "path_images"}
+    dusk.write_input(tmp_path / "r.toml", {**base, "task": "path+freq", "xyz_end": "b.xyz"})
+    q.load_input(tmp_path / "r.toml")
+    assert "task = path+freq, for which this panel has no settings" in q.banner.text()
+
+
+def test_a_finished_search_says_what_it_found(app, tmp_path, reacts):
+    from nosgui.results import classify
+    p, ex = panel(tmp_path, "hf", "def2-svp"), Path(dusk.__file__).parent / "examples/reaction_path"
+    for f in ex.iterdir():
+        shutil.copy(f, tmp_path)
+    job = {"argv": ["-occ", "water.toml"], "cwd": tmp_path, "code": 0, "title": "DUSK", "method": "hf", "outputs": [classify(f) for f in sorted(tmp_path.glob("vinyl*"))]}
+    p.show_results(job)
+    assert p.banner.property("kind") == "success" and "2 routes" in p.banner.text() and "wavefunction" not in p.banner.text()
+    p.show_results({**job, "outputs": [*job["outputs"], {"kind": "wavefunction", "path": tmp_path / "water.owf.fchk"}]})
+    assert "The wavefunction is that of TS5" in p.banner.text()
+    assert [b.text() for b in p.findChildren(QtWidgets.QPushButton, "nextButton")] == ["Draw maps of this wavefunction", "Bonding analysis of this wavefunction"]
+    p.show_results(job)
+    assert [b.accessibleName() for b in p.findChildren(QtWidgets.QPushButton, "showButton")] == ["Show vinylalcohol.path.json"]
+    p.show_results({**job, "code": 1})  # DUSK's code when the ends were not connected: what it found is there all the same
+    assert p.banner.property("kind") == "warning" and "2 routes" in p.banner.text()
+    f = tmp_path / "vinylalcohol.path.json"
+    f.write_text(f.read_text().replace('"message": "transition state found"', '"message": "limit of evaluations or minima reached; ended early: SCF not converged"'))
+    p.show_results(job)
+    assert p.banner.property("kind") == "warning" and "Limit of evaluations or minima reached; ended early: SCF not converged. 2 routes" in p.banner.text()
+    f.write_text("{")
+    p.show_results({**job, "code": 1, "error": "stopped"})
+    assert p.banner.text() == "The calculation failed: stopped"
+
+
+def test_a_scan_that_ended_early_says_why(app, tmp_path):
+    from nosgui.results import classify
+    p, d = panel(tmp_path, "hf", "def2-svp"), json.loads((Path(__file__).parent / "data/reaction/formamide.scan.json").read_text())
+    for k in ("values", "energies", "converged", "geometries"):
+        d[k] = d[k][:2]
+    f = tmp_path / "water.scan.json"
+    f.write_text(json.dumps(d))
+    says = 'task = "scan" ended early: SCF not converged; what was computed before, 2 of 13 points, is in water.scan.json'
+    p.show_results({"argv": ["-occ", "water.toml"], "cwd": tmp_path, "code": 1, "title": "DUSK", "error": says, "outputs": [classify(f)]})
+    assert p.banner.property("kind") == "warning" and f"{says}. O1–C2–N3–H5 from 0 to 15°" in p.banner.text()
+
+
+def test_a_running_search_says_how_far_it_is(app, tmp_path):
+    p = panel(tmp_path, "hf", "def2-svp")
+    p.started, p.cwd = 1, tmp_path
+    text = "DUSK SCF of water.toml: hf, def2-svp, grid level 3\npath: uphill from minimum 0, E -1.000000, 60 evaluations\n"
+    (tmp_path / dusk.SCF_LOG).write_text(text)
+    p.update_from_log()
+    assert p.banner.text() == "Running… uphill from M1, E -1.000000, 60 evaluations"
+    (tmp_path / dusk.SCF_LOG).write_text(text + "   1      -91.5445773095  -9.154e+01   6.180e-02\n")  # the wavefunction's own SCF
+    p.update_from_log()
+    assert p.banner.text().startswith("Iteration 1")
+    r = dusk.parse_scf_log("path: ends minimised, E -1.0 and -1.1, 13 evaluations\npath: round 2, 21 evaluations, 3 open, model error 5.4e-02; saddle of band 0: E -1\n")
+    assert r["search"] == "round 2, 21 evaluations, 3 open, model error 5.4e-02"
+
+
+@pytest.mark.skipif(not (REPO / "Src/core/wfn/reaction_path.cpp").is_file(), reason="needs a NoSpherA2 clone with the reaction tasks")
+def test_the_reaction_keys_are_those_nosphera2_reads():
+    import re
+    text = (REPO / "Src/core/wfn/reaction_path.cpp").read_text(encoding="utf-8")
+    assert set(re.findall(r'(?:text|real|integer|yes)\("(\w+)"', text)) == dusk.REACTION_KEYS
+
+
+@live
+def test_nosphera2_takes_what_the_panel_writes_and_the_wavefunction_is_the_one_named(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(dusk, "LIBRARY", DLL)
+    if not dusk.can_run("path"):
+        pytest.skip("this library has no reaction tasks")
+    from nosgui import reaction
+    from nosgui.results import classify
+    for name, h in (("hcn", -1.07), ("hnc", 2.16)):
+        (tmp_path / f"{name}.xyz").write_text(f"3\n\nC 0 0 0\nN 0 0 1.15\nH 0 0 {h}\n")
+    dusk.write_input(tmp_path / "hcn.toml", {"input": "hcn.xyz", "method": "hf", "basis": "def2-svp", "task": "path", "xyz_end": "hnc.xyz", "path_error": 2e-3,
+                                             "path_rough": True, "freq_temperature": 400})
+    p = dusk.DuskPanel()
+    p.load_input(tmp_path / "hcn.toml")
+    for task in ("path", "scan"):
+        choose(p, task)
+        p.atoms.setText("C1, N2")
+        p.points.setValue(3)
+        p.scan_to.setValue(1.3)
+        assert not p.problems()
+        r = run_worker(tmp_path, p.jobs()[0]["argv"])
+        assert r.returncode == 0, r.stdout + r.stderr
+        at = load_structure(tmp_path / "hcn.owf.fchk").xyz
+        if task == "path":
+            d = reaction.read_path(tmp_path / "hcn.path.json")
+            assert reaction.wavefunction_of(d) == "TS1" and d["temperature"] == 400
+            assert np.allclose(at, np.array(d["transition_states"][0]["geometry"]) * ANGSTROM, atol=1e-3)
+        else:
+            assert np.linalg.norm(at[1] - at[0]) / ANGSTROM == pytest.approx(1.3, abs=1e-3)
+        assert classify(tmp_path / f"hcn.{task}.json")["kind"] in ("reaction", "scan")
+
+
 @pytest.mark.parametrize("name", ["PBE0", "pbe1pbe", "gga_x_pbe,gga_c_pbe"])
 def test_a_loaded_td_functional_is_kept_and_a_missing_one_is_dusks_default(app, tmp_path, name):
     p = panel(tmp_path)
@@ -775,11 +1017,15 @@ def reads_all(monkeypatch):
     ({"relativistic": "dkh2"}, "DUSK knows relativistic = none or x2c."),
     ({"relativistic": "x2c", "task": "freq", "freq_method": "analytic"},
      "Frequencies with X2C go by finite differences: freq_method must be fd or auto, not analytic."),
-    ({"jk": "rijk"}, "DUSK knows jk = auto or cosx."),
+    ({"jk": "rijk"}, "This NoSpherA2 library knows jk = auto, cosx, ri or exact."),
+    ({"jk": "ri"}, "Fitted exchange needs a fitting basis: choose one under Advanced, e.g. def2-universal-jkfit."),
+    ({"method": "mp2", "basis": "cc-pvdz", "jk": "ri", "df-basis": "def2-universal-jkfit"},
+     "Fitted exchange is for the SCF of HF, DFT and excited states; MP2 needs exact exchange."),
     ({"method": "mp2", "basis": "cc-pvdz", "jk": "cosx"}, "COSX is semi-numerical exchange for the SCF of HF and DFT; MP2 needs exact exchange."),
-    ({"method": "tddft", "jk": "cosx"}, "COSX is semi-numerical exchange for the SCF of HF and DFT; TDDFT needs exact exchange."),
+    ({"method": "tddft", "jk": "cosx"}, "COSX is semi-numerical exchange for the SCF of HF and DFT; TDDFT needs exact or fitted exchange."),
     ({"jk": "cosx", "task": "freq", "freq_method": "analytic"}, "COSX has no analytic Hessian: freq_method must be fd or auto, not analytic."),
     ({"cosx_grid": 2}, "A COSX grid needs COSX exchange (jk = cosx)."),
+    ({"cosx_grid": 2, "df-basis": "def2-universal-jkfit", "task": "opt"}, "A COSX grid needs COSX exchange (jk = cosx)."),
     ({"jk": "cosx", "cosx_grid": 6}, "The COSX grid level is 1 to 5."),
     ({"jk": "cosx", "cosx_grid": 1, "task": "opt"}, "An optimisation or frequencies with COSX need a COSX grid of 2 or more.")])
 def test_option_refusals_in_plain_words(reads_all, monkeypatch, extra, expect):
@@ -794,7 +1040,9 @@ def test_options_dusk_accepts_pass(reads_all, monkeypatch):
     for extra in ({"dispersion": "d3bj", "task": "opt"}, {"dispersion": "d4", "method": "b2plyp"}, {"solvent": "78.4", "solvent_model": "cosmo"},
                   {"solvent": "water", "method": "tda"}, {"solvent": "water", "task": "freq", "freq_method": "fd"},
                   {"relativistic": "x2c", "method": "ccsd", "basis": "cc-pvdz"}, {"jk": "cosx", "cosx_grid": 2, "task": "opt+freq"},
-                  {"jk": "cosx", "method": "hf"}):
+                  {"jk": "cosx", "method": "hf"}, {"jk": "exact"}, {"jk": "exact", "method": "mp2", "basis": "cc-pvdz"},
+                  *({"df-basis": "def2-universal-jkfit", **x} for x in ({"cosx_grid": 3}, {"jk": "ri"}, {"jk": "ri", "method": "tddft"},
+                                                                       {"nosym": True}))):
         assert dusk.validate({**base, **extra}, water()) == [], extra
 
 
@@ -837,20 +1085,76 @@ def test_the_installed_library_reads_every_option(monkeypatch):
     assert dusk.env_options("pbe0") == set(dusk.ENV)
 
 
+FIT = {"df-basis": "def2-universal-jkfit"}
+
+
+@pytest.mark.parametrize("extra,new,old", [
+    ({}, "exact", "exact"), (FIT, "cosx", "ri"), ({**FIT, "method": "hf"}, "cosx", "ri"), ({**FIT, "method": "r2scan"}, "ri", "ri"),
+    ({**FIT, "task": "opt"}, "ri", "ri"), ({**FIT, "method": "tddft"}, "ri", "ri"), ({**FIT, "method": "ri-mp2"}, "exact", "exact"),
+    ({**FIT, "jk": "ri"}, "ri", "ri"), ({**FIT, "jk": "exact"}, "exact", "exact"), ({"jk": "cosx"}, "cosx", "cosx"),
+    ({"jk": "cosx", "method": "pbe"}, "exact", "exact"), ({**FIT, "method": "hyb_gga_xc_b3lyp"}, "cosx", "ri")])
+def test_exchange_is_what_the_library_makes_of_jk(extra, new, old):
+    s = {"method": "pbe0", **extra}
+    assert (dusk.exchange(s, new=True), dusk.exchange(s, new=False)) == (new, old)
+
+
+def test_the_exchange_of_a_loaded_input_is_kept_and_named(app, tmp_path, reads_all):
+    s = {"input": "water.xyz", "method": "pbe0", "basis": "def2-svp", "spherical": True, **FIT}
+    (tmp_path / "water.xyz").write_text(WATER_XYZ.read_text())
+    p = dusk.DuskPanel()
+    for extra, shown, sentence in (
+            ({"jk": "ri"}, "Fitted (RI)", "With density fitting (def2-universal-jkfit)."),
+            ({"jk": "exact", "nosym": True}, "Exact", "writes w.owf.fchk."),
+            ({"cosx_grid": 3}, "Automatic: COSX", "With COSX exchange (grid 3) and density fitting of the Coulomb part (def2-universal-jkfit)."),
+            ({}, "Automatic: COSX", "With COSX exchange (grid 1) and density fitting of the Coulomb part (def2-universal-jkfit).")):
+        dusk.write_input(tmp_path / "w.toml", {**s, **extra})
+        p.load_input(tmp_path / "w.toml")
+        now = p.settings()
+        assert {k: now[k] for k in ("jk", "cosx_grid", "nosym") if k in now} == extra
+        assert "Left out" not in p.banner.text() and p.problems() == [] and p.jk.currentText() == shown
+        assert p.produce.text().endswith(sentence), p.produce.text()
+        assert p.cosx_grid.isHidden() == ("COSX" not in sentence) and not p.nosym.isHidden()
+    for extra in ({"nosym": False}, {"method": "mp2", "jk": "exact"}):  # what the run does without the key too: nothing is lost
+        dusk.write_input(tmp_path / "w.toml", {**s, **extra})
+        q = dusk.DuskPanel()
+        q.load_input(tmp_path / "w.toml")
+        assert "Left out" not in q.banner.text() and not {"nosym", "jk"} & set(q.settings())
+    p.method.set_key("r2scan")  # no exact exchange: the grid has no use
+    p._changed()
+    assert p.jk.currentText() == "Automatic: Fitted (RI)" and p.cosx_grid.isHidden()
+
+
+def test_an_older_library_is_not_offered_what_it_does_not_know(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(dusk, "library_reads", lambda key: key in dusk.toml_keys() and key != "nosym")
+    p = panel(tmp_path, "pbe0", "def2-svp")
+    p.df.set_key("def2-universal-jkfit")
+    assert [p.jk.itemText(i) for i in range(p.jk.count())] == ["Automatic: Fitted (RI)", "COSX"] and p.nosym.isHidden()
+    dusk.write_input(tmp_path / "w.toml", {**p.settings(), "jk": "ri", "nosym": True})
+    p.load_input(tmp_path / "w.toml")
+    assert p.settings()["jk"] == "ri" and p.problems() == ["This NoSpherA2 library knows jk = auto or cosx."]
+    assert "nosym = True, because this NoSpherA2 library does not read it" in p.banner.text()
+    td = {"input": "water.xyz", "method": "tddft", "td_functional": "pbe0", "basis": "def2-svp", "jk": "exact", "nosym": False}
+    for extra, lost in ((FIT, True), ({}, False)):  # with a fitting basis this library fits, whatever the file asked for
+        dusk.write_input(tmp_path / "w.toml", {**td, **extra})
+        q = dusk.DuskPanel()
+        q.load_input(tmp_path / "w.toml")
+        assert ("jk = exact" in q.banner.text()) == lost and "nosym" not in q.banner.text()
+
+
 def _shown(p):
-    return {x for x, w in (("dispersion", p.disp), ("solvent", p.solvent), ("relativistic", p.x2c), ("jk", p.cosx))
+    return {x for x, w in (("dispersion", p.disp), ("solvent", p.solvent), ("relativistic", p.x2c), ("jk", p.jk))
             if not w.isHidden()} if not p.sections["env"].isHidden() else set()
 
 
 @pytest.mark.parametrize("method,basis,shown", [
     ("hf", "def2-svp", {"dispersion", "solvent", "relativistic", "jk"}), ("pbe0", "def2-svp", {"dispersion", "solvent", "relativistic", "jk"}),
     ("mp2", "cc-pvdz", {"relativistic"}), ("ccsd", "cc-pvdz", {"relativistic"}), ("b2plyp", "def2-svp", {"dispersion", "relativistic"}),
-    ("tda", "def2-svp", {"solvent", "relativistic"}), ("casci", "cc-pvdz", {"relativistic"})])
+    ("tda", "def2-svp", {"solvent", "relativistic", "jk"}), ("casci", "cc-pvdz", {"relativistic"})])
 def test_options_are_shown_for_the_methods_that_take_them(app, tmp_path, reads_all, method, basis, shown):
     p = panel(tmp_path, method, basis)
     assert _shown(p) == shown
-    for w in (p.disp, p.solvent, p.solv_model, p.cosx):  # whatever is ticked, what the method does not take stays out
-        w.setCurrentIndex(1) if isinstance(w, QtWidgets.QComboBox) else w.setChecked(True)
+    for w in (p.disp, p.solvent, p.solv_model, p.jk):  # whatever is ticked, what the method does not take stays out
+        w.setCurrentIndex(1)
     p.x2c.setChecked(True)
     s = p.settings()
     assert {x for x in ("dispersion", "solvent", "relativistic", "jk") if x in s} == shown
@@ -882,7 +1186,7 @@ def test_options_round_trip_and_the_sentence(app, tmp_path, reads_all, monkeypat
     p.eps.setValue(4.5)
     p.solv_model.setCurrentIndex(p.solv_model.findData("iefpcm"))
     p.x2c.setChecked(True)
-    p.cosx.setChecked(True)
+    p.jk.setCurrentIndex(p.jk.findData("cosx"))
     p.cosx_grid.setValue(3)
     s = p.settings()
     assert {k: s[k] for k in dusk.ENV} == {"dispersion": "d3bj", "solvent": "4.5", "solvent_model": "iefpcm",
@@ -918,6 +1222,22 @@ def test_parse_option_energies(app, tmp_path):
                     "Dispersion D3BJ (not in the SCF energy)": "-0.00027687", "SCF + dispersion": "-76.28602310"}
     assert p.run_options.text().startswith("DUSK options: dispersion d3bj") and not p.run_options.isHidden()
     assert dusk.parse_scf_log(log("pbe_df"))["options"] is None
+
+
+def test_an_scf_started_again_counts_its_last_run(app, tmp_path):
+    step = "{:4d}   -76.{:02d}00000000  -1.000e-05   1.000e-04\n".format
+    text = ("DUSK SCF of w.toml: hf, def2-svp, grid level 3\n" + "".join(step(i, i) for i in range(1, 11)) +
+            "symmetry: 8 operations, atoms moved by at most 0 bohr (nosym = true switches it off)\n"
+            "the symmetric solution is a saddle point: once more without symmetry\n" + "".join(step(i, 20 + i) for i in range(1, 7)) +
+            "converged in 6 iterations, E = -76.2600000000\n")
+    from nosgui.results import parse_scf
+    r, s = dusk.parse_scf_log(text), parse_scf(text)
+    assert [i[0] for i in r["iterations"]] == [i[0] for i in s["iterations"]] == [1, 2, 3, 4, 5, 6] and s["converged"] == 6
+    p = panel(tmp_path)
+    p.parsed = r
+    p._fill_tables()
+    assert p.run_options.text() == "Symmetry: the symmetric solution was a saddle point, so the SCF was repeated without symmetry."
+    assert dusk.parse_scf_log(text[:text.index("the symmetric")])["symmetry"] == "8 operations used"
 
 
 def _energy_of(tmp, scf, xyz=None):
