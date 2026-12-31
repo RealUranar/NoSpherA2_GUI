@@ -314,6 +314,23 @@ class Obj(dict):
             return default
 
 
+GL_NEEDED = (3, 2)  # VTK's shaders
+
+
+class Interactor(QtInteractor):
+    """The 3D widget, which leaves VTK out where OpenGL is older than GL_NEEDED (Qt's own software driver on a Windows
+    without graphics gives 3.0): VTK would end the process there. VTK then draws nothing, as before the first paint."""
+    glTooOld = QtCore.Signal(int, int)
+
+    def initializeGL(self):
+        v = tuple(self.context().format().version())
+        if v >= GL_NEEDED:
+            return super().initializeGL()
+        self._drop_fallback_context()
+        looks._software = True  # else software_gl() asks this window, which cannot answer
+        self.glTooOld.emit(*v)
+
+
 class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget):
     atomPicked = QtCore.Signal(int)  # every click on an atom, whatever the mode: the displayed atom (asu_index: its atom in the file)
     atomClicked = QtCore.Signal(dict)  # the same click described: atom_info() (label, parent atom, symmetry code)
@@ -336,7 +353,8 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.pl = QtInteractor(self)
+        self.pl = Interactor(self)
+        self.pl.glTooOld.connect(self._no_gl, QtCore.Qt.QueuedConnection)  # not inside the paint it comes from
         QtWidgets.QVBoxLayout(self).addWidget(self.pl)
         self.pl.installEventFilter(self)  # a click or wheel in the view: the camera is the user's (Tools.eventFilter)
         self.layout().setContentsMargins(0, 0, 0, 0)
@@ -360,6 +378,16 @@ class SceneView(Tools, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget
         self.set_background("light")
         self.interact = Interact(self)  # selection chip, menus, tooltips, views (scene_interact.py)
         self.undo.clear()
+
+    def _no_gl(self, major, minor):
+        """Says in place of the picture why there is none."""
+        text = QtWidgets.QLabel(
+            f"The 3D view cannot start: this computer offers only OpenGL {major}.{minor}, and it needs {GL_NEEDED[0]}.{GL_NEEDED[1]} or newer.\n\n"
+            "This happens in some remote desktops and virtual machines, or without a current graphics driver. "
+            "Tasks, tables and plots work all the same.", objectName="noOpenGL", wordWrap=True, alignment=QtCore.Qt.AlignCenter)
+        text.setMargin(40)
+        self.pl.hide()
+        self.layout().addWidget(text)
 
     # ---- structure -------------------------------------------------------------------------------------------
     def set_structure(self, s, crystal=None):

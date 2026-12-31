@@ -2000,3 +2000,18 @@ def test_actions_that_have_nothing_to_act_on_are_grey(w):
     assert not any(a[k].isEnabled() for k in ("view_a", "view_c*", "select_all", "crystal_hbonds"))
     w.set_structure(water())
     assert a["select_all"].isEnabled() and not a["view_a"].isEnabled()
+
+
+def test_an_old_opengl_gives_a_message_and_no_vtk(w, monkeypatch):
+    """VTK ends the process on OpenGL below 3.2 (Qt's software driver on a Windows without graphics)."""
+    import types
+    from nosgui import viewer
+    monkeypatch.setattr(looks, "_software", None)
+    monkeypatch.setattr(w.pl, "context", lambda: types.SimpleNamespace(format=lambda: types.SimpleNamespace(version=lambda: (3, 0))))
+    monkeypatch.setattr(viewer.QtInteractor, "initializeGL", lambda self: pytest.fail("VTK was started"))
+    w.pl.initializeGL()
+    QtWidgets.QApplication.processEvents()
+    text = w.findChild(QtWidgets.QLabel, "noOpenGL")
+    assert "only OpenGL 3.0" in text.text() and w.pl.isHidden() and looks.software_gl(w.pl.ren_win)
+    w.reset_view()
+    w.pl.render()  # nothing to draw on: no crash
