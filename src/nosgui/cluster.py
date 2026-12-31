@@ -8,7 +8,7 @@ import json, os, re, secrets, shutil, threading, time
 from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
-from nosgui.project import Call
+from nosgui.project import STRUCTURE_EXT, Call
 from nosgui.runner import Runner, log_path, set_aside
 
 KIND = "nosphera2"  # JobDesk's job type: one NoSpherA2 command, its options in "args", its input files in "data"
@@ -51,6 +51,18 @@ def stopped(error):
     return type(error).__name__ == "Stopped"
 
 
+def companions(path, argv):
+    """What NoSpherA2 reads by itself beside a wavefunction file: the CI of DUSK, ORCA's output, and for NBO the .gbw."""
+    if path.suffix.lower() in STRUCTURE_EXT - {".xyz", ".cif"}:
+        names = {path.with_suffix(e) for e in (".ci_dets", ".ci_rdm2", ".out", ".log")}
+        if any(str(a).startswith("-nbo") for a in argv):
+            stem = path
+            while stem.suffix:  # job.mdci.nat: job.mdci.gbw, job.gbw
+                names.add(stem.with_suffix(".gbw"))
+                stem = stem.with_suffix("")
+        yield from sorted(p for p in names if p.is_file() and p.name != LOG)
+
+
 def command(cwd, argv, stage=()):
     """(the options as one line, {name on the cluster: file here}) of a command: the job has one flat folder of its own, so
     each file goes by its bare name, with those named in its text inputs. ValueError when it cannot run there."""
@@ -78,6 +90,8 @@ def command(cwd, argv, stage=()):
             pass
         elif p.is_file():
             a = send(p)
+            for c in companions(p, argv):
+                send(c)
         elif p.is_dir() and before.startswith("-SALTED"):  # its folder holds one file, which the job finds in its own
             models = [m for m in p.iterdir() if m.suffix == ".salted"]
             if len(models) != 1:
@@ -115,6 +129,7 @@ class ClusterRunner(Runner):
         self.queue, self.rec, self.lock, self.stdout = queue, record, lock, ""
         self.path = queue.cluster_dir / f"{record['request']}.job"
         self.halt, self.wanted, self.doubt = threading.Event(), False, bool(record.get("doubt"))
+        self.lost = False  # cancelled, but the cluster cannot be asked whether it has the job
         self.busy, self.over, self.reason, self.unknown = False, False, None, None  # busy: a call of this job is under way
         cwd = Path(record["cwd"])
         self.placed = set()  # its files, as they were put into the folder
@@ -185,12 +200,15 @@ class ClusterRunner(Runner):
     def look(self):
         """Whether a request whose answer never came has become a job."""
         r = self.rec
+        if self.over:
+            return
 
         def then(number, error):
             if error is None and number:
                 self._found(number)
             elif error is not None and again(error):
-                self.say(f"no connection, trying again: {error}")
+                self.lost = self.wanted
+                self.say(f"no connection, trying again{' (cancel once more to give the job up)' if self.lost else ''}: {error}")
                 QtCore.QTimer.singleShot(EVERY * 1000, self.look)
             else:
                 self.end(1, None if self.wanted and error is None else str(error) if error else
@@ -332,6 +350,9 @@ class ClusterRunner(Runner):
         self.old = None
 
     def cancel(self):
+        if self.lost and not self.rec.get("number"):
+            return self.end(1, "Given up without an answer from the cluster. If the job had arrived there, it runs on under the name "
+                               f"{job_name(self.rec['title'])}.")
         self.wanted = True
         if self.rec.get("number"):
             self.say("cancelling")

@@ -160,6 +160,15 @@ def test_a_command_becomes_bare_names(tmp_path):
     assert files == {"NA2_0.fchk": tmp_path / "a.gbw"}
 
 
+def test_files_read_without_being_named_go_along(tmp_path):
+    for n in ("ci.molden", "ci.ci_dets", "ci.out", "job.mdci.nat", "job.gbw", "m.xyz", "m.out"):
+        (tmp_path / n).write_text("")
+    sent = lambda *argv: set(cluster.command(tmp_path, argv)[1])
+    assert sent("-wfn", "ci.molden", "-pda") == {"ci.molden", "ci.ci_dets", "ci.out"}
+    assert sent("-wfn", "job.mdci.nat", "-nbo") == {"job.mdci.nat", "job.gbw"} and sent("-wfn", "job.mdci.nat") == {"job.mdci.nat"}
+    assert sent("-wfn", "m.xyz") == {"m.xyz"}
+
+
 def test_what_cannot_run_there_is_said_before_anything_is_sent(tmp_path):
     (tmp_path / "sub").mkdir()
     (tmp_path / "mein molekül.gbw").write_text("")
@@ -243,6 +252,18 @@ def test_a_lost_answer_never_makes_a_second_job(window, far, folder):
     id = w._queue(folder, ARGS, "Maps")
     assert wait(lambda: job(w, id).get("number") == "100", 5000)
     assert len(far.made) == 1 and far.calls.count("submit") == 2
+
+
+def test_a_job_that_never_got_an_answer_can_be_given_up(window, far, folder):
+    w = window()
+    far.fail["submit"] = far.fail["jobs"] = Unreachable("No connection to somewhere.")
+    id = w._queue(folder, ARGS, "Maps")
+    assert wait(lambda: "No connection" in job(w, id).get("note", ""), 5000)
+    w.queue.cancel(id)
+    assert wait(lambda: "cancel once more" in job(w, id)["note"], 5000) and job(w, id)["status"] == "queued"
+    w.queue.cancel(id)
+    assert job(w, id)["status"] == "failed" and "runs on under the name Maps" in job(w, id)["error"]
+    assert not list((w.data_dir / "cluster").glob("*.job"))
 
 
 def test_no_connection_waits_and_a_refused_login_fails(window, far, folder):
