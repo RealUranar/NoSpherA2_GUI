@@ -314,3 +314,115 @@ def from_structure(s):
     q = [0 if metal[i] else -1 if bare(i) and used(i) == 1 or z[i] == 5 and used(i) == 4 else
          1 if z[i] in (7, 8) and used(i) == VALENCE[z[i]] + 1 and i not in nitro else 0 for i in range(len(z))]
     return make(z, x, [(i, j, o) for (i, j), o in order.items()], q)
+
+
+# ---- a Z-matrix ----------------------------------------------------------------------------------------------------
+def _internal(rows):
+    """ORCA's `* int` rows (El i j k r angle dihedral, zeros where there is none) as El i r j angle k dihedral. They are
+    told apart by the first atom: it has zeros there, and nothing but its name in the other form."""
+    if len(rows[0][1]) != 7 or rows[0][1][1:4] != ["0", "0", "0"]:
+        return rows
+    out = []
+    for m, (n, t) in enumerate(rows):
+        if len(t) != 7:
+            raise ValueError(f"Line {n}: a line of this form (* int) has seven entries: element, three atoms, distance, angle, dihedral.")
+        out.append((n, [t[0], *(x for pair in zip(t[1:4], t[4:7]) for x in pair)][:1 + 2 * min(m, 3)]))
+    return out
+
+
+def from_zmatrix(text):
+    """The molecule of a Z-matrix (Å, degrees), as written: `El`, `El i r`, `El i r j angle`, `El i r j angle k dihedral`,
+    atoms by number from 1 or by label (C1), separated by blanks or commas; also ORCA's `* gzmt` and `* int` blocks. A
+    first line "charge multiplicity" gives the charge. After a blank line: variables, `r1 1.09` or `r1 = 1.09`; the matrix may
+    say -r1. Atoms X place others and are left out. ValueError names the line. Bonds, orders and charges are found as for
+    a file; no hydrogens are added."""
+    lines = [(n, [t for t in re.split(r"[\s,]+", l.strip()) if t]) for n, l in enumerate(text.splitlines(), 1)]
+    while lines and not lines[0][1]:
+        lines.pop(0)
+    if lines and lines[0][1][0].startswith("*"):  # "* gzmt 0 1", "*int 0 1"
+        lines[0] = lines[0][0], re.sub(r"^\*\s*(gzmt|int)\b", "", " ".join(lines[0][1]), flags=re.I).split()
+    whole = lambda t: re.fullmatch(r"[+-]?\d+", t) is not None
+    total = int(lines.pop(0)[1][0]) if lines and len(lines[0][1]) == 2 and all(map(whole, lines[0][1])) else None
+    end = next((k for k, (_, t) in enumerate(lines) if not t or t[0] == "*" or t[0].lower().startswith("variables")), len(lines))
+    rows, names = lines[:end], {}
+    if not rows:
+        raise ValueError("There is no atom in this Z-matrix.")
+    for n, t in lines[end:]:
+        if not t or t[0] == "*" or t[0].lower().rstrip(":") in ("variables", "constants"):
+            continue
+        t = " ".join(t).replace("=", " ").split()
+        try:
+            names[t[0].lower()] = float(t[1])
+        except (IndexError, ValueError):
+            raise ValueError(f"Line {n}: a variable is a name and a number, such as r1 = 1.09.") from None
+    rows, labels, z, x = _internal(rows), {}, [], []
+    for m, (n, t) in enumerate(rows):
+        def number(s):
+            sign, name = (-1 if s[0] == "-" else 1), s.lstrip("+-").lower()
+            try:
+                v = sign * (names[name] if name in names else float(name))
+            except ValueError:
+                v = np.nan
+            if not np.isfinite(v):
+                raise ValueError(f"Line {n}: {s} is neither a number nor a variable given below the matrix.")
+            return v
+
+        def atom(s):
+            k = int(s) - 1 if s.isdigit() else labels.get(s.lower())
+            if k is None:
+                raise ValueError(f"Line {n}: there is no atom {s} above this line.")
+            if k == "twice":
+                raise ValueError(f"Line {n}: {s} stands for more than one atom above; give its number.")
+            if not 0 <= k < m:
+                raise ValueError(f"Line {n}: atom {s} does not come before this one.")
+            return k
+        el = re.fullmatch(r"([A-Za-z]{1,2})\d*", t[0])
+        el = el and el[1].capitalize()
+        if el not in ELEMENTS and el not in ("X", "Xx"):
+            raise ValueError(f"Line {n}: {t[0]} is not an element (X: a dummy atom).")
+        if len(t) == 8 and t[7] == "0":  # Gaussian's mark for a dihedral
+            t = t[:7]
+        need = 1 + 2 * min(m, 3)
+        if len(t) != need:
+            say = ("the first atom is its element alone", "the second atom is: element, atom, distance",
+                   "the third atom is: element, atom, distance, atom, angle",
+                   "from the fourth on an atom is: element, atom, distance, atom, angle, atom, dihedral")[min(m, 3)]
+            raise ValueError(f"Line {n}: {say} ({need} entries, not {len(t)}).")
+        at, (r, a, d) = [atom(s) for s in t[1::2]], ([number(s) for s in t[2::2]] + [0.0] * 3)[:3]
+        if len(set(at)) < len(at):
+            raise ValueError(f"Line {n}: the atoms it refers to must be different ones.")
+        if m and r <= 0:
+            raise ValueError(f"Line {n}: a distance is larger than 0.")
+        if not 0 <= a <= 180:
+            raise ValueError(f"Line {n}: an angle lies between 0 and 180 degrees.")
+        p = np.zeros(3)
+        if m == 1:
+            p = np.array([0, 0, r])
+        elif m:
+            u = x[at[1]] - x[at[0]]
+            if np.linalg.norm(u) < 1e-6:
+                raise ValueError(f"Line {n}: atoms {at[0] + 1} and {at[1] + 1} are at the same place, so there is no angle.")
+            u /= np.linalg.norm(u)
+            a, d = np.radians([a, d])
+            v = x[at[2]] - x[at[1]] if m > 2 else np.array([1.0, 0, 0])
+            v = v - (v @ u) * u
+            if np.linalg.norm(v) < 1e-4 and abs(np.sin(a)) > 1e-6:  # at 180 degrees the dihedral says nothing anyway
+                raise ValueError(f"Line {n}: atoms {', '.join(str(k + 1) for k in at)} lie on one line, so a dihedral about them has no "
+                                 "meaning. Put a dummy atom X beside the line and refer to that.")
+            v /= np.linalg.norm(v) or 1.0
+            p = x[at[0]] + r * (np.cos(a) * u + np.sin(a) * (np.cos(d) * v + np.sin(d) * np.cross(v, u)))
+        z.append(0 if el in ("X", "Xx") else ELEMENTS[el][0])
+        x.append(p)
+        labels[t[0].lower()] = "twice" if t[0].lower() in labels else m
+    keep = [i for i in range(len(z)) if z[i]]
+    if not keep:
+        raise ValueError("There are only dummy atoms in this Z-matrix.")
+    for i in keep:
+        for j in keep:
+            if j < i and np.linalg.norm(x[i] - x[j]) < 0.1:
+                raise ValueError(f"Line {rows[i][0]}: this atom is at the place of the one in line {rows[j][0]}.")
+    mol = from_structure(Structure(np.array([z[i] for i in keep]), np.array([x[i] for i in keep]) * ANGSTROM))
+    if total is not None and total != mol.charge:  # what the guess leaves goes to the metal, else to the heaviest atom
+        i = max(range(len(keep)), key=lambda i: (mol.z[i] not in VALENCE, mol.z[i]))
+        mol = _with(mol, charges=(*mol.charges[:i], mol.charges[i] + total - mol.charge, *mol.charges[i + 1:]))
+    return mol

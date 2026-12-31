@@ -15,6 +15,11 @@ from nosgui.structure import ELEMENTS, load_structure
 
 COMMON = ("H", "B", "C", "N", "O", "F", "Si", "P", "S", "Cl", "Br", "I")
 QUICK = {"method": "hf", "basis": "sto-3g", "opt_convergence": "loose"}  # with a library that has no force field
+ZMATRIX = """O
+O 1 1.45
+H 1 0.97 2 100
+H 2 0.97 1 100 3 115
+"""  # hydrogen peroxide
 HINT = "Click an empty spot of the 3D view to place {what}, or a hydrogen to put it there{more}. Drag to rotate. Ctrl + click selects atoms."
 
 
@@ -45,6 +50,9 @@ class Builder(QtWidgets.QWidget):
             b.clicked.connect(sig)
         v.addLayout(self._row(self.b_new, self.b_edit))
         v.addWidget(self.b_resume)
+        self.b_z = QtWidgets.QPushButton("From a Z-matrix…", toolTip="Type or paste distances, angles and dihedrals")
+        self.b_z.clicked.connect(self.ask_zmatrix)
+        v.addWidget(self.b_z)
 
         self.body = QtWidgets.QWidget()
         v.addWidget(self.body)
@@ -170,6 +178,44 @@ class Builder(QtWidgets.QWidget):
         with step(self.view, text, lambda: self.mol, self._put):
             if mol != self.mol:
                 self._put(mol)
+
+    def from_zmatrix(self, text):
+        """The molecule of a Z-matrix in place of the one being built, as written; ValueError names the line that is wrong."""
+        mol = B.from_zmatrix(text)
+        if not self.active():
+            self.newRequested.emit()
+        self._set(mol, "Z-matrix")
+        self.view.reset_view()
+        self.view.framed = False
+        self.note.setText(f"{mol.formula} from the Z-matrix. Check the bond orders: they are found from the distances.")
+
+    def ask_zmatrix(self):
+        """The window for it, over an example to type over; an error stays under the field until it is mended."""
+        d = self.zmatrix = QtWidgets.QDialog(self, windowTitle="From a Z-matrix")
+        d.setAttribute(QtCore.Qt.WA_DeleteOnClose)
+        d.text = QtWidgets.QPlainTextEdit(ZMATRIX, accessibleName="Z-matrix")
+        d.text.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont))
+        d.text.selectAll()
+        d.error = QtWidgets.QLabel(wordWrap=True, objectName="problemLabel")
+        d.box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Cancel)
+        ok = d.box.addButton("Build", QtWidgets.QDialogButtonBox.AcceptRole)
+        ok.setProperty("primary", True)
+        lay = QtWidgets.QVBoxLayout(d)
+        lay.addWidget(QtWidgets.QLabel("One atom per line: element, atom, distance (Å), atom, angle, atom, dihedral (°). "
+                                       "It replaces the molecule being built.", wordWrap=True, objectName="hintLabel"))
+        for w in (d.text, d.error, d.box):
+            lay.addWidget(w)
+
+        def build():
+            try:
+                self.from_zmatrix(d.text.toPlainText())
+            except ValueError as e:
+                return d.error.setText(str(e))
+            d.accept()
+        d.box.accepted.connect(build)
+        d.box.rejected.connect(d.reject)
+        d.resize(460, 340)
+        d.open()
 
     def _edit(self, text, op, *a):
         if self.active():

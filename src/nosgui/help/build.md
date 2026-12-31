@@ -2,7 +2,7 @@
 
 Start page › *Build a molecule*, or **File › Build a molecule**. With an empty 3D view you start at once. When a molecule
 is shown, choose **New molecule** or **Edit the molecule shown** (of a crystal: its complete molecules; with atoms
-selected: those). The file you started from is never changed.
+selected: those). The file you started from is never changed. **From a Z-matrix…** starts from [numbers](help:build#from-a-z-matrix).
 
 ## Add and change atoms
 
@@ -48,6 +48,30 @@ The line below the button says which one ran. It is a start for a proper optimis
 An `.xyz` file says nothing about bonds. They are found by distance, and their orders and the charges are guessed from
 the lengths and the usual valences. Check them, above all in charged molecules and around metals, and correct them with
 the bond buttons.
+
+## From a Z-matrix
+
+**From a Z-matrix…** opens a field with an example to type over. The matrix replaces the molecule being built, as one step
+for Undo, and is taken as written: no hydrogens are added. Distances are in Å, angles in degrees:
+
+```
+O
+O 1 1.45
+H 1 0.97 2 100
+H 2 0.97 1 100 3 a1
+
+a1 = 115
+```
+
+- An atom is named by its number, counted from 1, or by its label if you give labels (`C1`, `H3`).
+- Below a blank line you can give variables; `-a1` in the matrix takes one with a minus sign.
+- `X` is a dummy atom: others may refer to it, and it is left out at the end. A linear molecule needs one, because a
+  dihedral about atoms on one line has no meaning.
+- A first line such as `1 1` is charge and multiplicity; only the charge is used.
+- ORCA's `* gzmt` block has the same form. Its `* int` block (three atoms first, then distance, angle, dihedral) is read
+  too, when the first atom has its zeros: `O 0 0 0 0 0 0`.
+
+A mistake is named with its line. Bonds, their orders and the charges are found as for a file.
 
 ## Use the molecule
 

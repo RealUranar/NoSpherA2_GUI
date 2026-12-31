@@ -160,6 +160,74 @@ def test_bonds_as_the_force_field_reads_them(benzene):
     assert text.startswith("1-2:1.5, 1-6:1.5, 1-7:1, 2-3:1.5") and len(text.split(", ")) == 12
 
 
+# ---- Z-matrices ------------------------------------------------------------------------------------------------------
+HOOH = "O\nO 1 1.45\nH 1 0.97 2 100\nH 2 0.97 1 100 3 {}\n"
+
+
+def seen(m, *atoms):
+    from nosgui.scene_tools import geometry
+    return geometry([m.xyz[i] for i in atoms])
+
+
+def test_zmatrix_of_water_and_of_peroxide_with_the_dihedral_of_the_right_sign():
+    w = B.from_zmatrix("O\nH 1 0.96\nH 1 0.96 2 104.5")
+    assert w.formula == "H2O" and seen(w, 0, 1) == pytest.approx(0.96) and seen(w, 1, 0, 2) == pytest.approx(104.5)
+    for t in (115, -115, 30, 180):
+        m = B.from_zmatrix(HOOH.format(t))
+        assert m.z == (8, 8, 1, 1) and len(m.bonds) == 3 and abs(seen(m, 3, 1, 0, 2)) == pytest.approx(abs(t))
+        assert np.cos(np.radians(seen(m, 3, 1, 0, 2) - t)) == pytest.approx(1)
+        assert (seen(m, 1, 0), seen(m, 3, 1, 0)) == pytest.approx((1.45, 100))
+
+
+def test_zmatrix_with_variables_labels_commas_and_a_dummy():
+    text = """
+0 1
+N1
+X2, N1, 1.0
+H3 N1 r X2 a
+H4 N1 r X2 a H3 d
+H5 N1 r X2 a H3 -d
+
+r = 1.01
+a  112.0
+d=120
+"""
+    m = B.from_zmatrix(text)
+    assert m.z == (7, 1, 1, 1) and m.charge == 0 and B.missing(m, 0) == 0
+    assert [seen(m, 0, i) for i in (1, 2, 3)] == pytest.approx([1.01] * 3)
+    assert seen(m, 1, 0, 2) == pytest.approx(seen(m, 2, 0, 3)) == pytest.approx(seen(m, 1, 0, 3))
+    ion = B.from_zmatrix("1 1\nN\nH 1 1.02\nH 1 1.02 2 109.47\nH 1 1.02 2 109.47 3 120\nH 1 1.02 2 109.47 3 -120")
+    assert (ion.formula, ion.charge, ion.charges[0]) == ("H4N", 1, 1)
+    assert B.from_zmatrix("2 1\nZn").charges == (2,)
+
+
+def test_zmatrix_of_a_linear_molecule_goes_through_a_dummy():
+    hcch = "C\nC 1 1.2\nX 1 1.0 2 90\nH 1 1.06 3 90 2 180\nX 2 1.0 1 90 3 0\nH 2 1.06 5 90 1 180"
+    m = B.from_zmatrix(hcch)
+    assert m.formula == "C2H2" and dict.fromkeys(o for *_, o in m.bonds).keys() == {1, 3}
+    assert seen(m, 2, 0, 1) == pytest.approx(180, abs=1e-3) and seen(m, 0, 1, 3) == pytest.approx(180, abs=1e-3)
+    with pytest.raises(ValueError, match="Line 4: atoms 2, 1, 3 lie on one line.*dummy"):
+        B.from_zmatrix("C\nC 1 1.2\nH 1 1.06 2 180\nH 2 1.06 1 170 3 0")
+
+
+def test_orcas_two_forms_give_the_same_molecule():
+    same = B.from_zmatrix(HOOH.format(115))
+    assert B.from_zmatrix("* gzmt 0 1\n" + HOOH.format(115) + "*\n") == same
+    assert B.from_zmatrix("* int 0 1\nO 0 0 0 0.0 0.0 0.0\nO 1 0 0 1.45 0 0\nH 1 2 0 0.97 100 0\nH 2 1 3 0.97 100 115\n*") == same
+
+
+@pytest.mark.parametrize("text, says", [
+    ("", "no atom"), ("X", "dummy atoms"), ("Q", "Line 1: Q is not an element"), ("O\nH 1", "Line 2: the second atom is"),
+    ("O\nH 1 0.96\nH 1 0.96", "Line 3: the third atom is"), ("O\nH 2 0.96", "Line 2: atom 2 does not come before"),
+    ("O\nH O7 0.96", "Line 2: there is no atom O7"), ("O\nH 1 0.96\nH 1 0.96 1 100", "Line 3: .*different"),
+    ("O\nH 1 r1", "Line 2: r1 is neither"), ("O\nH 1 0", "Line 2: a distance"), ("O\nH 1 0.9\nH 1 0.9 2 200", "Line 3: an angle"),
+    ("O\nH 1 0.9\nH 1 0.9 2 0", "Line 3: .*place of the one in line 2"), ("O\nH 1 r\n\nr = long", "Line 4: a variable"),
+    ("H\nH 1 0.9\nH H 0.9 2 90", "Line 3: H stands for more than one")])
+def test_zmatrix_errors_name_the_line(text, says):
+    with pytest.raises(ValueError, match=says):
+        B.from_zmatrix(text)
+
+
 # ---- the window ------------------------------------------------------------------------------------------------------
 @pytest.fixture
 def built(make):
@@ -305,6 +373,26 @@ def test_use_writes_an_xyz_and_asks_before_replacing_one(built, tmp_path):
     assert "ethane.xyz is saved" in w.banner.text.text() and not b.active() and w.scene.mode == "select"
     d = w.show_workflow("dusk")
     assert d.xyz == path and len(d.structure().z) == 8
+
+
+def test_a_zmatrix_replaces_the_molecule_as_one_step(built):
+    w, b = built
+    b.click(-1, (0, 0, 0))
+    before = b.mol
+    b.b_z.click()
+    d = b.zmatrix
+    d.text.setPlainText("O\nH 1 0.9 2 100")
+    d.box.accepted.emit()
+    assert d.isVisible() and "Line 2" in d.error.text() and b.mol is before
+    from nosgui.builder import ZMATRIX
+    d.text.setPlainText(ZMATRIX)
+    d.box.accepted.emit()
+    assert not d.isVisible() and b.mol.formula == "H2O2" and "H2O2" in b.note.text() and w.scene.mode == "build"
+    w.a_undo.trigger()
+    assert b.mol == before
+    w._clear_view()  # nothing of the builder is shown: it starts anew
+    b.from_zmatrix(ZMATRIX)
+    assert b.active() and b.mol.formula == "H2O2"
 
 
 def test_dusk_takes_a_molecule_that_has_no_file_yet_with_its_charge(built):
