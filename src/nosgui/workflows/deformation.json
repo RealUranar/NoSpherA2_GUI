@@ -2,6 +2,7 @@
   "id": "deformation",
   "title": "Hirshfeld atom densities and their deformation",
   "summary": "Cut the molecule's density into Hirshfeld atoms and draw one atom's density, or how bonding has deformed every atom.",
+  "keywords": ["HDEF", "ORCA", "Gaussian"],
   "when": "Use this to see the atoms that a Hirshfeld atom refinement works with: each atom's share of the density, and how that share differs from a free spherical atom (lone pairs, bond charge, polarisation). For the deformation of the whole molecule at once, use the deformation density under Maps.",
   "group": "Maps and surfaces",
   "order": 26,

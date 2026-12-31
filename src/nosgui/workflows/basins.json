@@ -2,6 +2,7 @@
   "id": "basins",
   "title": "Critical points and basins (QTAIM, ELI-D)",
   "summary": "Find the bond and ring critical points of the density, or integrate atomic charges and ELI-D bond and lone-pair populations.",
+  "keywords": ["Bader", "AIM", "topology", "BCP", "path", "integrated", "ORCA", "Gaussian"],
   "when": "Use this to put numbers on bonding: where the density's critical points are (one per bond, ring and cage), atomic charges and volumes from the QTAIM basins, and how many electrons sit in each bond, lone pair and core from the ELI-D basins. The tables go into the log and into text files next to the wavefunction.",
   "group": "Analysis",
   "order": 30,

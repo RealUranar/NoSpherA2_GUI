@@ -1,7 +1,7 @@
 """Where a task's density comes from when it is not a wavefunction file: calculated now by DUSK (NoSpherA2's own SCF,
 `-occ <stem>_<method>_<basis>.toml`, a stage run before the task) or predicted by a SALTED model (`-SALTED <model>` on the task's own
 command). Pure, no Qt; workflow.py builds the panel and the command from it."""
-import dataclasses, hashlib, json, os, re
+import dataclasses, hashlib, json, os, re, shutil
 from pathlib import Path
 
 # (label, value) for the [scf] keys; each value was run on alanine (methods, def2-SVP) or water (bases, PBE0), and
@@ -10,7 +10,7 @@ DUSK_METHODS = [("r2SCAN", "r2scan"), ("PBE0", "pbe0"), ("PBE", "pbe"), ("B3LYP"
                 ("Hartree-Fock", "hf")]
 DUSK_BASES = [("def2-SVP", "def2-svp"), ("def2-TZVP", "def2-tzvp"), ("cc-pVDZ", "cc-pvdz"), ("cc-pVTZ", "cc-pvtz"),
               ("STO-3G (only for a quick test)", "sto-3g")]
-MARK = "# Written by the NoSpherA2 GUI"  # a stage's toml without it is the user's own and is never overwritten
+MARK = "# Written by the NoSpherA2 GUI"  # a toml without it is the user's own: a stage never overwrites it, the DUSK panel keeps a copy
 
 
 def dusk_name(xyz, method, basis, charge, mult) -> str:
@@ -30,9 +30,12 @@ def dusk_stage(xyz, method, basis, charge, mult, cwd) -> dict:
     where = xyz.name if xyz.parent.resolve() == cwd.resolve() else xyz.resolve().as_posix()
     # the molecule's hash: another molecule under the same name (and an older time, as a copy keeps) is a new input
     mol = hashlib.sha256(xyz.read_bytes()).hexdigest()[:16] if xyz.is_file() else "none"
+    from nosgui.dusk import exact_exchange, exchange
+    # named where NoSpherA2 picks COSX: a wavefunction an older library made with fitted exchange is then not taken for this one
+    cosx = exact_exchange(method) and exchange({"method": method, "df-basis": "def2-universal-jkfit"}) == "cosx"
     text = "\n".join([f"{MARK} (molecule {mol})", "[scf]", f"input = {json.dumps(where)}", f'method = "{method}"', f'basis = "{basis}"',
                       f"charge = {int(charge)}", f"multiplicity = {int(mult)}", "spherical = true", 'output = "fchk"',
-                      'df-basis = "def2-universal-jkfit"', ""])
+                      'df-basis = "def2-universal-jkfit"', *['jk = "cosx"'] * cosx, ""])
     path = cwd / f"{dusk_name(xyz, method, basis, charge, mult)}.toml"
     return {"path": path, "toml": text, "argv": ["-occ", path.name], "wfn": dusk_wfn(xyz, method, basis, charge, mult, cwd)}
 
@@ -41,6 +44,16 @@ def foreign_toml(stage) -> bool:
     """The stage's toml is there and this app did not write it:writing ours would destroy it."""
     p = stage["path"]
     return p.is_file() and not p.read_text(encoding="utf-8", errors="replace").startswith(MARK)
+
+
+def keep_own(path) -> Path | None:
+    """Before the user's own toml is replaced, that file is copied to earlier_<name>_<n>.toml; returns the copy."""
+    if not foreign_toml({"path": path}):
+        return None
+    n = 1
+    while (kept := path.with_name(f"earlier_{path.stem}_{n}.toml")).exists():
+        n += 1
+    return Path(shutil.copy2(path, kept))
 
 
 def reusable(stage, xyz) -> bool:

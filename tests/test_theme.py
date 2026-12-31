@@ -95,3 +95,20 @@ def test_the_font_of_the_3d_view_has_every_sign_its_titles_use():
     have = ft.TTFont(FONT).getBestCmap()
     text = "".join([*(t for _, _, t in PRESETS.values()), *CP_CARD_NAMES.values(), *CP_NAMES.values(), "Åρ∇²⁵³−"])
     assert not sorted({c for c in text if ord(c) not in have and not c.isspace()})  # Segoe UI has no nabla: no "∇²ρ"
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_the_box_of_a_tree_row_is_seen(app, mode):
+    from PySide6.QtWidgets import QTreeWidget, QTreeWidgetItem
+    theme.apply(app, mode)
+    t = QTreeWidget()
+    t.setHeaderHidden(True)
+    t.setRootIsDecorated(False)
+    QTreeWidgetItem(t).setCheckState(0, Qt.Unchecked)
+    t.show()
+    app.processEvents()
+    img, r = t.viewport().grab().toImage(), t.visualItemRect(t.topLevelItem(0))
+    colours = {img.pixelColor(x, y).name() for x in range(r.left(), r.left() + 24) for y in range(r.top(), r.bottom())}
+    assert max(contrast(c, theme.TOKENS[mode]["surface"]) for c in colours) >= 3
+    t.close()
+    theme.apply(app, "light")

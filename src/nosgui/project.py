@@ -14,7 +14,7 @@ KIND_ICON = {"cube": "isosurface", "surface": "surface", "tsc": "tsc", "nbo": "t
              "table": "table", "wavefunction": "wavefunction", "log": "file", "other": "file", "points": "analysis",
              "structure": "wavefunction", "frequencies": "table",
              **dict.fromkeys(("charges", "bond_indices", "eqc", "interaction", "polarizability", "critical_points", "basins", "pda"), "table"),
-             **dict.fromkeys(("bond_profile", "fractal"), "chart")}
+             **dict.fromkeys(("bond_profile", "fractal", "reaction", "scan"), "chart")}
 STATUS_ICON = {"queued": "queue", "running": "run", "done": "check", "stopped": "check", "failed": "error",
                "cancelled": "stop"}
 ROLE = QtCore.Qt.UserRole
@@ -104,12 +104,12 @@ class ProjectTree(QtWidgets.QTreeWidget):
         self.header().setStretchLastSection(False)
         self.header().setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
         self.header().setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeToContents)
-        self.setTextElideMode(QtCore.Qt.ElideMiddle)  # "Surface coloured … (esp.obj)": both ends say what it is
+        self.setTextElideMode(QtCore.Qt.ElideMiddle)  # "Surface coloured … (Hirshfeld_surface_esp.obj)": both ends say what it is
         self.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.setAccessibleName("Project")
         self.structure = self._top("Structure", "molecule")
         self.inputs = self._top("Inputs", "folder")
-        self.opened = None
+        self.opened = self.folder = None
         self.jobs = {}
         self.set_structure(None)
         self.set_inputs({})
@@ -142,6 +142,7 @@ class ProjectTree(QtWidgets.QTreeWidget):
         it.setToolTip(0, text)
         it.setForeground(0, QtWidgets.QApplication.palette().placeholderText())
         it.setFlags(QtCore.Qt.ItemIsEnabled)
+        it.setFirstColumnSpanned(True)
 
     def set_structure(self, path, atoms=0):
         if path is None:
@@ -161,6 +162,7 @@ class ProjectTree(QtWidgets.QTreeWidget):
         for label, p in files.items():
             it = QtWidgets.QTreeWidgetItem(self.inputs, [Path(p).name])
             it.setToolTip(0, f"{label}\n{p}")
+            it.setFirstColumnSpanned(True)
             it.setData(0, ROLE, ("file", str(p)))
             self._icon(it, "file")
 
@@ -182,6 +184,51 @@ class ProjectTree(QtWidgets.QTreeWidget):
         """Nodes of jobs taken out of the queue before they ran (ids: the jobs still in it)."""
         for i in [i for i, it in self.jobs.items() if i not in ids and it.text(1) == "queued"]:
             self.takeTopLevelItem(self.indexOfTopLevelItem(self.jobs.pop(i)))
+
+    def set_folder(self, files, more, folder):
+        """The files of the project folder under one node, but those listed already: a map or surface with its tick, any
+        other opens by a double-click; more: how many are left out."""
+        at, now = self.verticalScrollBar().value(), self.currentItem()
+        now = now.data(0, ROLE) if now is not None and now.parent() is self.folder is not None else None
+        now = now and str(now[1]["path"] if now[0] == "output" else now[1])  # the row selected stays selected
+        if self.folder is None:
+            self.folder = self._top("Files in the folder", "folder")
+        self.folder.takeChildren()
+        self.folder.setToolTip(0, str(folder))
+        self.blockSignals(True)
+        for o in files:
+            if self.items_for(o["path"]):
+                continue
+            if o["kind"] in ("cube", "surface"):
+                it = self._output(self.folder, o, True)
+                it.setText(0, Path(o["path"]).name)  # a list of files: the kind is in the tooltip
+                if str(o["path"]) == now:
+                    self.setCurrentItem(it)
+                continue
+            it = QtWidgets.QTreeWidgetItem(self.folder, [Path(o["path"]).name])
+            if str(o["path"]) == now:
+                self.setCurrentItem(it)
+            it.setToolTip(0, f"{o['label']}\n{o['path']}" + "\nDouble-click to open" * (o["kind"] != "other"))
+            it.setFirstColumnSpanned(True)
+            it.setData(0, ROLE, ("file", str(o["path"])))
+            self._icon(it, KIND_ICON.get(o["kind"], "file"))
+        if more:
+            it = QtWidgets.QTreeWidgetItem(self.folder, [f"and {more} more: use Open file…"])
+            it.setFlags(QtCore.Qt.ItemIsEnabled)
+        self.blockSignals(False)
+        if not self.folder.childCount():
+            self._hint(self.folder, "No other files the window can open" if files else "No file the window can open yet")
+        self.executeDelayedItemsLayout()  # the scroll bar's range counts the new rows
+        self.verticalScrollBar().setValue(at)
+
+    def forget(self, keep):
+        """Another project folder: its jobs (but the ids to keep), opened files and file list leave the tree."""
+        for i in [i for i in self.jobs if i not in keep]:
+            self.remove_node(self.jobs[i])
+        for it in (self.opened, self.folder):
+            if it is not None:
+                self.invisibleRootItem().removeChild(it)
+        self.opened = self.folder = None
 
     def remove_node(self, it):
         """Takes a job's node or an opened file out of the list; returns the outputs that were under it."""
@@ -227,23 +274,51 @@ class ProjectTree(QtWidgets.QTreeWidget):
         return it
 
     def _output(self, parent, o, can_show):
-        name = Path(o["path"]).name
-        short = name if o["kind"] in ("log", "other") else o["label"]
-        text = o.get("declared") or short  # the task's words first; in a group the node says them, its files are short
-        it = QtWidgets.QTreeWidgetItem(parent, [short if o.get("group") else text])
-        it.setToolTip(0, f"{text}\n{o['path']}")
+        it = QtWidgets.QTreeWidgetItem(parent)
         it.setData(0, ROLE, ("output", o))
         self._icon(it, KIND_ICON.get(o["kind"], "file"))
         if can_show:
             it.setFlags(it.flags() | QtCore.Qt.ItemIsUserCheckable)
             it.setCheckState(0, QtCore.Qt.Unchecked)
+        it.setFirstColumnSpanned(True)  # no second value: its room is the name's
+        self._name(it, o)
         return it
 
-    def items_for(self, path):
+    @staticmethod
+    def _name(it, o):
+        """The row's words. An output a later run wrote over names that run and has no tick: it would draw that run's data."""
+        name = Path(o["path"]).name
+        short = name if o["kind"] in ("log", "other") else o["label"]
+        text = o.get("declared") or short  # the task's words first; in a group the node says them, its files are short
+        # with the file's name: several files of a run can have the same words
+        it.setText(0, short if o.get("group") else text if name in text else f"{text} ({name})")
+        it.setToolTip(0, f"{text}\n{o['path']}")
+        if by := o.get("overwritten"):
+            it.setFirstColumnSpanned(False)
+            it.setText(1, "overwritten")  # by whom in the tooltip: the long title would be cut in the middle, with the row's own words
+            it.setToolTip(0, f"{it.toolTip(0)}\nOverwritten by {by}")
+            it.setToolTip(1, f"Overwritten by {by}")
+            it.setFlags(it.flags() & ~QtCore.Qt.ItemIsUserCheckable)
+            it.setData(0, QtCore.Qt.CheckStateRole, None)
+            it.setForeground(0, QtWidgets.QApplication.palette().placeholderText())
+
+    def mark_overwritten(self):
+        """The rows whose file a later run wrote over (JobQueue.mark_overwritten) say so."""
+        self.blockSignals(True)
+        it = QtWidgets.QTreeWidgetItemIterator(self)
+        while it.value():
+            d = it.value().data(0, ROLE)
+            if d and d[0] == "output" and d[1].get("overwritten"):
+                self._name(it.value(), d[1])
+            it += 1
+        self.blockSignals(False)
+
+    def items_for(self, path, own=False):
+        """The rows of a file; own: without those of runs whose file a later run wrote over."""
         it, out = QtWidgets.QTreeWidgetItemIterator(self), []
         while it.value():
             d = it.value().data(0, ROLE)
-            if d and d[0] == "output" and str(d[1]["path"]) == str(path):
+            if d and d[0] == "output" and str(d[1]["path"]) == str(path) and not (own and d[1].get("overwritten")):
                 out.append(it.value())
             it += 1
         return out

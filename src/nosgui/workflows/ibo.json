@@ -2,6 +2,7 @@
   "id": "ibo",
   "title": "Intrinsic bond orbitals (IBO)",
   "summary": "Localised orbitals that look like the bonds and lone pairs of a Lewis structure, with intrinsic atomic charges, as a list or as 3D pictures.",
+  "keywords": ["order", "ORCA", "Gaussian"],
   "when": "Use this to see bonding in orbital terms without any choice of Lewis structure: the occupied orbitals are rotated until each sits on as few atoms as possible, giving cores, lone pairs, two-centre bonds and, where the molecule really is delocalised, orbitals spread over more atoms. The list says which atoms each orbital lives on; the pictures show chosen ones in the 3D view. It takes seconds.",
   "group": "Analysis",
   "order": 40,
@@ -10,7 +11,7 @@
     {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
      "ext": [".gbw", ".molden"],
      "missing": "Choose a wavefunction file first.",
-     "needs": "A closed-shell ORCA .gbw, or a .molden with spherical basis functions. Open-shell (unrestricted) calculations are refused.",
+     "needs": "A closed-shell ORCA .gbw, or a .molden with spherical basis functions. Open-shell calculations and natural orbitals (CASSCF, MP2, CCSD) are refused: use “Natural bond orbitals and resonance” for those.",
      "help": "The calculation whose occupied orbitals are localised. Pictures are written next to it."}
   ],
   "options": [
@@ -32,7 +33,7 @@
   "outputs": [
     {"key": "list", "pattern": "NoSpherA2.log", "kind": "log", "label": "Orbital list and atomic charges, in the run log", "show_if": {"what": "list"}},
     {"key": "cubes", "pattern": "{wfn.stem}_IBO_*.cube", "kind": "cube", "label": "Orbital pictures", "show_if": {"what": "cubes"}},
-    {"key": "cube_log", "pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Orbital list with the numbers of the drawn orbitals", "show_if": {"what": "cubes"}}
+    {"key": "cube_log", "pattern": "NoSpherA2_cube.log", "kind": "log", "label": "Orbital list and atomic charges", "show_if": {"what": "cubes"}}
   ],
   "display": [
     {"output": "cubes", "as": "isosurface", "both_signs": true, "primary": true},

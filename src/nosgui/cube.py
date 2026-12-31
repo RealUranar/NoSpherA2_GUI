@@ -8,6 +8,10 @@ ANGSTROM = 1.8897261246  # bohr per Angstrom
 CHUNK = 1 << 20  # bytes of a text cube's values parsed at a time: small beside the file held in memory
 
 
+class Bad(ValueError):
+    """What is wrong with a cube, in words of ours."""
+
+
 @dataclass
 class Cube:
     comment: str
@@ -52,7 +56,7 @@ def _read_text(path: Path) -> Cube:
             if not chunk:
                 break
     if got != count:
-        raise ValueError(f"{path}: {got} values, expected {n[0]}*{n[1]}*{n[2]}*{nmo}")
+        raise Bad(f"{got} values, expected {n[0]}*{n[1]}*{n[2]}*{nmo}")
     vals = vals.reshape(*n, nmo)[..., 0]
     return Cube(head[0].strip(), org, axes, vals, atoms[:, 0].astype(int), atoms[:, 2:5])
 
@@ -60,10 +64,10 @@ def _read_text(path: Path) -> Cube:
 def _read_binary(path: Path) -> Cube:  # layout: Src/core/cube.cpp write_binary
     b = path.read_bytes()
     if b[:8] != b"NSA2CUBE":
-        raise ValueError(f"{path}: not a .cubeb file")
+        raise Bad("not a .cubeb file")
     version, hbytes, na, *n = struct.unpack_from("<IIiiii", b, 8)
     if version != 1:
-        raise ValueError(f"{path}: .cubeb version {version}, only 1 is supported")
+        raise Bad(f".cubeb version {version}, only 1 is supported")
     f = np.frombuffer(b, "<f8", 12, 32)
     pos = 32 + 96
     comments = []
@@ -75,7 +79,7 @@ def _read_binary(path: Path) -> Cube:  # layout: Src/core/cube.cpp write_binary
     at = np.frombuffer(b, rec, na, pos)
     vals = np.frombuffer(b, "<f8", offset=hbytes)
     if vals.size != n[0] * n[1] * n[2]:
-        raise ValueError(f"{path}: {vals.size} values, expected {n[0]}*{n[1]}*{n[2]}")
+        raise Bad(f"{vals.size} values, expected {n[0]}*{n[1]}*{n[2]}")
     return Cube(comments[0], f[:3].copy(), f[3:].reshape(3, 3).copy(), vals.reshape(n).copy(), at["z"].copy(), at["xyz"].copy())
 
 
@@ -84,7 +88,7 @@ def read_cube(path) -> Cube:
     path = Path(path)
     try:
         return _read_binary(path) if path.suffix == ".cubeb" else _read_text(path)
-    except (IndexError, struct.error, TypeError) as e:  # a header cut short or garbled
-        raise ValueError(f"{path.name} is not a complete cube file ({e})") from None
-    except ValueError as e:
+    except Bad as e:
         raise ValueError(f"{path.name} is not a complete cube file: {e}") from None
+    except (ValueError, IndexError, struct.error, TypeError):
+        raise ValueError(f"{path.name} is not a complete cube file: its header is empty, cut short or garbled") from None

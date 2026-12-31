@@ -90,13 +90,13 @@ def _current(w, id):
 def _state(w, id):
     j = _current(w, id)
     try:
-        log = Path(j["log"]).read_text(encoding="utf-8", errors="replace").splitlines()[-25:]
+        log = [] if j.get("overwritten") else Path(j["log"]).read_text(encoding="utf-8", errors="replace").splitlines()[-25:]
     except (KeyError, TypeError, OSError):  # not started yet
         log = []
     return {"job": id, "title": j["title"], "error": j.get("error"), "stopped": j.get("stopped"), "note": j.get("note"), "folder": j["cwd"],
             "status": "failed" if j.get("error") and j["status"] == "done" else j["status"],  # DUSK ended without its file
             "seconds": round((j.get("ended") or time.time()) - j["started"]) if j.get("started") else 0,
-            "outputs": [{k: o.get(k) for k in ("kind", "label", "path")} for o in j.get("outputs") or []], "log_end": log}
+            "outputs": [{k: o.get(k) for k in ("kind", "label", "path", "overwritten") if k in o} for o in j.get("outputs") or []], "log_end": log}
 
 
 _S, _I, _O = {"type": "string"}, {"type": "integer"}, {"type": "object"}

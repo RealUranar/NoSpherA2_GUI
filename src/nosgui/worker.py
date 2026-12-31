@@ -39,6 +39,22 @@ def launch(lib, cwd, argv):
     return command(), START_DIR, json.dumps({"dll": str(lib), "cwd": str(cwd), "argv": argv})
 
 
+def refused_letters(texts):
+    """The letters in these arguments that NoSpherA2 cannot be given (main): those the ANSI code page of Windows lacks."""
+    def bad(c):
+        try:
+            c.encode("mbcs", "strict")
+        except UnicodeEncodeError:
+            return True
+    return "".join(c for c in dict.fromkeys("".join(texts)) if not c.isascii() and bad(c)) if os.name == "nt" else ""
+
+
+def letters_problem(args):
+    """The sentence next to Run for arguments NoSpherA2 cannot be given, or ""."""
+    return (bad := refused_letters(args)) and (f"NoSpherA2 cannot take the letters “{bad}” (characters outside the ANSI code page) in "
+                                               f"{next(a for a in args if set(a) & set(bad))}: rename the file or folder, or move it.")
+
+
 def main():
     job = json.load(sys.stdin)
     if not os.path.isfile(job["dll"]):
@@ -48,7 +64,10 @@ def main():
     os.chdir(job["cwd"])
     try:
         run = ctypes.CDLL(job["dll"]).nosphera2_run
-    except (OSError, AttributeError):  # not a library at all, or another one (python.exe, a wrong architecture)
+    except (OSError, AttributeError) as e:  # not a library at all, or another one (python.exe, a wrong architecture)
+        if isinstance(e, FileNotFoundError) or "cannot open shared object" in str(e):  # the file is there: one it loads is not
+            sys.exit(f"{job['dll']} could not be loaded: a file it needs, such as libiomp5md, is missing beside it. "
+                     "Keep all files of the NoSpherA2 library together in one folder.")
         sys.exit(f"{job['dll']} is not a NoSpherA2 library.")
     run.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_char_p)]
     # the C++ side takes narrow paths: the ANSI code page on Windows, bytes as the filesystem has them elsewhere
@@ -56,7 +75,8 @@ def main():
         args = [a.encode("mbcs", errors="strict") if os.name == "nt" else os.fsencode(a)
                 for a in ["NoSpherA2", *job["argv"]]]
     except UnicodeEncodeError as e:
-        sys.exit(f"NoSpherA2 cannot take this argument (characters outside the ANSI code page): {e.object!r}")
+        sys.stderr.reconfigure(encoding="utf-8")  # as the window reads it: the name stays readable
+        sys.exit(f"NoSpherA2 cannot take this argument (characters outside the ANSI code page): {e.object}")
     code = run(len(args), (ctypes.c_char_p * len(args))(*args))
     if code == 86:  # nos_isa_refused in Src/dll/api.cpp
         sys.exit("NoSpherA2 cannot run on this computer: the processor lacks the instruction set (AVX/AVX2) this build was compiled for.")

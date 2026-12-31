@@ -13,6 +13,9 @@ flux, one basin per nucleus.
 - **[Localisation index](term:localisation-index)** (LI): electrons that stay on this atom.
 - **Delocalisation index** (DI): half the electrons this atom shares with all others; about 1 per single bond.
 
+With core potentials (ECPs) the line above the table names the core electrons they replace: they are counted in **Electrons** and
+not in LI and DI, and not in the ELI-D basins.
+
 **Colour atoms by QTAIM charge** colours the molecule (red negative, blue positive); selecting rows lights up atoms.
 
 ## Delocalisation
@@ -29,7 +32,7 @@ Kohout's electron localisability indicator ([ELI-D](term:eli-d)): one basin per 
   up to the electrons of the molecule.
 - **Volume** and **ELI-D at attractor** (how localised the pair is).
 - With *Split each basin into atoms and orbitals*: select a basin to see which atoms (QTAIM) and which localised
-  orbitals its electrons come from. A bond basin split 50 / 50 between its atoms is non-polar.
+  orbitals its electrons come from (the smallest contributors are summed up as *(rest)*). A bond basin split 50 / 50 between its atoms is non-polar.
 - Selecting a row centres the 3D view on the basin's attractor.
 
 **ELI-D by spin** (open shells only): the same per spin, with the unpaired electrons of each basin.

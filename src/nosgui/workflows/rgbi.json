@@ -2,12 +2,13 @@
   "id": "rgbi",
   "title": "Bond indices (Roby-Gould)",
   "summary": "How covalent and how ionic each bond is, as Roby-Gould bond indices between atoms or between groups of atoms.",
+  "keywords": ["order", "RGBI", "ORCA", "Gaussian"],
   "when": "Use this to put a number on each bond: a covalent index (about 1 for a single bond, 2 for a double bond), an ionic index and their combination, plus the percentage of covalent character. With groups you get one index between whole fragments, for example between the NH3 and BH3 halves of NH3BH3. It takes seconds.",
   "group": "Analysis",
   "order": 38,
   "icon": "bonds",
   "inputs": [
-    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk"], "flag": "-wfn", "required": true, "structure": true,
+    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk"], "flag": "-wfn", "required": true, "structure": true, "spherical": true,
      "ext": [".gbw", ".fchk", ".fch", ".molden"],
      "missing": "Choose a wavefunction file first.",
      "needs": "Needs the basis set of the calculation: ORCA .gbw, Gaussian .fchk or .molden. A .wfn or .wfx file cannot be used.",
@@ -16,7 +17,7 @@
   "fixed": {"-rgbi": ""},
   "options": [
     {"key": "groups", "label": "Groups of atoms (optional)", "type": "rows", "flag": "-rgbi_groups",
-     "columns": [{"key": "atoms", "label": "Atoms in the group", "type": "atoms",
+     "columns": [{"key": "atoms", "label": "Atoms in the group", "type": "atoms", "once": true,
                   "help": "Select the row, press Pick in 3D and click the atoms; or type their labels (N1, H5) or numbers counted from 1, a range like H4-H7 included."}],
      "help": "Leave empty for indices between every pair of atoms. One row per group; every atom may sit in only one group."},
     {"key": "basis", "label": "Atomic orbitals used", "type": "choice", "default": "ano",

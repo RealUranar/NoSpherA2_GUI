@@ -49,9 +49,9 @@ def test_non_ansi_argument_is_refused_with_a_message(tmp_path):
 
 
 def test_out_without_a_name_is_refused_before_starting(tmp_path):
-    from PySide6 import QtCore
+    from PySide6 import QtWidgets
     from nosgui.runner import Runner
-    app = QtCore.QCoreApplication.instance() or QtCore.QCoreApplication([])
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])  # a later GUI test in the same process needs widgets
     with pytest.raises(ValueError):
         Runner().start(DLL, tmp_path, ["-wfn", "a.gbw", "-out"])
 

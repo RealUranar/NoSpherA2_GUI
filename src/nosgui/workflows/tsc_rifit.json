@@ -2,12 +2,13 @@
   "id": "tsc_rifit",
   "title": "Form factors from a fitted density (RI)",
   "summary": "Fit the density with atom-centred auxiliary functions and make the form-factor table from that fit.",
+  "keywords": ["HAR", "tsc", "tscb", "tshb", "fitting", "scattering", "ORCA", "Gaussian"],
   "when": "Use this instead of a grid partitioning when you want each atom's density as a short list of coefficients: the fit gives the atoms directly, is fast for large structures, and can be written for olex2.refine to evaluate itself. Restraining the atomic charges and dipoles to a partitioning keeps the fitted atoms chemically sensible. You can also only save the fitted coefficients, e.g. as training data.",
   "group": "Refinement",
   "order": 13,
   "icon": "table",
   "inputs": [
-    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk"], "flag": "-wfn", "required": true, "structure": true,
+    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk"], "flag": "-wfn", "required": true, "structure": true, "spherical": true,
      "ext": [".gbw", ".fchk", ".fch", ".molden"],
      "missing": "Choose a wavefunction file first.",
      "needs": "With its basis set: ORCA .gbw, Gaussian .fchk or .molden. A .wfx or .wfn has no basis set and cannot be fitted.",
@@ -31,7 +32,7 @@
     {"key": "aux", "label": "Fitting basis", "type": "choice", "default": "combo", "emit_default": true,
      "help": "The set of atom-centred functions the density is fitted with. A larger set fits more closely and takes longer. The combined set is the most accurate of the built-in ones; the generated set adapts to the orbital basis of your calculation.",
      "choices": [
-       {"value": "combo", "label": "Combined set (best)", "flags": {"-ri_fit": "combo_basis_fit"},
+       {"value": "combo", "label": "Combined set (recommended)", "flags": {"-ri_fit": "combo_basis_fit"},
         "help": "NoSpherA2's combined auxiliary set; the closest fit to the real density of the built-in sets."},
        {"value": "def2", "label": "def2-universal-JKfit", "flags": {"-ri_fit": "def2-universal-jkfit"},
         "help": "The standard Weigend fitting set for the def2 basis sets."},
@@ -82,7 +83,7 @@
      "help": "Binary is smaller and faster to read; text can be opened in an editor. 'Fitted densities' writes the fit itself instead of a table, and olex2.refine computes the form factors from it for whatever reflections it needs.",
      "choices": [
        {"value": "tscb", "label": "Binary table (.tscb)"},
-       {"value": "tsc", "label": "Text table (.tsc)", "flags": {"-old_tsc": ""}},
+       {"value": "tsc", "label": "Text table (.tsc)", "flags": {"-old_tsc": ""}, "help": "The binary table is written as well, beside it."},
        {"value": "tshb", "label": "Fitted densities (.tshb)", "flags": {"-tshb": ""}}
      ]},
     {"key": "acc", "label": "Accuracy", "type": "choice", "default": "2", "advanced": true,
@@ -93,9 +94,9 @@
        {"value": "3", "label": "High", "flags": {"-acc": "3"}},
        {"value": "4", "label": "Very high (slow)", "flags": {"-acc": "4"}}
      ]},
-    {"key": "charge", "label": "Charge", "type": "int", "flag": "-charge", "default": 0, "min": -20, "max": 20, "advanced": true,
-     "help": "Total charge of the molecule in the wavefunction, e.g. -1 for an anion. It must match the calculation."},
-    {"key": "mult", "label": "Spin multiplicity", "type": "int", "flag": "-mult", "default": 0, "min": 0, "max": 20, "advanced": true,
+    {"key": "charge", "label": "Charge", "type": "int", "flag": "-charge", "default": 0, "min": -20, "max": 20, "advanced": true, "show_if": {"source": "file"},
+     "help": "Total charge of the molecule in the wavefunction, e.g. -1 for an anion. A wavefunction file holds its own electrons, so this does not change them; if the two do not fit, the result says so."},
+    {"key": "mult", "label": "Spin multiplicity", "type": "int", "flag": "-mult", "default": 0, "min": 0, "max": 20, "advanced": true, "show_if": {"source": "file"},
      "min_text": "From the wavefunction",
      "help": "1 for a closed shell, 2 for one unpaired electron, and so on. Leave it at 'From the wavefunction' unless the file does not say."},
     {"key": "ecp", "label": "Core potentials (ECP)", "type": "choice", "default": "auto", "advanced": true,
@@ -116,7 +117,8 @@
     {"any": ["hkl", "dmin", "coefs_only", "cube"], "message": "Choose the reflection file (.hkl), or set a resolution limit."}
   ],
   "outputs": [
-    {"key": "tsc", "pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table", "show_if": {"coefs_only": false}},
+    {"key": "tsc", "pattern": "experimental.{table}", "kind": "tsc", "label": "Form-factor table", "show_if": {"coefs_only": false, "table": ["tscb", "tsc"]}},
+    {"key": "tshb", "pattern": "experimental.tshb", "kind": "tsc", "label": "Fitted densities for olex2.refine", "show_if": {"coefs_only": false, "table": "tshb"}},
     {"key": "coefficients", "pattern": "RI_COEFS.npy", "kind": "other", "label": "Fitted coefficients", "show_if": {"coefs_only": true}},
     {"key": "cube", "pattern": "_PySCF_COEFS_rho.cube", "kind": "cube", "label": "Density map of the coefficients", "show_if": {"cube": true}}
   ],
@@ -128,7 +130,6 @@
   "next": [
     {"text": "Write a copy of the table with the atom names of the CIF", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}, "options": {"task": "labels"}, "show_if": {"coefs_only": false}},
     {"text": "Convert the table to text, to read it or for an older Olex2", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_text"}, "show_if": {"table": "tscb"}},
-    {"text": "Convert the table to binary: smaller and faster to read", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_binary"}, "show_if": {"table": "tsc"}},
     {"text": "Make the table from the full density instead, for comparison (this table is kept under a numbered name)", "workflow": "tsc_hkl", "carry": {"wfn": "wfn", "cif": "cif", "hkl": "hkl"}, "show_if": {"coefs_only": false}}
   ],
   "source_examples": {

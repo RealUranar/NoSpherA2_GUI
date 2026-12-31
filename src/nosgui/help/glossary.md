@@ -206,7 +206,7 @@ it first (*Density from › Calculate it now*).
 ## Fukui function
 
 How the density changes when an electron is added (f+) or removed (f-): large values show where a molecule is
-attacked by nucleophiles or electrophiles.
+attacked by nucleophiles or electrophiles. It is made from the HOMO and the LUMO, so it needs a HF or DFT calculation.
 
 ## localisation index
 
@@ -251,8 +251,9 @@ softer. As a tensor it says how much this depends on the direction of the field.
 
 ## atomic dipole
 
-How far an atom's own electrons sit off-centre, towards its neighbours or lone pairs, in e bohr. With the atomic
-charges it describes the atom's electrostatic field better than charges alone.
+How far an atom's own electrons sit off-centre, towards its neighbours or lone pairs, in e bohr. Electrons count as
+negative, so the dipole points from the negative to the positive end: away from where the electrons are shifted. With
+the atomic charges it describes the atom's electrostatic field better than charges alone.
 
 ## ellipticity
 
@@ -262,7 +263,7 @@ double bonds and strained rings.
 ## bond path
 
 The ridge of highest density that links two bonded atoms through their bond critical point. It is longer than the
-straight distance when the bond is bent.
+straight distance when the bond is bent. The 3D view draws it as a black line while critical points are shown.
 
 ## displacement ellipsoid
 
@@ -272,12 +273,13 @@ displacement parameters (ADPs) of a refinement. Long or flat ellipsoids can poin
 ## hydrogen bond
 
 A contact D–H···A in which a hydrogen bonded to a donor D points at an acceptor A with a lone pair. This program
-draws one where H···A is up to 2.7 Å and the D–H···A angle at least 110°.
+draws one where D and A are N, O or F, H···A is up to 2.7 Å and the D–H···A angle at least 110°.
 
 ## symmetry code
 
 The name of the symmetry operation and cell shift that made a copy of an atom, such as 2_655: operation 2 of the
-space group, moved by one cell along a.
+space group, moved by one cell along a. Each digit is 5 plus the cells moved; where one digit is not enough the numbers
+stand apart: 2_(10,6,6).
 
 ## fractal dimension
 
@@ -293,6 +295,17 @@ Featureless noise means the model explains the data.
 
 Named settings of one task, saved to use again or to share. Built-in presets come with the program; your own are made
 with **Save as…** in step 2.
+
+## transition state
+
+The highest point on the easiest way from one structure to another: every small motion raises the energy, except the
+one that leads over to the other side. Its energy above the start is the barrier, which decides how fast the reaction
+is. In a frequency calculation it has exactly one imaginary frequency.
+
+## reaction path
+
+The structures a molecule passes on the way from one minimum to another, over one or more transition states. DUSK looks
+for it between two structures with the same atoms in the same order.
 
 ## restricted
 

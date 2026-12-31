@@ -2,15 +2,17 @@
 the project tree on the left, log / jobs / result tables at the bottom.
 
 The bottom dock is app_log.LogPane, showing results app_results.ResultsHost, the glue around the 3D scene
-app_scene.SceneGlue, the choice of NoSpherA2 and Olex2 app_programs.Programs; all are mixins of Main."""
-import functools, json, os, sys, time
+app_scene.SceneGlue, the project folder app_project.ProjectFolder, the choice of NoSpherA2 and Olex2
+app_programs.Programs; all are mixins of Main."""
+import functools, json, os, re, sys, time
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui import theme, tour
 from nosgui.app_log import LogPane
 from nosgui.app_programs import Programs
-from nosgui.app_results import VIEWABLE, ResultsHost
+from nosgui.app_project import ProjectFolder, menu_name
+from nosgui.app_results import VIEWABLE, ResultsHost, eqc_fragments, job_wavefunction
 from nosgui.app_scene import SceneGlue
 from nosgui.forms import SCHEMA, FlagForm, build_argv
 from nosgui.help import HelpPane, context as help_context, for_error, shortcut_table
@@ -21,19 +23,29 @@ from nosgui.results import classify
 from nosgui.runner import JobQueue
 from nosgui.start import GALLERY, StartPage
 from nosgui.views import view_for
-from nosgui.workflow import WorkflowPanel, command_line, declared, input_problem, load_workflows
+from nosgui.workflow import WorkflowPanel, command_line, declared, input_problem, load_workflows, output_label
 
 ONE_SHOT = {f["flag"] for f in SCHEMA if f["one_shot"]}
 DUSK_CARD = {"id": "dusk", "title": "Run a quantum-chemical calculation (DUSK)", "group": "Tools", "order": 5,
             "icon": "wavefunction", "inputs": [],
+            "example": {"folder": "epoxide_xyz", "file": "epoxide.xyz"},
             "summary": "Compute a wavefunction for a molecule with DUSK, NoSpherA2's own quantum chemistry; the other tasks "
                        "take it from there."}
-SHORTCUTS = [("Ctrl+O", "Open a file"), ("Alt+Home", "Back to all tasks"), ("Ctrl+E", "All options (expert page)"),
+SHORTCUTS = [("Ctrl+O", "Open a file"), ("Ctrl+Shift+O", "Work in another folder"), ("Alt+Home", "Back to all tasks"), ("Ctrl+E", "All options (expert page)"),
              ("Ctrl+Enter", "Run the task shown"), ("Alt+R / Alt+C", "Run / cancel (in the panel)"),
              ("Ctrl+1 / Ctrl+2 / Ctrl+3", "Task, Display, Help"), ("Esc", "Stop picking atoms; end a tour"),
              ("Ctrl+Alt+S", "Export an image of the 3D view"),
              ("Ctrl+Shift+S", "Export again with the last settings (the first time: the export window)"),
+             ("Ctrl+Z", "Undo a change of the 3D view"), ("Ctrl+Y / Ctrl+Shift+Z", "Redo it"),
+             ("F2 / Ctrl+D / Del", "Rename / duplicate / delete the row chosen in the list on the Display tab"),
              ("Ctrl+L", "Show the log"), ("F1", "Help for what you are doing")]
+
+HINTS = {  # what to do with a file the window cannot open itself
+    ".hkl": "Reflections are an input: open the task “Form factors for a refinement” and drop the file there.",
+    **dict.fromkeys((".res", ".ins"), "Open the CIF of this structure instead."),
+    ".npy": "The coefficients of a fitted density are an input: open the task “Form factors from a fitted density (RI)” and drop the file there.",
+    ".salted": "A SALTED model is an input: open the task “Form factors from a machine-learned density (SALTED)” and drop the file there.",
+    ".toml": "An input of DUSK: open “Run a quantum-chemical calculation (DUSK)” and load it there."}
 
 
 def first_geometry(avail):
@@ -64,6 +76,7 @@ def _git_hash():
 
 class Banner(QtWidgets.QFrame):
     """One message in plain words, with up to two buttons."""
+    gone = QtCore.Signal(str)  # the tag of a message the user closed or another one replaced
 
     def __init__(self):
         super().__init__(objectName="banner", visible=False, minimumWidth=200)
@@ -74,7 +87,7 @@ class Banner(QtWidgets.QFrame):
         self.extra.clicked.connect(lambda: self.extra_action and self.extra_action())
         close = QtWidgets.QToolButton(autoRaise=True, icon=self.style().standardIcon(QtWidgets.QStyle.SP_TitleBarCloseButton))
         close.setAccessibleName("Close the message")
-        close.clicked.connect(self.hide)
+        close.clicked.connect(lambda: (self.hide(), self.gone.emit(self.tag)))
         self.buttons = QtWidgets.QWidget()
         row = QtWidgets.QHBoxLayout(self.buttons)
         row.setContentsMargins(0, 0, 0, 0)
@@ -103,7 +116,7 @@ class Banner(QtWidgets.QFrame):
     def say(self, text, kind="info", button="", action=None, tag="", extra=None):
         """extra: (text, action) of a second button."""
         self.text.setText(text)
-        self.action, self.tag = action, tag
+        old, self.action, self.tag = self.tag, action, tag
         self.button.setText(button)
         self.button.setVisible(bool(button))
         self.extra_action = extra and extra[1]
@@ -112,10 +125,28 @@ class Banner(QtWidgets.QFrame):
         self.extra.setEnabled(True)
         theme.set_prop(self, "kind", kind)
         self.show()
+        if old != tag:
+            self.gone.emit(old)
 
     def clear(self, tag):
         if self.tag == tag:
             self.hide()
+
+
+class Row(QtWidgets.QWidget):
+    """Buttons side by side in the middle, or one below the other where the row is too narrow for them."""
+    def __init__(self):
+        super().__init__()
+        self.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+        self.row = QtWidgets.QBoxLayout(QtWidgets.QBoxLayout.LeftToRight, self)
+        self.row.setContentsMargins(0, 0, 0, 0)
+        self.row.setAlignment(QtCore.Qt.AlignCenter)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        items = [self.row.itemAt(i).widget().sizeHint().width() for i in range(self.row.count())]
+        fits = sum(items) + self.row.spacing() * (len(items) - 1) <= e.size().width()
+        self.row.setDirection(QtWidgets.QBoxLayout.LeftToRight if fits else QtWidgets.QBoxLayout.TopToBottom)
 
 
 def needs_scene(f):
@@ -127,7 +158,7 @@ def needs_scene(f):
     return g
 
 
-class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
+class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, Programs, QtWidgets.QMainWindow):
     dusk_job = None  # the DUSK page's own job (its Run is Cancel while that waits or runs)
     structureLoaded = QtCore.Signal(str)
 
@@ -198,6 +229,7 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         self._scene_actions()
         self.help.add_text("viewer", shortcut_table(scene.shortcuts()))
         scene.atomPicked.connect(self._atom_picked)
+        scene.comparePartsRequested.connect(self.compare_parts)
         scene.selectionChanged.connect(lambda key: self.display_hint.setVisible(not key))
         self.display_hint.setVisible(not scene.sel)
         self._glue_scene()
@@ -213,13 +245,13 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         v = QtWidgets.QVBoxLayout(empty)
         v.addStretch(2)
         self.empty_icon = QtWidgets.QLabel(alignment=QtCore.Qt.AlignCenter)
-        title = QtWidgets.QLabel("Open a structure or pick a task to begin", alignment=QtCore.Qt.AlignCenter)
+        title = QtWidgets.QLabel("Open a structure or pick a task to begin", wordWrap=True, alignment=QtCore.Qt.AlignCenter)
         f = title.font()
         f.setPointSizeF(f.pointSizeF() * 1.5)
         f.setBold(True)
         title.setFont(f)
         hint = QtWidgets.QLabel("Molecules, wavefunctions, CIFs, cubes and result files open here in 3D.\n"
-                                "Drop a file anywhere on this window, or choose a task on the right.",
+                                "Drop a file anywhere on this window, or choose a task on the right.", wordWrap=True,
                                 alignment=QtCore.Qt.AlignCenter, objectName="hintLabel")
         self.empty_open = QtWidgets.QPushButton("Open a file…")
         self.empty_open.setProperty("primary", True)
@@ -232,18 +264,17 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         v.addSpacing(8)
         v.addLayout(row)
         v.addSpacing(8)
-        v.addWidget(QtWidgets.QLabel("Drop a file here, or open an example:", alignment=QtCore.Qt.AlignCenter,
+        v.addWidget(QtWidgets.QLabel("Drop a file here, or open an example:", wordWrap=True, alignment=QtCore.Qt.AlignCenter,
                                      objectName="hintLabel"))
-        row = QtWidgets.QHBoxLayout()
-        row.addStretch()
+        examples = Row()
+        row = examples.row
         self.empty_examples = []
         for g in (g for i in ("packing", "residual", "esp") for g in GALLERY if g["id"] == i):
             b = QtWidgets.QPushButton(g["title"], toolTip=g["summary"], accessibleName=f"Example: {g['title']}")
             b.clicked.connect(lambda _=False, i=g["id"]: self.open_gallery(i))
             row.addWidget(b)
             self.empty_examples.append(b)
-        row.addStretch()
-        v.addLayout(row)
+        v.addWidget(examples)
         v.addStretch(3)
         # nor, with its row of examples, how small the centre can get: the monitor's "Larger" takes all but the 3D view
         empty.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Ignored)
@@ -338,7 +369,7 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         page = QtWidgets.QWidget()
         self.form = FlagForm()
         self.lib_edit = QtWidgets.QLineEdit(placeholderText="NoSpherA2 library (.dll / .so)")
-        self.folder_edit = QtWidgets.QLineEdit(placeholderText="Working folder (default: folder of -wfn)")
+        self.folder_edit = QtWidgets.QLineEdit(placeholderText="Working folder (default: folder of -wfn, else the open folder)")
         self.extra = QtWidgets.QLineEdit(placeholderText="Extra arguments, passed verbatim")
         self.preview = QtWidgets.QPlainTextEdit(readOnly=True, objectName="commandPreview")
         self.preview.setFixedHeight(self.preview.fontMetrics().lineSpacing() * 3 + 14)
@@ -360,6 +391,9 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         opts.addRow("Command", self.preview)
         run = QtWidgets.QHBoxLayout()
         run.addWidget(self.expert_note, 1)
+        self.expert_clear = QtWidgets.QPushButton("Clear", toolTip="Unticks every option and empties the values and Extra")
+        self.expert_clear.clicked.connect(lambda: (self.extra.clear(), self.form.clear()))
+        run.addWidget(self.expert_clear)
         run.addWidget(self.expert_run)
         lay = QtWidgets.QVBoxLayout(page)
         lay.addWidget(intro)
@@ -382,19 +416,21 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         if icon:
             self.icons.append((a, icon))
             a.setIcon(theme.icon(icon))
+        a.setIconVisibleInMenu(not checkable)  # there the icon would hide the tick
         return a
 
     def _actions(self):
         A = self._act
         self.a_home = A("Home", self.go_home, "home", "Alt+Home", "All tasks")
         self.a_open = A("Open file…", self.open_dialog, "open", QtGui.QKeySequence.Open, "Open a structure, cube or result file")
+        self._folder_actions()
         self.a_expert = A("All options (expert)", self.show_expert, "settings", "Ctrl+E")
         self.a_lib = A("Locate NoSpherA2 library…", self._pick_library)
         self.a_programs = A("NoSpherA2 and Olex2 installations…", self.show_programs)
-        self.a_bg = A("Dark 3D background", lambda on: self.when_scene(lambda: self.scene.set_background(
-            "dark" if on else "light")), checkable=True)
+        self.a_bg = A("Dark 3D background", lambda on: self.when_scene(lambda: self.scene.dark_background(on)), checkable=True)
         self.a_dark = A("Dark mode", self._set_dark, "background", tip="Dark mode for the whole window", checkable=True)
         self.a_dark.setChecked(theme.tokens()["bg"] == theme.TOKENS["dark"]["bg"])
+        self.a_auto = A("Follow the system's dark mode", self._set_auto, checkable=True)
         self.a_help = A("Help", self.context_help, "help", "F1", "Help for what you are doing (F1)")
         self.a_guide = A("User guide", lambda: self.show_help("user-guide"))
         self.a_keys = A("Keyboard shortcuts", self.show_shortcuts)
@@ -436,6 +472,7 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         tb.setIconSize(QtCore.QSize(18, 18))
         tb.addAction(self.a_home)
         tb.addAction(self.a_open)
+        tb.addWidget(self.folder_btn)
         tb.addSeparator()
         tb.addAction(self.a_style)
         tb.widgetForAction(self.a_style).setPopupMode(QtWidgets.QToolButton.InstantPopup)
@@ -456,6 +493,8 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         m = self.file_menu = self.menuBar().addMenu("&File")
         m.addAction(self.a_open)
         self.recent_menu = m.addMenu("Open &recent")
+        self.recent_menu.setToolTipsVisible(True)
+        m.addMenu(self.folder_menu)
         m.addSeparator()
         m.addAction(self.a_lib)
         m.addAction(self.a_programs)
@@ -468,6 +507,7 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         m.addMenu(self.style_menu)
         m.addAction(self.a_bg)
         m.addAction(self.a_dark)
+        m.addAction(self.a_auto)
         m.addSeparator()
         for d, name in ((self.task_dock, "Task panel"), (self.project_dock, "Project"), (self.bottom_dock, "Log, jobs and results")):
             a = d.toggleViewAction()
@@ -493,6 +533,8 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
                 self.style_menu.addAction(a)
         self.a_labels, self.a_save = sa["labels"], sa["save_image"]
         sa["escape"].triggered.connect(self.stop_pick)  # one Esc: the view's own also ends picking
+        sa["escape"].triggered.connect(self._unmark)  # and takes the marks of a table's rows
+        self.scene.themeChanged.connect(lambda: self.a_bg.setChecked(self.scene.bg == "dark"))  # undone: the tick follows
         tb = self.toolbar
         from nosgui.scene_panel import LookButton
         self.a_undo, self.a_redo = self.scene.undo.createUndoAction(self, "Undo"), self.scene.undo.createRedoAction(self, "Redo")
@@ -534,6 +576,7 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
                     used.add(k)
             if title == "Crystal":
                 self.a_contacts = sub.addAction("Table of contacts", self.contacts_table)
+                self.a_parts = sub.addAction("Compare disorder parts…", self.compare_parts)
         m.addSeparator()
         for k in ("save_image", "export_again", "copy_image", "export_scene"):
             if k in sa:
@@ -549,9 +592,15 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         s.recentChosen.connect(self._recent_chosen)
         s.expertRequested.connect(self.show_expert)
         s.guideRequested.connect(self.getting_started)
+        s.whichTaskRequested.connect(lambda: self.show_help("which-task"))
         self.home_link.clicked.connect(self.go_home)
         self.help.taskRequested.connect(lambda wid, ex: self.show_workflow(wid, example=ex))
         self.pages.currentChanged.connect(self._help_follow)
+        # picking ends with its message and with its task's page: no click goes into a field nobody sees
+        self.pages.currentChanged.connect(lambda _: self.picking not in (None, self.pages.currentWidget()) and self.stop_pick())
+        self.banner.gone.connect(lambda tag: tag == "pick" and self.stop_pick())
+        self.pages.currentChanged.connect(lambda: self.current_panel() is None and self._task_hints())
+        self.pages.currentChanged.connect(self._home_first)
         self.empty_open.clicked.connect(self.open_dialog)
         self.form.changed.connect(self._update_expert)
         self.extra.textChanged.connect(self._update_expert)
@@ -587,19 +636,21 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
     def _remember(self, key, entry):
         same = lambda r: r["path"] == entry["path"] and r.get("workflow") == entry.get("workflow")
         items = [entry] + [r for r in self._load(key) if not same(r)]
-        self.settings.setValue(key, json.dumps(items[:10]))
+        self.settings.setValue(key, json.dumps(items[:40]))  # the start page shows those of the folder worked in
         self.start.set_recent(self._recent())
         self._fill_recent_menu()
 
     def _recent(self):
         both = self._load("recent_jobs") + self._load("recent_files")
+        if self.project:
+            both = [r for r in both if Path(self.project) in Path(r["path"]).parents]
         return sorted(both, key=lambda r: -r["time"])[:8]
 
     def _fill_recent_menu(self):
         self.recent_menu.clear()
-        files = self._load("recent_files")
+        files = self._load("recent_files")[:10]
         for r in files:
-            self.recent_menu.addAction(Path(r["path"]).name, lambda p=r["path"]: self.open_path(p)).setToolTip(r["path"])
+            self.recent_menu.addAction(menu_name(Path(r["path"])), lambda p=r["path"]: self.open_path(p)).setToolTip(r["path"])
         self.recent_menu.setEnabled(bool(files))
 
     def _recent_chosen(self, r):
@@ -625,9 +676,14 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         return p
 
     def _session_start(self):
-        last = self.settings.value("last_structure", "")
-        if self.a_restore.isChecked() and last and Path(last).is_file():
-            self.open_path(last, remember=False)
+        last, folder = self.settings.value("last_structure", ""), self.settings.value("project", "")
+        if self.a_restore.isChecked() and folder and Path(folder).is_dir():
+            self.open_folder(folder, last)
+        elif self.a_restore.isChecked():
+            if last and Path(last).is_file():
+                self.open_path(last, remember=False)
+            if folder:
+                self.open_folder(folder)  # it is gone: this says so
 
     def confirm_quit(self):
         """Asked before closing while a job runs or waits (tests replace it); the default answer is to stay."""
@@ -642,10 +698,10 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
             e.ignore()
             return
         self.when_scene(self.save_scene)  # (before the 3D view there is nothing to save; queued, never run)
+        self.when_scene(self._keep_folder)
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("state", self.saveState(1))
-        if self.project_dock.isVisible():
-            self.settings.setValue("project_width", self.project_dock.width())
+        self._keep_project_width()
         if self.queue.current:
             self.queue.jobs = [j for j in self.queue.jobs if j["status"] != "queued"]
             self.queue.cancel(self.queue.current["id"])  # "cancelled", not "failed"
@@ -662,24 +718,29 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
             d.show()
         self._sizes()
 
-    def _task_width(self):
-        """While the 3D view is empty the task gets the room (two columns of start cards); then the view does."""
+    def _task_width(self, project=False):
+        """While the 3D view is empty the task gets the room (two columns of start cards); then the view does. project: the
+        Project dock, narrowed for the wide task, gets its width back (in one call: a second one finds no room left)."""
         frac = 0.36 if self.centre.currentWidget() is self.scene else 0.62 if self.pages.currentWidget() is self.start else 0.42
-        self.resizeDocks([self.task_dock], [max(420, int(self.width() * frac))], QtCore.Qt.Horizontal)
+        docks, widths = [self.task_dock], [max(420, int(self.width() * frac))]
+        if project and self.project_dock.isVisible():  # the width the user gave it last, else room for a result's name
+            docks.append(self.project_dock)
+            widths.append(int(self.settings.value("project_width", max(240, int(self.width() * 0.18)))))
+        self.resizeDocks(docks, widths, QtCore.Qt.Horizontal)
+
+    def _keep_project_width(self):
+        if self.project_dock.isVisible() and self.centre.currentWidget() is self.scene:  # else the wide task narrows it
+            self.settings.setValue("project_width", self.project_dock.width())
 
     def _show_scene(self):
         if self.centre.currentWidget() is not self.scene:
             self.centre.setCurrentWidget(self.scene)
-            self._task_width()
+            self._task_width(project=True)
 
     def _sizes(self):
-        w, h = self.width(), self.height()
-        self._task_width()
-        if self.project_dock.isVisible():  # the width the user gave it last, else room for a result's name
-            self.resizeDocks([self.project_dock], [int(self.settings.value("project_width", max(240, int(w * 0.18))))],
-                             QtCore.Qt.Horizontal)
+        self._task_width(project=True)
         if self.bottom_dock.isVisible():
-            self.resizeDocks([self.bottom_dock], [max(170, int(h * 0.3))], QtCore.Qt.Vertical)  # a table shows ~6 rows
+            self.resizeDocks([self.bottom_dock], [max(170, int(self.height() * 0.3))], QtCore.Qt.Vertical)  # a table shows ~6 rows
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -703,6 +764,7 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         self._jobs_changed()
         dark = theme.tokens()["bg"] == theme.TOKENS["dark"]["bg"]
         self.a_dark.setChecked(dark)
+        self.a_auto.setChecked(self.settings.value("theme", "auto") == "auto")
         self.a_bg.setChecked(dark)
         self.when_scene(lambda: self.scene.set_background("dark" if dark else "light"))
 
@@ -710,6 +772,12 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         mode = "dark" if on else "light"
         self.settings.setValue("theme", mode)
         theme.apply(QtWidgets.QApplication.instance(), mode)
+
+    def _set_auto(self, on):
+        if not on:  # as it is now, for good
+            return self._set_dark(self.a_dark.isChecked())
+        self.settings.setValue("theme", "auto")
+        theme.apply(QtWidgets.QApplication.instance(), "auto")
 
     def set_mcp(self, on, quiet=False):
         """Takes an assistant's jobs (nosgui.mcp), or stops to; remembered. quiet: no message when another window has them."""
@@ -742,6 +810,7 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         self.lib_edit.setText(str(self.dll or path or ""))
         if self.dll:
             self.banner.clear("library")
+            self.banner.clear("job")  # a run that failed without it
         else:
             why = (f"{Path(path).name} is not a NoSpherA2 library" if path and Path(path).is_file()
                    else "The NoSpherA2 library was not found")
@@ -780,6 +849,14 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         if self.centre.currentWidget() is not self.scene:
             self._task_width()
 
+    def _home_first(self, _):
+        """Tab goes from “‹ Home” to the page under it: the link was made long before the task pages."""
+        before = self.pages.currentWidget().previousInFocusChain()
+        while before.focusPolicy() == QtCore.Qt.NoFocus:  # Qt orders only widgets that take the focus
+            before = before.previousInFocusChain()
+        if before is not self.home_link:
+            self.setTabOrder(before, self.home_link)
+
     def go_home(self):
         self.pages.setCurrentWidget(self.start)
         self._crumb()
@@ -799,6 +876,8 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
     def keyPressEvent(self, e):
         if e.key() == QtCore.Qt.Key_Escape and self.picking:  # Esc nothing else took (the 3D view has its own)
             return self.stop_pick()
+        if e.key() == QtCore.Qt.Key_Escape:  # pressed in the table whose rows are marked
+            self._unmark()
         super().keyPressEvent(e)
 
     def show_expert(self):
@@ -814,7 +893,10 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         """Opens a task; inputs: files set into it (as dropped), carry: the panel is cleared and given only these
         (WorkflowPanel.apply_carry: "What next?", "Run again with these settings")."""
         if wid == "dusk":
-            return self._show_dusk()
+            d = self._show_dusk()
+            if example:
+                self.dusk_example()
+            return d
         if wid not in self.workflows:
             return self.banner.say(f"There is no task called “{wid}”.", "error")
         p = self.panels.get(wid) or self._make_panel(self.workflows[wid])
@@ -837,6 +919,7 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
 
     def _make_panel(self, wf):
         p = self.panels[wf["id"]] = Panel(wf)
+        p.home = self.project or ""
         self.pages.addWidget(p)
         if back := p.findChild(QtWidgets.QToolButton, "backButton"):
             back.hide()  # the breadcrumb above does it
@@ -847,19 +930,22 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
             ex.setToolTip("Fills in a small bundled example (a working copy in your user folder). Its files are reset\n"
                           "to the bundled ones each time, also those you edited (e.g. XCW settings); results stay.")
         p.editRequested.connect(lambda key, editor: editor == "xcw" and self.edit_xcw(p, key))
-        p.logRequested.connect(lambda: self.show_bottom(0, True))
+        p.logRequested.connect(lambda: self.show_job_log(next((j for j in [*self.queue.jobs, *self.queue.ended]
+                                                               if j["id"] == self.panel_jobs.get(p.wf["id"])), None)))
         self._block(p)
         self._atom_labels(p)
         p.runRequested.connect(lambda job: self._run_panel(p, job))
         p.cancelRequested.connect(lambda: self._cancel_panel(p))
-        p.inputChanged.connect(lambda key, path: p is self.current_panel() and self._show_inputs(p))
-        p.structureRequested.connect(lambda path: self._panel_structure(p, path))
-        p.pickRequested.connect(lambda key: self.start_pick(p))
+        p.inputChanged.connect(lambda key, path: p is self.current_panel() and (self._show_inputs(p), self._offer_files(p)))
+        p.structureRequested.connect(lambda path: (self._panel_structure(p, path), self._atom_labels(p)))
+        p.pickRequested.connect(lambda key: self.start_pick(p) if key else self.stop_pick())
+        p.pickedChanged.connect(lambda: p is self.picking and self._mark_picked())
         p.nextRequested.connect(lambda carry: self.show_workflow(carry["target"], carry=carry))
         p.backRequested.connect(self.go_home)
         p.showRequested.connect(self.show_output)
         p.adjustRequested.connect(self.adjust_look)
         p.viewMoleculeRequested.connect(lambda: self.molecule_to_panel(p))
+        p.atoms_of = self._own_atoms
         p.set_queue_busy(self.queue.current is not None)  # opened while a job runs: "Start now" is offered at once
         p._changed()
         return p
@@ -876,7 +962,8 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         plan draws the result, or a bundled file opened as its picture."""
         g = next(g for g in GALLERY if g["id"] == gid)
         if "task" in g:
-            self.show_workflow(g["task"], example=True)
+            self._clear_view()
+            self._forget_scene(self.show_workflow(g["task"], example=True).structure())
             return self.run_current()
         try:
             path = example_root(g["folder"], self.data_dir) / g["folder"] / g["file"]
@@ -885,12 +972,30 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         show = g.get("show")
         if show and self.shown_structure() == str(path.resolve()) and self.scene.crystal is not None:
             return self.scene.set_crystal_view(show)
-        if show:  # the scene kept for this file would come back over the example's
-            scenes = self._scenes()
-            scenes.pop(str(path.resolve()), None)
-            self.settings.setValue("scenes", json.dumps(scenes))
+        self._clear_view()
+        if show:
+            self._forget_scene(path)
         self._gallery_show = (path, show)
         self.open_path(path, remember=False)
+
+    def _forget_scene(self, path):
+        """The scene kept for an example's structure would come back over the picture the example promises."""
+        scenes = self._scenes()
+        if path and scenes.pop(str(Path(path).resolve()), None):
+            self.settings.setValue("scenes", json.dumps(scenes))
+
+    def _clear_view(self):
+        """An empty 3D view, for a picture of its own; what was shown comes back with its structure."""
+        self.save_scene()
+        self._loading = self.reading = None
+        self._pending = []
+        for k in list(self.scene.keys()):
+            self.scene.remove(k)
+        for p in self.keys:
+            self.tree.set_checked(p.removesuffix("#cp"), False)
+        if self.scene.structure is not None:
+            self.scene.set_structure(None)
+        self.tree.set_structure(None)
 
     def _gallery_loaded(self, path):
         """A gallery example's structure has arrived: the crystal view the example asks for."""
@@ -901,8 +1006,9 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
 
     def _show_inputs(self, p):
         """The Project tree's inputs: the files the task will use (a refused one stays only in its slot)."""
-        self.tree.set_inputs({i["label"]: p.files[i["key"]] for i in p.wf["inputs"]
-                              if p.files[i["key"]] and not input_problem(i, p.files[i["key"]])})
+        used = p.used_files()
+        self.tree.set_inputs({i["label"]: used[i["key"]] for i in p.wf["inputs"]
+                              if used[i["key"]] and not input_problem(i, used[i["key"]])})
 
     def _panel_structure(self, p, path):
         """The task's own structure in the 3D view (structureRequested). None: a molecule another task put there
@@ -913,6 +1019,7 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
             if self.scene.structure is not None and self.shown_structure() in self._task_structures and not self.reading:
                 self.save_scene()
                 self.scene.set_structure(None)
+                self._recolour()
                 self._drop_foreign()
                 self.tree.set_structure(None)
                 self._task_hints()
@@ -921,8 +1028,10 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
                                              "chosen.", 15000)
             return
         full = str(Path(path).resolve())
-        if path in self._made or not Path(path).is_file() or full in (self.shown_structure(), self.reading and str(Path(self.reading).resolve())):
+        if path in self._made or not Path(path).is_file() or self.reading and full == str(Path(self.reading).resolve()) \
+                or full == self.shown_structure() and getattr(self, "_stamp", None) in (None, self._own_key(path)):  # not written anew since
             return
+        self.banner.clear("file")
         self._task_structures.add(full)
         self.load_structure(path)
 
@@ -934,20 +1043,24 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         path = p.files.get(key)
         if path and Path(path).is_file():
             ed.load(path)
+
+        def save():  # the window closes only once the settings are on the disk
+            to = path or QtWidgets.QFileDialog.getSaveFileName(dlg, "Save XCW settings", str((p.cwd() or Path.home()) / "xcw_settings.txt"))[0]
+            if to:
+                try:
+                    ed.save(to)
+                except OSError as e:
+                    return QtWidgets.QMessageBox.warning(dlg, "XCW settings", f"{Path(to).name} could not be written: {e.strerror or e}.")
+                p.set_input(key, to)
+                dlg.accept()
         box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Save | QtWidgets.QDialogButtonBox.Cancel)
-        box.accepted.connect(dlg.accept)
+        box.accepted.connect(save)
         box.rejected.connect(dlg.reject)
         lay = QtWidgets.QVBoxLayout(dlg)
         lay.addWidget(ed, 1)
         lay.addWidget(box)
         dlg.resize(560, 700)
-        if dlg.exec() != QtWidgets.QDialog.Accepted:
-            return
-        if not path:
-            path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save XCW settings", str((p.cwd() or Path.home()) / "xcw_settings.txt"))
-        if path:
-            ed.save(path)
-            p.set_input(key, path)
+        dlg.exec()
 
     def _show_dusk(self):
         if self.dusk is None:
@@ -955,8 +1068,11 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
             self.pages.addWidget(self.dusk)
             self.dusk.runRequested.connect(self._run_dusk)
             self.dusk.showRequested.connect(self.show_output)
+            self.dusk.exampleRequested.connect(self.dusk_example)
             self.dusk.nextRequested.connect(lambda wid, inputs: self.show_workflow(wid, carry={"inputs": inputs, "options": {}}))
             self.dusk.cancelRequested.connect(self._cancel_dusk)
+            self.dusk.pickRequested.connect(lambda on, p=self.dusk: self._dusk_pick(p) if on else self.stop_pick())
+            self.dusk.pickedChanged.connect(lambda p=self.dusk: self.picking is p.picker and self._mark_picked())
             self._dusk_wire(self.dusk)
             self.dusk.set_queue_busy(self.queue.current is not None)
         if self.scene.structure is not None and self.dusk.xyz is None:
@@ -967,19 +1083,33 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         self._crumb("")
         return self.dusk
 
+    def dusk_example(self):
+        ex = DUSK_CARD["example"]
+        try:
+            self.dusk.set_xyz(example_root(ex["folder"], self.data_dir) / ex["folder"] / ex["file"])
+        except OSError as e:
+            self.banner.say(f"Could not copy the example: {e}", "error")
+
     def _run_dusk(self, jobs):
         """The DUSK job now; the jobs on its wavefunction once it ended well and wrote that file anew (_job_finished)."""
         first, *then = jobs
+        self.banner.clear("kept")
         if id := self._queue(first["cwd"], first["argv"], first.get("title") or "DUSK", now=first.get("now", False)):
-            self.meta[id].update({"dusk": True, "workflow": "dusk", "inputs": {}, "then": then})
+            self.meta[id].update({"dusk": True, "workflow": "dusk", "inputs": {}, "then": then, "toml": first.get("toml"),
+                                  "method": first.get("method")})
             self.dusk_job = id
+            if kept := first.get("kept"):
+                self.banner.say(f"{first['argv'][1]} was not written by this program: your file is kept as {kept.name} beside it.", tag="kept")
             self._sync_panels()
+        else:  # no library, a bad folder: the window's banner says why
+            self.dusk._banner("warning", "Not started.")
 
     def _cancel_dusk(self):
         if j := next((j for j in self.queue.jobs if j["id"] == self.dusk_job and j["status"] in ("queued", "running")), None):
             self.queue.cancel(j["id"])
 
     def _follow_up(self, j, then):
+        project = self.meta[j["id"]].get("project")
         if j["status"] != "done":
             return self.statusBar().showMessage(f"{j['title']} did not finish: the jobs on its wavefunction were not "
                                                 "started.", 15000)
@@ -990,20 +1120,21 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
                                    "not started (they would have used an earlier run's file).", "warning", tag="job")
         structure = self.meta[j["id"]].get("structure")  # the geometry the wavefunction is for (an optimised one)
         if j.get("beside"):  # beside the queue too, but one after another: the first, then the rest from its end
-            return self._then_beside(then, structure)
+            return self._then_beside(then, structure, project)
         for x in reversed(then):  # each ahead of what waits, so they run next and in their order
             if id := self._queue(x["cwd"], x["argv"], x["title"], first=True):
-                self.meta[id].update({"dusk": True, "workflow": "dusk", "part": x["title"], "inputs": {}, "structure": structure})
+                kind = {"disorder": cif} if (cif := self.meta[j["id"]].get("disorder")) else {"dusk": True, "workflow": "dusk", "inputs": {}}
+                self.meta[id].update({**kind, "part": x.get("part", x["title"]), "structure": structure, "project": project})
 
-    def _then_beside(self, then, structure):
+    def _then_beside(self, then, structure, project):
         """part: maps and bonding analysis are different jobs to replace_earlier, not reruns of one another."""
         x, *rest = then
         if id := self._queue(x["cwd"], x["argv"], x["title"], first=True, now=True):
-            self.meta[id].update({"dusk": True, "workflow": "dusk", "part": x["title"], "inputs": {}, "structure": structure,
-                                  "then_beside": rest})
+            self.meta[id].update({"dusk": True, "workflow": "dusk", "part": x.get("part", x["title"]), "inputs": {}, "structure": structure,
+                                  "project": project, "then_beside": rest})
 
     def _poll_dusk(self):
-        if self.dusk is not None and any(j["argv"][:1] == ["-occ"] for j in self.queue.running_jobs()):
+        if self.dusk is not None and any(j["id"] == self.dusk_job for j in self.queue.running_jobs()):  # not a task's own DUSK step
             self.dusk.update_from_log()  # the panel reads NoSpherA2_OCC.log of its own run, from where it stopped
 
     # ---- running -----------------------------------------------------------------------------------------
@@ -1014,7 +1145,7 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
             return None
         try:
             id = self.queue.add(program or self.dll, cwd, argv, title, first, now, stage)
-            self.meta[id] = {"structure": self.shown_structure()}  # what its results belong to (see display)
+            self.meta[id] = {"structure": self.shown_structure(), "project": self.project}  # what its results belong to (see display)
             if now and next(j for j in self.queue.jobs if j["id"] == id)["status"] == "queued" and self.queue.busy_folder(cwd, argv):
                 self.banner.say(f"{title} waits in the queue instead of starting now: a running job works in the same folder "
                                 f"({Path(cwd).name}), and the two would write over each other's log and files.", "info", tag="job")
@@ -1026,12 +1157,14 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         """A task's job; one with "before" (DUSK's SCF) runs that first and the task once it ended well (_job_finished),
         next, ahead of whatever else waits (a later Run must not come between them), recorded as the panel was at Run.
         A task Olex2 does steps of is a chain of jobs (olex2_job): "next" is the one to queue now."""
-        self.panel_jobs.pop(p.wf["id"], None)  # its earlier job no longer speaks for the panel (_sync_panels)
+        shown = self.panels.get(p.wf["id"]) is p  # not put aside with another folder (app_project)
+        if shown:
+            self.panel_jobs.pop(p.wf["id"], None)  # its earlier job no longer speaks for the panel (_sync_panels)
         if not (snap := job.get("snap")):
             # the results belong to the structure file the job reads, not to whatever the view shows (or is reading);
             # one made from the view (Hirshfeld inputs) belongs to the view's crystal
             src = p.structure()
-            snap = {"inputs": dict(p.files), "values": p.values(),
+            snap = {"inputs": p.used_files(), "values": p.values(), "project": self.project, "atoms": p.labels if p.labels_of else [],
                     "structure": str(Path(src).resolve()) if src and src not in self._made else self.shown_structure()}
         if "olex2" in p.wf and "steps" not in job:
             try:
@@ -1046,8 +1179,9 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
             id = self._queue(job["cwd"], job["argv"], job["title"], "snap" in job, job.get("now", False), job.get("stage", ()))
         if not id:
             return p.set_job_state("idle")  # not queued (no library, a bad folder): the banner says why
-        self.panel_jobs[p.wf["id"]] = id
-        if self.scene.structure is None and not self.reading:  # the CIF's molecule exists only from this Run on
+        if shown:
+            self.panel_jobs[p.wf["id"]] = id
+        if p.cif_mode() or self.scene.structure is None and not self.reading:  # the CIF's molecule exists only from this Run on
             self._panel_structure(p, p.structure())
         self.meta[id].update({"panel": p, "workflow": p.wf["id"], **snap})
         if not first or "steps" in job:  # the run record names the task; DUSK's SCF before it is described by its own .toml
@@ -1078,7 +1212,9 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         for p in [*self.panels.values(), *([self.dusk] if self.dusk is not None else [])]:
             p.set_queue_busy(self.queue.current is not None)
         if self.dusk is not None:
-            self.dusk.set_busy(self.dusk_job in busy)
+            n = busy.index(self.dusk_job) if self.dusk_job in busy else 0
+            self.dusk.set_busy(self.dusk_job in busy, "" if live.get(self.dusk_job, {}).get("status") != "queued" else
+                               "Waiting in the queue" + (f", {n} job{'s' * (n != 1)} ahead." if n else "."))
         for wid, id in self.panel_jobs.items():
             p, j = self.panels[wid], live.get(id)
             if j is None:
@@ -1100,8 +1236,9 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
     def _expert_folder(self):
         if self.folder_edit.text().strip():
             return Path(self.folder_edit.text().strip()).resolve()
-        wfn = self.form.value("-wfn")
-        return Path(wfn[0]).parent if wfn and Path(wfn[0]).is_absolute() else Path.cwd()
+        argv = self.expert_argv()  # Extra may name it too
+        wfn = Path(argv[argv.index("-wfn") + 1]) if "-wfn" in argv[:-1] else None
+        return wfn.parent if wfn and wfn.is_absolute() else Path(self.project) if self.project else Path.cwd()
 
     def _pick_folder(self):
         path = QtWidgets.QFileDialog.getExistingDirectory(self, "Working folder", str(self._expert_folder()))
@@ -1109,17 +1246,18 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
             self.folder_edit.setText(path)
 
     def expert_argv(self):
-        return build_argv(self.form.chosen(), self.extra.text())
+        # a command copied from a task (“Show command”) starts with the program's name
+        return build_argv(self.form.chosen(), re.sub(r"^\s*NoSpherA2(\.exe)?(\s+|$)", "", self.extra.text()))
 
     def _update_expert(self):
-        argv = self.expert_argv()
+        argv, wrong = self.expert_argv(), ""
         self.preview.setPlainText(command_line(argv))
-        shots = ONE_SHOT & set(self.form.chosen())
+        shots = [a for a in dict.fromkeys(argv) if a in ONE_SHOT]
         note = "Choose the NoSpherA2 library first." if not self.dll else \
-            f"Several one-shot flags ({', '.join(sorted(shots))}): only the first runs." if len(shots) > 1 else \
-            "Tick at least one option." if not argv else ""
+            f"Only {shots[0]} runs; {', '.join(shots[1:])} {'is' if len(shots) == 2 else 'are'} ignored: a one-shot flag ends the command." if len(shots) > 1 else \
+            "Tick at least one option." if not argv else (wrong := self.form.problem())
         self.expert_note.setText(note)
-        self.expert_run.setEnabled(bool(self.dll and argv))
+        self.expert_run.setEnabled(bool(self.dll and argv and not wrong))
 
     @needs_scene
     def run_expert(self):
@@ -1147,6 +1285,7 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
             self.elapsed.setText(duration(secs))
         outs, meta = j["outputs"], self.meta.get(j["id"], {})
         p, task = meta.get("panel"), meta.get("then_task")  # task: DUSK's SCF ran first, the task's job comes next
+        here = self._here(meta)  # else the window has moved on to another folder: nothing of it is drawn
         made = task and meta.get("makes") and Path(meta["makes"])
         if ok and made and not (made.is_file() and made.stat().st_mtime >= j["started"] - 1):  # 1 s: coarse clocks
             ok, j["error"] = False, f"DUSK finished but wrote no new {made.name}, so the task did not run."
@@ -1157,24 +1296,37 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         if ok and meta.get("dusk") and (opt := next((o for o in outs if o["kind"] == "structure"), None)):
             # an optimisation: its files and the jobs on its wavefunction are for <stem>.opt.xyz, not for the input shown
             was, meta["structure"] = meta.get("structure"), str(Path(opt["path"]).resolve())
-            if self.shown_structure() == was:  # the view still shows what Run started from (an earlier .opt.xyz: rewritten)
+            if here and self.shown_structure() == was:  # the view still shows what Run started from (an earlier .opt.xyz: rewritten)
                 self.load_structure(opt["path"])
+        elif ok and meta.get("dusk") and any(o["kind"] in ("reaction", "scan") for o in outs) and (wfn := next((o for o in outs if o["kind"] == "wavefunction"), None)):
+            meta["structure"] = str(Path(wfn["path"]).resolve())  # a transition state or the last point: the jobs on it are for that geometry
         cif =next((v for v in meta.get("inputs", {}).values() if v and str(v).lower().endswith(".cif")), None)
         for o in outs:
-            o["structure"], o["since"] = meta.get("structure"), j["started"]
+            o["structure"], o["since"], o["molecule"] = meta.get("structure"), j["started"], job_wavefunction(j)
             if cif and o["kind"] == "tsc":
                 o["cif"] = cif  # a table's hashed scatterer ids are shown as this CIF's labels
             if o["kind"] == "tsc":
                 o["log"] = j.get("log")  # its charge table, for the check in step 4
-            if p is not None and (decl := declared(p.wf, p.run_state or p.state(), o["path"])):
-                o["declared"] = decl["label"]  # the task's own words for it, in the Project tree as in step 4
+            if o["kind"] == "eqc":  # its log names no atoms
+                o["fragments"], o["atoms"] = eqc_fragments(j), meta.get("atoms", [])
+            if o["kind"] == "log" and "-wfn" in j["argv"][:-1]:
+                o["wfn"] = Path(j["cwd"], j["argv"][j["argv"].index("-wfn") + 1])  # the orbital cubes are named after it
+            if task and not meta.get("keep"):
+                o["step"] = True  # of the step before the task: its log is not the task's, whatever its name
+            elif p is not None and (decl := declared(p.wf, p.run_state or p.state(), o["path"])):
+                o["declared"] = output_label(decl, o, p.run_state or p.state(), meta.get("atoms", []))  # the task's own words for it, in the Project tree as in step 4
+        outs = self.points_once(outs)
         self.xcw_groups(j, outs)
-        self.tree.set_outputs(j, outs, self.can_show)
-        if chain and task and ok:  # a step in the middle: only the last one's node stays, under the task's name (the Jobs tab has all)
-            self.tree.remove_node(self.tree.jobs[j["id"]])
+        if here:
+            self.tree.set_outputs(j, outs, self.can_show)
+            if chain and task and ok:  # a step in the middle: only the last one's node stays, under the task's name (the Jobs tab has all)
+                self.tree.remove_node(self.tree.jobs[j["id"]])
+            elif chain:
+                self.tree.jobs[j["id"]].setText(0, chain["title"])
+            self.refresh_folder(True)  # files listed while it ran are now under the job
+        if chain and task and ok:
             j["step_done"] = True
-        elif chain:
-            self.tree.jobs[j["id"]].setText(0, chain["title"])
+        self.tree.mark_overwritten()
         beside = j.get("beside")  # the Log tab's label belongs to the queue's job; this one's log is its own file
         say = (lambda t: self.statusBar().showMessage(t, 15000)) if beside else self.step.setText
         if ok:
@@ -1188,34 +1340,42 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
             msg = j.get("error") or f"NoSpherA2 stopped with code {j['code']}; the last lines of the log may say why."
             say(f"Failed: {j['title']}")
             page = for_error(msg)
-            details = (lambda log=j.get("log"): log and self.open_view({"kind": "log", "path": log, "label": "Log"}, text=True)) \
-                if beside else (lambda: self.show_bottom(0, True))
-            self.banner.say(f"<b>{j['title']} failed.</b> {_html(msg)}", "error", "Show details", details, "job",
+            if "asym atoms is imposible" in msg:  # NoSpherA2 blames the CIF, but only the places do not match
+                msg = ("No atom of the CIF lies where the wavefunction or molecule has one: check that both have the same geometry "
+                       "(in the disorder task also the parts of each row).")
+            if not beside:  # the next run in this folder writes over the file
+                meta["log_text"] = self.log.toPlainText() or msg  # it never started: the file is an earlier run's
+            self.banner.say(f"<b>{j['title']} failed.</b> {_html(msg)}", "error", "Show details", lambda: self.show_job_log(j), "job",
                             page and ("What does this mean?", lambda: self.show_help(*page.split("#"))))
         if j["status"] != "cancelled" and not (task and ok):  # cancelled: the user was there; after DUSK's SCF the task follows
             self.notify(j["title"], job_note(j["status"], ok, secs))
-        if meta.get("dusk") and self.dusk is not None and not (self.dusk.started and j["started"] < self.dusk.started - 1):
-            self.dusk.show_results(j)  # not a run the panel has since been started again over
+        if here and meta.get("dusk") and self.dusk is not None and not (self.dusk.started and j["started"] < self.dusk.started - 1):
+            self.dusk.show_results({**j, "method": meta.get("method")})  # not a run the panel has since been started again over
         if p is not None and not (task and ok):
             p.record = j.get("record")
             p.show_results(outs, ok, msg if ok or not (task or chain) or msg == "Cancelled." else f"{meta['step'].rstrip('…')} failed: {msg}")
         if ok:
             self.replace_earlier(j, outs)
-            if not task:
-                self.show_plan(p.display_plan(outs)) if p is not None else self.auto_show(outs)
+            if not task and here:
+                if meta.get("dusk") and any(self.can_show(o) for o in outs) and str(meta.get("structure")).endswith(".owf.fchk") \
+                        and str(self.shown_structure()).endswith((".path.json", ".scan.json")):
+                    self.load_structure(meta["structure"])  # maps after a search: over their own atoms, not those of the profile's structure
+                self.show_plan(p.display_plan(outs), meta) if p is not None else None if meta.get("disorder") else self.auto_show(outs)
                 if chain and self.shown_structure() == meta.get("structure") and (o := next((o for o in outs if o["kind"] == "structure"), None)):
                     self.load_structure(o["path"])  # the view still shows what the run started from
         if task and ok and p is not None:
             if meta.get("keep"):
                 task = {**task, "carried": [*task.get("carried", []), *outs]}
             self._run_panel(p, task)
-            if (nxt := self.panel_jobs.get(p.wf["id"])) in self.meta:
+            if here and (nxt := self.panel_jobs.get(p.wf["id"])) in self.meta:
                 self.meta[nxt]["since"] = meta.get("since") or j["started"]  # one run to the user: its time counts from the first step
         if meta.get("then"):
             self._follow_up(j, meta["then"])
+        if meta.get("disorder"):
+            self._disorder_follow(j)
         if meta.get("then_beside"):
             if j["status"] == "done":
-                self._then_beside(meta["then_beside"], meta.get("structure"))
+                self._then_beside(meta["then_beside"], meta.get("structure"), meta.get("project"))
             else:
                 self.statusBar().showMessage(f"{j['title']} did not finish: the jobs after it were not started.", 15000)
         if meta.get("workflow") and not task:
@@ -1223,6 +1383,8 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
             self._remember("recent_jobs", {"title": j["title"], "path": first, "time": time.time(),
                                            "workflow": meta["workflow"], "inputs": meta["inputs"],
                                            "values": meta.get("values", {})})
+        if not here:
+            self._finished_elsewhere(j, meta, bool(task and ok))
 
     def notify(self, title, text):
         """A system notification while the window is in the background; the taskbar entry flashes where there is no
@@ -1242,8 +1404,10 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
 
     def changeEvent(self, e):
         super().changeEvent(e)
-        if e.type() == QtCore.QEvent.ActivationChange and self.isActiveWindow() and self._tray is not None:
-            self._tray.hide()  # the user is back: the program keeps no icon in the tray
+        if e.type() == QtCore.QEvent.ActivationChange and self.isActiveWindow():
+            self.refresh_folder()
+            if self._tray is not None:
+                self._tray.hide()  # the user is back: the program keeps no icon in the tray
 
     # ---- files -------------------------------------------------------------------------------------------
     def open_dialog(self):
@@ -1251,44 +1415,50 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
             self, "Open", self.settings.value("last_dir", str(Path.home())),
             "Structures and results (*.xyz *.molden *.fchk *.fch *.wfn *.wfx *.cif *.gbw *.mp2nat *.nat *.cube *.cubeb *.obj *.json *.tsc "
             "*.tscb *.dat *.log *.eli_log *.qtaim_log);;All files (*)")
-        for p in paths:
-            self.open_path(p)
+        for n, p in enumerate(paths):
+            self.open_path(p, keep=n > 0)
 
     @needs_scene
-    def open_path(self, path, remember=True):
-        """Shows a file by its kind: a structure, a cube or surface in 3D, a result as its table or plot."""
+    def open_path(self, path, remember=True, keep=False):
+        """Shows a file by its kind: a structure, a cube or surface in 3D, a result as its table or plot.
+        keep: a message about a file opened before stays (one of several opened together)."""
         p = Path(path)
+        if not keep:
+            self.banner.clear("file")
+        if p.is_dir():  # dropped on the window
+            return self.open_folder(p)
         if not p.is_file():
-            return self.banner.say(f"The file {p} is not there.", "error")
+            return self.banner.say(f"The file {p} is not there.", "error", tag="file")
         self.settings.setValue("last_dir", str(p.parent))
         c = classify(p) or {"kind": "other", "label": p.name}
         kind, label = c["kind"], c["label"]
         if remember:
-            self._remember("recent_files", {"title": "Opened file", "path": str(p), "time": time.time()})
+            self._opening.add(str(p))
         if kind in ("cube", "surface") or kind in VIEWABLE | {"fingerprint", "nbo", "tsc"} and (p.suffix.lower() not in STRUCTURE_EXT or kind == "frequencies"):
-            o = {"kind": kind, "path": p, "label": label if label != p.stem else p.name}
+            o = {"kind": kind, "path": p, "label": f"{p.name} ({label})" if label not in (p.stem, p.name) else p.name}
             show = self.can_show(o)
             self.tree.add_opened(o, show)
             self._reveal(self.project_dock)
             if show:
                 self.display(o)
-            if kind in VIEWABLE:
-                self.open_view(o, quiet=show)
+            if kind in VIEWABLE and self.open_view(o, quiet=show) is not None:
+                self._opened(p)
             return o
         if p.suffix.lower() in STRUCTURE_EXT:
             self._task_structures.discard(str(p.resolve()))  # the user's now: another task leaves it in the view
             return self.load_structure(p)
+        if hint := HINTS.get(p.suffix.lower()):
+            return self.banner.say(f"{p.name}: {hint}", "warning", tag="file")
         self.banner.say(f"{p.name}: NoSpherA2's window cannot open {p.suffix or 'this kind of'} files. It reads "
-                        "structures (.xyz .cif .gbw .mp2nat .nat .fchk .wfn .wfx .molden), cubes, surfaces (.obj) and result files.", "warning")
+                        "structures (.xyz .cif .gbw .mp2nat .nat .fchk .wfn .wfx .molden), cubes, surfaces (.obj) and result files.", "warning", tag="file")
 
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls():
             e.acceptProposedAction()
 
     def dropEvent(self, e):
-        for u in e.mimeData().urls():
-            if u.isLocalFile():
-                self.open_path(u.toLocalFile())
+        for n, u in enumerate(u for u in e.mimeData().urls() if u.isLocalFile()):
+            self.open_path(u.toLocalFile(), keep=n > 0)
         e.acceptProposedAction()
 
     # ---- help --------------------------------------------------------------------------------------------
@@ -1313,6 +1483,8 @@ class Main(LogPane, ResultsHost, SceneGlue, Programs, QtWidgets.QMainWindow):
         self.show_help(*help_context(w))
 
     def _help_follow(self):
+        if self.help_dock.isVisible() and self.help.current[0] in ("user-guide", "which-task"):
+            return  # read step by step while the window follows its steps
         w = self.pages.currentWidget()
         self.help.show_page(*help_context(w))
 
