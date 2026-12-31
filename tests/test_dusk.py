@@ -872,6 +872,11 @@ def test_the_exchange_of_a_loaded_input_is_kept_and_named(app, tmp_path, reads_a
         assert "Left out" not in p.banner.text() and p.problems() == [] and p.jk.currentText() == shown
         assert p.produce.text().endswith(sentence), p.produce.text()
         assert p.cosx_grid.isHidden() == ("COSX" not in sentence) and not p.nosym.isHidden()
+    for extra in ({"nosym": False}, {"method": "mp2", "jk": "exact"}):  # what the run does without the key too: nothing is lost
+        dusk.write_input(tmp_path / "w.toml", {**s, **extra})
+        q = dusk.DuskPanel()
+        q.load_input(tmp_path / "w.toml")
+        assert "Left out" not in q.banner.text() and not {"nosym", "jk"} & set(q.settings())
     p.method.set_key("r2scan")  # no exact exchange: the grid has no use
     p._changed()
     assert p.jk.currentText() == "Automatic: Fitted (RI)" and p.cosx_grid.isHidden()
@@ -886,6 +891,12 @@ def test_an_older_library_is_not_offered_what_it_does_not_know(app, tmp_path, mo
     p.load_input(tmp_path / "w.toml")
     assert p.settings()["jk"] == "ri" and p.problems() == ["This NoSpherA2 library knows jk = auto or cosx."]
     assert "nosym = True, because this NoSpherA2 library does not read it" in p.banner.text()
+    td = {"input": "water.xyz", "method": "tddft", "td_functional": "pbe0", "basis": "def2-svp", "jk": "exact", "nosym": False}
+    for extra, lost in ((FIT, True), ({}, False)):  # with a fitting basis this library fits, whatever the file asked for
+        dusk.write_input(tmp_path / "w.toml", {**td, **extra})
+        q = dusk.DuskPanel()
+        q.load_input(tmp_path / "w.toml")
+        assert ("jk = exact" in q.banner.text()) == lost and "nosym" not in q.banner.text()
 
 
 def _shown(p):

@@ -124,7 +124,7 @@ def kind(method) -> str:
 
 
 ENV = ("dispersion", "solvent", "solvent_model", "relativistic", "jk", "cosx_grid")
-ENV_DEFAULT = {"dispersion": "none", "solvent_model": "cpcm", "relativistic": "none", "jk": "auto"}
+ENV_DEFAULT = {"dispersion": "none", "solvent_model": "cpcm", "relativistic": "none", "jk": "auto", "nosym": "false"}
 DISPERSION = [("none", "None"), ("d3bj", "D3(BJ)"), ("d3zero", "D3 (zero damping)"), ("d4", "D4 (energy only)")]
 SOLVENT_MODELS = [("cpcm", "C-PCM"), ("iefpcm", "IEF-PCM"), ("cosmo", "COSMO")]
 # common names of DUSK's solvent table (dusk::solvent_names) with their dielectric constants, most polar first
@@ -1668,7 +1668,7 @@ class DuskPanel(QtWidgets.QWidget):
         lost += [f"{x} = {s[x]}, because " + (f"{method_name(s.get('method', 'hf'))} does not take it" if library_reads(x)
                                               else "this NoSpherA2 library does not read it")
                  for x in (*ENV, "nosym") if x in s and x not in now and str(s[x]).lower() != ENV_DEFAULT.get(x)
-                 and (x, s[x]) != ("jk", "exact")]  # exact is left out only where the SCF is exact anyway
+                 and not (x == "jk" and str(s[x]).lower() == "exact" == exchange(now))]  # the run is exact without the key too
         if dropped or lost:
             self._banner("warning", f"Left out of {path.name}: " + "; ".join(
                 ([f"{', '.join(dropped)}, because DUSK does not read {'it' if len(dropped) == 1 else 'them'}"] if dropped else []) +
