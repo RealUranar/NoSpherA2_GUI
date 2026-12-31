@@ -633,6 +633,11 @@ def test_reaction_settings_round_trip_with_the_keys_that_have_no_control(app, tm
         assert {k: s.get(k) for k in keys} == keys and not set(others) & set(s) and set(s) <= dusk.toml_keys() and not q.problems(), q.problems()
         assert q.banner.text() == (f"Left out of r.toml: {', '.join(sorted(others))}, because task = {keys['task']} does not use "
                                    f"{'it' if len(others) == 1 else 'them'}.")
+    dusk.write_input(tmp_path / "r.toml", {**base, "task": "path", "xyz_end": "b.xyz", "path_explore": 40})
+    q.load_input(tmp_path / "r.toml")
+    assert q.starts.value() == 40  # the box shows what runs, and its usual limit can be chosen
+    q.starts.setValue(20)
+    assert q.settings()["path_explore"] == 20
     dusk.write_input(tmp_path / "r.toml", {**base, "task": "path", "xyz_end": "b.xyz", "path_images": 15, "path_relax": True, "path_workers": 2})
     q.load_input(tmp_path / "r.toml")
     assert {k for k in choose(q, "ts") if k.startswith("path_")} == {"path_workers"}  # NoSpherA2 stops at another task's key

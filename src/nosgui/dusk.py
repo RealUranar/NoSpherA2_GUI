@@ -1534,7 +1534,7 @@ class DuskPanel(QtWidgets.QWidget):
         self._changed()
 
     def _kept(self, key, box):
-        """The number in a box, or the loaded file's while the box shows it untouched: a box rounds and has limits."""
+        """The number in a box, or the loaded file's while the box shows it untouched: a box rounds."""
         file, shown = self.loaded.get(key, (None, None))
         return box.value() if file is None or box.value() != shown else file
 
@@ -1796,17 +1796,17 @@ class DuskPanel(QtWidgets.QWidget):
             wd.setValue(int(s.get(key, default)))  # what DUSK takes for a key the file lacks
         self.task.setCurrentIndex(max(self.task.findData(str(s.get("task", "energy")).lower()), 0))
         self.end.setText(str((path.parent / s["xyz_end"]).absolute()) if s.get("xyz_end") else "")
-        self.starts.setValue(int(s.get("path_explore", 1)))
-        self.barrier.setValue(float(s.get("ts_max_barrier", 60)))
         self.trivial.setChecked(bool(s.get("ts_trivial")))
         self.atoms.setText(str(s.get("scan_atoms", "")))
-        self.scan_from.setValue(float(s.get("scan_from", 0)))  # after the atoms, which fill in the present value
-        self.scan_to.setValue(float(s.get("scan_to", 0)))
-        self.points.setValue(int(s.get("scan_points", 11)))
         self.opt_conv.setCurrentIndex(max(self.opt_conv.findData(str(s.get("opt_convergence", "normal")).lower()), 0))
-        self.temp.setValue(float(s.get("freq_temperature", 298.15)))
-        self.loaded = {k: (s[k], w.value()) for k, w in (("path_explore", self.starts), ("ts_max_barrier", self.barrier), ("scan_from", self.scan_from),
-                                                         ("scan_to", self.scan_to), ("scan_points", self.points), ("freq_temperature", self.temp)) if k in s}
+        self.loaded = {}
+        for k, w, default in (("path_explore", self.starts, 1), ("ts_max_barrier", self.barrier, 60), ("scan_from", self.scan_from, 0), ("scan_to", self.scan_to, 0),
+                              ("scan_points", self.points, 11), ("freq_temperature", self.temp, 298.15)):  # after the atoms, which fill in the present value
+            v = type(w.value())(s.get(k, default))
+            w.setRange(min(w.minimum(), v), max(w.maximum(), v))  # the box shows what will run
+            w.setValue(v)
+            if k in s:
+                self.loaded[k] = s[k], w.value()
         self.td_triplet.setChecked(bool(s.get("td_triplet")))
         self.td_relaxed.setChecked(bool(s.get("td_relaxed")))
         sv = s.get("solvent") or ""
