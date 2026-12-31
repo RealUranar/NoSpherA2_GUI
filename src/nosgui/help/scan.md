@@ -40,7 +40,7 @@ scanned.
 - **Relaxed**: at every point all other atoms move to their best places. **This is the barrier to quote.** A real
   molecule bends and stretches a little to get over the top as cheaply as it can, and an experiment measures that way.
 - **Unrelaxed**: nothing else moves, one energy per point. This is many times faster and good for a first look, but the
-  atoms run into each other, so the barrier comes out too high, often by a factor. It needs a NoSpherA2 library that can
+  atoms run into each other, so the barrier is wrong, usually too high. It needs a NoSpherA2 library that can
   do it; without one the choice is grey.
 
 *Standard DFT* is a good first choice. A barrier changes by a kcal/mol or so between methods, so name the method with the

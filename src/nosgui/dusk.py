@@ -1309,7 +1309,7 @@ class DuskPanel(QtWidgets.QWidget):
         r.setContentsMargins(0, 0, 0, 0)
         r.setSpacing(2)
         for b, text in ((self.relaxed, "At every point all other atoms move to their best places. This is the real barrier."),
-                        (self.rigid, "Nothing else moves. Many times faster, but the barrier comes out too high.")):
+                        (self.rigid, "Nothing else moves. Many times faster, but every energy but the start is too high, and so usually the barrier.")):
             b.setAccessibleDescription(text)
             note = _label(text)
             note.setContentsMargins(22, 0, 0, 0)
