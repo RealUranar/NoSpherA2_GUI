@@ -73,19 +73,45 @@ def writes(cwd, argv):
     return out + merge_copies(cwd, argv)
 
 
+def there(path):
+    """A path in the one form that compares."""
+    return os.path.normcase(os.path.abspath(path))
+
+
+def stamp(path):
+    """What tells one version of a file from the next; None for one that is not there."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return [st.st_size, st.st_mtime_ns]
+
+
 def set_aside(cwd, argv):
     """Rename what a job would write over (writes) to <name>_<n>.<ext> (first free n), so that no run silently destroys
     an earlier result or a file of the user's; one the command reads as well stays in place and is copied.
-    Returns {original: kept}."""
+    Returns {original: kept}. One that cannot be renamed (held open) raises, with the others back in their places."""
     named, moved = _named(cwd, argv), {}
-    for p in dict.fromkeys(writes(cwd, argv)):
-        if p.is_file():
-            n = 1
-            while (k := p.with_name(f"{p.stem}_{n}{p.suffix}")).exists():
-                n += 1
-            shutil.copy2(p, k) if os.path.normcase(os.path.abspath(p)) in named else p.rename(k)
-            moved[p] = k
+    try:
+        for p in dict.fromkeys(writes(cwd, argv)):
+            if p.is_file():
+                k = free_name(p)
+                shutil.copy2(p, k) if there(p) in named else p.rename(k)
+                moved[p] = k
+    except OSError:
+        for p, k in moved.items():
+            with contextlib.suppress(OSError):
+                k.unlink() if p.exists() else k.rename(p)
+        raise
     return moved
+
+
+def free_name(p):
+    """<name>_<n>.<ext> beside p, the first that is free."""
+    n = 1
+    while (k := p.with_name(f"{p.stem}_{n}{p.suffix}")).exists():
+        n += 1
+    return k
 
 
 _sha = {}
@@ -134,6 +160,8 @@ def run_record(j):
     argv, cwd = j["argv"], Path(j["cwd"])
 
     def text(flag):  # an input file the run read, kept verbatim: the record holds what the run saw
+        if flag in j.get("texts", {}):  # a job for the cluster: the file here may be another run's by now
+            return j["texts"][flag]
         if flag in argv[:-1]:
             try:
                 return Path(cwd, argv[argv.index(flag) + 1]).read_text(encoding="utf-8", errors="replace")
@@ -344,7 +372,7 @@ class Runner(QtCore.QObject):
     def _put_back(self, failed=False):
         """Files set aside go back unless the job wrote a new, different one; returns those kept under numbered names.
         After a failed job the earlier table always goes back; what it wrote is kept as experimental_failed.<ext>."""
-        kept, self.kept_starts = [], []
+        kept, self.kept_starts, self.given_back = [], [], set()
         for dst, mtime, size in self.staged:
             k = self.stage_kept.get(dst)
             try:
@@ -367,6 +395,7 @@ class Runner(QtCore.QObject):
                     p.replace(p.with_name(f"{p.stem}_failed{p.suffix}"))
                 if not p.exists():
                     k.rename(p)
+                    self.given_back.add(p)
                     continue
             except OSError:
                 pass
@@ -479,7 +508,7 @@ class Runner(QtCore.QObject):
         finally:
             kept = self._put_back(failed)  # the earlier table goes back even if collecting failed
         outputs += [{"kind": "tsc" if k.suffix in (".tsc", ".tscb") else "other", "path": k,
-                     "label": f"Earlier {'coefficients' if k.suffix == '.npy' else 'table'}, kept as {k.name}"} for k in kept]
+                     "label": f"Earlier {'coefficients' if k.suffix == '.npy' else 'table' if k.suffix in ('.tsc', '.tscb') else 'file'}, kept as {k.name}"} for k in kept]
         outputs += [{"kind": "wavefunction", "path": k, "label": f"Earlier wavefunction, kept as {k.name}"}
                     for k in getattr(self, "kept_starts", [])]
         if not failed and not self.job["stopped"] and (self.old is not None or self._stamp() is None):
@@ -523,6 +552,8 @@ class JobQueue(QtCore.QObject):
         self.runner.finished.connect(self._finished)
         self.jobs, self.current, self.next_id, self.finishing, self.side = [], None, 0, False, {}
         self.ended = []  # every job that ran, also those taken off the list: their nodes stay in the Project tree
+        self.made = {}  # {path: stamp} of what these jobs wrote: a file that is another now is the user's
+        self.requests_over = set()  # jobs on the cluster that ended here; their record may still be on the disk (restore)
         self.asking, self.cluster_timer = set(), QtCore.QTimer(self, timeout=self._ask_cluster)
 
     def add(self, dll, cwd, argv, title="", first=False, now=False, stage=(), where=None):
@@ -601,15 +632,26 @@ class JobQueue(QtCore.QObject):
         return r
 
     def restore(self):
-        """The jobs an earlier window left on the cluster, back in the list; returns [(id, record)]."""
-        out = []
-        for p in sorted(self.cluster_dir.glob("*.job")) if self.cluster_dir and self.cluster_dir.is_dir() else ():
+        """The jobs an earlier window left on the cluster, back in the list as they were sent; returns [(id, record)].
+        damaged: the records that could not be read; they stay where they are."""
+        found, out, self.damaged = [], [], []
+        for p in self.cluster_dir.glob("*.job") if self.cluster_dir and self.cluster_dir.is_dir() else ():
             try:
                 rec = json.loads(p.read_text(encoding="utf-8"))
-                if rec["request"] == p.stem and (r := self._to_cluster({**rec, "restored": True}, rec.get("dll"))):
-                    out.append((r.rec["id"], r.rec))
-            except (OSError, ValueError, KeyError, TypeError):  # damaged: left where it is
+                if rec["request"] != p.stem or not {"where", "cwd", "argv", "title", "args", "files", "sent", "texts", "stamps", "rewrites"} <= set(rec):
+                    raise ValueError("incomplete")
+                found.append(rec)
+            except FileNotFoundError:  # another window's job has just ended
                 continue
+            except (OSError, ValueError, KeyError, TypeError):
+                self.damaged.append(p)
+        for p in self.cluster_dir.glob("*") if self.cluster_dir and self.cluster_dir.is_dir() else ():
+            with contextlib.suppress(OSError):  # the log and the run record of a job that brought nothing back
+                if p.name.endswith((".log", ".run.json")) and p.name[:32] not in self.requests_over and not p.with_name(p.name[:32] + ".job").exists() and time.time() - p.stat().st_mtime > 86400:
+                    p.unlink()
+        for rec in sorted((r for r in found if r["request"] not in self.requests_over), key=lambda r: r["sent"]):
+            if r := self._to_cluster({**rec, "restored": True}, rec.get("dll")):
+                out.append((r.rec["id"], r.rec))
         return out
 
     def _ask_cluster(self):
@@ -639,8 +681,8 @@ class JobQueue(QtCore.QObject):
                 for r in rs:
                     if error is None:
                         r.seen(answer[0].get(r.rec["number"]), answer[1].get(r.rec["number"], ""))
-                    elif not r.over:
-                        r.say(f"the cluster does not answer: {error}")
+                    else:
+                        r.silent(error)
             Call(ask, told, self)
 
     def running_jobs(self):
@@ -688,7 +730,8 @@ class JobQueue(QtCore.QObject):
         if j is None:
             j, self.current = self.current, None
         else:
-            self.side.pop(j["id"]).deleteLater()
+            r = self.side.pop(j["id"])
+            r.deleteLater()
         status = j["status"]
         j.update(record)
         j["status"] = "cancelled" if status == "cancelled" or record.get("cancelled") else "failed" if record["error"] or record["crashed"] or \
@@ -696,10 +739,22 @@ class JobQueue(QtCore.QObject):
         if j["status"] == "cancelled":  # what it had printed is no reason
             j["error"] = None
         self._repoint({k: p for p, k in record.get("set_aside", {}).items() if p.exists() and not k.exists()}, j)  # put back
-        self.mark_overwritten({**j, "started": record["ended"] - 1} if j.get("where") else j)  # it wrote here only at its end
+        if j.get("where"):  # it wrote here only at its end, maybe in the same second as another: by name, not by time
+            self.requests_over.add(r.rec["request"])
+            self._repoint({p: k for p, k in record.get("set_aside", {}).items() if k.exists() and p not in r.theirs}, j)
+            wrote = [p.with_name(f"{p.stem}_failed{p.suffix}") if p in r.given_back else p for p in r.placed]
+            now = {there(p) for p in wrote}
+            for other in self.ended:
+                for o in [*other["outputs"], *([other] if there(other.get("log") or "") in now else [])]:
+                    if o is other or there(o["path"]) in now:
+                        o["overwritten"] = j["title"]
+        else:
+            self.mark_overwritten(j)
+            wrote = [p for p in [*(o["path"] for o in j["outputs"]), j["log"]] if (stamp(p) or [0, 0])[1] >= (j["started"] - 1) * 1e9]
+        self.made.update({there(p): stamp(p) for p in wrote})
         self.ended.append(j)
         try:
-            j["record"] = write_record(j)
+            j["record"] = None if j.get("where") and not wrote else write_record(j)
         except OSError:  # a read-only or vanished folder: the job's own result counts, not its record
             j["record"] = None
         self.finishing = True

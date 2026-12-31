@@ -4,12 +4,12 @@
 ClusterRunner is the Runner of one such job. Every JobDesk call is one login and blocks, so it runs in a thread
 (project.Call); the rest is on the GUI thread. The job's record (<request number>.job in the data folder) is written
 before anything is sent: after a restart JobQueue.restore finds the job by it and never submits it again."""
-import json, os, re, secrets, shutil, threading, time
+import contextlib, hashlib, json, os, re, secrets, shutil, sys, threading, time
 from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from nosgui.project import STRUCTURE_EXT, Call
-from nosgui.runner import Runner, log_path, set_aside
+from nosgui.runner import Runner, free_name, log_path, merge_copies, set_aside, stamp, there, writes
 
 KIND = "nosphera2"  # JobDesk's job type: one NoSpherA2 command, its options in "args", its input files in "data"
 OURS = ("args", "data")  # the fields the program fills in; the user sets the others once (ClusterDialog)
@@ -18,8 +18,9 @@ NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*")  # file names JobDesk takes
 EVERY = 30  # s between two questions; JobDesk itself looks at Slurm's queue once a minute
 UNKNOWN_FOR = 600  # s to wait for Slurm to say how a job ended
 MISSING_FOR = 60  # s until a finished job's absent log counts as lost: the cluster shows new files late
-WHY = {"TIMEOUT": "The job reached its time limit on the cluster.", "NODE_FAIL": "The cluster's computer failed during the job.",
-       "OUT_OF_MEMORY": "The job needed more memory than it had asked for on the cluster.",
+WHY = {"TIMEOUT": "The job reached its time limit on the cluster. Set a longer one in File > Compute cluster… and run it again.",
+       "NODE_FAIL": "The cluster's computer failed during the job. Run it again.",
+       "OUT_OF_MEMORY": "The job needed more memory than it had asked for on the cluster. Set more in File > Compute cluster… and run it again.",
        "CANCELLED": "The job was cancelled on the cluster.",
        "UNKNOWN": "The cluster does not say how the job ended; its log may."}
 LOST = ("The cluster says the job has finished, but its results are not there: copying them from the computer it ran on must have failed. "
@@ -33,8 +34,8 @@ def client(where):
     try:
         import jobdesk
     except ImportError:
-        raise ValueError("JobDesk is not installed in this program's Python, so nothing can run on the cluster. Install its "
-                         "package: pip install <JobDesk folder>/client") from None
+        raise ValueError("This program lacks the package “jobdesk”, so nothing can run on the cluster. Ask whoever looks after the cluster "
+                         f"for the JobDesk folder and to install the package in it (client) for this Python: {sys.executable}") from None
     key = where["host"], where.get("program") or None
     return _clients.get(key) or _clients.setdefault(key, jobdesk.Cluster(key[0], program=key[1]))  # called from several threads
 
@@ -48,6 +49,15 @@ def seconds(elapsed):
 def again(error):
     """A JobDesk error where trying later helps (no connection)."""
     return type(error).__name__ == "Unreachable"
+
+
+def plain(error):
+    """An error in words, without a full stop; one of this computer's disk (JobDesk wraps it) by the file's name and reason."""
+    e = error if isinstance(error, OSError) else error.__cause__
+    if not isinstance(e, OSError):
+        return str(error).rstrip(". ")
+    name = Path(e.filename2 or e.filename or "").name
+    return (f"{name}: " if name else "") + (e.strerror or str(e)).rstrip(". ")
 
 
 def stopped(error):
@@ -131,17 +141,21 @@ class ClusterRunner(Runner):
         super().__init__(queue)
         self.queue, self.rec, self.lock, self.stdout = queue, record, lock, ""
         self.path = queue.cluster_dir / f"{record['request']}.job"
-        self.halt, self.wanted, self.doubt = threading.Event(), False, bool(record.get("doubt"))
-        self.missing = None
-        self.lost = False  # cancelled, but the cluster cannot be asked whether it has the job
+        # wanted: the user cancelled it, maybe before the program was closed
+        self.halt, self.wanted, self.doubt = threading.Event(), bool(record.get("wanted")), bool(record.get("doubt"))
+        self.missing = self.refused = None  # refused: why the last try to send it failed
+        self.lost = ""  # why a further Cancel gives the job up: the cluster cannot be asked, or its results not be copied
+        self.folder = ""  # where it is on the cluster
         self.busy, self.over, self.reason, self.unknown = False, False, None, None  # busy: a call of this job is under way
         cwd = Path(record["cwd"])
-        self.placed = set()  # its files, as they were put into the folder
+        self.placed, self.given_back = set(), set()  # its files, as they were put into the folder; earlier ones put back there
+        self.logged = False  # NoSpherA2 wrote its log
+        self.theirs = set()  # files that somebody else wrote there while it was away, kept under another name
         self.cubes = self.log = None  # log: this run's, once it is here
         self.stage = cwd / f".cluster-{record['request'][:8]}"  # on the disk of the results: they only have to be renamed
         self.job = {"title": record["title"], "argv": record["argv"], "cwd": cwd, "log": self.path.with_suffix(".log"),
                     "started": record.get("started"), "ended": None, "code": None, "crashed": False, "outputs": [], "error": None,
-                    "stopped": None, "note": record.get("note", "")}
+                    "stopped": None, "note": record.get("note", ""), "texts": record["texts"]}
 
     def _call(self, fn, then):
         self.busy = True
@@ -160,7 +174,7 @@ class ClusterRunner(Runner):
     def save(self):
         """The record, whole or not at all: it is all that finds the job again."""
         self.rec.update(self.queue.keep(self.rec["id"]))
-        self.rec.update(started=self.job["started"], doubt=self.doubt, note=self.job["note"])
+        self.rec.update(started=self.job["started"], doubt=self.doubt, wanted=self.wanted, note=self.job["note"])
         new = self.path.with_suffix(".new")
         new.write_text(json.dumps(self.rec, default=str), encoding="utf-8")
         os.replace(new, self.path)
@@ -168,26 +182,32 @@ class ClusterRunner(Runner):
     def data(self):
         """What is sent. DUSK's input goes without "threads": it is this computer's number and would beat the job's CPUs."""
         out = dict(self.rec["files"])
-        for name, path in out.items():
-            if name.lower().endswith(".toml"):
-                text = Path(path).read_text(encoding="utf-8")
-                if (without := re.sub(r"(?m)^[ \t]*threads[ \t]*=.*\n?", "", text)) != text:
-                    out[name] = str(self.path.with_name(f"{self.rec['request']}-{name}"))
-                    Path(out[name]).write_text(without, encoding="utf-8")
+        if text := self.rec["texts"].get("-occ"):
+            name = Path(self.job["argv"][self.job["argv"].index("-occ") + 1]).name
+            out[name] = str(self.path.with_name(f"{self.rec['request']}-{name}"))
+            Path(out[name]).write_text(re.sub(r"(?m)^[ \t]*threads[ \t]*=.*\n?", "", text), encoding="utf-8")
         return out
+
+    def changed(self):
+        """The first input that is no longer the file Run was pressed for."""
+        return next((n for n, was in self.rec["stamps"].items() if stamp(self.rec["files"][n]) != was), None)
 
     # ---- handing over ------------------------------------------------------------------------------------
     def submit(self):
         if self.over:
             return
         if self.wanted:
-            return self.look()
+            return self.look() if self.doubt else self.end(1)
         r = self.rec
+        if name := self.changed():
+            self.refused = f"{name} was changed or removed after Run was pressed, so the job was not sent. Run it again."
+            return self.look() if self.doubt else self.end(1, self.refused)
         try:
             data = self.data()
             self.save()
         except (OSError, ValueError) as e:
-            return self.end(1, f"The job was not sent, because a file could not be read or written: {e}")
+            self.refused = f"The job was not sent, because a file could not be read or written: {plain(e)}. Run it again."
+            return self.look() if self.doubt else self.end(1, self.refused)
         self.say("sending the files")
         self._call(lambda: client(r["where"]).submit(KIND, job_name(r["title"]), {**r["where"]["values"], "args": r["args"], "data": data},
                                                      request=r["request"], stop=self.halt), self._submitted)
@@ -200,11 +220,12 @@ class ClusterRunner(Runner):
             self.say(f"no connection, trying again: {error}")
             return QtCore.QTimer.singleShot(EVERY * 1000, self.submit)
         if self.doubt:  # an earlier try may have become a job
+            self.refused = None if stopped(error) else str(error)
             return self.look()
         self.end(1, None if stopped(error) else str(error))
 
     def _found(self, number):
-        self.rec["number"], self.doubt = str(number), False
+        self.rec["number"], self.doubt, self.lost = str(number), False, ""
         try:
             self.save()
         except OSError:  # the record has the request number, which finds the job as well
@@ -222,12 +243,12 @@ class ClusterRunner(Runner):
         def then(number, error):
             if error is None and number:
                 self._found(number)
-            elif error is not None and again(error):
-                self.lost = self.wanted
-                self.say(f"no connection, trying again{' (cancel once more to give the job up)' if self.lost else ''}: {error}")
+            elif error is not None:  # whatever it is: the job may be there, so it is not given up unasked
+                self.lost = self.wanted and f"If the job had arrived there, it runs on under the name {job_name(r['title'])}."
+                self.say(f"{'no connection' if again(error) else 'the cluster does not answer'}, trying again{' (cancel once more to give the job up)' if self.lost else ''}: {error}")
                 QtCore.QTimer.singleShot(EVERY * 1000, self.look)
             else:
-                self.end(1, None if self.wanted and error is None else str(error) if error else
+                self.end(1, None if self.wanted else self.refused or
                          "The program was closed before the cluster had the job, so it was not started. Run it again.")
         self._call(lambda: next((j["id"] for j in client(r["where"]).jobs() if j.get("request") == r["request"]), None), then)
 
@@ -236,13 +257,18 @@ class ClusterRunner(Runner):
         """Its state is to be asked for."""
         return bool(self.rec.get("number")) and not self.busy and not self.over
 
+    def silent(self, error):
+        """The cluster could not be asked."""
+        if not self.over:
+            self.say(f"{'not cancelled yet (cancel once more to give the job up)' if self.lost and self.wanted else 'the cluster does not answer'}: {error}")
+
     def seen(self, row, text):
         """What the cluster says: JobDesk's row of this job (None: not known there), the end of its output."""
         if self.busy or self.over:
             return
         if row is None:
-            return self.end(1, f"The cluster no longer knows the job {self.rec['number']}.")
-        state = row["state"]
+            return self.end(1, f"The cluster no longer knows the job {self.rec['number']}. Run it again.")
+        state, self.lost, self.folder = row["state"], "", row.get("folder") or ""
         if text:
             try:
                 self.job["log"].write_text(text, encoding="utf-8")
@@ -277,11 +303,14 @@ class ClusterRunner(Runner):
 
     def _fetch(self, state):
         r = self.rec
+        self.halt.clear()  # a Cancel that came too late must not stop the copying
+        if not self.job["cwd"].is_dir():
+            self.job["made_folder"] = True  # it is made again: the window says so
         self.say("copying the results")
 
         def get():
             c = client(r["where"])
-            names = [f["name"] for f in c.files(r["number"]) if f["name"] not in r["files"] and f["name"] != "job.sh"
+            names = [f["name"] for f in c.files(r["number"]) if (f["name"] not in r["files"] or f["name"] in r["rewrites"]) and f["name"] != "job.sh"
                      and not re.fullmatch(r"dusk-.*\.tmp", f["name"])]  # DUSK's, left behind when it was killed
             if names and (LOG in names or state != "COMPLETED"):
                 c.fetch(r["number"], self.stage, names, stop=self.halt)
@@ -295,11 +324,16 @@ class ClusterRunner(Runner):
                         return self.say("waiting for the results to appear on the cluster")  # the next look at the state asks again
                     return self.end(1, LOST)
                 return self._install(state, names)
-            if again(error):
-                return self.say(f"no connection, trying again: {error}")  # the next look at the state fetches again
-            if stopped(error):
+            if stopped(error) or self.halt.is_set() and self.wanted:
                 return self.end(1, None)
-            self.end(1, f"The job has ended, but its results could not be copied: {error} They are on the cluster (job {r['number']}).")
+            place = f"(job {r['number']}{', folder ' + self.folder if self.folder else ''})"
+            if again(error):  # the next look at the state fetches again
+                self.lost = f"The results are still on the cluster {place}."
+                return self.say(f"no connection, trying again (Cancel gives up): {error}")
+            if isinstance(error, OSError) or isinstance(error.__cause__, OSError):  # a full disk, a locked file: the user can help it
+                self.lost = f"The results are still on the cluster {place}."
+                return self.say(f"the results cannot be copied, trying again (Cancel gives up): {plain(error)}")
+            self.end(1, f"The job has ended, but its results could not be copied: {plain(error)}. They are on the cluster {place}.")
         self._call(get, then)
 
     def _install(self, state, names):
@@ -314,32 +348,59 @@ class ClusterRunner(Runner):
             self.say("waits for a running job in the same folder")
             return QtCore.QTimer.singleShot(1000, lambda: (setattr(self, "busy", False), self._install(state, names)))
         said = f"slurm-{self.rec['number']}.out"
-        self.job["log"].unlink(missing_ok=True)  # the copy of its end
-        self.job["log"] = self.log = log_path(cwd, argv) or cwd / LOG
         now = time.time()
         self.since = now - 0.5
         self.job["started"] = self.job["started"] or self.rec["sent"]
         try:
             self.kept.update(set_aside(cwd, argv))
             self.job["set_aside"] = dict(self.kept)
+            self.log = self.job["log"]  # from here on there is something to collect; without a log of NoSpherA2's, what the job printed
+            if LOG in names:
+                self.logged = True
+                with contextlib.suppress(OSError):
+                    self.log.unlink(missing_ok=True)  # the copy of its end
+                self.job["log"] = self.log = log_path(cwd, argv) or cwd / LOG
+            fixed = {p.name for p in writes(cwd, argv)}  # the cluster has one folder: a table made beside an input of another one comes here
+            copies = {p.name for p in merge_copies(cwd, argv)} - {"combined.tsc", *self.rec["files"]}  # not results
             for name in names:
                 source = self.stage / name
+                if name in copies:
+                    continue
                 if name == said:
                     self.stdout = source.read_text(encoding="utf-8", errors="replace")
+                    if LOG not in names:
+                        self.log.write_text(self.stdout, encoding="utf-8")
                     continue
+                if self.rec["rewrites"].get(name) == digest(source):
+                    continue  # only read there
                 target = self.log if name == LOG else cwd / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 if source.suffix == ".vmd":  # the one result that names files by their full path, the cluster's
                     text = source.read_text(encoding="utf-8", errors="replace")
                     here = lambda m: f'"{(cwd / m[1]).as_posix()}"' if m[1] in names or m[1] in self.rec["files"] else m[0]
                     source.write_text(re.sub(r'"/[^"]*/([^"/]+)"', here, text), encoding="utf-8")
+                theirs = target not in self.kept and self.not_ours(target)  # somebody wrote it while the job was away
+                if theirs or (name in self.rec["rewrites"] or name in fixed) and target not in self.kept and target.is_file():
+                    if theirs:
+                        self.theirs.add(target)
+                    self.job["set_aside"][target] = k = free_name(target)
+                    target.rename(k)
+                    self.kept[target] = k
                 os.utime(source, (now, now))  # this computer's clock: results are told from older files by their time
                 os.replace(source, target)
                 self.placed.add(target)
         except OSError as e:
-            return self.end(1, f"The job has ended, but its results could not be put into the folder: {e} They are in {self.stage}.")
+            return self.end(1, f"The job has ended, but its results could not be put into the folder ({plain(e)}). Another program may "
+                               f"have a file open. They are in {self.stage}.")
         shutil.rmtree(self.stage, ignore_errors=True)
-        self.end(0 if state == "COMPLETED" else 1, WHY.get(state))
+        self.end(0 if state == "COMPLETED" else 1, WHY.get(state) or (None if state in ("COMPLETED", "FAILED") else f"The cluster ended the job ({state})."))
+
+    def not_ours(self, target):
+        """A file there that came after Run and is not, as it is now, a job's result. A copy keeps its old date, but not the
+        time it was made at (Windows) or changed at."""
+        if target == self.log or not target.is_file() or max((st := target.stat()).st_mtime, st.st_ctime) <= self.rec["sent"]:
+            return False
+        return self.queue.made.get(there(target)) != stamp(target)
 
     # ---- the end -----------------------------------------------------------------------------------------
     def end(self, code, reason=None):
@@ -350,8 +411,10 @@ class ClusterRunner(Runner):
         self.job["cancelled"] = self.wanted and not reason
         self.job["note"] = ""
         self.job["started"] = self.job["started"] or time.time()
+        if self.job["cancelled"]:
+            shutil.rmtree(self.stage, ignore_errors=True)
         for p in (self.path, *self.path.parent.glob(f"{self.rec['request']}-*.toml")):
-            p.unlink(missing_ok=True)
+            forget(p)
         if self.lock:
             self.lock.unlock()
         self._finished(code, QtCore.QProcess.NormalExit)
@@ -360,7 +423,11 @@ class ClusterRunner(Runner):
         outputs = super()._collect(code, crashed) if self.log else []  # no log: nothing came back
         mine = self.placed | set(self.job.get("set_aside", {}).values())
         outputs = [o for o in outputs if Path(o["path"]) in mine]  # another job's may have come within the same second
-        if self.log and "-occ" in self.job["argv"] and self.log.is_file() and "DUSK" not in self.log.read_text(errors="replace"):
+        for o in [o for o in outputs if o["path"] in self.given_back]:  # the earlier file is back under this name (_put_back)
+            o["path"] = (p := Path(o["path"])).with_name(f"{p.stem}_failed{p.suffix}")
+            if not o["path"].exists():
+                outputs.remove(o)
+        if self.logged and "-occ" in self.job["argv"] and self.log.is_file() and "DUSK" not in self.log.read_text(errors="replace"):
             self.reason = self.reason or NO_DUSK  # NoSpherA2 without it reads the same option for OCC, and ends well
         if self.reason:
             self.job["error"] = self.reason
@@ -373,16 +440,25 @@ class ClusterRunner(Runner):
         self.old = None
 
     def cancel(self):
-        if self.lost and not self.rec.get("number"):
-            return self.end(1, "Given up without an answer from the cluster. If the job had arrived there, it runs on under the name "
-                               f"{job_name(self.rec['title'])}.")
+        if self.lost:
+            shutil.rmtree(self.stage, ignore_errors=True)
+            return self.end(1, f"Given up. {self.lost}")
         self.wanted = True
+        if self.over:
+            return
+        with contextlib.suppress(OSError):
+            self.save()  # a program closed now cancels it at its next start
         if self.rec.get("number"):
             self.say("cancelling")
             number, where = self.rec["number"], self.rec["where"]
             if self.busy:  # results on their way: stop copying
                 return self.halt.set()
-            self._call(lambda: client(where).cancel(number), lambda _, e: e is not None and self.say(f"not cancelled yet: {e}"))
+
+            def then(_, error):
+                if error is not None:
+                    self.lost = f"The cluster was not told, so job {number} may still run there."
+                    self.silent(error)
+            self._call(lambda: client(where).cancel(number), then)
         else:
             self.say("cancelling")
             self.halt.set()  # an upload under way ends with Stopped; a waiting retry looks for the job first (submit)
@@ -403,11 +479,37 @@ class ClusterRunner(Runner):
             self.lock.unlock()
 
 
+def forget(path, tries=5):
+    """Deletes a file of a job that is over; one another program holds, a little later."""
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        if tries:
+            QtCore.QTimer.singleShot(3000, lambda: forget(path, tries - 1))
+
+
+def digest(path):
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def texts_of(cwd, argv):
+    """What the job is sent, whatever becomes of these files later: DUSK's panel writes the same .toml for every run."""
+    return {f: Path(cwd, argv[argv.index(f) + 1]).read_text(encoding="utf-8", errors="replace") for f in ("-occ", "-XCW_settings") if f in argv[:-1]
+            and Path(cwd, argv[argv.index(f) + 1]).is_file()}
+
+
 def new_record(where, cwd, argv, title, stage=()):
     args, files = command(cwd, argv, stage)
+    argv = [str(a) for a in argv]
+    texts = texts_of(cwd, argv)
+    # inputs NoSpherA2 may write anew: they come back if they are others then
+    rewrites = {p.name for p in writes(cwd, argv)} | {Path(t() if callable(t) else t).name for _, t in stage}
+    own = Path(argv[argv.index("-occ") + 1]).name if "-occ" in texts else None
     if not files:
         raise ValueError("The cluster needs at least one input file for a job.")
-    return {"request": secrets.token_hex(16), "where": where, "cwd": str(cwd), "argv": [str(a) for a in argv], "title": title, "args": args,
+    return {"request": secrets.token_hex(16), "where": where, "cwd": str(cwd), "argv": argv, "title": title, "args": args,
+            "texts": texts, "rewrites": {n: digest(p) for n, p in files.items() if n in rewrites}, "stamps": {n: stamp(p) for n, p in files.items() if n != own},
             "files": {n: str(p.resolve()) for n, p in files.items()}, "sent": time.time()}
 
 
@@ -423,12 +525,14 @@ class ClusterDialog(QtWidgets.QDialog):
         self.connect_btn = QtWidgets.QPushButton("Connect", clicked=self.connect_now)
         self.note = QtWidgets.QLabel("Logging in with ssh must work in a terminal without any question. An empty name switches the cluster off.",
                                      wordWrap=True, textFormat=QtCore.Qt.PlainText)
+        self.note.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse | QtCore.Qt.TextSelectableByKeyboard)  # it may hold commands
+        self.setMinimumWidth(480)
         self.form = QtWidgets.QFormLayout()
         self.form.addRow("Cluster", self.host)
         self.form.addRow("JobDesk's place there", self.program)
         self.form.addRow("", self.connect_btn)
         self.box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
-        self.box.accepted.connect(self.accept)
+        self.box.accepted.connect(self._ok)
         self.box.rejected.connect(self.reject)
         v = QtWidgets.QVBoxLayout(self)
         v.addLayout(self.form)
@@ -441,32 +545,53 @@ class ClusterDialog(QtWidgets.QDialog):
             self.connect_now()
 
     def _forget(self):
-        """Another address: the settings read from the one before do not belong to it."""
-        for w in self.fields.values():
-            self.form.removeRow(w)
-        self.fields = {}
-        self.box.button(QtWidgets.QDialogButtonBox.Ok).setEnabled(not self.host.text().strip())
+        """Another address: the settings read from the one before do not belong to it; what was typed is kept for the next."""
+        named = bool(self.host.text().strip())
+        if self.fields:
+            self.where["values"] = self._values()
+            for w in self.fields.values():
+                self.form.removeRow(w)
+            self.fields = {}
+            self._say("Press Connect to read the settings of this cluster." if named else "An empty name switches the cluster off.")
+        elif named:
+            self._say("Press Connect to read the settings of this cluster.")
+        ok = self.box.button(QtWidgets.QDialogButtonBox.Ok)
+        ok.setEnabled(not named)
+        (self.connect_btn if named else ok).setDefault(True)  # what Enter does
+
+    def _say(self, text):
+        """The note, with the dialog as high as it needs then."""
+        self.note.setText(text)
+        QtCore.QTimer.singleShot(0, self, self._fit)  # new rows count only after the next event loop turn
+
+    def _fit(self):
+        self.layout().activate()
+        self.resize(self.width(), max(self.minimumSizeHint().height(), self.layout().totalHeightForWidth(self.width())))
 
     def connect_now(self):
         asked = {"host": self.host.text().strip(), "program": self.program.text().strip()}
         if not asked["host"]:
-            return self.note.setText("Give the name of the cluster first.")
+            return self._say("Give the name of the cluster first.")
+        if asked["program"] and not re.fullmatch(r"[~/][A-Za-z0-9_./+-]*", asked["program"]):
+            return self._say("JobDesk's place there: give the full path on the cluster, such as /opt/jobdesk/jobdesk.py, or leave it empty.")
+        self.host.setFocus()  # else it goes from the button to Cancel, and Enter discards everything
         self.connect_btn.setEnabled(False)
-        self.note.setText(f"Asking {asked['host']}…")
+        self._say(f"Asking {asked['host']}…")
 
         def then(types, error):
             self.connect_btn.setEnabled(True)
             if asked != {"host": self.host.text().strip(), "program": self.program.text().strip()}:
-                return self.note.setText("The name was changed: connect again.")
+                return self._say("The name was changed: connect again.")
             kind = next((t for t in types or () if t["id"] == KIND), None)
             if error is not None or kind is None or not set(OURS) <= {f["name"] for f in kind["fields"]}:
-                return self.note.setText(str(error) if error is not None else f"JobDesk on {asked['host']} has no job type for NoSpherA2.")
+                self.host.setFocus()
+                return self._say(str(error) if error is not None else f"JobDesk on {asked['host']} has no job type for NoSpherA2.")
             self._fill(kind["fields"])
         Call(lambda: client(asked).job_types(), then, self)
 
     def _fill(self, fields):
         self._forget()
-        saved = self.where.get("values", {})
+        saved, other, self.types = self.where.get("values", {}), [], {f["name"]: f for f in fields}
         for f in fields:
             if f["name"] in OURS:
                 continue
@@ -483,13 +608,31 @@ class ClusterDialog(QtWidgets.QDialog):
             w.setToolTip(f.get("help", ""))
             self.fields[f["name"]] = w
             self.form.addRow(f["label"], w)
-        self.note.setText("Connected. These settings count for every job sent from now on. The cluster has its own NoSpherA2: an older version "
+            if f["name"] in saved and str(now := self._values()[f["name"]]) != str(saved[f["name"]]):
+                other.append(f"{f['label']}: {saved[f['name']]} is not offered there any more, {now} is chosen instead. ")
+        self._say("".join(other) + "Connected. These settings count for every job sent from now on. The cluster has its own NoSpherA2: an older version "
                           "may not know every option of this program, and a task then says which file is missing.")
-        self.box.button(QtWidgets.QDialogButtonBox.Ok).setEnabled(True)
+        ok = self.box.button(QtWidgets.QDialogButtonBox.Ok)
+        ok.setEnabled(True)
+        ok.setDefault(True)
+        if self.fields:
+            next(iter(self.fields.values())).setFocus()
+
+    def _ok(self):
+        for name, value in self._values().items():
+            f = self.types[name]
+            if f["type"] == "time" and not (re.fullmatch(r"(\d+-)?\d+:\d\d:\d\d", value) and 0 < seconds(value) <= (seconds(f.get("max")) or 1e12)):
+                self.fields[name].setFocus()
+                return self._say(f"{f['label']}: write it like 02:30:00 or 1-12:00:00 (days-hours:minutes:seconds)"
+                                 + (f", at most {f['max']}." if f.get("max") else "."))
+        self.accept()
+
+    def _values(self):
+        read = lambda w: w.value() if isinstance(w, QtWidgets.QSpinBox) else w.currentText() if isinstance(w, QtWidgets.QComboBox) else w.text().strip()
+        return {k: read(w) for k, w in self.fields.items()}
 
     def result_settings(self):
         """{"host", "program", "values"}, or None for no cluster."""
         if not self.host.text().strip():
             return None
-        read = lambda w: w.value() if isinstance(w, QtWidgets.QSpinBox) else w.currentText() if isinstance(w, QtWidgets.QComboBox) else w.text().strip()
-        return {"host": self.host.text().strip(), "program": self.program.text().strip(), "values": {k: read(w) for k, w in self.fields.items()}}
+        return {"host": self.host.text().strip(), "program": self.program.text().strip(), "values": self._values()}

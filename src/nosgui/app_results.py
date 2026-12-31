@@ -113,6 +113,7 @@ class ResultsHost:
                         self.scene.carry_layers(key, old)
             except Exception as e:  # unreadable file: say so, keep the window
                 self.tree.set_checked(o["path"], False)
+                self.tree.drop_unread(o["path"])
                 return self.banner.say(f"Could not show {path.name}: {e}", "error", tag="file")
             self._show_scene()
             if opened and key in self.scene.keys() and not self.scene.fits(key):
@@ -669,7 +670,7 @@ class ResultsHost:
             j = next((x for x in [*self.queue.jobs, *self.queue.ended] if x["id"] == d[1]), None)  # ended: also after "Clear finished"
             if j is not None:
                 m.addAction("Show in folder", lambda: show_in_folder(j["cwd"]))
-                m.addAction("Open log", lambda: self.open_view({"kind": "log", "path": j["log"], "label": "Log", "job": j}) if j.get("log") else None)
+                m.addAction("Open log", lambda: self.show_job_log(j) if j.get("where") and (j["status"] == "running" or not Path(j["log"]).is_file()) else self.open_view({"kind": "log", "path": j["log"], "label": "Log", "job": j}) if j.get("log") else None)
                 m.addAction("Run again with these settings…", lambda: self._job_rerun(j))
                 m.addAction("Copy command", lambda: QtWidgets.QApplication.clipboard().setText(command_line(j["argv"])))
                 if j["status"] in ("done", "stopped") and j.get("record"):

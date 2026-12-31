@@ -91,7 +91,7 @@ class FakeCluster:
             shutil.copy2(self.made[n]["dir"] / x, folder)
 
     def end(self, n, state="COMPLETED", **files):
-        for k, text in {"NoSpherA2.log": LOG, **files}.items():
+        for k, text in {k: v for k, v in {"NoSpherA2.log": LOG, **files}.items() if v is not None}.items():
             p = self.made[n]["dir"] / k
             p.write_text(text)
             os.utime(p, (1e9, 1e9))  # another computer's clock
@@ -303,15 +303,15 @@ def test_the_window_closes_and_finds_its_job_again(window, far, folder):
     w = window()
     w.confirm_quit = lambda: pytest.fail("asked, although nothing here is stopped")
     id = w._queue(folder, ARGS, "Maps")
-    w.meta[id].update({"workflow": "maps", "inputs": {"wfn": str(folder / "epoxide.gbw")}, "then": [{}]})
+    w.meta[id].update({"workflow": "maps", "inputs": {"wfn": str(folder / "epoxide.gbw")}, "then_task": {"title": "Maps"}})
     assert wait(lambda: job(w, id).get("number"), 5000)
     w.close()
-    far.end("100", **{"epoxide_rho.cube": "new"})
+    far.end("100", **{"epoxide_rho.dat": "new"})
     w = window()
     assert wait(lambda: w.queue.jobs, 5000)
     assert ended(w, w.queue.jobs[0]["id"]) and w.queue.jobs[0]["status"] == "done", w.queue.jobs[0]["error"]
-    assert w.meta[w.queue.jobs[0]["id"]]["workflow"] == "maps" and "press Run again" in w.banner.text.text()
-    assert len(far.made) == 1 and (folder / "epoxide_rho.cube").read_text() == "new"
+    assert w.meta[w.queue.jobs[0]["id"]]["workflow"] == "maps" and "Open the task and press Run" in w.banner.text.text()
+    assert len(far.made) == 1 and (folder / "epoxide_rho.dat").read_text() == "new"
 
 
 @pytest.mark.parametrize("arrived", [True, False])
@@ -342,7 +342,7 @@ def test_without_jobdesk_the_window_says_so(window, monkeypatch, folder):
     w = window()
     monkeypatch.setitem(sys.modules, "jobdesk", None)
     id = w._queue(folder, ARGS, "Maps")
-    assert ended(w, id) and "JobDesk is not installed" in job(w, id)["error"]
+    assert ended(w, id) and "lacks the package" in job(w, id)["error"]
 
 
 def test_the_steps_of_a_run_stay_in_one_place(window, far, tmp_path):
@@ -383,3 +383,285 @@ def test_the_settings_come_from_the_cluster(window, far):
     d.host.setText("")
     assert ok.isEnabled() and d.result_settings() is None
     d.deleteLater()
+
+
+def test_a_cancel_outlives_the_program(window, far, folder):
+    w = window()
+    id = w._queue(folder, ARGS, "Maps")
+    assert wait(lambda: job(w, id).get("number"), 5000)
+    far.fail["cancel"] = Unreachable("No connection to somewhere.")
+    w.queue.cancel(id)
+    assert wait(lambda: "not cancelled yet" in job(w, id)["note"], 5000) and w.banner.tag == "connection"
+    w.close()
+    far.fail.clear()
+    w = window()
+    assert wait(lambda: w.queue.jobs and w.queue.jobs[0]["status"] == "cancelled", 5000) and far.made["100"]["state"] == "CANCELLED"
+
+
+def test_a_job_whose_cancel_cannot_arrive_can_be_given_up(window, far, folder):
+    w = window()
+    id = w._queue(folder, ARGS, "Maps")
+    assert wait(lambda: job(w, id).get("number"), 5000)
+    far.fail["cancel"] = far.fail["status"] = Unreachable("No connection to somewhere.")
+    w.queue.cancel(id)
+    assert wait(lambda: "cancel once more" in job(w, id)["note"], 5000)
+    w.queue.cancel(id)
+    assert job(w, id)["status"] == "failed" and "job 100 may still run there" in job(w, id)["error"]
+
+
+def test_a_full_disk_is_tried_again(window, far, folder):
+    w = window()
+    id = w._queue(folder, ARGS, "Maps")
+    assert wait(lambda: job(w, id).get("number"), 5000)
+    e = JobDeskError("[Errno 28] No space left on device")
+    e.__cause__ = OSError(28, "No space left on device")
+    far.fail["fetch"] = e
+    far.end("100", **{"epoxide_rho.cube": "x"})
+    assert wait(lambda: "cannot be copied" in (job(w, id).get("note") or ""), 5000) and "No space left" in w.banner.text.text()
+    far.fail.clear()
+    assert ended(w, id) and job(w, id)["status"] == "done" and (folder / "epoxide_rho.cube").is_file()
+    assert w.banner.isHidden() or w.banner.tag != "connection"
+
+
+def test_jobs_of_one_second_mark_each_others_files(window, far, folder):
+    w = window()
+    a, b = w._queue(folder, ARGS, "A"), w._queue(folder, [*ARGS, "-lap"], "B")
+    assert wait(lambda: len(far.made) == 2 and job(w, a).get("number") and job(w, b).get("number"), 5000)
+    far.end("100"), far.end("101")
+    assert ended(w, a) and ended(w, b)
+    first, last = sorted((job(w, a), job(w, b)), key=lambda j: j["ended"])
+    assert first.get("overwritten") == last["title"] and not last.get("overwritten")
+
+
+def test_the_record_holds_the_input_that_was_sent(window, far, folder):
+    w = window()
+    (folder / "a.toml").write_text('[scf]\nbasis = "sto-3g"\n')
+    id = w._queue(folder, ["-occ", "a.toml"], "DUSK")
+    (folder / "a.toml").write_text('[scf]\nbasis = "def2-svp"\n')
+    assert wait(lambda: job(w, id).get("number"), 5000) and "sto-3g" in (far.root / "100/a.toml").read_text()
+    far.end("100", **{"NoSpherA2.log": LOG + "DUSK\n"})
+    assert ended(w, id) and "sto-3g" in json.loads(Path(job(w, id)["record"]).read_text(encoding="utf-8"))["dusk_toml"]
+
+
+def test_a_file_of_the_users_is_kept_and_a_lost_folder_is_said(window, far, folder):
+    w = window()
+    id = w._queue(folder, ARGS, "Maps")
+    assert wait(lambda: job(w, id).get("number"), 5000)
+    (folder / "epoxide_rho.cube").write_text("mine")
+    far.end("100", **{"epoxide_rho.cube": "x"})
+    assert ended(w, id) and (folder / "epoxide_rho_1.cube").read_text() == "mine" and (folder / "epoxide_rho.cube").read_text() == "x"
+    id = w._queue(folder, ARGS, "Again")
+    assert wait(lambda: job(w, id).get("number"), 5000)
+    folder.rename(folder.with_name("moved"))
+    far.end("101")
+    assert ended(w, id) and "was gone" in w.banner.text.text()
+
+
+def test_the_same_job_twice_is_asked_and_closing_early_too(window, far, folder, monkeypatch):
+    w, asked = window(), []
+    monkeypatch.setattr(w, "_ask", lambda title, text: asked.append(text))
+    far.fail["submit"] = Unreachable("No connection to somewhere.")
+    id = w._queue(folder, ARGS, "Maps")
+    assert w._queue(folder, ARGS, "Maps") is None and "once more" in asked[0]
+    assert not w.close() and "has not reached the cluster" in asked[1]
+    far.fail.clear()
+    assert wait(lambda: job(w, id).get("number"), 5000) and w.close() and len(asked) == 2
+
+
+def test_the_window_says_what_waits_and_runs(window, far, folder):
+    w = window()
+    id = w._queue(folder, ARGS, "Maps")
+    assert wait(lambda: job(w, id).get("number"), 5000) and w.queue_btn.text() == "1 queued"
+    far.made["100"].update(state="RUNNING")
+    assert wait(lambda: "line two" in w.log.toPlainText(), 5000) and w.queue_btn.text() == "1 running"
+    w.close()
+    w = window()
+    assert wait(lambda: "line two" in w.log.toPlainText(), 5000) and "Maps" in w.step.text()
+
+
+def test_the_dialog_says_what_it_changed_and_checks_the_time(window, far):
+    d = cluster.ClusterDialog({**WHERE, "values": {**WHERE["values"], "version": "gone", "cpus": 200}})
+    assert wait(lambda: d.fields, 5000)
+    assert "gone is not offered" in d.note.text() and "200 is not offered" in d.note.text()
+    assert d.box.button(QtWidgets.QDialogButtonBox.Ok).isDefault()
+    d.fields["time"].setText("2 h")
+    d._ok()
+    assert not d.result() and "02:30:00" in d.note.text()
+    d.host.setText("other")
+    assert not d.fields and "Press Connect" in d.note.text() and d.where["values"]["time"] == "2 h"
+    d.program.setText("jobdesk.py")
+    d.connect_now()
+    assert "full path" in d.note.text()
+
+
+MERGE = ["-merge", "combined.tscb", "b.tscb"]
+
+
+@pytest.fixture
+def tables(folder):
+    for n in ("combined.tscb", "b.tscb", "combined.tsc", "b.tsc"):
+        (folder / n).write_text("mine " + n)
+    return folder
+
+
+def test_a_result_under_an_inputs_name_comes_back(window, far, tables):
+    w = window()
+    id = w._queue(tables, MERGE, "Merge")
+    assert wait(lambda: job(w, id).get("number"), 5000)
+    far.end("100", **{"combined.tscb": "merged"})
+    assert ended(w, id) and job(w, id)["status"] == "done", job(w, id)["error"]
+    assert (tables / "combined.tscb").read_text() == "merged" and (tables / "combined_1.tscb").read_text() == "mine combined.tscb"
+    assert (tables / "b.tscb").read_text() == "mine b.tscb" and not (tables / "b_1.tscb").exists()
+
+
+def test_files_stay_when_the_results_cannot_be_put_there(window, far, tables, monkeypatch):
+    w = window()
+    id = w._queue(tables, MERGE, "Merge")
+    assert wait(lambda: job(w, id).get("number"), 5000)
+    before = {p.name: p.read_bytes() for p in tables.iterdir() if p.is_file()}
+    rename = Path.rename
+
+    def held(self, to):
+        if self.name == "b.tsc":  # the last to be set aside
+            raise PermissionError(13, "in use", str(self))
+        return rename(self, to)
+    monkeypatch.setattr(Path, "rename", held)
+    far.end("100", **{"combined.tscb": "merged"})
+    assert ended(w, id) and "could not be put into the folder" in job(w, id)["error"]
+    assert {p.name: p.read_bytes() for p in tables.iterdir() if p.is_file() and not p.name.endswith(".json")} == before
+
+
+def test_one_cancel_reaches_a_job_whose_answer_was_lost(window, far, folder):
+    w = window()
+    far.lose_answer = True
+    id = w._queue(folder, ARGS, "Maps")
+    assert wait(lambda: far.made, 5000)
+    far.fail["submit"] = far.fail["jobs"] = Unreachable("No connection to somewhere.")
+    w.queue.cancel(id)
+    assert wait(lambda: "cancel once more" in job(w, id)["note"], 5000)
+    far.fail.clear()
+    assert ended(w, id) and job(w, id)["status"] == "cancelled" and far.made["100"]["state"] == "CANCELLED"
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_a_job_that_may_have_arrived_is_kept_whatever_the_cluster_says(window, far, folder, closed):
+    w = window()
+    far.lose_answer = True
+    far.fail["jobs"] = JobDeskError("somewhere did not accept the login.")
+    id = w._queue(folder, ARGS, "Maps")
+    assert wait(lambda: far.made, 5000)
+    far.fail["submit"] = far.fail["jobs"]
+    if closed:
+        w.close()
+        w = window()
+        assert wait(lambda: w.queue.jobs, 5000)
+        id = w.queue.jobs[0]["id"]
+    assert wait(lambda: "did not accept" in job(w, id)["note"], 5000) and job(w, id)["status"] == "queued"
+    far.fail.clear()
+    assert wait(lambda: job(w, id).get("number") == "100", 5000) and len(far.made) == 1
+
+
+def test_a_users_file_under_an_earlier_results_name_is_kept(window, far, folder):
+    w = window()
+    a, b = w._queue(folder, ARGS, "A"), w._queue(folder, [*ARGS, "-lap"], "B")
+    assert wait(lambda: job(w, a).get("number") and job(w, b).get("number"), 5000)
+    first = job(w, a)["number"]
+    far.end(first, **{"epoxide_rho.cube": "a"})
+    assert ended(w, a)
+    (folder / "epoxide_rho.cube").write_text("MINE")
+    far.end("101" if first == "100" else "100", **{"epoxide_rho.cube": "b"})
+    assert ended(w, b) and (folder / "epoxide_rho_1.cube").read_text() == "MINE" and (folder / "epoxide_rho.cube").read_text() == "b"
+
+
+@pytest.mark.parametrize("state", ["COMPLETED", "FAILED"])
+def test_an_earlier_table_is_followed_not_marked(window, far, folder, state):
+    w, argv = window(), ["-wfn", "epoxide.gbw", "-cif", "s.cif", "-dmin", "0.8"]
+    (folder / "s.cif").write_text("data_x")
+    a = w._queue(folder, argv, "A")
+    assert wait(lambda: job(w, a).get("number"), 5000)
+    far.end("100", **{"experimental.tscb": "a"})
+    assert ended(w, a)
+    b = w._queue(folder, argv, "B")
+    assert wait(lambda: job(w, b).get("number"), 5000)
+    far.end("101", state, **{"experimental.tscb": "b"})
+    assert ended(w, b)
+    o = next(o for o in job(w, a)["outputs"] if Path(o["path"]).suffix == ".tscb")
+    assert Path(o["path"]).read_text() == "a" and not o.get("overwritten")
+    if state == "FAILED":
+        assert (folder / "experimental_failed.tscb").read_text() == "b"
+
+
+def test_a_job_without_a_log_is_not_explained_with_an_old_one(window, far, folder):
+    w = window()
+    (folder / "NoSpherA2.log").write_text("ERROR: the old problem of another run")
+    id = w._queue(folder, ARGS, "Maps")
+    assert wait(lambda: job(w, id).get("number"), 5000)
+    far.end("100", "FAILED", **{"NoSpherA2.log": None, "slurm-100.out": "module: NoSpherA2 cannot be loaded"})
+    assert ended(w, id) and "cannot be loaded" in job(w, id)["error"] and "old problem" not in job(w, id)["error"]
+    assert "old problem" in (folder / "NoSpherA2.log").read_text() and "cannot be loaded" in Path(job(w, id)["log"]).read_text()
+
+
+def test_cancel_ends_a_job_whose_results_do_not_come(window, far, folder):
+    w = window()
+    id = w._queue(folder, ARGS, "Maps")
+    assert wait(lambda: job(w, id).get("number"), 5000)
+    far.fail["fetch"] = Unreachable("No connection to somewhere.")
+    far.end("100", **{"epoxide_rho.cube": "x"})
+    assert wait(lambda: "Cancel gives up" in (job(w, id).get("note") or ""), 5000)
+    w.queue.cancel(id)
+    assert ended(w, id)
+
+
+def test_another_question_for_other_settings(window, far, folder, monkeypatch):
+    w, asked = window(), []
+    monkeypatch.setattr(w, "_ask", lambda title, text: asked.append(text))
+    (folder / "a.toml").write_text('basis = "sto-3g"')
+    id = w._queue(folder, ["-occ", "a.toml"], "DUSK")
+    assert wait(lambda: job(w, id).get("number"), 5000)
+    (folder / "a.toml").write_text('basis = "def2-svp"')
+    assert w._queue(folder, ["-occ", "a.toml"], "DUSK") is None and "other settings" in asked[0]
+
+
+def test_start_now_is_offered_again_after_a_cancel(window):
+    w = window()
+    p = w.show_workflow("maps")
+    p.set_queue_busy(True)
+    p.set_job_state("queued")
+    assert p.now.isHidden()
+    p.set_job_state("cancelled")
+    assert not p.now.isHidden()
+
+
+def test_a_dusk_job_without_a_log_says_its_own_reason(window, far, folder):
+    w = window()
+    (folder / "a.toml").write_text('basis = "sto-3g"')
+    id = w._queue(folder, ["-occ", "a.toml"], "DUSK")
+    assert wait(lambda: job(w, id).get("number"), 5000)
+    far.end("100", "FAILED", **{"NoSpherA2.log": None, "slurm-100.out": "error: No space left on device"})
+    assert ended(w, id) and "No space left" in job(w, id)["error"]
+
+
+def test_tables_of_another_folder_leave_the_files_here_alone(window, far, folder, tmp_path):
+    other = tmp_path / "other"
+    other.mkdir()
+    for n in ("a.tscb", "b.tscb"):
+        (other / n).write_text(n)
+    (folder / "a.tsc").write_text("mine")
+    w = window()
+    id = w._queue(folder, ["-merge", str(other / "a.tscb"), str(other / "b.tscb")], "Merge")
+    assert wait(lambda: job(w, id).get("number"), 5000)
+    far.end("100", **{"combined.tscb": "merged", "a.tsc": "copy", "b.tsc": "copy"})
+    assert ended(w, id) and (folder / "a.tsc").read_text() == "mine" and not (folder / "b.tsc").exists()
+    id = w._queue(folder, ["-tscb", str(other / "a.tscb")], "Convert")
+    assert wait(lambda: job(w, id).get("number"), 5000)
+    far.end("101", **{"a.tsc": "converted"})
+    assert ended(w, id) and (folder / "a.tsc").read_text() == "converted" and (folder / "a_1.tsc").read_text() == "mine"
+
+
+def test_an_input_changed_here_meanwhile_stays(window, far, tables):
+    w = window()
+    id = w._queue(tables, MERGE, "Merge")
+    assert wait(lambda: job(w, id).get("number"), 5000)
+    (tables / "combined.tscb").write_text("newer")
+    far.end("100", "FAILED")
+    assert ended(w, id) and (tables / "combined.tscb").read_text() == "newer" and not (tables / "combined_failed.tscb").exists()

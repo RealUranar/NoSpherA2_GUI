@@ -6,7 +6,7 @@ overwrite each other.
 
 ## Where you see it
 
-- **Step 3 of the task** says *Queued: 1 job ahead*, then *Running: <step> · 0:12* with a progress bar. While the
+- **Step 3 of the task** says *Queued: 1 job ahead*, then *Running: step · 0:12* with a progress bar. While the
   job waits or runs, **Run** turns into **Cancel**.
 - **The toolbar** (top right) shows *1 running, 2 queued*; click it for the Jobs tab.
 - **Jobs** (bottom panel): every job of this session with its status (Queued, Running, Done, Failed, Cancelled; Stopped early: an XCW fit ended at its target),
@@ -44,7 +44,7 @@ memory, and both get slower.
 
 ## Run on a compute cluster
 
-A long task can run on your group's cluster (a computer with Slurm) instead of on this one. The cluster needs JobDesk,
+A long task can run on your group's cluster (a remote server or supercomputer with Slurm) instead of on this computer. The cluster needs JobDesk,
 and this program needs JobDesk's Python package; ask whoever looks after the cluster.
 
 1. Log in once in a terminal with `ssh <name>`. It must work without any question.
@@ -54,11 +54,12 @@ and this program needs JobDesk's Python package; ask whoever looks after the clu
 
 - The Jobs tab says *Queued (cluster)*, then *Running (cluster)*; point at it to see more. The state can be a minute old.
 - Jobs on the cluster do not wait for the ones here, and the ones here do not wait for them.
-- While it runs, the **Log** tab shows the end of its log if no job runs here. There is no progress bar.
+- While it runs, the **Log** tab shows the end of its log if no job runs here; right-click the job in the Project tree,
+  **Open log**, brings it back there. There is no progress bar.
 - When it ends, its files are copied into the task's folder and open like those of a run here.
-- You can close the program: the job goes on. The next start finds it again. If other steps were to follow (after DUSK),
-  a message asks you to press **Run** again for them.
-- **Cancel** ends the job on the cluster; its files are not copied.
+- Once the cluster has the job (*Queued (cluster)*), you can close the program: the job goes on. The next start finds it again. If other steps were to follow (after DUSK),
+  they start by themselves then, or a message leads you to the task.
+- **Cancel** ends the job on the cluster; its files are not copied. Without a connection it is cancelled as soon as there is one.
 - File names may have letters without accents, digits and `_ . + -` only. Folder names do not matter.
 - The cluster has its own NoSpherA2. An older one may not know every task: **DUSK needs a version that contains it**. When
   a file is missing after a run, the task says which.

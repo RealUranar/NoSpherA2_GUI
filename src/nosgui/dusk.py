@@ -21,7 +21,7 @@ from nosgui import reaction, source
 from nosgui.cube import ANGSTROM
 from nosgui.decimals import DecimalSpinBox
 from nosgui.results import start_in
-from nosgui.structure import BY_Z, load_structure
+from nosgui.structure import BY_Z, close_pairs, load_structure
 from nosgui.worker import letters_problem
 
 DATA = Path(__file__).with_name("dusk_data.json")
@@ -367,6 +367,8 @@ def validate(settings: dict, structure) -> list[str]:
     m, k = bare(method), kind(method)
     if structure is None:
         out.append("Choose a molecule: an .xyz file or the structure shown in the 3D view.")
+    elif getattr(structure, "xyz", None) is not None and len(close_pairs(structure.xyz, np.full(len(structure.z), 0.2 * ANGSTROM))):
+        out.append("Two atoms are closer than 0.4 Å: check the molecule's file, its coordinates must be in Å.")
     task = str(settings.get("task", "energy")).lower()
     if task in REACTIONS and not can_run(task):
         out.append(f"This NoSpherA2 library does not know task = {task}: it needs a newer build.")
@@ -1206,6 +1208,7 @@ class DuskPanel(QtWidgets.QWidget):
         self.grid.setCurrentIndex(1)
         self.grid.setToolTip("DFT integration grid. Coarse is fine for a first look; Fine for final numbers of meta-GGAs.")
         self.threads = QtWidgets.QSpinBox(minimum=1, maximum=256, value=max(1, (os.cpu_count() or 2) // 2), objectName="duskThreads")
+        self.threads.setToolTip("On this computer. On a cluster the CPUs set in File > Compute cluster… count instead.")
         for text, w in (("&Fitting basis", self.df), ("DFT &grid", self.grid), ("Thr&eads", self.threads)):
             l = QtWidgets.QLabel(text)
             l.setBuddy(w)
@@ -1949,7 +1952,7 @@ class DuskPanel(QtWidgets.QWidget):
     def show_results(self, job: dict):
         """A finished job record of the Runner/JobQueue: the DUSK job fills energies, plot and orbitals; every job adds its files.
         All of it comes from the job ("method": the one it ran), never from the form, which may have moved on."""
-        argv, failed = job.get("argv", []), bool(job.get("code") or job.get("crashed"))
+        argv, failed = job.get("argv", []), bool(job.get("code") or job.get("crashed") or job.get("error"))
         if argv[:1] == ["-occ"]:
             self.waiting = False  # it ran, maybe while another folder was shown: set_busy must not call it cancelled
             cwd, self.files = Path(job["cwd"]), []  # "What next?" offers this job's wavefunction, not an earlier one's
@@ -2121,15 +2124,19 @@ class DuskPanel(QtWidgets.QWidget):
             self.files_box.addWidget(b)
 
     # -- reactions
+    queue_busy = False
+
     def set_queue_busy(self, busy):
         """Another job runs: offer to start this one beside it."""
-        self.now.setHidden(not busy)
+        self.queue_busy = busy
+        self.now.setHidden(not busy or self.busy)
 
     def set_busy(self, busy, waiting=""):
         """The page's job waits (`waiting`: how that reads) or runs: Run is Cancel until it has ended, as in the task panels."""
         if waiting or self.waiting:  # it waits, starts or left the queue before it ran
             self._banner("info", waiting or ("Running…" if busy else "Cancelled."))
         self.busy, self.waiting = busy, bool(waiting)
+        self.set_queue_busy(self.queue_busy)
         self.run_btn.setText("&Cancel" if busy else "&Run")
         self.run_btn.setToolTip("Stop this run" if busy else "")
         self.run_btn.setEnabled(busy or not self.problems())

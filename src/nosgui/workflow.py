@@ -1340,6 +1340,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         self._clock = QtCore.QTimer(self, interval=10_000, timeout=self._changed)  # keeps "Finished 12 s ago" true
         self._tick = QtCore.QTimer(self, interval=1000, timeout=self._changed)  # the running time
         self.labels, self.labels_of, self.examples_root, self.blocked_reason = [], None, examples_root, None
+        self.read_error = lambda path: None  # why the host could not read a structure file, once it has tried
         self.atoms_of = lambda path: None  # the host's reader of a file's atoms, for input_warning
         self.checks, self.reused, self._source_seen = {}, False, "file"  # check boxes per item; see _emit_run, _fit_source
         self.mol_own, self._cifmol = False, (None, None)  # see cif_mode, cif_molecule
@@ -2545,9 +2546,12 @@ class WorkflowPanel(QtWidgets.QWidget):
         outputs are the job's files as {"kind", "path", "label"}; outputs the run did not make are left out."""
         return display_plan_for(self.wf, self.run_state or self.state(), outputs)
 
+    queue_busy = False
+
     def set_queue_busy(self, busy):
         """Another job runs: offer to start this one beside it."""
-        self.now.setHidden(not busy)
+        self.queue_busy = busy
+        self.now.setHidden(not busy or self.job in BUSY)
 
     def set_job_state(self, state, info="", fraction=None, elapsed=None):
         """The job of this panel: "queued" (info: "1 job ahead"), "running" (info: the step, fraction 0..1 or None,
@@ -2555,6 +2559,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         if state == "running" and (self.job != "running" or elapsed is not None):
             self.started = time.time() - (elapsed or 0)
         self.job, self.job_info, self.fraction = state, info, fraction
+        self.set_queue_busy(self.queue_busy)
         if self.result_box and state in BUSY + ("cancelled",):
             self._mark_previous(state)
         self._tick.start() if state == "running" else self._tick.stop()
@@ -2897,6 +2902,10 @@ class WorkflowPanel(QtWidgets.QWidget):
                 self._fitted[k] = c["value"], ok["value"]
                 self.set_option(k, ok["value"])
 
+    def _unread(self, path):
+        if path and str(path) == str(self.structure()) and Path(path).is_file() and (e := self.read_error(path)):
+            return f"{Path(path).name} could not be read for the 3D view ({str(e).rstrip('.')}): the run may fail."
+
     def _changed(self):
         if not self._batch and self.source() != self._source_seen:
             self._source_seen = self.source()
@@ -2916,7 +2925,7 @@ class WorkflowPanel(QtWidgets.QWidget):
             p, shown = files[i["key"]], visible(self.wf, i, state)
             slot = self.slots[i["key"]]
             slot.setVisible(shown and not sourced(i, state) and not (from_cif and i["key"] == "xyz"))
-            slot.show_state(p, p and input_problem(i, p), required(self.wf, i, state), p and file_doubt(p))
+            slot.show_state(p, p and input_problem(i, p), required(self.wf, i, state), p and (file_doubt(p) or self._unread(p)))
             if slot.edit:  # shown only once the host listens
                 slot.edit.setVisible(self.receivers(QtCore.SIGNAL("editRequested(QString,QString)")) > 0)
         for k, o in self.opts.items():
@@ -2969,7 +2978,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         if text == "Ready to run.":
             if note := atom_count_warning(self.wf, state):
                 text = f"Ready to run, but {note}"
-            elif note := input_warning(self.wf, state, self.atoms_of):
+            elif note := input_warning(self.wf, state, self.atoms_of) or next(filter(None, (self._unread(files[i["key"]]) for i in self.wf["inputs"])), None):
                 text = f"Ready to run, but check this: {note}"
         elif again and not probs and self.job == "done" and (note := self._stale_table()):  # the line in step 1 is folded away after a run
             text = note

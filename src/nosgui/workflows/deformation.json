@@ -26,7 +26,7 @@
      "help": "How far the box reaches beyond the outermost atoms, and how far from each atom its density is computed. Raise it for anions or heavy atoms."},
     {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
      "min_text": "All",
-     "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
+     "help": "How many cores to use. Lower it to keep the computer usable while the job runs. On a cluster the CPUs set in File > Compute cluster… count instead."}
   ],
   "requires": [
     {"any": ["hdef", "atom"], "message": "Tick the deformation of every atom, or pick an atom."}

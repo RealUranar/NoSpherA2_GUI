@@ -10,6 +10,7 @@ from nosgui.project import STATUS_ICON, duration
 class LogPane:
     """Mixin of main.Main: builds the bottom dock and follows the queue's jobs."""
     log_job = None  # the id of the job the Log tab shows
+    TROUBLE = ("no connection", "the cluster does not answer", "not cancelled yet", "the results cannot be copied")  # notes the user must see
 
     def _bottom_dock(self):
         log = QtWidgets.QWidget()
@@ -45,6 +46,7 @@ class LogPane:
         self.jobs.setAccessibleName("Jobs")
         self.jobs.setHeaderLabels(["Job", "Status", "Started", "Duration"])
         self.jobs.header().setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
+        self.jobs.header().setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeToContents)
         row = QtWidgets.QHBoxLayout()
         self.job_buttons = {}
         for name, fn in (("Cancel", self._job_cancel), ("Remove", self._job_remove), ("Run again…", self._job_rerun),
@@ -102,17 +104,28 @@ class LogPane:
         """The end of a cluster job's log in the Log tab, while no job here needs it."""
         self.log_job = j["id"]
         self.step.setText(f"On the cluster: {j['title']}")
+        self.log.clear()  # it held another job's
+        self.last_line.setText("")
+        self._tick()
         self._cluster_news(j)
 
     def _cluster_news(self, j):
         if j["id"] == self.log_job and j["status"] == "running" and Path(j["log"]).is_file():
             self.log.setPlainText(Path(j["log"]).read_text(encoding="utf-8", errors="replace"))
             self.log.moveCursor(QtGui.QTextCursor.End)
-        if (j.get("note") or "").startswith("no connection") and not (m := self.meta.setdefault(j["id"], {})).get("told"):
-            m["told"] = True  # once: it goes on trying
-            self.banner.say(html.escape(f"{j['title']}: {j['note']}"), "warning", tag="job")
+        note, m = j.get("note") or "", self.meta.setdefault(j["id"], {})
+        if note.startswith(self.TROUBLE) and m.get("told") != note[:12]:
+            m["told"] = note[:12]  # once for each kind: it goes on trying
+            self.banner.say(html.escape(f"{j['title']}: {note}"), "warning", tag="connection")
+        elif note.startswith(("waiting in the cluster's queue", "job ", "running as", "waits for a running job", "waiting for the results")):  # it has answered
+            self._answered(j)
         self._jobs_changed()
         self._sync_panels()
+
+    def _answered(self, j):
+        """The banner about the connection goes once no job is in trouble any more."""
+        if self.meta.get(j["id"], {}).pop("told", None) and not any(self.meta.get(x["id"], {}).get("told") for x in self.queue.jobs):
+            self.banner.clear("connection")
 
     def _append(self, text):
         bar, end = self.log.verticalScrollBar(), self.log_end  # scrolled up to read, or lines selected to copy: both stay
@@ -134,6 +147,8 @@ class LogPane:
     def _tick(self):
         if self.queue.current:
             self.elapsed.setText(duration(time.time() - self.started))
+        elif j := next((j for j in self.queue.jobs if j["id"] == self.log_job and j.get("where") and j["status"] == "running"), None):
+            self.elapsed.setText(duration(time.time() - j["started"]))
         for i in range(self.jobs.topLevelItemCount()):
             it = self.jobs.topLevelItem(i)
             j = it.data(0, QtCore.Qt.UserRole)
@@ -153,8 +168,9 @@ class LogPane:
             started = time.strftime("%H:%M:%S", time.localtime(j["started"])) if j.get("started") else ""
             word = "Stopped early" if j["status"] == "stopped" else j["status"].capitalize()
             it = QtWidgets.QTreeWidgetItem(self.jobs, [j["title"], word, started, ""])
+            it.setToolTip(0, "\n".join([*(Path(p).name for p in self.meta.get(j["id"], {}).get("inputs", {}).values() if p), str(j["cwd"])]))
             if j.get("where"):
-                it.setText(1, f"{word} (cluster)")
+                it.setText(1, "Copying results" if (j.get("note") or "").startswith("copying") else f"{word} (cluster)")
                 it.setToolTip(1, j.get("note") or "")
             it.setData(0, QtCore.Qt.UserRole, j)
             it.setIcon(1, theme.icon(STATUS_ICON.get(j["status"], "queue")))
@@ -165,7 +181,7 @@ class LogPane:
         self._tick()
         running = sum(j["status"] == "running" for j in self.queue.jobs)
         queued = sum(j["status"] == "queued" for j in self.queue.jobs)
-        self.queue_btn.setText("No jobs running" if not running else f"{running} running" + (f", {queued} queued" if queued else ""))
+        self.queue_btn.setText(", ".join(f"{n} {word}" for n, word in ((running, "running"), (queued, "queued")) if n) or "No jobs running")
 
     def _selected_job(self):
         it = self.jobs.currentItem()
@@ -208,7 +224,7 @@ class LogPane:
                 return self.banner.say(f"The input of {j['title']} could not be written again: {e.strerror or e}.", "error")
         id = self._queue(j["cwd"], argv, j["title"])
         if id:
-            self.meta[id] = {**meta, "structure": self.meta[id]["structure"]}
+            self.meta[id] = {**meta, "structure": self.meta[id]["structure"], "more": False, "told": None}
         return id
 
     def _own_input(self, j, meta):
@@ -230,8 +246,12 @@ class LogPane:
 
     def show_job_log(self, j):
         """The log of job j: the Log tab while it shows that job, else a page of its own in Results."""
+        if j is not None and j.get("where") and j["status"] == "running" and not self.queue.current:
+            self._cluster_log(j)  # from now on the tab follows it
         if j is None or not j.get("log") or j["id"] == self.log_job:
             return self.show_bottom(0, True)
+        if not Path(j["log"]).is_file() and not self.meta.get(j["id"], {}).get("log_text"):
+            return self.banner.say(html.escape(f"{j['title']}: {j.get('error') or ''} There is no log of it here."), "error" if j.get("error") else "info", tag="job")
         o = {"kind": "log", "path": j["log"], "label": f"Log of “{j['title']}”", "job": j, "plain": True}
         if kept := self.meta.get(j["id"], {}).get("log_text"):  # the file may be a later run's by now
             o = {**o, "text": kept, "run": time.strftime("%H:%M:%S", time.localtime(j["started"]))}

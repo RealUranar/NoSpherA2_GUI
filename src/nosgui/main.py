@@ -3,7 +3,7 @@ the project tree on the left, log / jobs / result tables at the bottom.
 
 The bottom dock is app_log.LogPane, showing results app_results.ResultsHost, the glue around the 3D scene
 app_scene.SceneGlue, the project folder app_project.ProjectFolder; all four are mixins of Main."""
-import functools, json, os, re, sys, time
+import functools, html, json, os, re, sys, time
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -157,6 +157,9 @@ def needs_scene(f):
 
 
 class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow):
+    _session = False  # the last session's jobs were looked for
+    _done_for = None  # the structure file the banner "finished on the cluster" speaks of
+    _project_was = 0  # the Project tree's width before Help opened beside the task
     dusk_job = None  # the DUSK page's own job (its Run is Cancel while that waits or runs)
     structureLoaded = QtCore.Signal(str)
 
@@ -177,7 +180,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.panel_jobs, self._task_structures = {}, set()  # task id -> its latest job; structures tasks showed
         self.picking, self.dusk, self.build_line, self._revealed = None, None, "", set()
         self.queue = JobQueue(self)
-        self.queue.cluster_dir, self.queue.keep = self.data_dir / "cluster", self._cluster_keep
+        self.queue.cluster_dir, self.queue.keep, self._damaged = self.data_dir / "cluster", self._cluster_keep, set()
         self.dusk_timer = QtCore.QTimer(self, interval=1000, timeout=self._poll_dusk)
         self.scene, self._scene_waiting = None, []
         self._centre()
@@ -699,8 +702,13 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         from nosgui.cluster import ClusterDialog
         d = ClusterDialog(self._cluster(), self)
         if d.exec():
-            self.settings.setValue("cluster", json.dumps(d.result_settings()))
+            where = d.result_settings()
+            self.settings.setValue("cluster", json.dumps(where))
+            if where is None:
+                self.settings.setValue("cluster_on", False)
             self._fill_where()
+            if where and not self.where():
+                self.banner.say("The cluster is set up. To use it, choose it under “Run tasks on” below a task.", tag="cluster")
 
     def where(self):
         """The cluster's settings when tasks are to run there, else False."""
@@ -710,15 +718,27 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         """What a job's record keeps of the window's own notes, for the window that finds the job after a restart."""
         m = self.meta.get(id, {})
         j = next((j for j in self.queue.jobs if j["id"] == id), {})
-        return {"meta": {**{k: m[k] for k in ("workflow", "inputs", "values", "structure", "project", "atoms", "dusk", "method", "toml", "part") if k in m},
-                         "more": bool(m.get("then_task") or m.get("then") or m.get("then_beside") or m.get("more"))}, "task": j.get("task")}
+        return {"meta": {**{k: m[k] for k in ("workflow", "inputs", "values", "structure", "project", "atoms", "dusk", "method", "toml", "part", "ran", "then", "then_beside") if k in m},
+                         "more": bool(m.get("then_task") or m.get("more"))}, "task": j.get("task")}
 
     def _cluster_restore(self):
-        for id, rec in self.queue.restore():
+        """The jobs on the cluster that no other window follows: those of the last session, or of a window closed since."""
+        back = self.queue.restore()
+        for id, rec in back:
             self.meta[id] = {"workflow": None, "inputs": {}, **rec.get("meta", {})}
-        self._jobs_changed()
+        if back:
+            self._jobs_changed()
+        if run := next((j for j in reversed(self.queue.jobs) if j.get("where") and j["status"] == "running"), None) if back else None:
+            self.tick.start()
+            if not self.queue.current:
+                self._cluster_log(run)
+        if new := [p for p in self.queue.damaged if p not in self._damaged]:
+            self._damaged.update(new)
+            self.banner.say(f"The notes about {len(new)} job{'s' * (len(new) != 1)} on the cluster cannot be read ({html.escape(new[0].name)}"
+                            f"{' …' if len(new) > 1 else ''} in {html.escape(str(new[0].parent))}): look for them on the cluster itself.", "warning", tag="cluster")
 
     def _session_start(self):
+        self._session = True
         self._cluster_restore()
         last, folder = self.settings.value("last_structure", ""), self.settings.value("project", "")
         if self.a_restore.isChecked() and folder and Path(folder).is_dir():
@@ -731,14 +751,23 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
 
     def confirm_quit(self):
         """Asked before closing while a job runs or waits (tests replace it); the default answer is to stay."""
+        away = any(j.get("where") and j["status"] in ("queued", "running") for j in self.queue.jobs)
+        return self._ask("Quit", "A calculation is still running. Stop it and quit?\n\nIt cannot keep running "
+                         "in the background once the app is closed." + ("\n\nJobs on the cluster go on; the next start finds them." if away else ""))
+
+    def _ask(self, title, text):
+        """A question whose default answer is No (tests replace it)."""
         if QtGui.QGuiApplication.platformName() == "offscreen":  # no one to ask
             return True
         b = QtWidgets.QMessageBox
-        return b.question(self, "Quit", "A calculation is still running. Stop it and quit?\n\nIt cannot keep running "
-                          "in the background once the app is closed.", b.Yes | b.No, b.No) == b.Yes
+        return b.question(self, title, text, b.Yes | b.No, b.No) == b.Yes
 
     def closeEvent(self, e):
         if any(j["status"] in ("queued", "running") and not j.get("where") for j in self.queue.jobs) and not self.confirm_quit():
+            e.ignore()
+            return
+        if (j := next((j for j in self.queue.jobs if j.get("where") and j["status"] == "queued" and not j.get("number")), None)) and not self._ask(
+                "Quit", f"{j['title']} has not reached the cluster yet. If you close now, it may not start.\n\nClose anyway?"):
             e.ignore()
             return
         self.when_scene(self.save_scene)  # (before the 3D view there is nothing to save; queued, never run)
@@ -760,6 +789,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
 
     def reset_layout(self):
         self.restoreState(self.default_state, 1)
+        self.settings.remove("project_width")
         for d in (self.task_dock, self.project_dock, self.bottom_dock):
             d.setFloating(False)
             d.show()
@@ -775,9 +805,19 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             widths.append(int(self.settings.value("project_width", max(240, int(self.width() * 0.18)))))
         self.resizeDocks(docks, widths, QtCore.Qt.Horizontal)
 
+    def _widen_project(self):
+        """The Project tree gets back the room a help page beside the task took from it in a small window."""
+        if self.help_dock.isHidden() and self.project_dock.isVisible() and self.project_dock.width() < (w := self._project_own()):
+            self.resizeDocks([self.project_dock], [w], QtCore.Qt.Horizontal)
+
+    def _project_own(self):
+        """The Project tree's width without Help; one that is open since the start, or was opened before the tree, has no width before it."""
+        return self._project_was or int(self.settings.value("project_width", max(240, int(self.width() * 0.18))))
+
     def _keep_project_width(self):
         if self.project_dock.isVisible() and self.centre.currentWidget() is self.scene:  # else the wide task narrows it
-            self.settings.setValue("project_width", self.project_dock.width())
+            w = self.project_dock.width()
+            self.settings.setValue("project_width", w if self.help_dock.isHidden() else max(w, self._project_own()))
 
     def _show_scene(self):
         if self.centre.currentWidget() is not self.scene:
@@ -986,6 +1026,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         p.adjustRequested.connect(self.adjust_look)
         p.viewMoleculeRequested.connect(lambda: self.molecule_to_panel(p))
         p.atoms_of = self._own_atoms
+        p.read_error = lambda path: e if isinstance(e := self._own.get(self._own_key(path)), Exception) else None
         p.set_queue_busy(self.queue.current is not None)  # opened while a job runs: "Start now" is offered at once
         p._changed()
         return p
@@ -1107,6 +1148,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             self.dusk = self.DuskPanel()
             self.pages.addWidget(self.dusk)
             self.dusk.runRequested.connect(self._run_dusk)
+            self.dusk.structureChanged.connect(self._dusk_moved_on)
             self.dusk.showRequested.connect(self.show_output)
             self.dusk.exampleRequested.connect(self.dusk_example)
             self.dusk.nextRequested.connect(lambda wid, inputs: self.show_workflow(wid, carry={"inputs": inputs, "options": {}}))
@@ -1138,11 +1180,21 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             self.meta[id].update({"dusk": True, "workflow": "dusk", "inputs": {}, "then": then, "toml": first.get("toml"),
                                   "method": first.get("method")})
             self.dusk_job = id
+            # which run of the page it and the jobs after it belong to, and the page's molecule then
+            self.meta[id].update(run=id, dusk_of=self.dusk and self.dusk.xyz)
             if kept := first.get("kept"):
                 self.banner.say(f"{first['argv'][1]} was not written by this program: your file is kept as {kept.name} beside it.", tag="kept")
             self._sync_panels()
         else:  # no library, a bad folder: the window's banner says why
-            self.dusk._banner("warning", "Not started.")
+            self.dusk._banner("warning", "Not started." if self.banner.isHidden() else "Not started: the message at the top of the window says why.")
+
+    def _dusk_moved_on(self, *_):
+        """Another molecule while the page's job is on the cluster: that job goes on, the page is free for the next."""
+        j = next((j for j in self.queue.jobs if j["id"] == self.dusk_job), None)
+        if j and j.get("where") and j["status"] in ("queued", "running") and self.dusk is not None and self.dusk.xyz not in (None, self.meta[j["id"]].get("dusk_of")):
+            self.dusk.waiting, self.dusk_job = False, None
+            self.dusk._banner("info", f"{j['title']} goes on on the cluster; its state is in the Jobs list.")
+            self._sync_panels()
 
     def _cancel_dusk(self):
         if j := next((j for j in self.queue.jobs if j["id"] == self.dusk_job and j["status"] in ("queued", "running")), None):
@@ -1161,18 +1213,19 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                                    "not started (they would have used an earlier run's file).", "warning", tag="job")
         structure = self.meta[j["id"]].get("structure")  # the geometry the wavefunction is for (an optimised one)
         if j.get("beside"):  # beside the queue too, but one after another: the first, then the rest from its end
-            return self._then_beside(then, structure, project, where)
+            return self._then_beside(then, structure, project, where, self.meta[j["id"]].get("run"))
         for x in reversed(then):  # each ahead of what waits, so they run next and in their order
             if id := self._queue(x["cwd"], x["argv"], x["title"], first=True, where=False):
                 kind = {"disorder": cif} if (cif := self.meta[j["id"]].get("disorder")) else {"dusk": True, "workflow": "dusk", "inputs": {}}
-                self.meta[id].update({**kind, "part": x.get("part", x["title"]), "structure": structure, "project": project})
+                self.meta[id].update({**kind, "part": x.get("part", x["title"]), "structure": structure, "project": project,
+                                      "run": self.meta[j["id"]].get("run")})
 
-    def _then_beside(self, then, structure, project, where=False):
+    def _then_beside(self, then, structure, project, where=False, run=None):
         """part: maps and bonding analysis are different jobs to replace_earlier, not reruns of one another."""
         x, *rest = then
         if id := self._queue(x["cwd"], x["argv"], x["title"], first=True, now=True, where=where):
             self.meta[id].update({"dusk": True, "workflow": "dusk", "part": x.get("part", x["title"]), "inputs": {}, "structure": structure,
-                                  "project": project, "then_beside": rest})
+                                  "project": project, "then_beside": rest, "run": run})
 
     def _poll_dusk(self):
         if self.dusk is not None and any(j["id"] == self.dusk_job and not j.get("where") for j in self.queue.running_jobs()):  # not a task's own DUSK step
@@ -1186,6 +1239,15 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             return None
         try:
             where = self.where() if where is None else where
+            if where and (j := next((j for j in self.queue.jobs if j.get("where") and j["status"] in ("queued", "running") and j["argv"] == [str(a) for a in argv]
+                                     and Path(j["cwd"]) == Path(cwd)), None)):
+                from nosgui.cluster import texts_of
+                number = f" as job {j['number']}" if j.get("number") else ""
+                same = j["texts"] == texts_of(cwd, j["argv"]) and not self.queue.side[j["id"]].changed()
+                if not self._ask(title, f"This is already on the cluster{number}, with the same files and options.\n\nSend it once more?" if same else
+                                 f"A job that writes the same files is on the cluster{number}, with other settings or inputs. Whichever ends last "
+                                 "replaces the results of the other.\n\nSend this one too?"):
+                    return None
             id = self.queue.add(self.dll, cwd, argv, title, first, now, stage, where)
             if where:
                 self.statusBar().showMessage(f"{title} goes to the cluster {where['host']}; its state is in the Jobs list.", 15000)
@@ -1233,6 +1295,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                                   "then_task": {**job, "before": later, "snap": snap, "where": where}})
         else:
             self.meta[id]["carried"] = job.get("carried", [])  # files of a step before it that are the task's own
+        self._jobs_changed()  # its row names its files, which are known only now
         self._sync_panels()
 
     def _cancel_panel(self, p):
@@ -1246,13 +1309,13 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         """Every task panel shows its own job: queued (how many ahead), running, or cancelled when it left the queue
         before it ran (a finished job reaches its panel through show_results)."""
         live = {j["id"]: j for j in self.queue.jobs}
-        busy = [j["id"] for j in self.queue.jobs if j["status"] in ("queued", "running") and (not j.get("where") or j["id"] == self.dusk_job)]
+        busy = [j["id"] for j in self.queue.jobs if j["status"] in ("queued", "running") and not j.get("where")]
         for p in [*self.panels.values(), *([self.dusk] if self.dusk is not None else [])]:
             p.set_queue_busy(self.queue.current is not None)
         if self.dusk is not None:
             n = busy.index(self.dusk_job) if self.dusk_job in busy else 0
             there = live.get(self.dusk_job, {}).get("where") and live[self.dusk_job].get("note")
-            self.dusk.set_busy(self.dusk_job in busy, "" if live.get(self.dusk_job, {}).get("status") != "queued" else
+            self.dusk.set_busy(live.get(self.dusk_job, {}).get("status") in ("queued", "running"), "" if live.get(self.dusk_job, {}).get("status") != "queued" else
                                f"On the cluster: {there}" if there else "Waiting in the queue" + (f", {n} job{'s' * (n != 1)} ahead." if n else "."))
         for wid, id in self.panel_jobs.items():
             p, j = self.panels[wid], live.get(id)
@@ -1264,10 +1327,15 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             elif j["status"] == "queued":
                 n = busy.index(id)
                 p.set_job_state("queued", f"{n} job{'s' * (n != 1)} ahead" if n else "")
-            elif j["status"] == "running" and (p.job != "running" or not self.meta[id].get("shown")):
-                self.meta[id]["shown"] = True  # once per job: DUSK's step, then the task's own (timed from the first)
-                start = self.meta[id].get("since") or j.get("started") or time.time()
-                p.set_job_state("running", self.meta[id].get("step", ""), elapsed=time.time() - start)
+            elif j["status"] == "running":
+                m, note = self.meta[id], j.get("note") or "" if j.get("where") else ""
+                info = note if note and not note.startswith("running as") else m.get("step", "")  # cancelling, no connection
+                if p.job != "running" or not m.get("shown"):
+                    m["shown"] = True  # once per job: DUSK's step, then the task's own (timed from the first)
+                    start = m.get("since") or (j.get("started") or time.time()) - m.get("ran", 0)
+                    p.set_job_state("running", info, elapsed=time.time() - start)
+                elif j.get("where") and p.job_info != info:
+                    p.set_job_state("running", info)
 
     def _panel_progress(self, id, title, frac):
         p = self.meta.get(id, {}).get("panel")
@@ -1319,6 +1387,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             if not any(r["argv"][:1] == ["-occ"] and not r.get("where") for r in running):
                 self.dusk_timer.stop()
         ok, secs = j["status"] in ("done", "stopped"), (j["ended"] or time.time()) - (self.meta.get(j["id"], {}).get("since") or j["started"])
+        secs += self.meta.get(j["id"], {}).get("ran", 0)  # steps before it on the cluster: without the waiting between them
         if not j.get("beside"):
             self.bar.hide()
             self.cancel_btn.setEnabled(False)
@@ -1327,7 +1396,14 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         if j.get("where") and self.log_job == j["id"]:  # the Log tab has only the end of it: the file is here now
             self.log_job = None
             self.step.setText("No job running.")
+            self.elapsed.setText("")
+            if not self.queue.current and (run := next((x for x in running if x.get("where")), None)):
+                self._cluster_log(run)
+        self._answered(j)
+        said = self.banner.text.text()
         outs, meta = j["outputs"], self.meta.get(j["id"], {})
+        # a job from the cluster may end hours later: it must not take the view from another molecule
+        away = j.get("where") and self.shown_structure() not in (None, meta.get("structure"))
         p, task = meta.get("panel"), meta.get("then_task")  # task: DUSK's SCF ran first, the task's job comes next
         here = self._here(meta)  # else the window has moved on to another folder: nothing of it is drawn
         made = task and meta.get("makes") and Path(meta["makes"])
@@ -1385,7 +1461,9 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                             page and ("What does this mean?", lambda: self.show_help(*page.split("#"))))
         if j["status"] != "cancelled" and not (task and ok):  # cancelled: the user was there; after DUSK's SCF the task follows
             self.notify(j["title"], job_note(j["status"], ok, secs))
-        if here and meta.get("dusk") and self.dusk is not None and not (self.dusk.started and j["started"] < self.dusk.started - 1):
+        # without a run: "Run again" here, by its time; on the cluster one of the last session, which the page knows nothing of
+        own = meta["run"] == self.dusk_job if meta.get("run") else not j.get("where") and not (self.dusk and self.dusk.started and j["started"] < self.dusk.started - 1)
+        if here and meta.get("dusk") and self.dusk is not None and own:
             self.dusk.show_results({**j, "method": meta.get("method")})  # not a run the panel has since been started again over
         if p is not None and not (task and ok):
             p.record = j.get("record")
@@ -1396,23 +1474,41 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                 if meta.get("dusk") and any(self.can_show(o) for o in outs) and str(meta.get("structure")).endswith(".owf.fchk") \
                         and str(self.shown_structure()).endswith((".path.json", ".scan.json")):
                     self.load_structure(meta["structure"])  # maps after a search: over their own atoms, not those of the profile's structure
-                self.show_plan(p.display_plan(outs), meta) if p is not None else None if meta.get("disorder") else self.auto_show(outs)
+                    away = False
+
+                def show(load=False):
+                    if load:
+                        self.banner.clear("done")
+                        if meta.get("structure"):
+                            self.load_structure(meta["structure"])
+                    self.show_plan(p.display_plan(outs), meta) if p is not None else None if meta.get("disorder") else self.auto_show(outs)
+                if away:
+                    if any(self.can_show(o) for o in outs):
+                        self._done_for = meta.get("structure")
+                        self.banner.say(html.escape(f"{j['title']} finished on the cluster. It belongs to {Path(meta.get('structure') or j['cwd']).name}, not to the molecule shown."),
+                                        "info", "Show it", lambda: show(True), "done")
+                else:
+                    show()
         if task and ok and p is not None:
             if meta.get("keep"):
                 task = {**task, "carried": [*task.get("carried", []), *outs]}
             self._run_panel(p, task)
             if here and (nxt := self.panel_jobs.get(p.wf["id"])) in self.meta:
-                self.meta[nxt]["since"] = meta.get("since") or j["started"]  # one run to the user: its time counts from the first step
+                if j.get("where"):
+                    self.meta[nxt]["ran"] = secs
+                else:
+                    self.meta[nxt]["since"] = meta.get("since") or j["started"]  # one run to the user: its time counts from the first step
         if meta.get("more") and ok:
             self.banner.say(f"{j['title']} finished on the cluster. The steps after it were not started, because the program was closed "
-                            "meanwhile: open the task and press Run again.", "warning", tag="job")
+                            "meanwhile. " + ("Open the task and press Run for them." if meta.get("workflow") in self.workflows else "Start them from their tasks."),
+                            "warning", *(("Open the task", lambda: self._job_rerun(j)) if meta.get("workflow") in self.workflows else ()), tag="job")
         if meta.get("then"):
             self._follow_up(j, meta["then"])
         if meta.get("disorder"):
             self._disorder_follow(j)
         if meta.get("then_beside"):
             if j["status"] == "done":
-                self._then_beside(meta["then_beside"], meta.get("structure"), meta.get("project"), j.get("where") or False)
+                self._then_beside(meta["then_beside"], meta.get("structure"), meta.get("project"), j.get("where") or False, meta.get("run"))
             else:
                 self.statusBar().showMessage(f"{j['title']} did not finish: the jobs after it were not started.", 15000)
         if meta.get("workflow") and not task:
@@ -1422,6 +1518,12 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                                            "values": meta.get("values", {})})
         if not here:
             self._finished_elsewhere(j, meta, bool(task and ok))
+        if j.get("made_folder"):
+            gone = html.escape(f"The folder of {j['title']} was gone. It was made again for the results: {j['cwd']}")
+            if self.banner.isHidden() or self.banner.text.text() == said:
+                self.banner.say(gone, "warning", tag="folder")
+            else:  # beside what was just said about the job, which may have a button
+                self.banner.text.setText(f"{gone}<br>{self.banner.text.text()}")
 
     def notify(self, title, text):
         """A system notification while the window is in the background; the taskbar entry flashes where there is no
@@ -1443,6 +1545,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         super().changeEvent(e)
         if e.type() == QtCore.QEvent.ActivationChange and self.isActiveWindow():
             self.refresh_folder()
+            if self._session:
+                self._cluster_restore()  # a window closed since may have left some
             if self._tray is not None:
                 self._tray.hide()  # the user is back: the program keeps no icon in the tray
 
@@ -1504,8 +1608,11 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.help_dock = self._dock("Help", "helpDock", self.help, QtCore.Qt.RightDockWidgetArea)
         self.splitDockWidget(self.task_dock, self.help_dock, QtCore.Qt.Horizontal)
         self.help_dock.hide()
+        self.help_dock.visibilityChanged.connect(lambda on: not on and QtCore.QTimer.singleShot(0, self, self._widen_project))
 
     def show_help(self, page, anchor=None):
+        if self.help_dock.isHidden():
+            self._project_was = self.project_dock.width() if self.project_dock.isVisible() else 0
         self.help_dock.show()
         self.help_dock.raise_()
         if self.help.width() < 300:  # narrower on a small window: the task beside it keeps the width its panel needs
