@@ -67,5 +67,5 @@ template.
 
 ## .toml
 
-**.toml**: the input file of a DUSK calculation. The DUSK panel writes it when you press Run (**Save input…** keeps a
-copy) and reads one with **Load input…**.
+**.toml**: the input file of a DUSK calculation. The DUSK panel writes it when you press Run (a file of your
+own with that name is first copied to `earlier_<name>_1.toml`; **Save input…** keeps a copy) and reads one with **Load input…**.

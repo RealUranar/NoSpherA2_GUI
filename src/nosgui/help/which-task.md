@@ -22,7 +22,7 @@ Find your goal, then click the task. Each link opens the task; its help page (F1
 - Wavefunction, CIF and `.hkl`, to refine in Olex2 yourself: [form factors for a refinement](task:tsc_hkl).
 - No `.hkl` at hand, or a table to a resolution: [form factors without a reflection file](task:tsc_dmin).
 - No wavefunction, a quick spherical-atom table: [spherical-atom form factors (IAM)](task:tsc_iam).
-- **I have disorder**, or several molecules each with its own wavefunction: [form factors for disorder and several molecules](task:tsc_disorder).
+- **I have disorder**, or several molecules each with its own wavefunction: [form factors for disorder and several molecules](task:tsc_disorder). To see and compare the parts of a disordered structure: [disorder](help:crystal#disorder).
 - A compact, fitted density (fast for large structures): [form factors from a fitted density (RI)](task:tsc_rifit).
 - A structure too large for quantum chemistry: [form factors from a machine-learned density (SALTED)](task:tsc_salted).
 - The wavefunction should follow my X-ray data: [X-ray constrained wavefunction (XCW)](task:xcw).

@@ -52,6 +52,12 @@ DKH-contracted set used without a DKH Hamiltonian, which DUSK does not have, so 
 Fitting sets were run as `df-basis` of HF/def2-SVP and are wrong when the energy moves more than 0.01 Eh from the exact
 integrals. The GUI offers only the fine ones.
 
+**Update, 28 December 2026 (NoSpherA2 `64d1b92f`).** The tables below are from `4b2759f5`; the current verdicts are in
+`src/nosgui/dusk_basis.json`. Repaired since: 6-31G(d,p), 6-311G(d,p), 6-311++G(2d,2p), def2-SVPD, def2-QZVPPD and
+aug-cc-pVTZ. The x2c-*all sets run on water and H2S; with X2C they are fine, without it H2S comes out about 0.13 to
+0.19 Eh too high, so the GUI offers them only together with X2C. Still open: DUSK stops on them beyond Kr ("no file for
+basis x2c-svpall, so the ECP of its atoms beyond Kr is not known") although they are all-electron sets.
+
 **Orbital sets the panel could offer (HF energies in Eh)**
 
 | Basis | Verdict | water | H2S | HI | Message / reason |

@@ -2,6 +2,7 @@
   "id": "nci",
   "title": "Non-covalent interactions (NCI)",
   "summary": "Make hydrogen bonds, van der Waals contacts and steric clashes visible as coloured patches between the atoms.",
+  "keywords": ["RDG", "weak", "intermolecular", "packing", "ORCA", "Gaussian"],
   "when": "Use this to see the weak interactions that hold molecules together or fold a molecule onto itself. The patches are where the reduced density gradient is small away from the nuclei; their colour says what they are: blue for attractive (hydrogen bonds), green for weak (van der Waals), red for repulsive (crowded rings). A wavefunction gives the exact picture; two .xyz files give a quick estimate between two molecules without any quantum chemistry.",
   "group": "Maps and surfaces",
   "order": 23,
@@ -20,7 +21,7 @@
     {"key": "surround", "label": "Second molecule or surroundings (.xyz)", "required": true, "show_if": {"method": "promol"},
      "ext": [".xyz"],
      "missing": "Choose the second molecule or the surroundings (.xyz).",
-     "needs": "The atoms it interacts with.",
+     "needs": "The atoms it interacts with. The 3D view shows the patches between the two, but not these atoms.",
      "help": "A neighbour, a guest, or the whole shell of surrounding molecules. Only interactions between the two files are shown, not those inside one of them."}
   ],
   "options": [

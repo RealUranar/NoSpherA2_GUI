@@ -2,14 +2,24 @@ import json, re, shlex
 from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
+from nosgui.results import start_in
+
 SCHEMA = json.loads((Path(__file__).with_name("flags.json")).read_text(encoding="utf-8"))
 FILE_ARG = re.compile(r"file|wfn|cif|hkl|tsc|npy|cube|xyz|toml|dir|<in>|<out>|<table>", re.I)
+ARG = re.compile(r"<[^<>]*>|\[[^\[\]]*\]")  # one argument in a syntax
+NUMBERS = {"<d>", "<r>", "<w>", "<f>", "<F>", "<n>", "<kcal>", "<MB>", "<bohr>", "<eps>", "<0..4>", "<root>"}  # syntaxes of one number
 
 
-def split_reps(text):
-    """Shell-style split, backslashes kept (Windows paths), an unquoted ';' starts a repetition.
+def one_file(syntax):
+    """True for an option whose first argument is its only file."""
+    files = [bool(FILE_ARG.search(a)) and "files" not in a for a in ARG.findall(syntax)]
+    return files[:1] == [True] and sum(files) == 1 and "..." not in ARG.sub("", syntax)
+
+
+def split_reps(text, sep=";"):
+    """Shell-style split, backslashes kept (Windows paths), an unquoted ';' starts a repetition (sep="": it is a letter like any other).
     Returns a list of argument lists; [[]] for empty text."""
-    lex = shlex.shlex(text.replace("\\", "\\\\"), posix=True, punctuation_chars=";")
+    lex = shlex.shlex(text.replace("\\", "\\\\"), posix=True, punctuation_chars=sep)
     lex.whitespace_split = True
     lex.commenters = ""  # nothing on a NoSpherA2 command line is a comment; D:\run#2 is a path
     try:
@@ -18,7 +28,7 @@ def split_reps(text):
         tokens = text.split()
     reps = [[]]
     for t in tokens:
-        if set(t) == {";"}:
+        if sep and set(t) == {";"}:
             reps.append([])
         else:
             reps[-1].append(t)
@@ -45,7 +55,7 @@ def build_argv(chosen, extra=""):
         v = chosen[f["flag"]]
         for rep in split_reps(v) if isinstance(v, str) else [v]:
             group += [f["flag"], *rep]
-    return grid + head + mtc + split_args(extra) + shots + subs
+    return grid + head + mtc + split_reps(extra, "")[0] + shots + subs
 
 
 class FlagForm(QtWidgets.QWidget):
@@ -121,26 +131,62 @@ class FlagForm(QtWidgets.QWidget):
             if FILE_ARG.search(f["syntax"]):
                 pick = QtWidgets.QToolButton(text="…")
                 pick.setAccessibleName(f"Choose a file for {f['flag']}")
-                pick.clicked.connect(lambda _=False, e=edit, b=box: self._pick(e, b))
+                pick.clicked.connect(lambda _=False, e=edit, b=box, one=one_file(f["syntax"]): self._pick(e, b, one))
                 line.addWidget(pick)
             lay.addLayout(line)
-        desc = re.sub(r"`|\[([^\]]*)\]\([^)]*\)", lambda m: m[1] or "", f["desc"])  # strip markdown
+        desc = re.sub(r"`|\[([^\]]*)\]\([^)]*\)", lambda m: m[1] or "", f["desc"].replace("**", ""))  # strip markdown
         label = QtWidgets.QLabel(desc.split("\n")[0], toolTip=tip, wordWrap=True, objectName="hintLabel")
-        label.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+        policy = label.sizePolicy()  # its own, which keeps the height for the wrapped text
+        policy.setHorizontalPolicy(QtWidgets.QSizePolicy.Ignored)
+        label.setSizePolicy(policy)
         lay.addWidget(label)
         self.rows[f["flag"]] = (box, edit)
         return box, right
 
-    def _pick(self, edit, box):
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(self)
+    def _pick(self, edit, box, one=False):
+        """one: the option takes one file, so the new one replaces it (what follows it stays); else it is added."""
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Choose file", start_in(self))
         if path:
             path = f'"{path}"' if re.search(r"[\s;']", path) else path
-            edit.setText((edit.text() + " " + path).strip())
+            text = edit.text().strip()
+            if one and len(split_reps(text)) == 1 and not text.endswith(";"):
+                old = re.match(r"""("[^"]*"|'[^']*'|\S+)\s*""", text)
+                if old and re.search(r"[\\/.]", old[1]) and not re.fullmatch(r"[-+.\d]+", old[1]):  # a file, not the value after it
+                    text = text[old.end():]
+                edit.setText(f"{path} {text}".strip())
+            else:
+                edit.setText(f"{text} {path}".strip())
             box.setChecked(True)
             self.changed.emit()
 
+    def clear(self):
+        """No option ticked, no value left."""
+        with QtCore.QSignalBlocker(self):
+            for box, edit in self.rows.values():
+                box.setChecked(False)
+                if edit:
+                    edit.clear()
+        self.search.clear()
+        self.changed.emit()
+
     def chosen(self):
         return {f: (e.text().strip() if e else "") for f, (b, e) in self.rows.items() if b.isChecked()}
+
+    def problem(self):
+        """What is wrong with a ticked option's value, as far as its syntax says for certain; "" when nothing is."""
+        for f in SCHEMA:
+            box, edit = self.rows[f["flag"]]
+            if not box.isChecked() or edit is None:
+                continue
+            reps = split_reps(edit.text())
+            if re.match(r"[1-9]", f["nargs"]) and f["syntax"] and reps == [[]]:
+                return f"{f['flag']} needs a {'file' if one_file(f['syntax']) else 'value'}: give it, or untick the option."
+            for v in (r[0] for r in reps if r and f["syntax"] in NUMBERS):
+                try:
+                    float(v)
+                except ValueError:
+                    return f"{f['flag']}: {v} is not a number." + (f" Write {v.replace(',', '.')}, with a point." if re.fullmatch(r"-?\d*,\d+", v) else "")
+        return ""
 
     def value(self, flag):
         box, edit = self.rows[flag]

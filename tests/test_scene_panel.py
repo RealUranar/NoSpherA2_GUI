@@ -75,9 +75,14 @@ def test_add_duplicate_rename_and_delete_through_the_list(w, mo):
     w.edit("mo", 1, opacity=0.3, style="mesh")
     ll.duplicate(("layer", "mo", 1))
     copy = w.layers("mo")[3]
-    assert (copy["opacity"], copy["style"], copy["name"]) == (0.3, "mesh", "Isosurface 0.05 copy") and "mo:+#3" in names(w)
+    assert (copy["opacity"], copy["style"], copy["name"]) == (0.3, "mesh", "Isosurface") and "mo:+#3" in names(w)
+    w.edit("mo", 3, iso=0.03)
+    assert ll.item("layer", "mo", 3).text(2) == "Isosurface 0.03"  # the copy's name follows its own isovalue
     ll.item("layer", "mo", 3).setText(2, "Outer")  # what the F2 editor commits
     assert copy["name"] == "Outer" and ll.item("layer", "mo", 3).text(2) == "Outer"
+    ll.duplicate(("layer", "mo", 3))
+    assert w.layers("mo")[4]["name"] == "Outer copy"  # a name the user gave is kept
+    ll.delete(("layer", "mo", 4))
     ll.delete(("layer", "mo", 3))
     assert len(w.layers("mo")) == 3 and "mo:+#3" not in names(w)
     for i in (2, 1, 0):  # the last surface stays
@@ -356,7 +361,7 @@ def test_the_look_button_shows_the_scene_in_every_look_and_the_saved_ones(w, mo,
     assert bs[1].icon().pixmap(96, 96).toImage() != bs[looks.names().index("Dark presentation")].icon().pixmap(96, 96).toImage()
     bs[looks.names().index("Publication")].click()
     assert w.theme["look"] == "Publication" and w.theme["render"]["outline"] and "mo:outline:+" in names(w)
-    assert [a.text() for a in b.menu().actions()[2:]] == ["Mine", "Save current look…"]
+    assert [a.text() for a in b.menu().actions()[2:]] == ["Mine", "Save current look…", "Delete a saved look"]
     b.menu().actions()[2].trigger()  # the saved look put on again: a whole look, the outlines of Publication go
     assert w.theme["lobe_pos"] == "#00aa00" and w.layers("mo")[0]["opacity"] == 0.4
     assert w.theme["look"] == "Mine" and not w.theme["render"]["outline"] and "mo:outline:+" not in names(w)
@@ -532,3 +537,123 @@ def test_an_energy_framework_has_a_row_with_its_colour_and_only_opacity_to_set(w
     w.restore(st)
     o = w.objs["Energy framework"]
     assert (o["component"], o["opacity"], len(o["pairs"])) == ("E_disp", 0.4, 2) and ll.item("obj", "Energy framework") is not None
+
+
+def test_the_range_boxes_and_the_contour_interval_are_in_the_unit_of_the_bar(w, mo, tmp_path):
+    insp = Inspector(w)
+    w.add_cube("rho", write_grid_cube(tmp_path / "s_rho.cube", 0.3 * gauss()), colour_by=write_grid_cube(tmp_path / "s_def.cube", 0.1 * gauss()))
+    insp.set_unit(True)
+    f, l = looks.BOHR**-3, w.layers("rho")[0]
+    lo, hi = w.bars["rho:+"].GetLookupTable().GetRange()
+    assert insp.hi.text() == f"{hi:.4g}" and hi == pytest.approx(f * w.pl.actors["rho:+"].mapper.scalar_range[1])
+    insp.keep.click()
+    insp.lo.setText("-0.5")
+    insp.hi.setText("0.5")
+    insp.hi.editingFinished.emit()
+    assert l["clim"] == pytest.approx([-0.5 / f, 0.5 / f]) and w.bars["rho:+"].GetLookupTable().GetRange() == pytest.approx((-0.5, 0.5))
+    s = w.add_layer("rho", "slice")
+    w.c_interval.setText("0.05")
+    w.c_interval.editingFinished.emit()
+    assert w.objs["rho"].layer(s)["interval"] == pytest.approx(0.05 / f) and w.c_interval.text() == "0.05"
+    insp.set_unit(False)
+    assert w.objs["rho"].layer(s)["interval"] == pytest.approx(0.05 / f) and w.c_interval.text() == f"{0.05 / f:g}"
+
+
+def test_an_olex2_map_shows_its_unit_and_has_nothing_to_switch(w):
+    from nosgui.workflow import EXAMPLES
+    insp = Inspector(w)
+    w.add_cube("suc", EXAMPLES / "sucrose_residual/sucrose_diff.cube")
+    assert insp.unit.isVisibleTo(insp) and insp.unit.text() == "e/Å³" and not insp.unit.isEnabled() and w.iso_unit == 1.0
+
+
+def test_the_molecule_row_follows_the_picture(w):
+    ll = LayerList(w)
+    assert rows(ll) == [(("mol",), "Molecule", False)]
+    w.set_structure(water())
+    assert rows(ll) == [(("mol",), "Molecule", True)]
+    w.hide_atoms([0, 1, 2])
+    assert rows(ll) == [(("mol",), "Molecule", False)]
+    ll.item("mol").setCheckState(0, Qt.Checked)
+    assert w.visible_mask().all()
+    w.undo.undo()
+    assert not w.visible_mask().any() and rows(ll) == [(("mol",), "Molecule", False)]
+
+
+def test_every_number_of_a_density_is_in_the_unit_chosen(w, tmp_path):
+    ll, insp = LayerList(w), Inspector(w)
+    w.add_cube("rho", write_grid_cube(tmp_path / "s_rho.cube", 0.3 * gauss()))
+    text = lambda: ll.item("layer", "rho", 0).text(2)
+    assert text() == "Isosurface 0.05"
+    insp.unit.click()
+    assert text() == "Isosurface 0.337 e/Å³" and w.iso_text(w.objs["rho"], 0.05, 4) == "0.3374 e/Å³"
+    w.add_layer("rho", "slice")
+    assert insp.unit_slice.isVisibleTo(insp) and insp.unit_slice.text() == "e/Å³"
+    low = float(insp.lo.text())
+    insp.unit_slice.click()  # a slice alone: the unit is switched here
+    assert w.theme["bar"]["density"] == "au" and insp.unit_slice.text() == "e/bohr³" and text() == "Isosurface 0.05"
+    assert low == pytest.approx(float(insp.lo.text()) * ANGSTROM**3, rel=1e-3)
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * gauss()))
+    w.add_layer("mo", "slice")
+    assert not insp.unit_slice.isVisibleTo(insp)  # no density: nothing to switch
+
+
+def test_an_isovalue_that_cannot_be_used_goes_and_an_empty_surface_is_explained(w, tmp_path):
+    insp, said = Inspector(w), []
+    w.notice.connect(lambda kind, text: said.append(text))
+    w.add_cube("rho", write_grid_cube(tmp_path / "s_rho.cube", 0.3 * gauss()))
+    insp.show()
+    w.edit("rho", iso=0.123456)
+    for typed in ("0", "20", ""):
+        w.c_iso_box.setText(typed)
+        QTest.keyClick(w.c_iso_box, Qt.Key_Return)
+        assert w.c_iso_box.text() == "0.1235" and w.objs["rho"]["iso"] == 0.123456  # the value in use, not its rounding
+    w.c_iso_box.setText("0.2")
+    QTest.keyClick(w.c_iso_box, Qt.Key_Return)
+    assert w.objs["rho"]["iso"] == 0.2 and not said
+    w.edit("rho", slice=True, interval=0.5)
+    for typed, kept in (("0", 0.5), ("", None)):  # empty: automatic again
+        w.c_interval.setText(typed)
+        QTest.keyClick(w.c_interval, Qt.Key_Return)
+        assert w.c_interval.text() == ("0.5" if kept else "") and w.objs["rho"]["interval"] == kept
+    w.edit("rho", iso=5.0)
+    assert "rho:+" not in names(w) and len(said) == 1 and "isovalue 5" in said[0] and "0.2" in said[0]
+    insp.close()
+
+
+def test_a_saved_look_leaves_what_belongs_to_the_data_and_is_replaced_or_deleted_after_a_question(w, mo, tmp_path, monkeypatch):
+    b, said, asked = LookButton(w, tmp_path), [], []
+    w.notice.connect(lambda kind, text: said.append((kind, text)))
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or answer)
+    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *a, **k: (name, True))
+    w.set_structure(water())
+    w.set_labels(True)
+    w.edit("mo", colour_by=str(mo), cmap="PuOr", reversed=True, opacity=0.4)
+    w.set_theme(bar={"density": "A", "potential": "kJ", "place": "left"})
+    name = "paper"
+    b.ask_save()
+    assert said[-1][0] == "info" and "paper" in said[-1][1] and not asked
+    w.edit("mo", cmap=None, reversed=False, opacity=None)
+    w.set_theme(bar={"density": "au", "potential": "au", "place": "right"})
+    w.set_labels(False)
+    w.apply_look("paper")
+    l = w.layers("mo")[0]
+    assert (l["cmap"], l["reversed"], l["opacity"], w.labels_on) == (None, False, 0.4, False)
+    assert (w.theme["bar"]["density"], w.theme["bar"]["potential"], w.theme["bar"]["place"]) == ("au", "au", "left")
+    f, answer = tmp_path / "paper.json", QtWidgets.QMessageBox.No
+    old = f.read_text(encoding="utf-8")
+    w.edit("mo", opacity=0.9)
+    b.ask_save()
+    assert len(asked) == 1 and f.read_text(encoding="utf-8") == old
+    answer = QtWidgets.QMessageBox.Yes
+    b.ask_save()
+    assert f.read_text(encoding="utf-8") != old
+    name = "soft"  # a built-in look's name
+    b.ask_save()
+    assert said[-1][0] == "error" and not (tmp_path / "soft.json").exists()
+    b.fill()
+    assert [a.text() for a in b.remove_menu.actions()] == ["paper"]
+    b.remove_menu.actions()[0].trigger()
+    assert not f.exists() and "paper" not in w.look_names()
+    b.fill()
+    assert not b.remove_menu.menuAction().isVisible()
+    b.menu().close()

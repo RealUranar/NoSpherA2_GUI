@@ -9,4 +9,5 @@ scripts.
 
 - **Charges from two schemes disagree**: they always do. Compare trends within one scheme.
 - **NPA refuses a `.wfn` or `.wfx`**: natural populations need the basis set; use the `.gbw`, `.fchk` or `.molden`.
+  A `.fchk` with Cartesian d or f shells (Gaussian's 6D or 10F) does not work either; one written by **Convert** does.
 - **Dipoles and quadrupoles for a paper**: use High accuracy; Normal is enough for charges.

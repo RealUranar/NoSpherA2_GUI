@@ -82,7 +82,7 @@ TOY = {
 @pytest.fixture
 def toy(tmp_path):
     for n in ("a.gbw", "b.gbw", "x.cif", "r.hkl", "notes.txt"):
-        (tmp_path / n).write_text("x")
+        (tmp_path / n).write_text("x" if n != "x.cif" else "_cell_length_a 5")
     p = W.WorkflowPanel(W.validate(copy.deepcopy(TOY)))
     p.set_input("wfn", tmp_path / "a.gbw")
     return p, tmp_path
@@ -379,6 +379,18 @@ def test_atoms_show_labels_and_emit_the_flags_numbering(toy):
     assert edit.text() == "2, 3, 4"
 
 
+def test_a_label_two_atoms_have_is_refused(toy):
+    p, _ = toy
+    p.set_atom_labels(["O1", "C1", "C1", "Ca1", "CA1", "C1-A"])
+    edit = p.findChild(QtWidgets.QLineEdit, "option_atoms")
+    edit.setText("C1")
+    assert "“Atoms”: 2 atoms are called C1. Pick the atom in 3D, or type its number (2 or 3)." in p.problems()
+    p.set_option("atoms", [0, 2])
+    assert edit.text() == "O1, 3"  # a number names it for certain
+    edit.setText("CA1, C1-A, 3")
+    assert p.values["atoms"] == [4, 5, 2] and not p.errors["atoms"]
+
+
 def test_atoms_max_ranges_and_templates(tmp_path):
     d = W.validate({**copy.deepcopy(TOY), "options": [
         {"key": "one", "label": "One", "type": "atoms", "flag": "-hirsh", "max": 1},
@@ -411,7 +423,7 @@ def test_orbitals_are_typed_from_1_in_every_task_and_written_in_the_flags_number
     assert build_argv(W.chosen_for(DEFS["maps"], st, tmp_path))[2:] == ["-MO", "11", "-MO", "all"]  # -MO counts from 0
     p = W.WorkflowPanel(DEFS["maps"])
     p.findChild(QtWidgets.QLineEdit, "option_mo").setText("0")
-    assert "“Orbital numbers (HOMO = N/2 for N electrons)”: 0 is not allowed here." in p.problems()
+    assert "“Orbital numbers (closed shell: HOMO = N/2)”: 0 is not allowed here." in p.problems()
 
 
 def test_rows_fill_the_main_flag_and_per_column_flags(toy):
@@ -729,6 +741,8 @@ def test_example_runs_and_makes_the_declared_outputs(wid, tmp_path):
         q.apply_carry(carry)
         hinted = {i.get("missing") or f"Choose the {i['label'].lower()} file first." for i in q.wf["inputs"]
                   if i["label"].lower() in W.next_missing(x, carry)}
+        if x.get("options") == {"maps": []}:  # "give the HOMO and LUMO numbers"
+            hinted |= {r["message"] for r in q.wf["requires"]}
         assert set(q.problems()) <= hinted, (x["text"], q.problems())
         assert all(Path(v).exists() for v in carry["inputs"].values())  # a SALTED model can be a folder
 
@@ -832,9 +846,9 @@ def test_next_offers_only_what_this_run_can_give(tmp_path):
     t.set_input("wfn", tmp_path / "a.gbw")
     t.set_option("table", "tsc")
     t.show_results([{"kind": "tsc", "path": str(tmp_path / "experimental.tsc")}], True, "")
-    assert [(c["target"], c["options"]) for _, c in t.offered] == [("tsc_tools", {"task": "to_binary"}), ("maps", {})]
+    assert [(c["target"], c["options"]) for _, c in t.offered] == [("maps", {"maps": ["rho", "def"]})]  # no conversion to binary: that file is there
     texts = [b.text() for b in t.findChildren(QtWidgets.QPushButton, "nextButton")]
-    assert texts[0] == "Convert the table to binary: smaller and faster to read"
+    assert texts == ["Look at the density and the deformation density as maps"]
 
 
 def test_apply_carry_clears_the_panel_first(tmp_path):
@@ -891,7 +905,7 @@ def test_results_fold_the_first_steps_and_long_lists(tmp_path):
     p.show_results(outs, True, "Took 1 s.")
     QtWidgets.QApplication.processEvents()
     summaries = [s for *_, s in p.steps[:2]]
-    assert [s.full for s in summaries] == ["Wavefunction: epoxide.gbw", "2 settings changed: Orbital numbers (HOMO = N/2 for N electrons), Grid spacing"]
+    assert [s.full for s in summaries] == ["Wavefunction: epoxide.gbw", "2 settings changed: Orbital numbers (closed shell: HOMO = N/2), Grid spacing"]
     assert all(s.isVisible() for s in summaries) and not p.steps[0][6].isVisible()
     rows = p.findChildren(QtWidgets.QLabel, "outputLabel")
     assert sum(r.isVisible() for r in rows) == 6
@@ -1017,3 +1031,72 @@ def test_the_top_folder_of_a_model_set_stands_for_its_models(tmp_path):
     (tmp_path / "set/own.salted").touch()  # models of its own: taken as given
     assert W.model_folder(tmp_path / "set") == str(tmp_path / "set")
     assert W.model_folder(tmp_path / "gone") == str(tmp_path / "gone")
+
+
+def test_an_xcw_folder_with_an_earlier_fit_warns_and_still_runs(tmp_path):
+    from nosgui.workflow import xcw_overwrites
+    assert xcw_overwrites({"id": "xcw"}, tmp_path) == "" == xcw_overwrites({"id": "xcw"}, None)
+    (tmp_path / "NA2_0000000.fchk").write_text("")
+    assert "another working folder" in xcw_overwrites({"id": "xcw"}, tmp_path) and xcw_overwrites({"id": "maps"}, tmp_path) == ""
+
+
+def test_a_range_typed_backwards_is_the_same_range():
+    assert W.parse_atoms("N1, H4-H2, 6-5", ["N1", "H2", "H3", "H4", "B5", "B6"]) == ([0, 1, 2, 3, 4, 5], [])
+
+
+def test_atoms_typed_before_the_molecule_is_known_are_read_again(tmp_path):
+    from PySide6.QtTest import QTest
+    own = ["O1", "C2", "H3", "H4"]
+    d = {**TOY, "outputs": [], "options": [{"key": "one", "label": "One", "type": "atoms", "flag": "-hirsh"}, *ROWS["options"]]}
+    p = W.WorkflowPanel(W.validate(copy.deepcopy(d)))
+    p.show()
+    edit, t = p.findChild(QtWidgets.QLineEdit, "option_one"), p.findChild(QtWidgets.QTableWidget, "option_frag")
+
+    def cell(r, text):
+        t.setCurrentCell(r, 0)
+        t.editItem(t.item(r, 0))
+        w = t.viewport().findChildren(QtWidgets.QLineEdit)[-1]  # the one of the cell before may still wait for its deletion
+        w.selectAll()
+        QTest.keyClicks(w, text)
+        QTest.keyClick(w, QtCore.Qt.Key_Return)
+        QtWidgets.QApplication.processEvents()
+    add = p.findChild(QtWidgets.QPushButton, "addRowButton")
+    add.click()
+    cell(0, "C3")
+    QTest.keyClicks(edit, "C3")
+    add.click()  # keeps what was typed above
+    cell(1, "H2a")
+    assert t.item(0, 0).text() == "C3"
+    p.set_atom_labels(own, "own.xyz")
+    assert edit.text() == t.item(0, 0).text() == "C3" and t.item(1, 0).text() == "H2a"
+    assert "C3 is not an atom" in p.errors["one"] and "C3, H2a is not an atom" in p.errors["frag"]
+    cell(0, "C2")
+    cell(1, "h4")
+    assert not p.errors["frag"] and [r["atoms"] for r in p.values["frag"]] == [[1], [3]]
+    p.pick_buttons["frag"].click()
+    assert p.picked_atoms() == [3]
+    t.setCurrentCell(0, 0)  # picking goes on in the row selected now
+    p.add_picked_atom(0, toggle=True)
+    p.add_picked_atom(1, toggle=True)
+    assert p.picked_atoms() == [0] and [r["atoms"] for r in p.values["frag"]] == [[0], [3]]
+    cell(1, "C9")
+    t.setCurrentCell(0, 0)
+    p.add_picked_atom(1, toggle=True)  # leaves the refused label of the other row, and its error
+    assert t.item(1, 0).text() == "C9" and "C9 is not an atom" in p.errors["frag"] and t.item(0, 0).text() == "O1, C2"
+    cell(1, "H3")
+    add.click()
+    cell(2, "H4")
+    t.setCurrentCell(0, 0)
+    p.findChild(QtWidgets.QPushButton, "removeRowButton").click()  # picking goes on in the row selected now, the former second
+    assert t.currentRow() == 0 and p.picked_atoms() == [2]
+    p.add_picked_atom(0)
+    assert [r["atoms"] for r in p.values["frag"]] == [[2, 0], [3]]
+    p.close()
+
+
+def test_an_example_that_uses_no_salted_model_needs_none(monkeypatch):
+    monkeypatch.setattr(W.SRC, "example_model", lambda: None)  # NoSpherA2's test model is not on this computer
+    p = W.WorkflowPanel(DEFS["interaction_energy"])
+    assert p.example() is not None
+    p.load_example(W.EXAMPLES)
+    assert not p.files["salted_model"] and p.problems() == []

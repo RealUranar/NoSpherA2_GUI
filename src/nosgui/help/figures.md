@@ -51,7 +51,8 @@ below.
 ### Several pictures at once
 
 Under **Save** choose **Each saved view** (one picture per named view) or **Each object alone** (one per shown
-cube or surface, the others hidden). The files are named after what you type: `fig_top.png`, `fig_rho.png`.
+cube or surface, the others hidden). The files are named after what you type: `fig_top.png`, `fig_rho.png`. The window asks before it
+replaces any of them.
 
 ### A figure you can open again
 
@@ -62,12 +63,14 @@ leave the box unticked for a picture you pass on.
 
 ## Animations
 
-**Animation…** in the export window, or **Animate…** under a table of vibrations ([DUSK](help:dusk) frequencies):
+**Animation…** in the export window, or **Animate…** under a table of vibrations ([DUSK](help:dusk) frequencies), a
+[reaction path](help:view-reaction) or a scan:
 
 - **Turntable**: once around the vertical of the view.
 - **Rock**: 20° to each side and back.
 - **Vibration**: the atoms move along the selected mode (the largest step is 0.3 Å; the structure itself is not
   changed).
+- **Reaction path** or **Relaxed scan**: through the structures and back; bonds are drawn as they form and break.
 
 Set the number of frames, how long one loop takes and the width, **Play** it in the window, then **Save…** as
 **GIF**, **animated PNG** (`.apng`, keeps transparency) or **WebP**. **MP4** video is offered when the program
@@ -85,7 +88,7 @@ transparency: a transparent background becomes white there.
 
 ## The scene for other programs
 
-**Export 3D scene…** (export window, or the 3D view menu) writes glTF (`.glb`, `.gltf`), OBJ, VRML, X3D or POV-Ray
+**Export 3D scene…** (export window, or the 3D view menu) writes glTF (`.gltf`), OBJ, VRML, X3D or POV-Ray
 (`.pov`): for Blender, a web page, a 3D print service or a ray tracer. Lengths in the file are in ångström. The
 file holds the atoms, bonds and surfaces; labels, colour bars, legends and the scale bar are not part of it. The
 cubes and `.obj` surfaces in the working folder also open directly in VMD, VESTA and others.

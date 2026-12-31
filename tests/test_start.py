@@ -1,7 +1,7 @@
 import os, sys, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
-from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
+from PySide6.QtCore import QElapsedTimer, QMimeData, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QDropEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
@@ -162,6 +162,7 @@ def test_needs_says_the_density_can_be_made_here():
     assert needs(wfs["tsc_hkl"]) == ("Structure (CIF), Reflections; the wavefunction from a file, or calculated here "
                                      "(DUSK) or predicted (SALTED) from the molecule (.xyz)")
     assert needs(wfs["charges"]) == "a wavefunction from a file, or calculated here (DUSK) from the molecule (.xyz)"
+    assert needs(wfs["tsc_disorder"]) == "Structure (CIF), one wavefunction for each part or molecule"
     assert needs(wfs["ibo"]) == "Wavefunction"  # no sources: plain list
     assert needs(wfs["tsc_iam"]) == "Structure (CIF), Reflections, Molecule"  # its own xyz, not a source's
     # inputs needed only under a show_if are no "Needs": NCI's molecules are for the promolecule method only,
@@ -214,3 +215,24 @@ def test_cards_wrap_and_grow_when_narrow(width):
             if lab.wordWrap() and lab.isVisible():
                 assert lab.height() >= lab.heightForWidth(lab.width()), (c.wf["id"], lab.text())
     p.close()
+
+
+def test_in_a_narrow_window_the_files_come_first_and_stay_short(page):
+    page.set_recent([{"title": "Opened file", "path": f"D:/x/{i}.xyz", "time": 1.0} for i in range(8)])
+    y = lambda w: w.mapTo(page, w.rect().topLeft()).y()
+    page.resize(560, 800)
+    QApplication.processEvents()
+    assert y(page.drop) < y(page.recent) < min(y(c) for c in page.cards) and page.recent.count() == 3
+    for size in (12, 18):  # also after the text grew: a new theme, the style sheet that comes after the page
+        page.recent.setStyleSheet(f"font-size: {size}pt")
+        row = lambda: page.recent.visualItemRect(page.recent.item(2))
+        fits = lambda: row().bottom() <= page.recent.viewport().height() < row().bottom() + row().height()
+        t = QElapsedTimer()
+        t.start()
+        while not fits() and t.elapsed() < 10000:
+            QApplication.processEvents()
+        assert fits()
+    page.resize(1100, 800)
+    QApplication.processEvents()
+    assert page.drop.x() + page.drop.mapTo(page, page.drop.rect().topLeft()).x() > max(c.x() for c in page.cards)
+    assert page.recent.count() == 8

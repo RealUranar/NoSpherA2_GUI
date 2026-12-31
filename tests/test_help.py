@@ -97,10 +97,13 @@ def test_every_sample_error_log_is_explained():
 
 @pytest.mark.parametrize("message, entry", [  # wiki Troubleshooting, DUSK and the window's own messages
     ("Did not understand the task to perform!", "nothing-was-computed"),
+    ("The CIF notcif.cif is missing _cell_length_a, _cell_length_b!", "an-input-file-cannot-be-read"),
+    ("No reflections read from empty.hkl", "an-input-file-cannot-be-read"),
     ("ELF needs orbitals", "the-density-has-no-orbitals"),
     ("Can only write a .47 file when a contracted basis set is present. A primitive-only source", "this-analysis-needs-the-basis-set"),
     ("No wavefunction specified", "options-in-the-wrong-order"),
     ("Could not convert SCATTERER_IDS to labels: x", "a-table-cannot-be-relabelled"),
+    ("CIF ends inside an atom loop row, last line: H10", "an-input-file-cannot-be-read"),
     ("***SCF did not converge***", "the-calculation-did-not-converge"),
     ("NoSpherA2 stopped with an unhandled error: JsonBasisReader file stream: bad", "an-input-file-cannot-be-read"),
     ("remove: The process cannot access the file because it is being used by another process", "a-file-is-in-use"),
@@ -121,10 +124,10 @@ def test_common_messages_map_to_entries(message, entry):
 
 def test_every_result_view_has_a_page():
     import inspect, re
-    from nosgui import views, xcw_monitor
+    from nosgui import reaction_view, views, xcw_monitor
     kinds = set(re.findall(r'kind == "(\w+)"', inspect.getsource(views.view_for)))
     assert kinds == set(H.VIEWS), kinds ^ set(H.VIEWS)
-    assert set(H.VIEW_CLASSES) <= {n for m in (views, xcw_monitor) for n, c in vars(m).items() if isinstance(c, type)}
+    assert set(H.VIEW_CLASSES) <= {n for m in (views, xcw_monitor, reaction_view) for n, c in vars(m).items() if isinstance(c, type)}
     all_pages = H.pages(load_workflows())
     for page in set(H.VIEWS.values()) | set(H.VIEW_CLASSES.values()):
         assert H.title(all_pages[page]), page

@@ -1,0 +1,56 @@
+# NoSpherA2 Fukui function summary
+# Frontier-orbital (frozen-orbital) approximation:
+#   f+ = |psi_LUMO|^2, f- = |psi_HOMO|^2, f0 = (f+ + f-)/2, df = f+ - f-
+# The integrals are over the evaluated grid only; each equals 1 for the
+# exact function, so a smaller value means the grid or radius is clipping
+# the orbital rather than that anything is wrong.
+HOMO_index 11
+HOMO_energy -0.230142
+HOMO_occupation 2.000000
+LUMO_index 12
+LUMO_energy 0.075122
+LUMO_occupation 0.000000
+unrestricted 0
+integral_f_plus 1.002133
+integral_f_minus 0.948431
+# condensed Fukui: atom f+ f- df, one block per partition
+partition hirshfeld
+  O 0.214370 0.757776 -0.543406
+  C 0.284173 0.069130 0.215044
+  H 0.040964 0.027850 0.013114
+  H 0.040611 0.025947 0.014664
+  C 0.317548 0.068826 0.248722
+  H 0.052913 0.024694 0.028218
+  H 0.049328 0.025791 0.023537
+partition becke
+  O 0.211325 0.779889 -0.568564
+  C 0.295852 0.052408 0.243444
+  H 0.035230 0.030773 0.004456
+  H 0.034770 0.028786 0.005984
+  C 0.330507 0.051926 0.278581
+  H 0.048344 0.027476 0.020868
+  H 0.043965 0.028774 0.015191
+partition tfvc
+  O 0.225402 0.822021 -0.596619
+  C 0.266963 0.024415 0.242549
+  H 0.045719 0.034113 0.011605
+  H 0.045315 0.031858 0.013457
+  C 0.293687 0.024420 0.269268
+  H 0.064217 0.030898 0.033318
+  H 0.058653 0.032271 0.026383
+partition mbis
+  O 0.221235 0.769032 -0.547798
+  C 0.296298 0.065609 0.230689
+  H 0.033760 0.026982 0.006777
+  H 0.033216 0.025095 0.008121
+  C 0.331383 0.064284 0.267099
+  H 0.043452 0.023921 0.019531
+  H 0.040623 0.025074 0.015549
+partition embis
+  O 0.220954 0.776382 -0.555428
+  C 0.295424 0.062281 0.233143
+  H 0.034169 0.026793 0.007375
+  H 0.034004 0.024997 0.009006
+  C 0.328994 0.060815 0.268179
+  H 0.044413 0.023741 0.020672
+  H 0.042004 0.024983 0.017021

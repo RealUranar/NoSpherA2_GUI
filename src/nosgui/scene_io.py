@@ -9,9 +9,9 @@ import vtk
 from PySide6 import QtGui, QtWidgets
 
 from nosgui.cube import ANGSTROM
-from nosgui.scene_style import THEME, upgrade
+from nosgui.scene_style import THEME, plain_layers, upgrade
 
-SCENE_FORMATS = {".gltf": "glTF", ".glb": "glTF", ".obj": "Wavefront OBJ", ".wrl": "VRML", ".vrml": "VRML", ".pov": "POV-Ray",
+SCENE_FORMATS = {".gltf": "glTF", ".obj": "Wavefront OBJ", ".wrl": "VRML", ".vrml": "VRML", ".pov": "POV-Ray",
                  ".x3d": "X3D"}
 
 
@@ -31,9 +31,9 @@ def _check_obj(path):
                     if i == 0 or -i > nv:
                         top = max(top, nv + 1)
                     top = max(top, i)
-    if not nv or top > nv:
+    if not nv or not top or top > nv:
         raise ValueError(f"{Path(path).name} is not a complete surface (.obj) file" + (
-            f": a face names vertex {top} of {nv}" if nv else ": it has no vertices"))
+            f": a face names vertex {top} of {nv}" if top else ": it has no triangles" if nv else ": it has no vertices"))
 
 
 def read_obj(path):
@@ -115,6 +115,11 @@ class Export:
                  background="white" if publication else "shown") | kw
         return X.copy(self, **o)
 
+    def _copy_image(self):
+        """The menu's Copy image: says that it worked."""
+        q = self.copy_image()
+        self.notice.emit("info", f"Copied a {q.width()} x {q.height()} px picture.")
+
     def export_again(self):
         """Ctrl+Shift+S: the last picture saved from the export dialog once more, with the same settings, under the
         next numbered name; the dialog when none was saved yet."""
@@ -131,12 +136,14 @@ class Export:
         return path
 
     def export_scene(self, path):
-        """The 3D scene as glTF (.gltf/.glb), OBJ (.obj + .mtl), VRML (.wrl), X3D (.x3d) or POV-Ray (.pov), in ångström
-        (the view itself is in bohr). Labels, legends and the scale bar are 2D: they are not part of the file."""
+        """The 3D scene as glTF (.gltf), OBJ (.obj + .mtl), VRML (.wrl), X3D (.x3d) or POV-Ray (.pov), in ångström
+        (the view itself is in bohr). Labels, legends and the scale bar are 2D: they are not part of the file. OSError
+        when it cannot be written."""
         path = Path(path)
         ext = path.suffix.lower()
         if ext not in SCENE_FORMATS:
             raise ValueError(f"{path.name}: scenes are exported as {', '.join(SCENE_FORMATS)}")
+        path.open("ab").close()  # VTK writes its files without a word when it cannot
         p = self._offscreen()
         c = p.renderer.GetActors()  # shared with the live view: scaled for the writer, then put back
         actors = [c.GetItemAsObject(i) for i in range(c.GetNumberOfItems())]
@@ -147,7 +154,7 @@ class Export:
                 a.SetPosition(*(x / ANGSTROM for x in pos))
             p.reset_camera()
             p.render()
-            if ext in (".gltf", ".glb"):
+            if ext == ".gltf":
                 p.export_gltf(str(path))
             elif ext == ".obj":
                 p.export_obj(str(path))
@@ -163,6 +170,9 @@ class Export:
                 a.SetScale(*sc)
                 a.SetPosition(*pos)
             p.close()
+        if not path.stat().st_size:
+            path.unlink()
+            raise OSError(f"nothing could be written to {path}")
 
     def _ask_save_image(self):
         """The "Export image" window (toolbar, File and 3D view menu, Ctrl+Alt+S): one per view, not modal."""
@@ -173,18 +183,31 @@ class Export:
         self._export_dlg.raise_()
         return self._export_dlg
 
-    def _ask_animation(self, mode=None, title=""):
-        """The "Animation" window: turntable, rock, or (mode: one displacement vector per atom) a vibration."""
+    def _ask_animation(self, mode=None, title="", path=None):
+        """The "Animation" window: turntable, rock, or (mode: one displacement vector per atom) a vibration, or (path: the
+        coordinates in bohr of one structure after another) a reaction."""
         from nosgui.scene_export import AnimationDialog
-        dlg = AnimationDialog(self, mode, title)
+        dlg = AnimationDialog(self, mode, title, path)
         dlg.show()
         return dlg
 
     def _ask_export(self):
-        filters = ";;".join(f"{n} (*{e})" for e, n in SCENE_FORMATS.items())
-        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export 3D scene", "scene.glb", filters)
-        if path:
+        """Asks for the file and writes it; returns what the window then says, None when cancelled."""
+        from nosgui.scene_export import _ask_file
+        if not self.objs and (self.structure is None or not len(self.structure.z)):
+            text = "There is nothing in the 3D view to export."
+            self.notice.emit("info", text)
+            return text
+        path = _ask_file(self, "Export 3D scene", "scene.gltf", SCENE_FORMATS)
+        if not path:
+            return None
+        try:
             self.export_scene(path)
+            kind, text = "info", f"Saved {Path(path).name}."
+        except (OSError, ValueError) as e:
+            kind, text = "error", f"The 3D scene was not saved: {e}"
+        self.notice.emit(kind, text)
+        return text
 
     # ---- session state ---------------------------------------------------------------------------------------
     def state(self):
@@ -195,19 +218,19 @@ class Export:
                 continue
             d = dict(key=k, kind=o["kind"], visible=o["visible"])
             if o["kind"] in ("cube", "surface"):
-                d |= dict(path=o["path"], active=o["active"],
-                          layers=[{f: list(v) if isinstance(v, tuple) else v for f, v in deepcopy(l).items()} for l in o["layers"]])
+                d |= dict(path=o["path"], active=o["active"], layers=plain_layers(o["layers"]), drawn=o["drawn"] and plain_layers(o["drawn"]))
                 if o["kind"] == "surface":
                     d |= dict(title=o["title"], values=o["mesh"].cell_data["values"].tolist() if o["has_values"] else None)
             elif o["kind"] == "framework":
                 d |= self._framework_state(o)
             else:
                 d |= dict(opacity=o["opacity"], xyz=o["mesh"].points.tolist(), kinds=o["kinds"], labels=o["labels"], nuclear=o["nuclear"],
-                          path=o.get("path"), cps=o.get("cps"))
+                          path=o.get("path"), cps=o.get("cps"), paths=o["paths"])
             objs.append(d)
         s = self.structure
         return dict(
             version=2, structure=str(s.source) if s is not None and s.source else None, objects=objs, selected=self.sel,
+            **({"geometry": dict(z=np.asarray(s.z).tolist(), xyz=s.xyz.tolist())} if s is not None and s.picked else {}),
             theme={k: deepcopy(v) for k, v in self.theme.items() if v != THEME[k]},  # what differs from the defaults
             atoms={str(i): dict(a) for i, a in sorted(self.atom_over.items())},  # single atoms' own look (set_atoms)
             display=dict(style=self.style, labels=self.labels_on, label_mode=self.label_mode, background=self.bg,
@@ -218,7 +241,7 @@ class Export:
                          hbonds=self.hbonds_on, contacts=self.contacts_on, **({} if self.cell_on else {"cell": False})),  # the cell: only when hidden
             crystal=None if self.crystal is None else dict(
                 mode=self.show_mode, part=self.part, n=list(self.pack_n), whole=self.whole, radius=self.cluster_radius,
-                probability=self.probability, h_spheres=self.h_spheres, codes=self.sym_codes),
+                probability=self.probability, h_spheres=self.h_spheres, codes=self.sym_codes, ghosts=self.ghosts),
             camera=self.camera_state(), views=dict(self.views))
 
     def restore(self, d):
@@ -242,6 +265,8 @@ class Export:
         self.hbonds_on, self.contacts_on = v.get("hbonds", False), v.get("contacts", False)
         if (x := d.get("crystal")) and self.crystal is not None:  # before anything that counts atoms
             self.probability, self.h_spheres, self.sym_codes = x["probability"], x["h_spheres"], x["codes"]
+            self.ghosts = x.get("ghosts", False)
+            self._reset_atoms_state()  # nothing of the scene before is carried over
             self.set_crystal_view(x["mode"], x["part"], x["n"], x["whole"], x["radius"], wait=True)
         else:
             self._update_contacts(draw=False)
@@ -251,13 +276,16 @@ class Export:
                 if o["kind"] == "cube":
                     self.add_cube(k, o["path"])
                     self.set_layers(k, o["layers"], o.get("active"))
+                    self.objs[k]["drawn"] = o.get("drawn")  # None (an older scene): carry_layers then keeps every layer
                 elif o["kind"] == "surface":
                     self.add_surface(k, o["path"], values=o["values"], title=o["title"])
                     self.set_layers(k, o["layers"], o.get("active"))
+                    self.objs[k]["drawn"] = o.get("drawn")
                 elif o["kind"] == "framework":
                     self._framework_restore(k, o)
                 else:
-                    self.add_points(k, o["xyz"], o["kinds"], o["labels"], o.get("nuclear", False), o.get("path"), o.get("cps"))
+                    self.add_points(k, o["xyz"], o["kinds"], o["labels"], o.get("nuclear", False), o.get("path"), o.get("cps"),
+                                    o.get("paths", True))
             except (OSError, ValueError):
                 missing.append(o.get("path", k))
                 continue
@@ -272,6 +300,7 @@ class Export:
         self.hidden = {i for i in v.get("hidden", []) if i < n}
         self.atom_over = {int(i): dict(a) for i, a in d.get("atoms", {}).items() if 0 <= int(i) < n}
         self.meas = []
+        self.measurementsChanged.emit()  # the panel's list: a scene without measurements empties it
         self.set_background(v.get("background", self.bg))  # redraws the structure with all of the above
         for atoms in v.get("measurements", []):
             if max(atoms) < n:

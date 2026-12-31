@@ -5,7 +5,8 @@ Grammar: one stream of whitespace-separated tokens. Keywords are case-insensitiv
 no comments: any token that is not a keyword stops NoSpherA2 ("Unknown keyword"). The last of repeated keywords counts.
 `extinction` and `broken_symmetry` take a variable number of tokens and end at the next keyword; `weight` takes
 numbers while the next token starts like one. The values dict holds only what the file says, keyed by lower-case
-keyword; the four groups of exclusive keywords are one key each (method, target, convergence, damping)."""
+keyword; the four groups of exclusive keywords are one key each (method, target, convergence, damping), and
+nocluster_symmetry is cluster_symmetry = False."""
 import functools, math, re
 from pathlib import Path
 from PySide6 import QtCore, QtWidgets
@@ -39,6 +40,7 @@ KEYWORDS = [
     ("params", "int", "Model", "Refined parameters", 1, "Number of refined parameters, subtracted from the reflection count in the goodness of fit. Without it NoSpherA2 warns and uses 1."),
     ("target", "choice", "Model", "Fit against", "f", "Fit against the structure factors F or the intensities F²."),
     ("grown", "flag", "Model", "Grown molecule", False, "The model is a grown molecule (given with -xyz) rather than the asymmetric unit."),
+    ("cluster_symmetry", "flag", "Model", "Keep the crystal symmetry of the grown molecule", True, "Only with a grown molecule that whole space-group operations map onto itself: density, criterion, orbitals and form factors keep these operations. Without it equivalent atoms can drift apart, which lowers the criterion wrongly. Older NoSpherA2 versions fit without it and refuse the keyword nocluster_symmetry, which is written when this is unticked."),
     ("start", "float", "Lambda scan", "First lambda", 0.0, "Lambda of the first step; 0 is the plain Hartree-Fock wavefunction."),
     ("end", "float", "Lambda scan", "Last lambda", 1.0, "Lambda of the last step, inclusive."),
     ("step_size", "float", "Lambda scan", "Step", 0.01, "Lambda increment between steps."),
@@ -50,7 +52,7 @@ KEYWORDS = [
     ("load_wfn", "flag", "Performance and restart", "Restart from a wavefunction", False, "Start the first lambda from a wavefunction you choose in the task (“Start wavefunction”), e.g. NA2_0940000.fchk of an earlier scan; set “First lambda” to where the scan should go on."),
     ("guess_basis", "basis", "Performance and restart", "Guess basis", None, "Start the first lambda from a Hartree-Fock converged in this smaller basis."),
     ("df_basis", "fitbasis", "Performance and restart", "Density fitting basis", None, "Density-fit the Fock build with this auxiliary basis, e.g. def2-universal-jkfit."),
-    ("hessian_df_basis", "fitbasis", "Performance and restart", "Hessian fitting basis", None, "Density-fit only the TRAH Hessian products. Unset: def2-universal-jkfit when the integrals do not fit in memory; 'none' keeps them exact."),
+    ("hessian_df_basis", "fitbasis", "Performance and restart", "Hessian fitting basis", None, "Density-fit only the second-order (SOSCF/TRAH) Hessian products; the result stays exact. Empty is automatic: exact while the integrals fit in memory, else def2-universal-jkfit. 'none' keeps them exact."),
     ("i_double", "flag", "Performance and restart", "Double-precision I-tensor", False, "The I-tensor arithmetic (the grid's AO values and block products) in double precision, always on the processor. Unticked it runs in single precision: on the graphics card when one is used, otherwise on the processor."),
     ("conv", "float", "SCF thresholds", "Target change", None, "Change of energy + lambda x criterion that counts as converged."),
     ("conv_diis", "float", "SCF thresholds", "DIIS error", None, "DIIS error that counts as converged."),
@@ -67,7 +69,7 @@ KEYWORDS = [
     ("notrah", "flag", "SCF method", "No TRAH", False, "Use SOSCF where TRAH would take over."),
     ("soscf", "flag", "SCF method", "SOSCF (ignored)", False, "Accepted and ignored: SOSCF is on unless 'No SOSCF' is ticked."),
     ("stability_check", "flag", "SCF method", "Stability check", False, "At every converged step look for a lower solution along the lowest orbital Hessian eigenvector and follow it."),
-    ("broken_symmetry", "float", "SCF method", "Broken-symmetry angle", None, "Closed-shell UHF only: mix the alpha HOMO and LUMO of the guess by this angle in degrees (above 0, at most 90; 45 if the file gives none)."),
+    ("broken_symmetry", "float", "SCF method", "Broken-symmetry angle", None, "Closed-shell UHF only: mix the alpha HOMO and LUMO of the guess by this angle in degrees (0 to 90), so that the fit can reach a solution with different alpha and beta orbitals. Empty: 5 for UHF with multiplicity 1, otherwise off. 0 switches it off. Older NoSpherA2 versions: off when empty, and 0 is refused."),
     ("check_hessian", "flag", "SCF method", "Check Hessian", False, "Finite-difference check of the Hessian product on the first second-order step, written to SCF.log."),
     ("weighted", "flag", "Fit details", "Weighted criterion", False, "Fit the 1/|H|²-weighted residual self-energy criterion instead of the classical goodness of fit."),
     ("i_sigma", "float", "Fit details", "I/σ cutoff", 2.0, "Only reflections with I/σ(I) at or above this enter the fit and the scale."),
@@ -88,7 +90,7 @@ EXT_MODELS = {"shelx": "shelx", "zachariasen": "shelx", "bc_gaussian": "bc_gauss
               "gaussian": "bc_gaussian", "bc_lorentzian": "bc_lorentzian", "becker_coppens_lorentzian": "bc_lorentzian",
               "lorentzian": "bc_lorentzian"}
 WEIGHT_COUNTS = {"sigma": 0, "unit": 0, "stl": 1, "shelx": 2, "shelx_opt": 2, "chebyshev": -1, "chebyshev_opt": 1}
-KEYWORD_SET = set(KIND) - {"method", "target", "convergence", "damping"} | set(CHOICE_OF)  # what NoSpherA2 knows
+KEYWORD_SET = set(KIND) - {"method", "target", "convergence", "damping"} | set(CHOICE_OF) | {"nocluster_symmetry"}  # what NoSpherA2 knows
 
 
 class _Stream:
@@ -182,6 +184,8 @@ def parse_settings(text) -> dict:
         kw = t.lower()
         if kw in CHOICE_OF:
             values[CHOICE_OF[kw]] = kw
+        elif kw == "nocluster_symmetry":
+            values["cluster_symmetry"] = False
         elif kw not in KIND:
             raise ValueError(f"Unknown keyword '{kw}'")
         elif KIND[kw] == "flag":
@@ -202,8 +206,8 @@ def parse_settings(text) -> dict:
                 s.back.append(t)
             elif t is not None:
                 values[kw] = _number("float", t, kw)
-                if not 0 < values[kw] <= 90:
-                    raise ValueError("Expected an angle above 0 and at most 90 degrees after 'broken_symmetry'")
+                if not 0 <= values[kw] <= 90:
+                    raise ValueError("Expected an angle of 0 (off) to 90 degrees after 'broken_symmetry'")
         elif kw == "basis_overrides":
             v = s.quoted()
             if not v:
@@ -231,6 +235,8 @@ def format_settings(values: dict) -> str:
     lines = []
     for key, *_ in KEYWORDS:
         v = values.get(key)
+        if key == "cluster_symmetry" and v is False:
+            lines.append("nocluster_symmetry")
         if v is None or v is False:
             continue
         if key in CHOICE_OF.values() or v is True:
@@ -380,7 +386,8 @@ class XcwEditor(QtWidgets.QWidget):
                 (adv if section in ADVANCED else column).addWidget(box)
             w = self._widget(key, kind, default)
             w.setObjectName(f"xcw_{key}")
-            tip = f"{help_}\nKeyword: {key}" + (f"    Default: {self._text(default)}" if default not in (None, False) else "")
+            tip = f"{help_}\nKeyword: {key}" + ("    Default: on" if default is True else
+                                               f"    Default: {self._text(default)}" if default not in (None, False) else "")
             w.setToolTip(tip)
             self.fields[key] = w
             self.labels[key] = label
@@ -416,8 +423,7 @@ class XcwEditor(QtWidgets.QWidget):
         scroll.setWidget(page)
         self.write_all = QtWidgets.QCheckBox("Write all values, defaults included", objectName="xcwWriteAll")
         self.write_all.toggled.connect(self._edited)
-        self.problem_label = QtWidgets.QLabel(wordWrap=True, objectName="xcwProblems")
-        self.problem_label.setStyleSheet("color: #b3261e")
+        self.problem_label = QtWidgets.QLabel(wordWrap=True, objectName="problemLabel")
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(scroll, 1)
@@ -427,7 +433,7 @@ class XcwEditor(QtWidgets.QWidget):
 
     def _widget(self, key, kind, default):
         if kind == "flag":
-            w = QtWidgets.QCheckBox(self._label_of(key))
+            w = QtWidgets.QCheckBox(self._label_of(key), checked=default)
             w.toggled.connect(self._edited)
         elif kind == "choice":
             w = QtWidgets.QComboBox()
@@ -437,12 +443,13 @@ class XcwEditor(QtWidgets.QWidget):
             w.currentIndexChanged.connect(self._edited)
         elif kind in ("basis", "fitbasis"):
             w = QtWidgets.QComboBox(editable=True)
-            w.addItems(ORBITAL_BASES if kind == "basis" else FIT_BASES)
+            w.addItems(ORBITAL_BASES if kind == "basis" else FIT_BASES + ["none"] * (key == "hessian_df_basis"))
             w.setCurrentIndex(-1)
-            w.lineEdit().setPlaceholderText("required, e.g. def2-SVP" if key == "basis_set" else "not used")
+            w.lineEdit().setPlaceholderText("required, e.g. def2-SVP" if key == "basis_set" else
+                                           "automatic" if key == "hessian_df_basis" else "not used")
             w.editTextChanged.connect(self._edited)
         else:
-            w = QtWidgets.QLineEdit(placeholderText="not set" if default is None else self._text(default))
+            w = QtWidgets.QLineEdit(placeholderText="automatic" if key == "broken_symmetry" else "not set" if default is None else self._text(default))
             w.textChanged.connect(self._edited)
         return w
 
@@ -471,8 +478,8 @@ class XcwEditor(QtWidgets.QWidget):
         try:
             if kind in ("int", "float"):
                 v = _number(kind, text, key)
-                if key == "broken_symmetry" and not 0 < v <= 90:
-                    return None, f"{label}: give an angle above 0 and at most 90 degrees."
+                if key == "broken_symmetry" and not 0 <= v <= 90:
+                    return None, f"{label}: give an angle of 0 (off) to 90 degrees."
                 if key in ("diis_size", "max_iter", "mult") and v < 1:
                     return None, f"{label} must be at least 1."
                 return v, None
@@ -496,9 +503,10 @@ class XcwEditor(QtWidgets.QWidget):
             v, _ = self._raw(key)
             if v is None and write_all and KIND[key] != "flag":
                 v = DEFAULT[key]
-            if v is None or v is False:
+            if v is None or v is False and not DEFAULT[key]:
                 continue
-            if v == DEFAULT[key] and key not in self._loaded and not write_all:
+            # no flag at its default, also with write_all: an older NoSpherA2 stops at cluster_symmetry
+            if v == DEFAULT[key] and key not in self._loaded and (not write_all or KIND[key] == "flag"):
                 continue
             values[key] = v
         return values
@@ -542,6 +550,7 @@ class XcwEditor(QtWidgets.QWidget):
         r = resolve(values)
         for k in CONV_KEYS + DAMP_KEYS:
             self.fields[k].setPlaceholderText("off with this damping" if r[k] is None else f"preset: {self._text(r[k])}")
+        self.fields["cluster_symmetry"].setEnabled(bool(r["grown"]))
         self.steps.setText(steps_text(values) if r["step_size"] > 0 else "The step must be above 0.")
         self.problem_label.setText("\n".join(self.problems()))
         self.changed.emit()

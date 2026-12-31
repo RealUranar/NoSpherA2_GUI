@@ -255,6 +255,12 @@ def text_problem(o, v):
     return None
 
 
+def _cell(c, v):
+    """A table cell, checked; a number stays the text the table on screen gives, so the row equals the one it was."""
+    number = {"int": int, "float": float}.get(c.get("type"))
+    return str(_value(c, number(v))[0]) if number and isinstance(v, str) else _value(c, v)[0]
+
+
 def _value(o, v):
     """(value, note or None) for one option, or one table column; ValueError when the value cannot be used at all."""
     t, bad = o.get("type", "text"), f"{_short(v)} does not fit"
@@ -310,7 +316,7 @@ def _value(o, v):
     rows, dropped = [], 0
     for r in v:
         try:  # every cell checked as an option of its column's type; a row with a cell that does not fit is left out
-            rows.append({k: _value(c, r[k])[0] if k in r else W.column_default(c) for k, c in cols.items()})
+            rows.append({k: _cell(c, r[k]) if k in r else W.column_default(c) for k, c in cols.items()})
         except (ValueError, TypeError, ArithmeticError, RecursionError):
             dropped += 1
     extra = sorted({k for r in v for k in r} - cols.keys())

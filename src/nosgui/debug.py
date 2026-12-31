@@ -173,6 +173,7 @@ def doctor() -> int:
         basis = lib.parent / "basis"
         print(f"Basis      {basis} ({len(list(basis.glob('*.gbs')))} .gbs files)" if basis.is_dir() else f"Basis      none beside the library ({basis})")
         dusk.LIBRARY = lib
+        print(f"-occ paths {'yes' if dusk.can_run('explore') else 'no (reaction paths and transition states need a newer library)'}")
         print(f"-occ task  {'yes' if dusk.can_opt() else 'no (geometry optimisation and frequencies need a newer library)'}")
     print(f"DUSK_BASIS_DIR {os.environ.get('DUSK_BASIS_DIR') or 'not set'}")
     print(f"Settings   {settings.fileName()}")

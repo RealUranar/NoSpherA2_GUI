@@ -2,6 +2,7 @@
   "id": "hirshfeld_surface",
   "title": "Hirshfeld surface and fingerprint plot",
   "summary": "Draw the surface where the molecule meets its neighbours in the crystal, coloured by contact distance, and the fingerprint plot of all contacts.",
+  "keywords": ["dnorm", "d_norm", "packing", "intermolecular", "hydrogen", "bonds", "ORCA", "Gaussian"],
   "when": "Use this to see how a molecule packs: which atoms touch the neighbours, where the short contacts and hydrogen bonds are, and how the contacts compare between polymorphs. Red spots on the d_norm surface are contacts shorter than the sum of the van der Waals radii. The fingerprint plot sums up every contact in one picture.",
   "group": "Maps and surfaces",
   "order": 22,
@@ -26,6 +27,7 @@
      "needs": "A folder of SALTED models or one .salted file; it must know every element of the molecule.",
      "help": "The trained model that predicts the molecule's density from its .xyz file."}
   ],
+  "same_atoms": ["asu", "wfn"],
   "options": [
     {"key": "esp_from", "label": "Electrostatic potential from", "type": "choice", "default": "file",
      "help": "Where the density for the potential on the surface comes from. The distances (d_norm, d_i, d_e) and the fingerprint plot need none.",
