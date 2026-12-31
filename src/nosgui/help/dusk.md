@@ -126,6 +126,8 @@ its atoms are not where the crystal has them. For another structure, use it as t
   and the like are left out unless you tick **Show trivial ones too**.
 - **Explore**: the network of minima and transition states around your molecule, and with a second structure also the
   routes to it. The second structure can stay empty.
+- **Search with**, for the three above: DUSK itself, or a machine-learned potential such as MACE that searches while DUSK
+  computes the result. That saves a lot of time with expensive functionals: [machine-learned potentials](help:potentials).
 - **Energy scan** (as a guided task: [energy scan](help:scan)): a distance (2 atoms), an angle (3) or a dihedral (4) is set
   to each value from **From** to **To** and everything else optimised, or kept as it is (**Unrelaxed**, with a library that reads
   `scan_relax`). Press **Pick in 3D** and click the atoms in order, or type them (`C1, N2`). An angle
@@ -139,7 +141,7 @@ The results open as an [energy profile](help:view-reaction) or a [curve](help:vi
 examples on the start page shows one without a calculation.
 
 These choices appear only when the NoSpherA2 library in use reads their keys (`xyz_end`, `ts_max_barrier`,
-`scan_atoms`). Other keys of DUSK for them (`path_images`, `path_workers`, `ts_directions` …) can be written into the
+`scan_atoms`; `path_external` for a search with a machine-learned potential). Other keys of DUSK for them (`path_images`, `path_workers`, `ts_directions` …) can be written into the
 input file by hand; a loaded file keeps those that the chosen calculation uses, and the panel names the others.
 
 ### Environment and corrections

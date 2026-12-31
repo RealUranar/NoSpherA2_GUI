@@ -1350,9 +1350,9 @@ class DuskPanel(QtWidgets.QWidget):
                  "Exploring goes without one, too."),
                 ("Starting paths", self.starts, self.starts, "More starting paths look for other ways to the same structure; each costs more calculations."),
                 ("Highest barrier", self.barrier, self.barrier, "Transition states higher than this above the start are not looked for."),
+                (None, self.trivial, self.trivial, "Also rotations of CH3 and the like, and other low exchanges of equivalent atoms."),
                 ("Search with", self.search_row, self.search, "What gives the energies and forces while DUSK looks for the path and its transition states. The "
                  "structures found, their energies and frequencies are always computed by DUSK with the method above."),
-                (None, self.trivial, self.trivial, "Also rotations of CH3 and the like, and other low exchanges of equivalent atoms."),
                 ("Atoms", self.atoms_row, self.atoms, "Two atoms: their distance; three: the angle at the middle one; four: the dihedral. Click them in the "
                  "3D view in this order, or type them (C1, N2)."),
                 ("From", self.scan_from, self.scan_from, "The first value; the present one is filled in when the atoms are chosen."),
