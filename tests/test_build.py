@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 from test_app import make, needs_dll, wait  # noqa: F401 (make is a fixture)
 from test_worker import DLL
 
@@ -353,6 +353,23 @@ def test_a_crystal_gives_its_molecule_and_leaves_the_view(make):
     b.b_edit.click()
     assert b.active() and w.scene.crystal is None and w.scene.structure.cell is None and b.mol.formula == "C2H4O"
     assert b.source == EXAMPLES / "epoxide/epoxide_edited"
+
+
+def test_closing_with_an_unsaved_molecule_asks_first(built, tmp_path):
+    w, b = built
+    asked = []
+    w.confirm_unsaved = lambda: asked.append(1) or False
+    assert not b.unsaved()  # nothing built yet
+    b.click(-1, (0, 0, 0))
+    e = QtGui.QCloseEvent()
+    w.closeEvent(e)
+    assert asked and not e.isAccepted()
+    b.use(tmp_path / "methane.xyz")
+    assert not b.unsaved()
+    w.start_building("before")
+    b.click(1)
+    assert b.unsaved()
+    w.confirm_unsaved = lambda: True
 
 
 def test_use_writes_an_xyz_and_asks_before_replacing_one(built, tmp_path):
