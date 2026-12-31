@@ -36,7 +36,10 @@ NoSpherA2 cannot be asked to stop, so the window ends it from outside: it waits 
 and the next step has begun, then ends that next step. The job is then listed as finished, with a note such as
 "Stopped at λ = 0.02: GooF 4.11 reached the target 4.2. The step that was running (λ = 0.03) was ended and has no
 files." Every completed step keeps its files and can be selected as usual; the step that was cut short has none.
-**Cancel** in the task still ends the run as cancelled.
+**Cancel** in the task still ends the run as cancelled; the steps finished by then keep their files and are listed in the
+Project tree.
+
+Closing the monitor does not stop the fit. **Open log** on the job in the Project tree brings it back.
 
 **Larger** gives the monitor nearly the whole height of the window, **Smaller** half of it again. The window gives
 the monitor half its height when a fit starts and the earlier height back when you close it or open another task.

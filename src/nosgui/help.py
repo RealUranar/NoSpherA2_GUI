@@ -22,40 +22,41 @@ VIEWS = {  # result kind (results.classify, views.view_for) -> page on how to re
     "fingerprint": "view-fingerprint", "tsc": "view-tsc", "bond_indices": "view-bond-indices", "eqc": "view-eqc",
     "interaction": "view-interaction", "polarizability": "view-polarizability", "bond_profile": "view-bond-profile",
     "fractal": "view-fractal", "salted_distance": "view-salted-distance", "scf": "view-scf", "log": "view-log", "xcw": "view-xcw",
-    "frequencies": "view-frequencies", "pda": "view-pda"}
+    "frequencies": "view-frequencies", "pda": "view-pda", "table": "view-table", "reaction": "view-reaction", "scan": "view-scan"}
 VIEW_CLASSES = {  # widget class of a result view -> its page, for F1 in the Results tab
     "AtomValuesView": "view-charges", "ChargesView": "view-charges", "NboView": "view-nbo", "BasinsView": "view-basins",
     "CriticalPointsView": "view-critical-points", "FingerprintView": "view-fingerprint", "TscView": "view-tsc",
     "BondIndicesView": "view-bond-indices", "EqcView": "view-eqc", "InteractionView": "view-interaction",
     "PairEnergyView": "view-interaction", "PolarizabilityView": "view-polarizability",
     "BondProfileView": "view-bond-profile", "FractalView": "view-fractal", "XcwMonitor": "view-xcw",
-    "FrequenciesView": "view-frequencies", "IboView": "view-ibo", "PdaView": "view-pda",
-    "RefinementView": "view-refinement", "CompareView": "view-refinement"}
+    "FrequenciesView": "view-frequencies", "IboView": "view-ibo", "PdaView": "view-pda", "PathView": "view-reaction", "ScanView": "view-scan",
+    "FukuiView": "view-table", "PointsView": "view-table", "RefinementView": "view-refinement", "CompareView": "view-refinement"}
 VIEW_PAGES = list(dict.fromkeys([*VIEWS.values(), *VIEW_CLASSES.values()]))  # a view inside a log's tabs has no kind of its own
 ERRORS = [  # (pattern of NoSpherA2's or the window's failure message, anchor in problems.md); first match wins
     (r"being used by another process", "a-file-is-in-use"),
     (r"No wavefunction specified", "options-in-the-wrong-order"),
     (r"SCATTERER_IDS", "a-table-cannot-be-relabelled"),
-    (r"did not converge", "the-calculation-did-not-converge"),
+    (r"did not converge|unable to converge", "the-calculation-did-not-converge"),
     (r"SALTED model does not cover", "the-salted-model-does-not-know-an-element"),
     (r"keeps no reference features", "the-salted-model-cannot-be-checked"),
-    (r"unhandled error|malformed", "an-input-file-cannot-be-read"),
+    (r"is missing _cell|No reflections read|CIF ends inside", "an-input-file-cannot-be-read"),
     (r"has no file for basis|needs? an ECP", "dusk-has-no-ecp-for-a-heavy-atom"),
     (r"Cartesian basis functions|cannot have multiplicity|charge and multiplicity do not fit|needs a closed shell|DUSK does not|not read by the DUSK|"
      r"NoSpherA2 has no (fitting )?basis|has no functions for|in DUSK, not available|fails in this NoSpherA2 build",
      "dusk-refuses-the-input"),
-    (r"is not a NoSpherA2 library|library was not found|Run needs the NoSpherA2 library", "the-library-was-not-found"),
+    (r"is not a NoSpherA2 library|could not be loaded: a file it needs|library was not found|Run needs the NoSpherA2 library", "the-library-was-not-found"),
     (r"working folder does not exist|-out needs a file name", "the-working-folder-is-missing"),
     (r"does not exist|Could not open|is not there", "a-file-is-missing"),
     (r"needs more values than were given", "a-setting-has-no-value"),
     (r"Unknown option|did you mean", "the-library-does-not-know-an-option"),
-    (r"asym atoms is imposible|More asymmetric unit atoms|CIF ends inside|but the wavefunction atom at its position",
+    (r"asym atoms is imposible|More asymmetric unit atoms|but the wavefunction atom at its position",
      "the-cif-does-not-match-the-wavefunction"),
     (r"Did not understand the task", "nothing-was-computed"),
     (r"needs orbitals", "the-density-has-no-orbitals"),
     (r"density matrix over the contracted basis|primitive-only", "this-analysis-needs-the-basis-set"),
     (r"instruction set", "the-processor-is-too-old-for-this-build"),
     (r"ANSI code page", "special-characters-in-a-file-name"),
+    (r"unhandled error|malformed", "an-input-file-cannot-be-read"),  # general advice at the end of many messages: after the reasons above
     (r"stopped with code|crash", "the-run-stopped-without-a-message"),
 ]
 
@@ -276,6 +277,25 @@ def context(w):
     return "overview", None
 
 
+class PageText(QtWidgets.QTextBrowser):
+    """The text of a page; the line at the top stays there when another width breaks the lines anew."""
+    place = None  # (position in the text, its y) at the top, until the text is laid out anew; show_page drops it
+
+    def resizeEvent(self, e):
+        if self.place is None and self.verticalScrollBar().value():
+            c = self.cursorForPosition(QtCore.QPoint(0, 0))
+            self.place = c.position(), self.cursorRect(c).top()
+            QtCore.QTimer.singleShot(0, self, self._back)  # after HelpPane.resizeEvent, which sets the text again
+        super().resizeEvent(e)
+
+    def _back(self):
+        if self.place is not None:
+            (at, y), self.place = self.place, None
+            c, bar = QtGui.QTextCursor(self.document()), self.verticalScrollBar()
+            c.setPosition(min(at, self.document().characterCount() - 1))
+            bar.setValue(bar.value() + self.cursorRect(c).top() - y)
+
+
 class HelpPane(QtWidgets.QWidget):
     """Back, Contents, a search box over every page, and the page itself."""
     taskRequested = QtCore.Signal(str, bool)  # workflow id, with the example
@@ -290,7 +310,7 @@ class HelpPane(QtWidgets.QWidget):
         self.find.setAccessibleName("Search help")
         self.hits = QtWidgets.QListWidget(visible=False, objectName="helpHits")
         self.hits.setAccessibleName("Search results")
-        self.text = QtWidgets.QTextBrowser(openLinks=False, objectName="helpText")
+        self.text = PageText(openLinks=False, objectName="helpText")
         self.text.setAccessibleName("Help page")
         self.text.setSearchPaths([str(GUIDE_DIR)])
         top = QtWidgets.QHBoxLayout()
@@ -324,8 +344,8 @@ class HelpPane(QtWidgets.QWidget):
         if page not in self.pages:
             return False
         if remember and self.current[0] and self.current != (page, anchor):
-            self.history.append(self.current)
-        self.current = (page, anchor)
+            self.history.append((*self.current, self.text.verticalScrollBar().value()))
+        self.current, self.text.place = (page, anchor), None
         self._set(self.pages[page])
         self.back.setEnabled(bool(self.history))
         if anchor:
@@ -337,7 +357,9 @@ class HelpPane(QtWidgets.QWidget):
 
     def go_back(self):
         if self.history:
-            self.show_page(*self.history.pop(), remember=False)
+            page, _, at = self.history.pop()
+            self.show_page(page, remember=False)  # where it was read, not the page's or the heading's start
+            self.text.verticalScrollBar().setValue(at)
         self.back.setEnabled(bool(self.history))
 
     def scroll_to(self, anchor):
@@ -430,10 +452,7 @@ class HelpPane(QtWidgets.QWidget):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         if "![" in self.pages.get(self.current[0], "") and self.text.searchPaths():
-            bar = self.text.verticalScrollBar()
-            frac = bar.value() / max(1, bar.maximum())
-            self._set(self.pages[self.current[0]])
-            bar.setValue(round(frac * bar.maximum()))
+            self._set(self.pages[self.current[0]])  # pictures as wide as the page; PageText finds the place again
 
     def open_link(self, url):
         s = url.toString()

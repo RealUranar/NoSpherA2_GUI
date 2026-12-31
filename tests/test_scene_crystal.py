@@ -57,7 +57,7 @@ def test_atom_counts_per_display_mode(w, path, counts):
     assert not w.actions()["crystal_show_cell"].isEnabled()
 
 
-def test_picked_symmetry_copy_maps_to_its_parent(w):
+def test_picked_symmetry_copy_names_its_parent(w):
     w.set_structure(load_structure(SUCROSE))
     w.set_crystal_view("cell")
     i = int(np.flatnonzero(w.origin.op == 1)[3])  # an atom made by the 2-fold screw
@@ -67,7 +67,7 @@ def test_picked_symmetry_copy_maps_to_its_parent(w):
     w.atomClicked.connect(clicked.append)
     w.click_atom(i)
     code = X.symmetry_code(1, w.origin.cell[i])
-    assert picked == [parent] and clicked[0]["atom"] == parent and clicked[0]["code"] == code
+    assert picked == [i] and w.asu_index(i) == parent and clicked[0]["atom"] == parent and clicked[0]["code"] == code
     assert clicked[0]["parent"] == w.crystal.labels[parent] and clicked[0]["label"] == w.crystal.labels[parent]
     assert sorted(w.displayed([parent])) == sorted([i, int(np.flatnonzero(w.origin.atom == parent)[0])])
     w.set_symmetry_codes(True)
@@ -218,3 +218,100 @@ def test_hirshfeld_inputs_from_the_crystal(w, tmp_path):
     w.set_structure(load_structure(THPP))  # disorder: one part only
     asu, _ = w.hirshfeld_inputs(tmp_path / "thpp")
     assert len(read_structure(asu).z) == 26
+
+
+def test_another_disorder_part_keeps_the_camera_and_what_the_atoms_still_shown_have(w):
+    said, lists = [], []
+    w.notice.connect(lambda kind, text: said.append(text))
+    w.measurementsChanged.connect(lambda: lists.append(len(w.meas)))
+    w.set_structure(load_structure(THPP))
+    label = lambda i: w.atom_labels()[i]
+    part = w.crystal.part[w.origin.atom]
+    a, b, c = np.flatnonzero(part == 0)[-3:]
+    d = int(np.flatnonzero(part == 1)[0])
+    lab = [label(i) for i in (a, b, c, d)]
+    w.add_measurement([a, b])
+    w.add_measurement([a, d])
+    w.select_atoms([a, d])
+    w.set_atoms([b], colour="#00ff00")
+    w.hide_atoms([c])
+    value = w.meas[0]["value"]
+    w.zoom(3.0)
+    cam, n = w.camera_state(), len(w.structure.z)
+    w.set_crystal_view(part=2)
+    assert len(w.structure.z) < n and w.camera_state() == cam
+    assert [m["label"] for m in w.meas] == [f"{lab[0]}–{lab[1]}"] and lists[-1] == 1  # the panel's list follows
+    assert np.isclose(w.measure(w.meas[0]["atoms"]), value) and [label(i) for i in w.selected] == [lab[0]]
+    assert {label(i) for i in w.atom_over} == {lab[1]} and {label(i) for i in w.hidden} == {lab[2]}
+    assert len(said) == 1 and "1 measurement" in said[0]
+    w.undo.undo()  # the hidden atom, by its new number
+    assert not w.hidden and {label(i) for i in w.atom_over} == {lab[1]}
+    w.set_structure(load_structure(THPP))  # opened again: nothing is carried over, and the view is framed
+    assert not (w.meas or w.atom_over or w.selected) and w.camera_state() != cam
+
+
+def test_a_molecule_hidden_as_a_whole_comes_back_with_another_part(w):
+    w.set_structure(load_structure(THPP))
+    for hide in (w.hide_atoms, w.interact.hide_atoms):  # Ctrl+H, and the button of the selection box
+        w.set_crystal_view(part=1)
+        w.set_atoms([0], colour="#00ff00")
+        hide(range(len(w.structure.z)))
+        assert not w.visible_mask().any()
+        w.set_crystal_view(part=2)
+        assert w.visible_mask().all() and list(w.atom_over.values()) == [{"colour": "#00ff00"}]
+        w.clear_atoms()
+
+
+def test_a_scene_without_measurements_empties_their_list(w):
+    w.set_structure(load_structure(EPOXIDE))
+    scene = w.state()
+    w.add_measurement([0, 1])
+    assert w.m_meas.count() == 1
+    w.restore(scene)
+    assert not w.meas and w.m_meas.count() == 0
+
+
+def test_undo_never_acts_on_another_symmetry_copy(w):
+    w.set_symmetry_codes(True)
+    w.set_structure(load_structure(EPOXIDE))
+    w.set_crystal_view("cell")
+    i = next(i for i, k in enumerate(w.atom_labels()) if "_" in k)
+    name = w.atom_labels()[i]
+    w.set_atoms([i], colour="#ff00ff")
+    w.set_crystal_view("cluster")
+    painted = lambda: {w.atom_labels()[i] for i in w.atom_over}
+    kept = painted()
+    assert kept <= {name}
+    w.undo.undo()
+    assert painted() == set()
+    w.undo.redo()
+    assert painted() == kept
+    w.set_crystal_view("cell")
+    w.undo.undo()
+    w.undo.redo()
+    assert painted() == {name}
+
+
+def test_ellipsoid_choices_show_ellipsoids(w):
+    w.set_structure(load_structure(SUCROSE))
+    for box in (w.x_prob, w.x_ell):
+        w.set_style("ball-stick")
+        box.activated.emit(1)
+        assert w.style == "ellipsoids"
+    w.set_style("ball-stick")
+    w.x_pc.stepUp()
+    assert w.style == "ellipsoids"
+
+
+def test_radius_arrows_act_and_contacts_are_undone(w):
+    w.set_structure(load_structure(EPOXIDE))
+    w.set_crystal_view("cluster")
+    r = w.cluster_radius
+    w.x_radius.stepUp()  # an arrow click: no Enter needed
+    assert w.cluster_radius == r + 0.5
+    for box, name in ((w.x_hb, "hbonds_on"), (w.x_sc, "contacts_on"), (w.x_codes, "sym_codes"), (w.x_h, "h_spheres")):
+        old = getattr(w, name)
+        box.click()
+        assert getattr(w, name) != old
+        w.undo.undo()
+        assert getattr(w, name) == old and box.isChecked() == old

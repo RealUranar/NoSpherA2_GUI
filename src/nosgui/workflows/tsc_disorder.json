@@ -2,9 +2,11 @@
   "id": "tsc_disorder",
   "title": "Form factors for disorder and several molecules",
   "summary": "One form-factor table from several wavefunctions: one per disorder part, or one per molecule or fragment.",
+  "keywords": ["HAR", "tsc", "tscb", "parts", "fragments", "mtc", "scattering"],
   "when": "Use this when one wavefunction cannot describe the whole asymmetric unit: a disordered group where each orientation needs its own calculation, or several independent molecules or residues computed separately. Each wavefunction covers the atoms of the disorder parts you name; NoSpherA2 joins the pieces into one table for the refinement.",
   "group": "Refinement",
   "order": 12,
+  "needs": "Structure (CIF), one wavefunction for each part or molecule",
   "icon": "table",
   "inputs": [
     {"key": "cif", "label": "Structure (CIF)", "flag": "-cif", "structure": true, "required": true,
@@ -25,7 +27,7 @@
        {"value": "one_cif", "label": "One shared CIF"},
        {"value": "own_cif", "label": "One CIF per fragment"}
      ]},
-    {"key": "frag", "label": "Fragments (shared CIF)", "type": "rows", "flag": "-mtc", "show_if": {"mode": "one_cif"},
+    {"key": "frag", "label": "Fragments (shared CIF)", "type": "rows", "flag": "-mtc", "show_if": {"mode": "one_cif"}, "check": "cif_parts",
      "help": "One row per wavefunction.",
      "columns": [
        {"key": "wfn", "label": "File", "type": "file", "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],
@@ -45,7 +47,7 @@
           {"value": "3", "label": "Cores of a pTB calculation"}
         ]}
      ]},
-    {"key": "cfrag", "label": "Fragments (each with its own CIF)", "type": "rows", "flag": "-cmtc", "show_if": {"mode": "own_cif"},
+    {"key": "cfrag", "label": "Fragments (each with its own CIF)", "type": "rows", "flag": "-cmtc", "show_if": {"mode": "own_cif"}, "check": "cif_parts",
      "help": "One row per fragment, each with its own CIF.",
      "columns": [
        {"key": "wfn", "label": "File", "type": "file", "ext": [".gbw", ".fchk", ".fch", ".wfx", ".wfn", ".molden", ".ffn", ".xtb"],
@@ -91,7 +93,7 @@
      "help": "Binary is smaller and faster to read; text can be opened in an editor and is what older Olex2 versions expect.",
      "choices": [
        {"value": "tscb", "label": "Binary (.tscb)"},
-       {"value": "tsc", "label": "Text (.tsc)", "flags": {"-old_tsc": ""}}
+       {"value": "tsc", "label": "Text (.tsc)", "flags": {"-old_tsc": ""}, "help": "The binary table is written as well, beside it."}
      ]},
     {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
      "min_text": "All",
@@ -112,8 +114,7 @@
   ],
   "next": [
     {"text": "Write a copy of the table with the atom names of the CIF", "workflow": "tsc_tools", "carry": {"table": "output:tsc", "cif": "cif"}, "options": {"task": "labels"}},
-    {"text": "Convert the table to text, to read it or for an older Olex2", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_text"}, "show_if": {"table": "tscb"}},
-    {"text": "Convert the table to binary: smaller and faster to read", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_binary"}, "show_if": {"table": "tsc"}}
+    {"text": "Convert the table to text, to read it or for an older Olex2", "workflow": "tsc_tools", "carry": {"table": "output:tsc"}, "options": {"task": "to_text"}, "show_if": {"table": "tscb"}}
   ],
   "example": {
     "folder": "disorder_zp2",

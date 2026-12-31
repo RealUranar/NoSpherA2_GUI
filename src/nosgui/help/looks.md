@@ -17,15 +17,20 @@ here can be undone (Ctrl + Z) and is saved with the scene.
 | Dark presentation | Dark background, larger text, ambient occlusion: for slides. |
 | Draft | Fastest: edges are not smoothed, see-through surfaces get fewer layers. For a large packing. |
 
-A look is complete: choosing another one leaves nothing of the one before. It does not change what is shown
-(isovalues, colours, the molecule's style, labels).
+Each of these looks is complete: choosing another one leaves nothing of the one before. They do not change what is
+shown (isovalues, colours, the molecule's style, labels).
 
 ### Your own looks
 
 When you have changed a look's settings (a material, the outlines, the background, the molecule's style), **Look ›
 Save current look…** keeps the result under a name of your choice. Saved looks are listed below the built-in ones:
-in the **Look** button, in the right-click menu of the empty view and in the export window. A saved look also
-holds the molecule's settings and the colours, opacity and style of the layer chosen when it was saved.
+in the **Look** button, in the right-click menu of the empty view and in the export window. **Look › Delete a saved
+look** removes one. A saved look cannot have the name of a built-in one.
+
+A saved look also holds the molecule's settings and the colours, opacity and style of the layer chosen when it was
+saved, and puts them on every surface. It leaves out the colour scale, the units of the colour bars and the labels:
+they belong to the data. A built-in look put on afterwards does not take these extra settings back; Undo (Ctrl + Z)
+does.
 
 **Ambient occlusion** can also be switched on its own under **3D view › Scene extras**. There are no cast shadows: they
 would hide what lies inside a see-through surface.
@@ -62,6 +67,7 @@ blue above, each side stretched over its own range.
 |---|---|---|
 | Electron density | 0.05; 0.002 when coloured by the ESP | one surface |
 | Deformation density | ±0.0074 (±0.05 e/Å³) | both signs |
+| Fourier map written by Olex2 (a residual map) | ±3 σ of the map, in e/Å³ | both signs |
 | Laplacian | ±0.1 | both signs |
 | ELI-D, ELF | 1.5, 0.8; at most half the largest value, so ELF (at most 1) starts near 0.5 | one surface |
 | NCI (reduced density gradient) | 0.5 | coloured by sign(λ₂)ρ over ±0.05 |
@@ -73,9 +79,10 @@ blue above, each side stretched over its own range.
 | Total energy density H (`_ted`) | ±0.1 | both signs; negative H marks covalent bonding |
 | Localised orbital locator (`_lol`) | 0.55 | one surface; above 0.5 electrons are localised |
 
-The kind is read from the file name. These are starting points; the isovalue slider changes them, and its
+The kind is read from the ending NoSpherA2 gives the file (`_rho`, `_esp`, …), else from the words in its name. An Olex2
+map is known by the title inside the file; its numbers are e/Å³ and stay so. These are starting points; the isovalue slider changes them, and its
 tooltip names the value this map started with. No surface starts above half the largest value of its map (nine
-tenths for the spin density, G, V, H and LOL), so that there is always something to see. For the energy
+tenths for an Olex2 map, the spin density, G, V, H and LOL), so that there is always something to see. For the energy
 densities G, V and H in particular they are only somewhere to begin: their ranges differ widely from one molecule
 to the next (in the epoxide example G reaches 260, V −309 and H −49 Eh/bohr³, all at the nuclei).
 
@@ -84,7 +91,9 @@ to the next (in the epoxide example G reaches 260, V −309 and H −49 Eh/bohr�
 - The numbers have as many decimals as the range needs, and the two ends show the range itself.
 - The bars can show **e/Å³** instead of e/bohr³ for densities (× 6.7483), and **kJ/mol e⁻¹** (× 2625.5) or
   **V** (× 27.211) instead of Eh/e for potentials. For densities the unit button beside the isovalue (Display tab)
-  switches both, the bar and the isovalue box; what is saved stays in atomic units.
+  switches both, the bar and the isovalue box, and with them the row in the list and the tooltip on the surface; for a
+  slice the button stands beside **Range**. What is saved stays in atomic units. The two numbers under **Range**, the
+  interval of a slice's contour lines and the value shown under the mouse are in the unit of the bar too.
 - **3D view › Scene extras › Save colour bar…** writes the bar alone as SVG or PDF: a true vector drawing with the numbers
   and the unit as text, to place beside a figure. See [making figures](help:figures).
 

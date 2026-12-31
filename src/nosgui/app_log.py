@@ -9,6 +9,7 @@ from nosgui.project import STATUS_ICON, duration
 
 class LogPane:
     """Mixin of main.Main: builds the bottom dock and follows the queue's jobs."""
+    log_job = None  # the id of the job the Log tab shows
 
     def _bottom_dock(self):
         log = QtWidgets.QWidget()
@@ -30,6 +31,9 @@ class LogPane:
         self.log.setMaximumBlockCount(50000)
         self.log.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont))
         self.log.setPlaceholderText("The output of the running job appears here.")
+        bar, self.log_end = self.log.verticalScrollBar(), True  # at its end the log stays there, in a smaller dock too
+        bar.valueChanged.connect(lambda v: setattr(self, "log_end", v >= bar.maximum()))
+        bar.rangeChanged.connect(lambda _, top: self.log_end and bar.setValue(top))
         v.addLayout(row)
         v.addWidget(self.last_line)
         v.addWidget(self.log, 1)
@@ -48,6 +52,7 @@ class LogPane:
             b = self.job_buttons[name] = QtWidgets.QPushButton(name)
             b.clicked.connect(fn)
             row.addWidget(b)
+        self.jobs.currentItemChanged.connect(self._job_buttons)
         row.addStretch()
         v.addWidget(self.jobs, 1)
         v.addLayout(row)
@@ -76,6 +81,7 @@ class LogPane:
         if j.get("beside"):  # the Log tab and the progress bar stay with the queue's job
             return self.statusBar().showMessage(f"Started beside the running job: {j['title']}", 15000)
         self.log.clear()
+        self.log_job = j["id"]
         self.started = time.time()
         self.step.setText(f"Running: {j['title']}")
         self.bar.setRange(0, 0)
@@ -90,9 +96,12 @@ class LogPane:
         self._tick()
 
     def _append(self, text):
-        self.log.moveCursor(QtGui.QTextCursor.End)
-        self.log.insertPlainText(text)
-        self.log.ensureCursorVisible()
+        bar, end = self.log.verticalScrollBar(), self.log_end  # scrolled up to read, or lines selected to copy: both stay
+        c = QtGui.QTextCursor(self.log.document())
+        c.movePosition(QtGui.QTextCursor.End)
+        c.insertText(text)
+        if end:
+            bar.setValue(bar.maximum())
         if m := re.search(r"This Executable was built on: (.*)", text):
             self.build_line = m.group(0).strip()
         if lines := [l.strip() for l in text.splitlines() if l.strip() and not l.lstrip().startswith(("[#", "[=", "[-"))]:
@@ -120,7 +129,8 @@ class LogPane:
         sel = self._selected_job()
         self.jobs.clear()
         for j in self.queue.jobs:
-            if not j.get("step_done"):  # a finished step of a chain (_job_finished)
+            # not a finished step of a chain (_job_finished), and not an ended job of another folder
+            if not j.get("step_done") and (j["status"] in ("queued", "running") or self._here(self.meta.get(j["id"], {}))):
                 self.tree.update_job(j)
             started = time.strftime("%H:%M:%S", time.localtime(j["started"])) if j.get("started") else ""
             word = "Stopped early" if j["status"] == "stopped" else j["status"].capitalize()
@@ -129,6 +139,7 @@ class LogPane:
             it.setIcon(1, theme.icon(STATUS_ICON.get(j["status"], "queue")))
             if sel and j["id"] == sel["id"]:
                 self.jobs.setCurrentItem(it)
+        self._job_buttons()
         self.tree.drop_unstarted({j["id"] for j in self.queue.jobs})
         self._tick()
         running = sum(j["status"] == "running" for j in self.queue.jobs)
@@ -138,6 +149,14 @@ class LogPane:
     def _selected_job(self):
         it = self.jobs.currentItem()
         return it.data(0, QtCore.Qt.UserRole) if it else None
+
+    def _job_buttons(self, *_):
+        """Each button under the job list only where it does something; else its tooltip says why not."""
+        s = (self._selected_job() or {}).get("status")
+        for name, on, why in (("Cancel", s in ("queued", "running"), "This job has ended"), ("Remove", s not in (None, "running"), "This job is running: cancel it first"),
+                              ("Run again…", s is not None, ""), ("Clear finished", any(j["status"] not in ("queued", "running") for j in self.queue.jobs), "No job has ended")):
+            self.job_buttons[name].setEnabled(on)
+            self.job_buttons[name].setToolTip("" if on else why if s or name == "Clear finished" else "Select a job first")
 
     def _job_cancel(self):
         if j := self._selected_job():
@@ -160,10 +179,42 @@ class LogPane:
         meta = self.meta.get(j["id"], {"workflow": None, "inputs": {}})
         if meta.get("workflow") in self.workflows:
             return self.reopen_task(meta["workflow"], meta["inputs"], meta.get("values", {}))
-        id = self._queue(j["cwd"], j["argv"], j["title"])
+        argv = j["argv"]
+        if meta.get("toml"):
+            try:
+                argv, meta = self._own_input(j, meta)
+            except OSError as e:
+                return self.banner.say(f"The input of {j['title']} could not be written again: {e.strerror or e}.", "error")
+        id = self._queue(j["cwd"], argv, j["title"])
         if id:
             self.meta[id] = {**meta, "structure": self.meta[id]["structure"]}
         return id
+
+    def _own_input(self, j, meta):
+        """(argv, meta) to run a DUSK panel job again: every run of the panel writes the same <molecule>.toml, so the
+        input this job had goes into a file of its own, and its wavefunction and the jobs on that follow the name."""
+        cwd, old = Path(j["cwd"]), Path(j["argv"][1]).stem
+        base, taken, n = re.sub(r"_rerun\d+$", "", old), [p.name for p in cwd.iterdir()], 1
+        while any(x.startswith(f"{base}_rerun{n}.") for x in taken):
+            n += 1
+        new = f"{base}_rerun{n}"
+        (cwd / f"{new}.toml").write_text(meta["toml"], encoding="utf-8")
+        then = []
+        for x in meta.get("then", []):
+            was = Path(x["needs"]).name
+            wfn = new + was[len(old):]
+            then.append({**x, "needs": cwd / wfn, "argv": [wfn if a == was else a for a in x["argv"]], "title": x["title"].replace(was, wfn),
+                         "part": x.get("part", x["title"])})  # replace_earlier: still the same task as the first run's
+        return ["-occ", f"{new}.toml", *j["argv"][2:]], {**meta, "then": then}
+
+    def show_job_log(self, j):
+        """The log of job j: the Log tab while it shows that job, else a page of its own in Results."""
+        if j is None or not j.get("log") or j["id"] == self.log_job:
+            return self.show_bottom(0, True)
+        o = {"kind": "log", "path": j["log"], "label": f"Log of “{j['title']}”", "job": j, "plain": True}
+        if kept := self.meta.get(j["id"], {}).get("log_text"):  # the file may be a later run's by now
+            o = {**o, "text": kept, "run": time.strftime("%H:%M:%S", time.localtime(j["started"]))}
+        self.open_view(o, text=True)
 
     def show_bottom(self, tab, end=False):
         self.bottom_dock.show()
@@ -182,6 +233,15 @@ def leaves(w, path=()):
 def _show(sel):
     for tw, i in sel:
         tw.setCurrentIndex(i)
+
+
+class Title(QtWidgets.QLabel):
+    """A line that is cut when there is no room (its tooltip has it whole): a long name neither wraps, which would take
+    the height from the table, nor widens the dock and squeezes the Project tree beside it."""
+    def __init__(self, text, **k):
+        super().__init__(text, **k)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+        self.setMinimumWidth(60)
 
 
 class ResultList(QtWidgets.QSplitter):
@@ -209,9 +269,8 @@ class ResultList(QtWidgets.QSplitter):
         v = QtWidgets.QVBoxLayout(page)
         v.setContentsMargins(6, 4, 4, 0)
         head = QtWidgets.QHBoxLayout()
-        page.title = QtWidgets.QLabel(f"<b>{title}</b>", objectName="resultTitle", wordWrap=True)
-        page.title.setMinimumWidth(60)  # wraps when there is no room: a long name must not
-        page.title.setToolTip(title)  # widen the dock (and squeeze the Project tree beside it)
+        page.title = Title(f"<b>{title}</b>", objectName="resultTitle")  # one line: the room is the table's
+        page.title.setToolTip(title)
         page.file = QtWidgets.QLabel(objectName="hintLabel")
         page.file.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
         head.addWidget(page.title, 3)  # the name gets the room; the file name shortens first
@@ -219,6 +278,7 @@ class ResultList(QtWidgets.QSplitter):
         found = leaves(view)
         for tw in [view, *view.findChildren(QtWidgets.QTabWidget)] if found[0][0] else []:
             tw.tabBar().hide()
+        row = QtWidgets.QHBoxLayout()  # their own: beside the title they would squeeze it away
         if len(found) > 1:
             group = QtWidgets.QButtonGroup(page)
             names = [p[-1] for p, _ in found]
@@ -227,14 +287,16 @@ class ResultList(QtWidgets.QSplitter):
                                           objectName="segment", checked=n == 0)
                 b.clicked.connect(lambda _=False, sel=sel: _show(sel))
                 group.addButton(b)
-                head.addWidget(b)
+                row.addWidget(b)
+            row.addStretch()
             _show(found[0][1])
         close = QtWidgets.QToolButton(autoRaise=True, icon=self.style().standardIcon(QtWidgets.QStyle.SP_TitleBarCloseButton))
         close.setAccessibleName(f"Close {title}")
         close.setToolTip("Close this result")
-        close.clicked.connect(lambda: self.removeTab(self.indexOf(view), delete=True))
+        close.clicked.connect(lambda: self.removeTab(self.indexOf(view), delete=not getattr(view, "follows", False)))
         head.addWidget(close)
         v.addLayout(head)
+        v.addLayout(row)
         v.addWidget(view, 1)
         self.views.append(view)
         # in a scroll area: a tall plot scrolls in its page instead of making the dock (and the 3D view) give way for good
@@ -271,12 +333,14 @@ class ResultList(QtWidgets.QSplitter):
         self.stack.widget(i).file.setToolTip(tip)
 
     def removeTab(self, i, delete=False):
+        """delete=False: the view itself lives on, hidden (the monitor of a running fit still reads its log)."""
         if i < 0:
             return
         page = self.stack.widget(i)
-        self.views.pop(i)
+        view = self.views.pop(i)
         self.list.takeItem(i)
         self.stack.removeWidget(page)
-        if delete:
-            page.deleteLater()
+        if not delete:
+            view.setParent(None)
+        page.deleteLater()
         self.closed.emit()

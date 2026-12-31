@@ -1,4 +1,4 @@
-# Quantum chemistry with DUSK
+# Run a quantum-chemical calculation (DUSK)
 
 DUSK is NoSpherA2's own quantum-chemistry code. It computes a [wavefunction](term:wavefunction) for one molecule,
 which every other task can then use. Start page › *Run a quantum-chemical calculation (DUSK)*.
@@ -12,11 +12,11 @@ CI, excited states), to see the energies and orbitals, or one wavefunction for s
 ## 1 Molecule
 
 - **Choose .xyz…**, or open a structure in the 3D view first: the panel takes the molecule shown by itself, that is
-  the selected atoms, or for a CIF the complete molecules of the asymmetric unit (written as `<name>_dusk.xyz` next to
+  the selected atoms, or for a CIF the complete molecules of the asymmetric unit with one disorder part (written as `<name>_dusk.xyz` next to
   it when you press Run). The button **Use the molecule shown in the 3D view** appears below it only when the view
-  shows another structure or selection than the panel has.
+  shows another structure, disorder part or selection than the panel has.
 - Set the **charge** and the [multiplicity](term:multiplicity): 1 for a closed shell, 2 for one unpaired electron.
-  The line below counts the electrons; check it.
+  The line below counts the electrons; check it. Choosing another molecule sets them back to 0 and 1.
 
 For a refinement the molecule must sit exactly where the CIF puts it, hydrogens included.
 
@@ -56,21 +56,26 @@ def2-TZVP. The electron count under the molecule leaves out the core electrons t
 
 **Settings of the method.** A box under the method holds the settings of its kind:
 
-- Correlated methods: the **frozen core**; for CCSD **Local CCSD** and its **LNO threshold** (1e-6 by default).
+- Correlated methods: the **frozen core** (a number of orbitals in a loaded file is kept); for CCSD **Local CCSD** and its **LNO threshold** (1e-6 by default).
   Local natural orbitals with a smaller occupation are left out: 1e-7 is closer to canonical CCSD and slower, 1e-5
   faster and rougher.
-- CI (CASCI, full CI): the active space (with **Valence orbitals** its empty orbitals are the antibonding partners of the bonds; the
+- CI (CASCI, full CI): for CASCI the active space (with **Valence orbitals** its empty orbitals are the antibonding partners of the bonds; the
   lowest Hartree-Fock ones are diffuse and describe bonds poorly), the **spin of the states** (singlet, triplet, quintet, or the lowest states
   of any spin), how many states, and the state whose density is written. The reference is always the closed-shell
   Hartree-Fock; a triplet state needs at least two active electrons with room to unpair.
-- Excited states: how many, the state whose density is written, the functional, triplets, the relaxed density, and
+- Excited states: how many, the state whose density is written, the functional (PBE0 to start with; with
+  Hartree-Fock, TD-DFT is TDHF and the Tamm-Dancoff form is CIS), triplets, the relaxed density, and
   the **solver**. Both solvers give the same states: *Dense* builds the whole response matrix (quick for small
   molecules), *Davidson* finds the lowest states one by one (for larger ones). *Automatic* chooses by size.
 
-**Advanced**: a **fitting basis** makes the SCF faster for larger molecules (density fitting of Coulomb and
-exchange; *none* means exact integrals), the **DFT grid**, and the number of **threads**. When you run Hartree-Fock
+**Advanced**: a **fitting basis** makes the SCF faster for larger molecules (density fitting of the Coulomb part, and
+of the exchange unless that goes by COSX, see **Exchange** below; *none* means exact integrals), the **DFT grid**, and the number of **threads**. When you run Hartree-Fock
 or DFT again in the same folder, the SCF starts from the orbitals of the last run, which saves iterations; tick
-**Start from scratch** if it should start afresh, e.g. when it keeps ending in the same wrong state.
+**Start from scratch** if it should start afresh, e.g. when it keeps ending in the same wrong state. **Do not use the molecule's symmetry** is for a comparison: the density
+of a closed-shell molecule with at least four symmetry operations and no transition metal is otherwise computed with
+its symmetry, which is faster, moves atoms by at most 1e-4 bohr and changes the energy by about 1e-5 Eh (DFT) to 1e-4 Eh
+(Hartree-Fock with COSX). When the symmetric solution turns out not to be a minimum, DUSK repeats the SCF without
+symmetry, and the results say so. An older NoSpherA2 library does not use symmetry, and the box is hidden.
 
 A few keys of the input file have no control: `ccsd_tol` and `ci_tol` (convergence), `ci_max_memory_mb` (memory),
 `ci_internal` (moves the active space away from the HOMO-LUMO gap) and `ccsd_backend` (the method *DF-CCSD* is the
@@ -78,7 +83,7 @@ same). Write them into the file by hand; a loaded file keeps them.
 
 **Spherical basis functions** are always used: DUSK refuses Cartesian ones, so the panel does not offer the choice.
 
-**Geometry and frequencies** (Hartree-Fock and DFT only). The box offers four choices under **Calculation**:
+**Geometry and frequencies** (Hartree-Fock and DFT only). The box offers under **Calculation**:
 
 - **Density at this geometry** (the default): the atoms stay where they are.
 - **Optimise the geometry first**: DUSK moves the atoms to the nearest energy minimum (a quasi-Newton RFO optimiser
@@ -89,6 +94,8 @@ same). Write them into the file by hand; a loaded file keeps them.
 - **Frequencies and thermochemistry**: harmonic frequencies at the geometry as given. **Temperature** appears only
   with frequencies (298.15 K by default, ideal gas at 1 atm).
 - **Optimise, then frequencies**: both, in that order.
+- **Reaction path to a second structure**, **Transition states out of this minimum**, **Explore** and **Relaxed
+  scan**: see [Reactions](help:dusk#reactions).
 
 Frequencies are only meaningful at a geometry optimised with the same method and basis set; a molecule taken from a
 crystal structure is usually not at a minimum. DUSK uses its analytic Hessian where it has one (Hartree-Fock, LDA,
@@ -97,6 +104,42 @@ N atoms). Correlated, CI and excited-state methods cannot be optimised: DUSK has
 
 The box appears only when the NoSpherA2 library in use supports it (it needs a build with the `-occ` key `task`);
 with an older library it is hidden.
+
+### Reactions
+
+Four calculations of the same box look at how the molecule changes (Hartree-Fock and DFT only). They need hundreds of
+energies with their gradients, so start with a small basis set. While one runs, the line under **Results** says how far
+it is. The first three also compute the frequencies of the transition states listed and of the minima beside them, and
+from these free energies at the **Temperature** given (298.15 K by default).
+
+Each ends with the wavefunction of one structure, `<name>.owf.fchk`: the highest transition state on the best route (the
+optimised start when there is no barrier), the lowest transition state found when there is no second structure, or the
+last point of a scan. **Then compute density and ESP maps** and the bonding analysis work on it. Form factors do not:
+its atoms are not where the crystal has them. For another structure, use it as the molecule of a new calculation.
+
+- **Reaction path to a second structure**: the way from your molecule to the **Second structure** (an `.xyz`): minima
+  and [transition states](term:transition-state) between them, and the barrier. Both files need **the same atoms in the
+  same order**: the order says which atom goes where, and the panel says which one does not fit. Both ends are optimised
+  first. More **starting paths** look for other ways, at a higher cost.
+- **Transition states out of this minimum**: only your molecule is needed, best optimised before. DUSK turns every bond
+  that can turn and pushes close atoms together, and lists what it finds up to the **highest barrier**. Rotations of CH3
+  and the like are left out unless you tick **Show trivial ones too**.
+- **Explore**: the network of minima and transition states around your molecule, and with a second structure also the
+  routes to it. The second structure can stay empty.
+- **Relaxed scan**: a distance (2 atoms), an angle (3) or a dihedral (4) is set to each value from **From** to **To**
+  and everything else optimised. Press **Pick in 3D** and click the atoms in order, or type them (`C1, N2`). An angle
+  goes from 5° to just below 175°, and three atoms in a line make no angle or dihedral that can be scanned.
+
+A yellow line in the results means that DUSK ended early, reached a limit (`path_max_evaluations`, `path_max_minima`)
+or could not finish a part: something may be missing. The line says what.
+
+None of the searches is exhaustive, and a transition state is proven only by frequencies: exactly one imaginary one.
+The results open as an [energy profile](help:view-reaction) or a [curve](help:view-scan). *Reaction path* under the
+examples on the start page shows one without a calculation.
+
+These choices appear only when the NoSpherA2 library in use reads their keys (`xyz_end`, `ts_max_barrier`,
+`scan_atoms`). Other keys of DUSK for them (`path_images`, `path_workers`, `ts_directions` …) can be written into the
+input file by hand; a loaded file keeps those that the chosen calculation uses, and the panel names the others.
 
 ### Environment and corrections
 
@@ -116,12 +159,23 @@ This box holds four options, each shown only for the methods that take it:
   a solvent go by finite differences.
 - **Scalar-relativistic X2C**: relativistic contraction of the core of **heavy atoms** in an **all-electron** basis
   set. With an ECP basis (def2 beyond Kr) the ECP already carries the relativistic effects, so X2C is refused there.
-  Energies only: no optimisation or frequencies. The total energy shifts a lot (HBr: about -25 Eh), the valence
+  This version has no X2C basis set for elements beyond krypton: switch X2C off for those and use def2-SVP or def2-TZVP. (The
+  minimal set STO-3G does run with X2C, but is far too small for results.)
+  Frequencies with X2C go by finite differences, which takes longer. The total energy shifts a lot (HBr: about -25 Eh), the valence
   density much less.
-- **COSX exchange**: semi-numerical exchange that makes **hybrid DFT** and Hartree-Fock of **large molecules** much
-  faster, with an energy error of about 1e-6 Eh on water. The **COSX grid** (1 to 5) is chosen automatically: 1 for a
-  density, 2 for an optimisation or frequencies, which need at least 2. Not for correlated, CI or excited-state
-  methods.
+- **Exchange**: how the SCF makes the exchange of Hartree-Fock and hybrid functionals.
+  - *Automatic* is what NoSpherA2 picks, and the box names it: exact without a **fitting basis** (under Advanced);
+    with one, COSX for a density at this geometry, and fitted exchange for an optimisation, frequencies and TD-DFT.
+    Older NoSpherA2 versions fit the exchange in every run with a fitting basis.
+  - *COSX* is semi-numerical exchange, the fastest for **large molecules**. The **COSX grid** (1 to 5), shown when
+    COSX is used, is chosen automatically: 1 for a density, 2 for an optimisation or frequencies, which need at least 2.
+    Not for correlated, CI or excited-state methods.
+  - *Fitted (RI)* makes Coulomb and exchange in the fitting basis: faster than COSX below about 100 atoms.
+  - *Exact* fits nothing; a fitting basis is then not used.
+
+  Total energies of COSX and fitted runs lie 0.1 to 3 mEh apart: compare energies only between runs of one kind. For a
+  functional without exact exchange (PBE, r²SCAN) COSX and *Fitted (RI)* are the same. *Fitted (RI)* and *Exact*
+  appear only when the NoSpherA2 library in use knows them.
 
 The results list the options DUSK used ("DUSK options: ..."). The box appears only when the NoSpherA2 library in use
 reads these keys (`dispersion`, `solvent`, `relativistic`, `jk`); with an older library it is hidden.
@@ -131,7 +185,7 @@ reads these keys (`dispersion`, `solvent`, `relativistic`, `jk`); with an older 
 Tick what should run on the result:
 
 - **density and ESP maps** (grid spacing and margin below it),
-- **form factors for refinement**: give the CIF, and the `.hkl` or a d_min; the table is made in the same run,
+- **form factors for refinement**: give the CIF (filled in when the molecule came from one), and the `.hkl` or a d_min; the table is made in the same run,
 - **bonding analysis** (QTAIM and ELI-D basins).
 
 Maps and the bonding analysis start only when DUSK finished and wrote a new wavefunction; after a failure they are
@@ -141,12 +195,23 @@ not started.
 
 Run stays disabled while the panel lists a problem (an impossible multiplicity, a basis set without functions for an
 element, …): fix what it says. **Show input file** shows what is sent to DUSK; **Save input…** keeps it, **Load
-input…** reads one back (lines DUSK does not read are left out, and the panel says which). The SCF is plotted while
-it runs.
+input…** reads one back (lines DUSK does not read are left out, and the panel says which). The SCF is plotted
+while DUSK runs, one point for each iteration.
+
+**A second method for the same molecule replaces the first one's files**, because they are named after the input file. The
+older entry in the Project tree then says that it was overwritten. To keep both, press **Save input…** and give another
+name, such as `water_pbe.toml`, then **Load input…** it: its results are `water_pbe.owf.fchk` and so on.
+
+Run writes the input as `<molecule>.toml` beside the molecule (after **Load input…**: into the file you loaded). If a
+file of that name is there that this program did not write, for example your own input or one kept with **Save
+input…**, it is first copied to `earlier_<molecule>_1.toml` in the same folder, and a message at the top says so. A
+file this program wrote starts with the line `# Written by the NoSpherA2 GUI` and is replaced without a copy: remove
+that line if you changed the file by hand and want it kept.
 
 ## 4 Results
 
-- The green line: iterations, the energy in Eh (hartree), time.
+- The green line: method, basis set and molecule of the run, iterations, the energy in Eh (hartree; for a correlated method, CI or
+  an excited state its own total energy, not that of the SCF), time.
 - The **convergence plot** of the SCF (energy change and the DIIS error per iteration), the **energies** (switch the
   unit; correlated methods add their correlation energy), the **natural occupations** of correlated, CI and excited
   states, the **states** of CI and the **excitations** of CIS/TD-DFT with their oscillator strengths as a table and a

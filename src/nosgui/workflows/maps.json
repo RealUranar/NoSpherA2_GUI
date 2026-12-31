@@ -2,6 +2,7 @@
   "id": "maps",
   "title": "Maps of the density and related fields",
   "summary": "Cube files of the density, its Laplacian, ELI-D, ELF, LOL, the energy densities, the electrostatic potential, deformation density, RDG or single orbitals.",
+  "keywords": ["grid", "ESP", "HOMO", "LUMO", "MO", "spin", "NCI", "Fourier", "ORCA", "Gaussian"],
   "when": "Use this to see where the electrons are: bonds, lone pairs, charge concentrations, the electrostatic potential, or one orbital at a time. Every map you tick becomes one grid file (a cube) on a box around the molecule, shown as a surface in the 3D view.",
   "group": "Maps and surfaces",
   "order": 20,
@@ -14,7 +15,7 @@
      "help": "The calculation whose density is drawn. The maps are written next to it."},
     {"key": "cif", "label": "Crystal structure (CIF)", "flag": "-cif",
      "ext": [".cif"],
-     "needs": "Only for maps in the crystal instead of the isolated molecule. About 30 times slower.",
+     "needs": "Only for maps in the crystal instead of the isolated molecule. They then cover one unit cell, not a box around the molecule. About 30 times slower.",
      "help": "With a CIF the maps are computed with the crystal's periodicity, as Olex2 does it. Leave it empty for the molecule on its own."}
   ],
   "options": [
@@ -35,13 +36,13 @@
        {"value": "s_rho", "needs": "orbitals", "label": "Spin density (open shells)", "flags": {"-s_rho": ""}, "help": "Alpha minus beta density: where the unpaired electrons are. Zero everywhere for a closed shell."},
        {"value": "eli_spin", "needs": "orbitals", "label": "ELI-D per spin (open shells)", "flags": {"-eli_spin": ""}, "help": "ELI-D of the alpha pairs, the beta pairs and the triplet (alpha-beta) part, from one pass. A closed shell gives the alpha part only, which equals ELI-D."}
      ]},
-    {"key": "mo", "needs": "orbitals", "label": "Orbital numbers (HOMO = N/2 for N electrons)", "type": "repeat", "flag": "-MO", "base": 0, "match": "[1-9]\\d*|all",
+    {"key": "mo", "needs": "orbitals", "label": "Orbital numbers (closed shell: HOMO = N/2)", "type": "repeat", "flag": "-MO", "base": 0, "check": "orbital_numbers", "match": "[1-9]\\d*|all",
      "placeholder": "e.g. 11 12, or all",
-     "help": "Orbitals counted from 1 in energy order: for a closed shell with N electrons the HOMO is N/2 and the LUMO N/2 + 1. 'all' writes every orbital, which can be many files."},
+     "help": "Orbitals counted from 1 in energy order: for a closed shell with N electrons the HOMO is N/2 and the LUMO N/2 + 1. In an open shell all alpha orbitals come first, then the beta ones: with 49 alpha orbitals, number 50 is the first beta orbital. With more alpha than beta electrons the unpaired electron is in the highest occupied alpha orbital, whose number is the number of alpha electrons. 'all' writes every orbital, which can be many files."},
     {"key": "res", "label": "Grid spacing", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.01, "max": 1.0, "step": 0.05, "unit": "Å",
      "help": "Distance between grid points. 0.1 Å gives smooth pictures; 0.2-0.5 Å is quick for a first look. Halving it makes the files 8 times larger."},
     {"key": "radius", "label": "Margin around the molecule", "type": "float", "flag": "-radius", "default": 2.0, "min": 0.5, "max": 30.0, "step": 0.5, "unit": "Å",
-     "help": "How far the box reaches beyond the outermost atoms. Points further than this from every atom are set to zero, so raise it for diffuse densities (anions, heavy atoms)."},
+     "help": "How far the box reaches beyond the outermost atoms. Points further than this from every atom are set to zero, so raise it for diffuse densities (anions, heavy atoms). With a CIF the box is the unit cell, and only this cut-off remains."},
     {"key": "farfield", "label": "Potential: exact only within", "type": "float", "flag": "-esp_farfield", "default": 0.0, "min": 0.0, "max": 100.0, "step": 2.0, "unit": "bohr",
      "min_text": "Exact everywhere", "advanced": true, "show_if": {"source": "salted", "maps": "esp"},
      "help": "For large molecules and proteins, where the exact potential takes long. Atoms further than this from a grid point count only as their net charge. 16 bohr changes the potential very little; 0 is exact everywhere."},
@@ -50,6 +51,15 @@
      "choices": [
        {"value": "cube", "label": "Text (.cube)"},
        {"value": "cubeb", "label": "Binary (.cubeb)", "flags": {"-cubeb": ""}}
+     ]},
+    {"key": "ecp", "label": "Core potentials (ECP)", "type": "choice", "default": "auto", "advanced": true, "show_if": {"source": "file"},
+     "help": "Only for a wavefunction without its core electrons. ECPs in an ORCA .gbw are found automatically; an xTB .molden does not name them, so choose them here. It matters for the deformation density and the electrostatic potential.",
+     "choices": [
+       {"value": "auto", "label": "Automatic (found in ORCA .gbw files)"},
+       {"value": "1", "label": "def2 ECPs (ORCA)", "flags": {"-ECP": "1"}},
+       {"value": "2", "label": "Cores of an xTB calculation", "flags": {"-ECP": "2"}},
+       {"value": "3", "label": "Cores of a pTB calculation", "flags": {"-ECP": "3"}},
+       {"value": "0", "label": "Generic Gaussian core (other programs)", "flags": {"-ECP": "0"}}
      ]},
     {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
      "min_text": "All",

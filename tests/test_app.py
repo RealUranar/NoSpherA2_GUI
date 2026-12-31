@@ -78,7 +78,8 @@ def test_example_run_fills_project_scene_and_panel(make, wid):
     assert j["status"] == "done", w.log.toPlainText()[-2000:]
     node = w.tree.jobs[j["id"]]
     names = {node.child(i).toolTip(0).split("\n")[-1] for i in range(node.childCount())}
-    assert {str(o["path"]) for o in j["outputs"]} <= names
+    assert {str(o["path"]) for o in j["outputs"] if o["kind"] != "critical_points"} <= names
+    assert not any(n.endswith(".topology.json") for n in names)  # its points are the row of the run log, not two rows
     assert p.result_box is not None and p.ran
     assert json.loads(j["record"].read_text(encoding="utf-8"))["task"]["id"] == wid
     p.findChild(QtWidgets.QPushButton, "methodsButton").click()
@@ -201,7 +202,7 @@ def test_open_file_dispatch(make, cubes):
     assert w.results.count() == n + 2 and w.bottom.currentIndex() == 2
     w.open_path(DATA / "../conftest.py")
     assert w.banner.property("kind") == "warning" and "cannot open .py" in w.banner.text.text()
-    assert any("unit.xyz" in w.start.recent.item(i).text() for i in range(w.start.recent.count()))
+    assert any(r["path"].endswith("unit.xyz") for r in w._recent())  # the narrow start page shows the newest three
 
 
 def test_pick_mode_forwards_atoms(make):
@@ -624,13 +625,16 @@ def test_dusk_log_poll_passes_no_text_and_only_runs_for_the_dusk_job(make, tmp_p
     o = w.show_workflow("dusk")
     o.set_xyz(REPO / "tests/ccsd_water/water.xyz")
     shutil.copy(DATA / "dusk_pbe_df.log", tmp_path / "NoSpherA2_OCC.log")
-    o.toml = tmp_path / "water.toml"
-    o.started = 1
+    o.started, o.cwd = 1, tmp_path
     w.queue.current = {"id": 99, "cwd": tmp_path, "argv": ["-occ", "water.toml"]}
-    w.meta[99] = {"dusk": True}
+    w.meta[99], w.dusk_job = {"dusk": True}, 99
     for _ in range(60):
         w._poll_dusk()
     assert o.outlog == "" and o.parsed["iterations"]
+    w.queue.current = {"id": 97, "cwd": tmp_path, "argv": ["-occ", "alanine_hf.toml"]}  # a task's own DUSK step in this folder
+    (tmp_path / "NoSpherA2_OCC.log").write_text("")
+    w._poll_dusk()
+    assert o.parsed["iterations"]
     w.queue.current = {"id": 98, "cwd": tmp_path, "argv": ["-wfn", "water.owf.fchk", "-rho"], "title": "Maps"}
     w.meta[98] = {"dusk": True}
     w._job_started(w.queue.current)
@@ -902,7 +906,7 @@ def test_any_text_file_opens_as_text_and_a_table_once(make, tmp_path):
     f = tmp_path / "x_nci.mtl"
     f.write_text("newmtl a\nKd 1 0 0\n")
     w.show_output({"kind": "other", "path": f, "label": f.name})
-    assert w.results.count() == 1 and "no table" in w.results.tabText(0)
+    assert w.results.count() == 1 and w.results.tabText(0) == "x_nci.mtl (text)"
     w.open_path(DATA / "epoxide.xyzq")
     w.open_path(DATA / "epoxide.xyzq")
     assert w.results.count() == 2
@@ -942,6 +946,19 @@ def test_a_planned_table_that_cannot_be_read_says_so(make, tmp_path):
     w.show_plan([{"key": "t", "path": str(bad), "as": "table", "label": "Table", "primary": False,
                   "output": {"kind": "nbo", "path": bad, "label": "Table"}}])
     assert "x.nbo.json" in w.banner.text.text()
+
+
+def test_a_planned_table_without_a_view_opens_as_text_and_any_log_can(make, tmp_path):
+    w = make(library=None)
+    f = tmp_path / "p.dat.rho"
+    f.write_text("0 0 0 1.5\n")
+    w.show_plan([{"key": "t", "path": str(f), "as": "table", "label": "Density at each point", "primary": False,
+                  "output": {"kind": "table", "path": f, "label": "Density at each point"}}])
+    assert w.results.count() == 1 and "1.5" in w.results.widget(0).toPlainText()
+    log = shutil.copy(DATA / "epoxide.eli_log", tmp_path / "e.eli_log")
+    o = {"kind": "log", "path": Path(log), "label": "ELI-D table"}
+    assert hasattr(w.open_view(o), "atomsSelected")
+    assert "atoms numbered from 0" in w.open_view({**o, "as_text": True}, text=True).toPlainText()
 
 
 def test_a_plan_with_two_layers_draws_two_surfaces(make, tmp_path):
@@ -1115,6 +1132,38 @@ def test_dusk_follow_ups_belong_to_the_optimised_geometry_and_keep_each_others_p
 
 
 @needs_dll
+def test_a_dusk_job_run_again_has_its_own_settings_and_files(make, tmp_path, monkeypatch):
+    from test_runner import FakeRunner
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    w = make()
+    (tmp_path / "water.toml").write_text("# mine\n")
+    d = w.show_workflow("dusk")
+    d.set_xyz(_water(tmp_path))
+    d.do_maps.setChecked(True)
+    q, wfn = w.queue, tmp_path / "water.owf.fchk"
+    for m in ("hf", "pbe"):
+        d.method.set_key(m)
+        d.run_btn.click()
+        assert ("earlier_water_1.toml" in w.banner.text.text()) == (m == "hf")
+        q.runner.end(-1)  # its maps do not follow
+    assert (tmp_path / "earlier_water_1.toml").read_text() == "# mine\n"
+    newer = (tmp_path / "water.toml").read_text()
+    wfn.write_text("pbe's")
+    w.jobs.setCurrentItem(w.jobs.topLevelItem(0))
+    w.job_buttons["Run again…"].click()
+    j = q.jobs[-1]
+    assert wait(lambda: j["status"] == "running", 5000)
+    assert j["title"] == q.jobs[0]["title"] and j["argv"] == ["-occ", "water_rerun1.toml", *q.jobs[0]["argv"][2:]]
+    assert 'method = "hf"' in (tmp_path / "water_rerun1.toml").read_text() and (tmp_path / "water.toml").read_text() == newer
+    (tmp_path / "water_rerun1.owf.fchk").write_text("hf's")
+    q.runner.end(0)
+    assert wait(lambda: q.jobs[-1]["argv"][:2] == ["-wfn", "water_rerun1.owf.fchk"], 5000)  # the maps of this one's
+    assert w.meta[q.jobs[-1]["id"]]["part"] == "Density and ESP maps: water.owf.fchk"  # take the first run's out of the view
+    assert w._job_rerun(j) and q.jobs[-1]["argv"][1] == "water_rerun2.toml" and w.meta[q.jobs[-1]["id"]]["then"][0]["argv"][1] == "water_rerun2.owf.fchk"
+    assert wfn.read_text() == "pbe's"
+
+
+@needs_dll
 def test_a_page_opened_while_a_job_runs_offers_start_now_and_dusks_run_is_its_cancel(make, tmp_path, monkeypatch):
     from test_runner import FakeRunner
     from nosgui.main import SHORTCUTS
@@ -1128,10 +1177,15 @@ def test_a_page_opened_while_a_job_runs_offers_start_now_and_dusks_run_is_its_ca
     d.set_xyz(_water(tmp_path))
     d.run_btn.click()
     assert len(w.queue.jobs) == 2 and d.run_btn.text() == "&Cancel" and d.run_btn.isEnabled()
+    assert d.banner.text() == "Waiting in the queue, 1 job ahead."
     w.run_current()  # Ctrl+Enter never cancels, and queues no second copy
     assert len(w.queue.jobs) == 2
     d.run_btn.click()  # Cancel: the waiting job leaves the queue
-    assert len(w.queue.jobs) == 1 and d.run_btn.text() == "&Run"
+    assert len(w.queue.jobs) == 1 and d.run_btn.text() == "&Run" and d.banner.text() == "Cancelled."
+    d.run_btn.click()
+    w.queue.cancel(w.queue.current["id"])
+    w.queue.runner.end(1)
+    assert wait(lambda: w.queue.current is not None, 10000) and d.banner.text() == "Running…"
     assert w.expert_run.text() == "&Run" and ("Alt+R / Alt+C", "Run / cancel (in the panel)") in SHORTCUTS
 
 
@@ -1173,7 +1227,8 @@ def test_a_task_whose_molecule_run_writes_from_the_cif_shows_it(make, tmp_path, 
     p.set_option("source", "dusk")
     p.set_input("cif", tmp_path / "epoxide.cif")
     p.set_input("hkl", tmp_path / "epoxide.hkl")
-    assert p.cif_mode() and not p.problems() and w.scene.structure is None
+    assert p.cif_mode() and not p.problems()
+    assert wait(lambda: w.shown_structure() == str((tmp_path / "epoxide.cif").resolve()), 10000)  # nothing else is there yet
     p.run_btn.click()
     assert wait(lambda: w.shown_structure() == str((tmp_path / "epoxide_from_cif.xyz").resolve()), 10000)
 
@@ -1195,3 +1250,452 @@ def test_pda_draws_the_most_frequent_arrangement_and_takes_it_away_again(make):
     w.results.removeTab(0, delete=True)
     QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
     assert wait(lambda: ELECTRONS not in w.scene.keys(), 10000)
+
+
+# ---- project folder (app_project) ----------------------------------------------------------------------------------
+XYZ = "3\nwater\nO 0 0 0.1173\nH 0 0.7572 -0.4692\nH 0 -0.7572 -0.4692\n"
+
+
+def _folders(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    for d, name in ((a, "one.xyz"), (b, "two.xyz")):
+        d.mkdir()
+        (d / name).write_text(XYZ)
+    r = np.linalg.norm(np.stack(np.meshgrid(*[np.linspace(-3, 3, 13)] * 3, indexing="ij")), axis=0)
+    (a / "map.cube").write_text("t\nt\n3 -3 -3 -3\n13 0.5 0 0\n13 0 0.5 0\n13 0 0 0.5\n8 8 0 0 0.22\n1 1 0 1.43 -0.89\n1 1 0 -1.43 -0.89\n"
+                                + "\n".join(f"{v:.5e}" for v in np.exp(-r).ravel()) + "\n")
+    (b / "notes.txt").write_text("no file the window opens")
+    return a, b
+
+
+def _rows(w):
+    return [w.tree.folder.child(i).text(0) for i in range(w.tree.folder.childCount())]
+
+
+def test_a_folder_is_opened_left_and_found_again(make, tmp_path):
+    w = make()
+    a, b = _folders(tmp_path)
+    w.open_folder(a)
+    assert _rows(w)[0] == "one.xyz" and len(_rows(w)) == 2 and w.folder_btn.text() == "a" and "a" in w.windowTitle()
+    assert wait(lambda: w.shown_structure() == str(a / "one.xyz"), 30000)  # its only structure
+    w.show_workflow("maps").set_input("wfn", str(a / "one.xyz"))
+    w.tree.folder.child(1).setCheckState(0, QtCore.Qt.Checked)
+    assert wait(lambda: len(w.scene.keys()) == 1, 30000)
+    w.open_path(b)  # as dropped on the window
+    assert not w.scene.keys() and not w.panels and w.pages.currentWidget() is w.start and _rows(w) == ["two.xyz"]
+    assert wait(lambda: w.shown_structure() == str(b / "two.xyz"), 30000)
+    assert w.show_workflow("maps").home == str(b) and not any(w.current_panel().files.values())
+    w._fill_folder_menu()
+    acts = [x for x in w.folder_menu.actions() if x.toolTip() == str(a)]
+    assert len(acts) == 1 and not acts[0].isChecked()
+    acts[0].trigger()
+    assert wait(lambda: w.shown_structure() == str(a / "one.xyz") and len(w.scene.keys()) == 1, 30000)  # the scene comes back
+    w.close()
+    w = make()
+    assert wait(lambda: w.shown_structure() == str(a / "one.xyz"), 30000) and w.project == str(a)
+
+
+def test_a_folder_with_several_structures_or_none_opens_none(make, tmp_path):
+    w = make()
+    a, b = _folders(tmp_path)
+    (a / "other.xyz").write_text(XYZ)
+    w.open_folder(a)
+    assert w.reading is None and w.scene.structure is None
+    (tmp_path / "empty").mkdir()
+    w.open_folder(tmp_path / "empty")
+    assert "No file" in _rows(w)[0]
+    assert w.open_folder(tmp_path / "gone") is None and w.project == str(tmp_path / "empty")
+    from nosgui.app_project import LISTED
+    for i in range(LISTED + 3):
+        (b / f"NA2_{i:07d}.wfn").write_text("")
+    w.open_folder(b)
+    assert len(_rows(w)) == LISTED + 1 and "4 more" in _rows(w)[-1]
+
+
+def _job(w, folder, id, status, **meta):
+    j = {"id": id, "title": f"Job {id}", "cwd": str(folder), "argv": ["-wfn", "x"], "dll": "", "status": status, "outputs": [], "started": 1.0,
+         "ended": None, "log": None, "code": 0}
+    w.queue.jobs.append(j)
+    w.meta[id] = {"structure": None, "project": w.project, **meta}
+    return j
+
+
+def test_a_running_job_goes_on_while_another_folder_is_open(make, tmp_path):
+    w = make()
+    a, b = _folders(tmp_path)
+    w.open_folder(a)
+    p = w.show_workflow("maps")
+    old, run = _job(w, a, 1, "done"), _job(w, a, 2, "running", panel=p, workflow="maps", inputs={}, values={})
+    w.panel_jobs["maps"] = 2
+    w.queue.changed.emit()
+    assert set(w.tree.jobs) == {1, 2} and p.job == "running"
+    w.open_folder(b)
+    assert set(w.tree.jobs) == {2} and w.show_workflow("maps") is not p  # its Run is free for this folder
+    w.open_folder(a)
+    assert w.show_workflow("maps") is p and p.job == "running" and set(w.tree.jobs) == {1, 2}  # its page is back
+    w.open_folder(b)
+    shutil.copyfile(a / "map.cube", a / "new.cube")
+    run.update(status="done", ended=2.0, outputs=[{"kind": "cube", "path": a / "new.cube", "label": "New"}])
+    w._job_finished(run)
+    w.queue.changed.emit()
+    assert not w.scene.keys() and not w.tree.jobs and "finished in the folder a" in w.banner.text.text()
+    w.banner.button.click()
+    assert w.project == str(a) and set(w.tree.jobs) == {1, 2}
+    assert w.tree.items_for(a / "new.cube") and "new.cube" not in _rows(w)  # listed once, under its job
+
+
+def test_work_before_the_first_folder_belongs_to_the_structures_folder(make, tmp_path):
+    w = make()
+    a, b = _folders(tmp_path)
+    w.open_path(a / "one.xyz")
+    assert wait(lambda: w.shown_structure() == str(a / "one.xyz"), 30000)
+    _job(w, a, 1, "done")
+    w.open_folder(b)
+    assert not w.tree.jobs
+    assert str(a) in [r["path"] for r in w._load("recent_folders")]
+    w.open_folder(a)
+    assert set(w.tree.jobs) == {1}
+
+
+def test_after_a_restart_a_folder_without_a_structure_does_not_show_another_folders(make, tmp_path):
+    w = make()
+    a, b = _folders(tmp_path)
+    (b / "other.xyz").write_text(XYZ)
+    w.open_folder(a)
+    assert wait(lambda: w.shown_structure() == str(a / "one.xyz"), 30000)
+    w.open_folder(b)
+    w.close()
+    w = make()
+    wait(lambda: False, 500)
+    assert w.project == str(b) and w.reading is None and w.shown_structure() is None
+    (a / "two.xyz").write_text(XYZ)
+    w.open_folder(a)
+    assert w.reading == a / "one.xyz"
+    w.close()  # before the file is read: it is still the folder's
+    w = make()
+    assert wait(lambda: w.shown_structure() == str(a / "one.xyz"), 30000)
+
+
+def test_the_scf_of_a_wavefunction_whose_log_another_calculation_wrote_over_is_not_shown_as_its_own(make, tmp_path):
+    w = make()
+    log = tmp_path / "NoSpherA2_OCC.log"
+    log.write_text("DUSK SCF of m_pbe_sto-3g.toml: pbe, sto-3g\n   1   -1.0   0.0   1.0\n")
+    w.queue.ended = [{"argv": ["-occ", "m_pbe_sto-3g.toml"], "cwd": tmp_path, "title": "PBE", "log": tmp_path / "x.log", "started": 1, "ended": 2, "outputs": []}]
+    row = lambda name: {"kind": "wavefunction", "path": tmp_path / name, "label": "", "scf_log": log}
+    w.show_output(row("m_hf_sto-3g.owf.fchk"))
+    assert not w.results.count() and "“PBE” ran later" in w.banner.text.text()
+    w.show_output(row("m_pbe_sto-3g.owf.fchk"))
+    assert w.results.count() == 1 and not w.banner.isVisibleTo(w)
+
+
+def test_the_log_of_a_job_says_so_while_a_later_one_writes_over_it(make, tmp_path):
+    w = make()
+    log = tmp_path / "NoSpherA2.log"
+    log.write_text("the later run's")
+    old = {"argv": [], "cwd": tmp_path, "title": "first", "log": log, "started": 1, "ended": 2, "outputs": []}
+    w.queue.ended = [old]
+    w.queue.running_jobs = lambda: [{"argv": [], "cwd": tmp_path, "title": "second", "log": log, "started": 3}]
+    assert w.open_view({"kind": "log", "path": log, "label": "Log", "job": old}, text=True) is None and "“second” ran later" in w.banner.text.text()
+    del w.queue.running_jobs
+
+
+@needs_dll
+def test_an_entry_a_later_run_wrote_over_says_so_and_offers_the_newer_result(make):
+    w = make()
+    p = w.show_workflow("charges", example=True)
+    p.set_option("scheme", "mbis")
+    p.run_btn.click()
+    assert finished(w) and w.queue.jobs[0]["status"] == "done", w.log.toPlainText()[-2000:]
+    old = next(o for o in w.queue.jobs[0]["outputs"] if o["kind"] == "log")
+    title = w.queue.jobs[0]["title"]
+    w.queue.clear_finished()  # the node stays, and so does what it must say
+    p = w.show_workflow("maps", example=True)
+    p.set_option("res", 0.5)
+    p.run_btn.click()
+    assert wait(lambda: len(w.queue.ended) == 2) and w.queue.ended[1]["status"] == "done"
+    new = next(o for o in w.queue.ended[1]["outputs"] if o["kind"] == "log")
+    assert old["path"] == new["path"] and old["overwritten"] == w.queue.ended[1]["title"] != title and "overwritten" not in new
+    rows = w.tree.items_for(old["path"])
+    assert [r.text(1) for r in rows] == ["overwritten", ""] and f"Overwritten by {old['overwritten']}" in rows[0].toolTip(0)
+    assert not rows[0].flags() & QtCore.Qt.ItemIsUserCheckable
+    n = w.results.count()
+    w._tree_double(rows[0], 0)
+    assert w.results.count() == n and "wrote over NoSpherA2.log" in w.banner.text.text(), w.banner.text.text()
+    shown = []
+    w.open_view = lambda o, **k: shown.append(o)
+    w.banner.button.click()
+    assert shown == [new] and not w.banner.isVisibleTo(w)
+
+
+# ---- a rerun in the 3D view ----------------------------------------------------------------------------
+def test_a_rewritten_surface_is_drawn_anew_with_the_users_look_and_the_runs_new_range(make, tmp_path):
+    from test_looks import strip_obj
+    w = make(library=None)
+    obj = tmp_path / "a_nci.obj"
+
+    def run(n, lim):
+        strip_obj(obj, n)
+        obj.with_suffix(".dat").write_text("# signed_rho\n" + "\n".join(f"{v:.4f}" for v in np.linspace(-0.01, 0.01, n)) + "\n")
+        o = {"kind": "surface", "path": obj, "label": "NCI"}
+        w.show_plan([{"key": "s", "path": str(obj), "as": "surface", "label": "NCI", "primary": True, "range": [-lim, lim], "cmap": "NCI", "output": o}])
+        return w.key(o)
+    key = run(8, 0.015)
+    layer = lambda: w.scene.layers(key)[0]
+    assert layer()["clim"] == [-0.015, 0.015]
+    w.scene.edit(key, 0, opacity=0.3, clim=[-0.02, 0.02])
+    run(12, 0.015)  # the same settings: the file's new faces, the user's look
+    assert w.scene.objs[key]["mesh"].n_cells == 12 and (layer()["opacity"], layer()["clim"]) == (0.3, [-0.02, 0.02])
+    run(16, 0.05)  # another limit asked for: it wins
+    assert w.scene.objs[key]["mesh"].n_cells == 16 and (layer()["opacity"], layer()["clim"]) == (0.3, [-0.05, 0.05])
+    assert w.scene.pl.actors[f"{key}:surf"].mapper.scalar_range == (-0.05, 0.05) and "rewritten" in w.statusBar().currentMessage()
+
+
+def test_reruns_of_big_files_show_the_new_file_with_the_users_look(make, tmp_path, monkeypatch):
+    import nosgui.app_scene
+    from test_looks import strip_obj
+    from test_viewer import gauss, write_grid_cube
+    monkeypatch.setattr(nosgui.app_scene, "ASYNC_BYTES", 0)  # every file is read in a thread
+    w = make(library=None)
+    esp = write_grid_cube(tmp_path / "a_esp.cube", 0.1 * gauss(n=16, h=0.6))
+
+    def run(kind, n, **look):
+        path = strip_obj(tmp_path / "a_nci.obj", n) if kind == "surface" else write_grid_cube(tmp_path / "a_rho.cube", 0.1 * n * gauss(n=16, h=0.6))
+        o = {"kind": kind, "path": path, "label": "x"}
+        e = {"key": "s", "path": str(path), "as": kind, "label": "x", "primary": True, "output": o, **look}
+        w._set_looks([e])  # as replace_earlier and show_plan do it when a job has finished
+        if (key := w.key(o)) in w.scene.keys():
+            assert w.scene.stale(key)
+            w.display(o)
+        w.show_plan([e])
+        assert wait(lambda: not w._reads and key in w.scene.keys()) and not w._meshes
+        return key
+    for n in (8, 12, 16, 20):
+        key = run("surface", n)
+        assert w.scene.objs[key]["mesh"].n_cells == n and w.scene.layers(key)[0]["opacity"] == (None if n == 8 else 0.3)
+        w.scene.edit(key, 0, opacity=0.3)
+    for n in (3, 4, 5):  # the last run makes no ESP: the colours stay, as with a small file
+        key = run("cube", n, **({"colour_by": str(esp)} if n < 5 else {}))
+        l = w.scene.layers(key)[0]
+        assert w.scene.objs[key]["grid"]["values"].max() == pytest.approx(0.0763 * n, rel=0.01)  # the new file
+        assert (l["opacity"], l["colour_by"]) == (None if n == 3 else 0.4, str(esp))
+        w.scene.edit(key, 0, opacity=0.4)
+
+
+@needs_dll
+def test_a_rerun_with_the_esp_too_colours_the_density(make):
+    w = make()
+    p = w.show_workflow("maps", example=True)
+    assert wait(lambda: w.scene.structure is not None, 30000)
+    p.set_option("res", 0.5)
+    p.set_option("maps", ["rho"])
+    p.run_btn.click()
+    assert finished(w) and w.queue.jobs[0]["status"] == "done"
+    key = next(k for k in w.scene.keys() if k.endswith("_rho.cube"))
+    assert w.scene.objs[key]["colour_by"] is None
+    w.scene.edit(key, 0, opacity=0.4)
+    p.set_option("maps", ["rho", "esp"])
+    p.run_btn.click()
+    assert finished(w, 2) and w.queue.jobs[1]["status"] == "done"
+    l = w.scene.layers(key)[0]
+    assert l["colour_by"].endswith("_esp.cube") and (l["iso"], l["opacity"]) == (0.002, 0.4) and f"{key}:+" in w.scene.bars
+
+
+@needs_dll
+def test_a_rerun_after_a_folder_switch_keeps_the_users_look(make, tmp_path):
+    w = make()
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(), b.mkdir()
+    gbw = Path(shutil.copy(REPO / "tests/epoxide_gbw/epoxide.gbw", a))
+    w.open_folder(a, gbw)
+    assert wait(lambda: w.scene.structure is not None, 30000)
+    p = w.show_workflow("maps", carry={"inputs": {"wfn": str(gbw)}, "options": {}})
+    p.set_option("res", 0.5)
+    p.set_option("maps", ["rho", "esp"])
+    p.run_btn.click()
+    assert finished(w) and w.queue.jobs[0]["status"] == "done"
+    key = next(k for k in w.scene.keys() if k.endswith("_rho.cube"))
+    w.scene.edit(key, 0, iso=0.01, opacity=0.4, clim=(-0.03, 0.03))
+    w.open_folder(b)
+    assert wait(lambda: not w.scene.keys(), 10000)
+    w.open_folder(a)
+    assert wait(lambda: key in w.scene.keys(), 30000)
+    w._job_rerun(w.queue.jobs[0]).run_btn.click()
+    assert finished(w, 2) and w.queue.jobs[1]["status"] == "done"
+    l = w.scene.layers(key)[0]
+    assert (l["iso"], l["opacity"], list(l["clim"])) == (0.01, 0.4, [-0.03, 0.03]) and l["colour_by"].endswith("_esp.cube")
+
+
+def test_a_big_map_read_for_the_newer_result_is_shown_beside_an_overwritten_row(make, tmp_path):
+    w = make(library=None)
+    o = {"kind": "cube", "path": tmp_path / "t_rho.cube", "label": "Density"}
+    w.tree.add_opened({**o, "overwritten": "Maps"}, False)
+    assert w.tree.items_for(o["path"]) and not w.tree.items_for(o["path"], own=True)
+    w._reads[str(o["path"])] = o
+    drawn = []
+    w.display = lambda x: drawn.append(x)
+    w._loaded(o, None, None, w.switched)
+    assert drawn == [o]
+
+
+def test_a_map_of_a_dusk_job_run_again_takes_the_look_of_the_first(make, tmp_path):
+    from test_viewer import gauss, write_grid_cube
+    w = make(library=None)
+    first, new = ({"kind": "cube", "path": write_grid_cube(tmp_path / n, gauss(n=16, h=0.6)), "label": "Density"} for n in ("w.owf_rho.cube", "w_rerun1.owf_rho.cube"))
+    jobs = [{"id": i, "cwd": tmp_path, "title": "Maps", "status": "done", "outputs": [o]} for i, o in ((901, first), (902, new))]
+    w.queue.jobs += jobs
+    for j in jobs:
+        w.meta[j["id"]] = {"workflow": "dusk", "part": "Maps"}
+    key = w.display(first)
+    w.scene.edit(key, 0, iso=0.02, opacity=0.4)
+    w.replace_earlier(jobs[1], [new])
+    w.auto_show([new])
+    assert key not in w.scene.keys()
+    l = w.scene.layers(w.keys[str(new["path"])])[0]
+    assert (l["iso"], l["opacity"]) == (0.02, 0.4) and "_old" not in new
+    w.queue.jobs.clear()
+
+
+@needs_dll
+def test_a_rerun_of_the_esp_surface_shows_the_new_surface(make):
+    w = make()
+    p = w.show_workflow("esp_surface", example=True)
+    assert wait(lambda: w.scene.structure is not None, 30000)
+    p.set_option("res", 0.5)
+    drawn = []
+    for n, iso in enumerate((0.002, 0.04), 1):
+        p.set_option("iso", iso)
+        assert not p.problems(), p.problems()
+        p.run_btn.click()
+        assert finished(w, n) and w.queue.jobs[-1]["status"] == "done"
+        key = next(k for k in w.scene.keys() if k.endswith("_rho_esp.obj"))
+        o = w.scene.objs[key]
+        faces = sum(l.startswith("f ") for l in Path(o["path"]).read_text().splitlines())
+        assert o["mesh"].n_cells == faces and o["has_values"]
+        drawn.append(faces)
+    assert drawn[0] != drawn[1]
+
+
+def test_the_contacts_table_follows_the_view(make, tmp_path):
+    w = make()
+    open_cif(w, cif(tmp_path))
+    sc = w.scene
+    sc.set_hbonds(True)
+    sc.set_crystal_view("cluster", wait=True)
+    t, many = w.contacts_table(), len(sc.contacts)
+    t.selectRow(0)
+    sc.set_crystal_view("molecules", wait=True)
+    assert t.rowCount() == len(sc.contacts) < many
+    for i in range(t.rowCount()):
+        t.selectRow(i)
+        lab, names = sc.atom_labels(), t.item(i, 1).text()
+        assert all(lab[k] in names for k in sc.selected_atoms()) and len(sc.selected_atoms()) == 3
+    (tmp_path / "w.xyz").write_text("3\n\nO 0 0 0\nH 0.76 0.59 0\nH -0.76 0.59 0\n")
+    w.load_structure(tmp_path / "w.xyz")
+    assert wait(lambda: len(sc.structure.z) == 3) and w.results.indexOf(t) < 0  # nothing to list: closed
+
+
+def test_what_a_cif_lacks_is_said_when_it_is_opened(make, tmp_path):
+    w = make()
+    path = cif(tmp_path)
+    lines, out, skip = path.read_text(errors="replace").splitlines(), [], False
+    for l in lines:  # without the loop of symmetry operations
+        if l.strip() in ("_symmetry_equiv_pos_as_xyz", "_space_group_symop_operation_xyz"):
+            out.pop() if out[-1].strip() == "loop_" else None
+            skip = True
+            continue
+        skip = skip and l.strip() != "" and not l.startswith(("_", "loop_"))
+        if not skip and "_symop_id" not in l and "_pos_site_id" not in l:
+            out.append(l)
+    path.write_text("\n".join(out))
+    open_cif(w, path)
+    assert len(w.scene.crystal.rot) == 1 and w.banner.isVisibleTo(w)
+    assert "lists no symmetry operations, although its space group is" in w.banner.text.text() and "shown as P1" in w.scene.x_info.text()
+    (tmp_path / "w.xyz").write_text("1\n\nO 0 0 0\n")
+    w.load_structure(tmp_path / "w.xyz")
+    assert wait(lambda: len(w.scene.structure.z) == 1) and not w.banner.isVisibleTo(w)  # it spoke of the CIF
+
+
+def test_the_tree_names_no_input_the_task_does_not_use(make, tmp_path):
+    w = make()
+    (tmp_path / "m.salted").write_text("x")
+    p = w.show_workflow("interaction_energy", example=True)
+    p.set_input("salted_model", str(tmp_path / "m.salted"))  # as the example does where NoSpherA2's test model is
+    names = lambda: [w.tree.inputs.child(i).text(0) for i in range(w.tree.inputs.childCount())]
+    assert names() == ["crystal.job"]
+    p = w.show_workflow("hirshfeld_surface", example=True)
+    p.set_input("salted_model", str(tmp_path / "m.salted"))
+    assert names() == ["asu.xyz", "pack.xyz"]
+    p.set_option("esp_from", "salted")
+    assert names() == ["asu.xyz", "pack.xyz", "m.salted"]
+    p.set_option("esp_from", "file")
+    assert names() == ["asu.xyz", "pack.xyz"]
+
+
+@needs_dll
+def test_a_critical_points_run_opens_its_table(make):
+    w = make()
+    p = w.show_workflow("basins", example=True)
+    p.set_values({**p.values(), "analysis": "topology"})
+    p.run_btn.click()
+    assert finished(w) and w.queue.jobs[0]["status"] == "done"
+    assert w.results.count() == 1 and w.results.widget(0).tabText(0) == "Critical points"
+
+
+def test_file_dialogs_start_in_the_open_folder(make, tmp_path):
+    from nosgui.results import start_in
+    w = make()
+    w.open_folder(tmp_path)
+    assert start_in(w.scene, "a.png") == str(Path(w.project) / "a.png")
+    assert start_in(None, "a.png") == "a.png"
+
+
+def test_marks_of_a_tables_rows_go(make, tmp_path):
+    (tmp_path / "own.xyz").write_text(XYZ)
+    w = make()
+    w.load_structure(tmp_path / "own.xyz")
+    assert wait(lambda: w.scene.structure is not None)
+    from nosgui.views import CriticalPointsView
+    t = CriticalPointsView([{"kind": "bond", "xyz": [0, 0, 0], "rho": 0.3, "laplacian": -1.0, "atoms": [0, 1]}])
+    got = []
+    t.atomsSelected.connect(got.append)
+    t._picked([])
+    assert got == [[]]
+    w._marked = t
+    w.scene.highlight_atoms([0, 1])
+    w.scene.actions()["escape"].trigger()
+    assert w.scene.halo == [] and w._marked is None
+    w._marked = t
+    w.scene.highlight_atoms([0, 1])
+    w.keyPressEvent(QtGui.QKeyEvent(QtCore.QEvent.KeyPress, QtCore.Qt.Key_Escape, QtCore.Qt.NoModifier))  # Esc in the table itself
+    assert w.scene.halo == [] and w._marked is None
+    w._marked = t
+    w.scene.highlight_atoms([0, 1])
+    w.scene.select_atoms([0])
+    w.scene.select_atoms([])  # a click into empty space
+    assert w.scene.halo == []
+
+
+def test_every_line_of_the_crystals_text_is_readable(make, tmp_path):
+    w = make()
+    w.show()
+    w.side.setCurrentIndex(1)
+    i = w.scene.x_info
+    for p in (REPO / "tests/epoxide_gbw/epoxide.cif", SUCROSE):  # the second has another line: atoms drawn as cubes
+        w.load_structure(shutil.copy(p, tmp_path))
+        assert wait(lambda: w.shown_structure() and w.shown_structure().endswith(p.name) and w.scene.crystal is not None)
+        assert wait(lambda: i.isVisible() and i.height() >= i.heightForWidth(i.width()), 5000)
+    assert "\n" in i.text()
+
+
+def test_the_background_tick_follows_undo_and_the_next_result_ends_the_card(make):
+    w = make()
+    w.a_bg.trigger()
+    assert w.scene.bg == "dark" and w.a_bg.isChecked()
+    w.scene.undo.undo()
+    assert w.scene.bg == "light" and not w.a_bg.isChecked()
+    w.scene.add_points("cp", [[0, 0, 0]], ["bond"], cps=[{"kind": "bond", "xyz": [0, 0, 0], "rho": 0.3, "laplacian": -1.0, "atoms": []}])
+    for show in (w.auto_show, w.show_plan):
+        w.scene.pick_point("cp", 0)
+        assert w.scene._cp_pick
+        show([])
+        assert w.scene._cp_pick is None

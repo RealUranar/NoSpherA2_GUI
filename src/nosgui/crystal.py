@@ -9,6 +9,7 @@ from nosgui.results import read_text
 from nosgui.structure import BY_Z, ELEMENTS, UNKNOWN, Structure, bonds, cell_matrix, close_pairs
 
 MERGE_A = 0.05  # atoms closer than this are one site (special positions)
+CLASH_A = 1.2  # atoms of two disorder parts closer than this cannot both be there: they share a site
 # Bondi 1964 (+ Mantina 2009 for alkali/alkaline earth); others fall back to 2.0
 VDW = {"H": 1.20, "He": 1.40, "Li": 1.82, "Be": 1.53, "B": 1.92, "C": 1.70, "N": 1.55, "O": 1.52, "F": 1.47,
        "Ne": 1.54, "Na": 2.27, "Mg": 1.73, "Al": 1.84, "Si": 2.10, "P": 1.80, "S": 1.80, "Cl": 1.75, "Ar": 1.88,
@@ -20,7 +21,8 @@ VDW = {"H": 1.20, "He": 1.40, "Li": 1.82, "Be": 1.53, "B": 1.92, "C": 1.70, "N":
 # ---------------------------------------------------------------- CIF reading
 
 def cif_blocks(path):
-    """[(name, {tag: [values]})] per data block; single items are one-element lists, tags use '_' for '.'."""
+    """[(name, {tag: [values]})] per data block; single items are one-element lists, tags use '_' for '.'. Atoms without
+    a position are left out of the atom list; their labels are the item "no position"."""
     tokens, text = [], None
     for l in read_text(path).splitlines():
         if text is not None:
@@ -56,6 +58,13 @@ def cif_blocks(path):
             while i < len(tokens) and not tokens[i].startswith("_") and not keyword(tokens[i]):
                 vals.append(_unquote(tokens[i]))
                 i += 1
+            if "_atom_site_fract_x" in tags:
+                if len(vals) % len(tags):
+                    raise ValueError(f"{Path(path).name} is not complete: a line of its atom list is cut short.")
+                rows, at = [vals[k:k + len(tags)] for k in range(0, len(vals), len(tags))], [k for k, t in enumerate(tags) if "_fract_" in t]
+                there = [any(r[k] not in ("?", ".") for k in at) for r in rows]
+                items["no position"] = [r[tags.index("_atom_site_label")] if "_atom_site_label" in tags else "?" for r, ok in zip(rows, there) if not ok]
+                vals = [v for r, ok in zip(rows, there) if ok for v in r]
             for k, tag in enumerate(tags):
                 items[tag] = vals[k :: len(tags)]
         elif t.startswith("_") and i + 1 < len(tokens):
@@ -91,7 +100,7 @@ def parse_symop(s):
     rot, tr = np.zeros((3, 3), int), np.zeros(3)
     parts = s.replace(" ", "").lower().split(",")
     if len(parts) != 3:
-        raise ValueError(f"'{s}' is not a symmetry operation")
+        raise ValueError(f"'{s}' is not a symmetry operation (one with spaces needs quotes in the file: 'x, y, z')")
     for r, p in enumerate(parts):
         for sign, coef, ax in re.findall(r"([+-]?)([\d./]*)\*?([xyz]?)", p):
             if not coef and not ax:
@@ -109,11 +118,12 @@ def eval_fraction(s):
     return float(a) / float(b) if b else float(a)
 
 
-def _element(symbol):
-    m = re.match(r"([A-Za-z])([a-z]?)", symbol)
+def _element(symbol, label=False):
+    """Atomic number of a type symbol, in capitals too (CL, BR); in a label the case decides: CA1 is a carbon."""
+    m = re.match(r"([A-Za-z])([a-z]?)" if label else r"([A-Za-z])([A-Za-z]?)", symbol)
     if m is None:
         return 0
-    two, one = m[1].upper() + m[2], m[1].upper()
+    two, one = m[0].capitalize(), m[1].upper()
     if two in ELEMENTS:
         return ELEMENTS[two][0]
     return 1 if one == "D" else ELEMENTS[one][0] if one in ELEMENTS else 0
@@ -140,7 +150,8 @@ class Crystal:
     spacegroup: str | None = None
     number: int | None = None
     formula_z: int | None = None
-    warnings: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)  # what may make the picture or a result wrong
+    notes: list = field(default_factory=list)     # what is only good to know
     source: Path | None = None
 
     @property
@@ -151,36 +162,50 @@ class Crystal:
 
 def read_crystal(path):
     path = Path(path)
-    block = next((b for _, b in cif_blocks(path) if "_atom_site_fract_x" in b), None)
-    if block is None:
+    blocks = [(n, b) for n, b in cif_blocks(path) if b.get("_atom_site_fract_x")]
+    if not blocks:
         raise ValueError(f"{path.name} has no atom list with fractional coordinates.")
+    name, block = blocks[0]
     first = lambda *tags: next((block[t][0] for t in tags if t in block and block[t][0] not in "?."), None)
     num = lambda v: cif_number(v)[0]
     params = tuple(num(first(f"_cell_{k}") or "nan") for k in
                    ("length_a", "length_b", "length_c", "angle_alpha", "angle_beta", "angle_gamma"))
     if any(math.isnan(p) for p in params):
         raise ValueError(f"{path.name} has no complete unit cell.")
-    warnings = []
+    if min(params) <= 0:
+        raise ValueError(f"{path.name} has a unit cell with a length or angle of 0.")
+    warnings, notes = [], []
+    spacegroup = first("_space_group_name_h-m_alt", "_symmetry_space_group_name_h-m")
+    nr = first("_space_group_it_number", "_symmetry_int_tables_number")
+    if len(blocks) > 1:
+        notes.append(f"This is data_{name}, the first of {len(blocks)} structures in the file")
+    if lost := block.get("no position"):
+        notes.append(f"Not shown, no position in the file: {', '.join(lost)}. NoSpherA2 cannot read these lines: take them out before a calculation")
     ops = block.get("_space_group_symop_operation_xyz") or block.get("_symmetry_equiv_pos_as_xyz")
     if not ops:
-        warnings.append("no symmetry operations in the file: treated as P1")
+        group = spacegroup or (f"number {nr}" if nr else "")
+        if re.sub(r"\s", "", group).upper() not in ("", "P1", "NUMBER1"):
+            warnings.append(f"The file lists no symmetry operations, although its space group is {group}: it is shown as P1, so the "
+                            "cell, packing, contacts and Hirshfeld inputs lack the symmetry copies")
+        elif not group:
+            notes.append("The file names no space group and lists no symmetry operations: it is shown as P1")
         ops = ["x,y,z"]
     rt = [parse_symop(o) for o in ops]
     rot, trans = np.array([r for r, _ in rt]), np.array([t for _, t in rt])
     ident = next((k for k in range(len(rot)) if (rot[k] == np.eye(3)).all() and np.allclose(trans[k] % 1, 0)), None)
     if ident is None:
-        warnings.append("the operations do not include x,y,z: it was added")
+        notes.append("The symmetry operations in the file do not include x,y,z: it was added as number 1")
         rot, trans = np.concatenate([np.eye(3, dtype=int)[None], rot]), np.concatenate([np.zeros((1, 3)), trans])
     elif ident:
         order = [ident] + [k for k in range(len(rot)) if k != ident]
         rot, trans = rot[order], trans[order]
-        warnings.append("x,y,z was not the first operation: operations were reordered")
+        notes.append("x,y,z is not the first symmetry operation in the file: here it is number 1, which shifts the numbers in symmetry codes")
 
     labels = block["_atom_site_label"] if "_atom_site_label" in block else [f"X{i + 1}" for i in range(len(block["_atom_site_fract_x"]))]
     n = len(labels)
     col = lambda tag, default: block[tag] if tag in block and len(block[tag]) == n else [default] * n
     types = col("_atom_site_type_symbol", None)
-    z = np.array([_element(t if t not in (None, "?", ".") else l) for t, l in zip(types, labels)])
+    z = np.array([_element(t) if t not in (None, "?", ".") else _element(l, label=True) for t, l in zip(types, labels)])
     frac = np.array([[num(v) for v in block[f"_atom_site_fract_{k}"]] for k in "xyz"]).T
     occ = np.array([num(v) if v not in "?." else 1.0 for v in col("_atom_site_occupancy", "1")])
     adp_tag = "_atom_site_adp_type" if "_atom_site_adp_type" in block else "_atom_site_thermal_displace_type"
@@ -212,11 +237,9 @@ def read_crystal(path):
             break
 
     zf = first("_cell_formula_units_z")
-    nr = first("_space_group_it_number", "_symmetry_int_tables_number")
     return Crystal(params, A * ANGSTROM, rot, trans, labels, z, frac, occ, uiso[:, 0], uiso[:, 1], adp_type, u,
                    part, asm, ints("_atom_site_site_symmetry_order"), ints("_atom_site_symmetry_multiplicity"),
-                   first("_space_group_name_h-m_alt", "_symmetry_space_group_name_h-m"),
-                   int(num(nr)) if nr else None, int(num(zf)) if zf else None, warnings, path)
+                   spacegroup, int(num(nr)) if nr else None, int(num(zf)) if zf else None, warnings, notes, path)
 
 
 # ---------------------------------------------------------------- geometry helpers
@@ -238,17 +261,105 @@ def parts(c):
     return sorted({int(p) for p in c.part if p})
 
 
+def sites(c):
+    """The disordered sites, each {part: its atoms (asymmetric-unit indices)}: parts that stand in for one another.
+    The file's disorder assemblies when it names them all; else atoms of two parts belong to one site when they are too
+    close to exist together or hang on the same ordered atom, sites with the same parts at the same occupancies move
+    together and count as one, and so does a piece found with one part only, with the site that has this part."""
+    if "_sites" in c.__dict__:
+        return c._sites
+    d = [int(i) for i in np.flatnonzero(c.part)]
+    root = {i: i for i in d}
+
+    def find(i):
+        while root[i] != i:
+            i = root[i]
+        return i
+
+    named = bool(d) and all(c.assembly[i] for i in d)
+    if named:
+        first = {}
+        for i in d:
+            root[i] = first.setdefault(c.assembly[i], i)
+    elif d:
+        x, r = c.frac @ c.A.T, _rcov(c.z) * 1.2
+        dist = np.linalg.norm(x[d][:, None] - x[None], axis=-1)
+        bonded = dist < r[d][:, None] + r[None]
+        hang = bonded & (c.part == 0)  # on which ordered atoms each hangs
+        for m, i in enumerate(d):
+            for n, j in enumerate(d[:m]):
+                if bonded[m, j] if c.part[i] == c.part[j] else dist[m, j] < CLASH_A or (hang[m] & hang[n]).any():
+                    root[find(i)] = find(j)
+    found = {}
+    for i in d:
+        found.setdefault(find(i), {}).setdefault(int(c.part[i]), []).append(i)
+    if named:
+        c._sites = [dict(sorted(s.items())) for s in found.values()]
+        return c._sites
+    merged = {}
+    for s in found.values():
+        key = tuple((p, round(float(np.mean(c.occupancy[a])), 2)) for p, a in sorted(s.items())) if len(s) > 1 else None
+        merged.setdefault(key, []).append(s)
+    single = merged.pop(None, [])
+    out = []
+    for group in merged.values():
+        out.append({p: sorted(i for s in group for i in s[p]) for p in sorted(group[0])})
+    rest = {}
+    for s in single:
+        (p, atoms), = s.items()
+        homes = [o for o in out if p in o]
+        home = homes[0] if len(homes) == 1 else rest
+        home[p] = sorted(home.get(p, []) + atoms)
+    out += [dict(sorted(rest.items()))] if rest else []
+    c._sites = sorted(out, key=lambda s: min(min(a) for a in s.values()))
+    return c._sites
+
+
+def part_occupancy(c, atoms):
+    return float(np.mean(c.occupancy[atoms]))
+
+
+def part_choices(c):
+    """[(value, name)] of what can be chosen as `part` everywhere here: a part number, or (site, part) where two
+    independent sites use the same number. Every other site then shows its most occupied part."""
+    ss, out = sites(c), []
+    for k, s in enumerate(ss):
+        for p, atoms in s.items():
+            heavy = [c.labels[i] for i in atoms if c.z[i] != 1] or [c.labels[i] for i in atoms]
+            where = f" ({', '.join(heavy[:3])}{' …' * (len(heavy) > 3)})" if len(ss) > 1 else ""
+            out.append(((k, p) if sum(p in o for o in ss) > 1 else p, f"PART {p}, {part_occupancy(c, atoms):.0%}{where}"))
+    return out
+
+
+def conformer(c, part):
+    """The part every site shows for the choice `part` (part_choices): its own when chosen, else the most occupied."""
+    if isinstance(part, list):  # from a saved scene
+        part = tuple(part)
+    return [part[1] if isinstance(part, tuple) and part[0] == k else part if part in s else
+            max(s, key=lambda p: (part_occupancy(c, s[p]), -abs(p))) for k, s in enumerate(sites(c))]
+
+
+def molecule_part(c, part=None):
+    """The choice (part_choices) one molecule is made with: `part`, or while every part is shown the most occupied one, the
+    first on a tie; None without disorder."""
+    if part is not None or not sites(c):
+        return part
+    p = conformer(c, None)[0]
+    return next(v for v, _ in part_choices(c) if v in (p, (0, p)))
+
+
 def symmetry_code(op, cell):
-    """ORTEP/Mercury code '2_655' for 0-based op and integer cell translation."""
-    return f"{op + 1}_{''.join(str(5 + int(t)) for t in cell)}"
+    """ORTEP/Mercury code '2_655' for 0-based op and integer cell translation; '2_(10,6,6)' where one digit is not enough."""
+    n = [5 + int(t) for t in cell]
+    return f"{op + 1}_" + ("".join(map(str, n)) if 0 <= min(n) and max(n) <= 9 else f"({','.join(map(str, n))})")
 
 
 def parse_symmetry_code(code):
-    """'2_655' -> (1, (1, 0, 0)); '.' and '8' (no translation) are allowed."""
+    """'2_655' and '2_(6,5,5)' -> (1, (1, 0, 0)); '.' and '8' (no translation) are allowed."""
     if code in (".", "?", ""):
         return 0, (0, 0, 0)
     op, _, t = code.partition("_")
-    return int(op) - 1, tuple(int(d) - 5 for d in (t or "555"))
+    return int(op) - 1, tuple(int(d) - 5 for d in (t.strip("()").split(",") if "," in t else t or "555"))
 
 
 @dataclass
@@ -275,7 +386,11 @@ def _frac(c, atom, op, cell):
 
 
 def _structure(c, atom, op, cell):
-    return Structure(c.z[atom], _frac(c, atom, op, cell) @ c.cell, c.cell.copy(), c.source)
+    part = c.part[atom].astype(int) if len(atom) else None
+    if part is not None and (part < 0).any():  # a negative PART does not bond to its own symmetry copies: a number each
+        img = np.unique(np.column_stack([op, cell]).astype(int), axis=0, return_inverse=True)[1].ravel()
+        part = np.where(part < 0, part - 1000 * img, part)
+    return Structure(c.z[atom], _frac(c, atom, op, cell) @ c.cell, c.cell.copy(), c.source, part)
 
 
 def _components(s):
@@ -295,7 +410,12 @@ def _build(c, atom, op, cell, mol=None):
 
 
 def _keep(c, part):
-    return np.flatnonzero((c.part == 0) | (c.part == part) if part is not None else np.ones(len(c.z), bool))
+    if part is None:
+        return np.arange(len(c.z))
+    keep = c.part == 0
+    for s, p in zip(sites(c), conformer(c, part)):
+        keep[s[p]] = True
+    return np.flatnonzero(keep)
 
 
 def _rcov(z):
@@ -318,6 +438,13 @@ def asymmetric_unit(c, part=None):
 _OFF = np.array([(i, j, k) for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)])
 
 
+def _near_cells(c, reach):
+    """The cell shifts (of _OFF) that can bring an atom closer than `reach` Å to one it is less than half a cell away
+    from along every axis: in a large cell only none."""
+    half = 0.5 / np.linalg.norm(np.linalg.inv(c.A), axis=1)
+    return _OFF[((_OFF == 0) | (half < reach)).all(1)]
+
+
 def complete_molecules(c, part=None):
     """Grow the asymmetric unit along bonds through symmetry until every molecule is whole.
     An image that is a lattice translate of an atom already present is never added: a finite molecule
@@ -327,6 +454,7 @@ def complete_molecules(c, part=None):
     cand_atom, cand_op = np.tile(idx, nop), np.repeat(np.arange(nop), len(idx))
     cand_f = _frac(c, cand_atom, cand_op, np.zeros((len(cand_atom), 3)))
     cand_r = _rcov(c.z[cand_atom])
+    off = _near_cells(c, 2.4 * cand_r.max(initial=0))  # all 27 for every atom took seconds for a protein
     atoms, ops, cells = list(idx), [0] * len(idx), [np.zeros(3, int)] * len(idx)
     pos = {a: [c.frac[a]] for a in idx}  # asu atom -> fractional positions present
     frontier = list(range(len(idx)))
@@ -335,9 +463,13 @@ def complete_molecules(c, part=None):
         for k in frontier:
             p = _frac(c, [atoms[k]], [ops[k]], [cells[k]])[0]
             base = -np.round(cand_f - p)
-            t = base[:, None] + _OFF[None]  # (m,27,3)
+            t = base[:, None] + off[None]  # (m, 1 to 27, 3)
             d = np.linalg.norm((cand_f[:, None] + t - p) @ c.A.T, axis=-1)
             ok = (d < 1.2 * (cand_r[:, None] + _rcov([c.z[atoms[k]]])[0])) & (d > MERGE_A)
+            mine, his = c.part[atoms[k]], c.part[cand_atom]
+            ok &= ((his == mine) | (his == 0) | (mine == 0))[:, None]
+            if mine < 0 or (his < 0).any():  # a negative PART bonds within its own symmetry copy only
+                ok &= (((his >= 0) & (mine >= 0)) | (cand_op == ops[k]))[:, None] & (((his >= 0) & (mine >= 0))[:, None] | (t == cells[k]).all(-1))
             for m, o in zip(*np.nonzero(ok)):
                 a, q = cand_atom[m], cand_f[m] + t[m, o]
                 if _same_site(c, np.array(pos[a]) - q).any():
@@ -543,8 +675,17 @@ def non_positive_definite(U):
 
 # ---------------------------------------------------------------- contacts
 
-def hbonds(structure, donors=("N", "O", "F"), max_HA_A=2.7, min_angle=110):
-    """(D, H, A, d_HA Å, angle D-H...A deg) for H covalently bound to a donor element."""
+def _exclusive(structure, origin, p):
+    """Which of the pairs p are atoms of two disorder parts of one place: those are never there together."""
+    i, j = p.T
+    part, op, cell = np.asarray(structure.part), np.asarray(origin.op), np.asarray(origin.cell)
+    same = (op[i] == op[j]) & (cell[i] == cell[j]).reshape(len(p), -1).all(1)
+    return same & (part[i] != 0) & (part[j] != 0) & (part[i] != part[j])
+
+
+def hbonds(structure, donors=("N", "O", "F"), max_HA_A=2.7, min_angle=110, origin=None):
+    """(D, H, A, d_HA Å, angle D-H...A deg) for H covalently bound to a donor element; the acceptors are the same
+    elements. origin: of a crystal's atoms, to leave out bonds between disorder parts that exclude each other."""
     sym = structure.symbols
     x = structure.xyz / ANGSTROM
     b = bonds(structure)
@@ -565,6 +706,8 @@ def hbonds(structure, donors=("N", "O", "F"), max_HA_A=2.7, min_angle=110):
                 ang = math.degrees(math.acos(np.clip(u @ w[k] / np.linalg.norm(u) / dha, -1, 1)))
                 if ang >= min_angle:
                     out.append((int(d), int(h), int(a), float(dha), ang))
+    if out and origin is not None and structure.part is not None:
+        out = [r for r, x in zip(out, _exclusive(structure, origin, np.array([r[1:3] for r in out]))) if not x]
     return out
 
 
@@ -575,6 +718,8 @@ def short_contacts(structure, origin, tolerance_A=0.0):
     mol = np.asarray(origin.mol)
     p = close_pairs(x, r + tolerance_A / 2)  # binned: an n x n table of a large packing does not fit in memory
     p = p[mol[p[:, 0]] != mol[p[:, 1]]]
+    if structure.part is not None and len(p):
+        p = p[~_exclusive(structure, origin, p)]
     return [(int(i), int(j), float(d)) for (i, j), d in zip(p, np.linalg.norm(x[p[:, 0]] - x[p[:, 1]], axis=1))]
 
 

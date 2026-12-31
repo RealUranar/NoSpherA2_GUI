@@ -19,6 +19,9 @@ electrons on different spots whose spins are opposite in every maximum of the ar
 - **Bonds** tab: the same count for each bond over all arrangements. *even*: as many electrons at either atom.
 - **Plot** tab: every arrangement by weight and height; click a dot to see it.
 
+**A radical**: the unpaired electron is not named. NoSpherA2 counts it with one of the bonds of its atom, so bonds that are
+equivalent, as in CH3, can look different. Look at where the electrons sit in 3D instead.
+
 ## What to do with it
 
 - **Compare bonds, not decimals**: the ionic share grows with the difference in electronegativity.

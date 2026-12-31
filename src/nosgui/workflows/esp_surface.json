@@ -2,6 +2,7 @@
   "id": "esp_surface",
   "title": "Electrostatic potential on the molecular surface",
   "summary": "Colour the outer surface of the molecule by its electrostatic potential: red where it attracts positive charges, blue where it repels them.",
+  "keywords": ["ESP", "charge", "sigma", "hole", "ORCA", "Gaussian"],
   "when": "Use this to see where a molecule would accept or donate a hydrogen bond, where a cation or a nucleophile would approach, or to compare the charge distribution of related molecules. You get one surface of constant electron density, coloured by the potential, shown in the 3D view.",
   "group": "Maps and surfaces",
   "order": 21,

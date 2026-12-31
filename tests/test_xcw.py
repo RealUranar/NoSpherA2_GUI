@@ -28,9 +28,31 @@ def test_grammar():
                  "weight_rescale": "off", "basis_overrides": "my bases.json"}
     assert parse_settings(format_settings(v)) == v
     for bad in ("basis_set a # comment", "params 177", "basis_set a mult 1.5", "basis_set a extinction 1e-3",
-                "basis_set a weight shelx 0.1", "basis_set a broken_symmetry 120"):
+                "basis_set a weight shelx 0.1", "basis_set a broken_symmetry 120",
+                "basis_set a broken_symmetry -5"):
         with pytest.raises(ValueError):
             parse_settings(bad)
+
+
+def test_cluster_symmetry_and_the_angle_of_0(tmp_path):
+    v = parse_settings("basis_set sto-3g uhf grown broken_symmetry 0 nocluster_symmetry hessian_df_basis none")
+    assert v == {"basis_set": "sto-3g", "method": "uhf", "grown": True, "broken_symmetry": 0.0, "cluster_symmetry": False,
+                 "hessian_df_basis": "none"}
+    assert parse_settings("basis_set a broken_symmetry nocluster_symmetry")["cluster_symmetry"] is False
+    e = XcwEditor()
+    box = e.fields["cluster_symmetry"]
+    assert box.isChecked() and not box.isEnabled()
+    write_settings(tmp_path / "s.txt", v)
+    e.load(tmp_path / "s.txt")
+    assert e.values() == v and e.problems() == [] and not box.isChecked() and box.isEnabled()
+    box.setChecked(True)
+    assert e.values()["cluster_symmetry"] is True and "\ncluster_symmetry\n" in format_settings(e.values())  # the file had the keyword
+    (tmp_path / "s.txt").write_text("basis_set sto-3g grown")
+    e.load(tmp_path / "s.txt")
+    e.write_all.setChecked(True)
+    assert "cluster_symmetry" not in e.values()  # an older library stops at it
+    box.setChecked(False)
+    assert "nocluster_symmetry" in format_settings(e.values())
 
 
 def test_resolve_presets_and_steps():

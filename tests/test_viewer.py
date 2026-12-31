@@ -6,6 +6,7 @@ import pyvista as pv
 from PySide6 import QtCore, QtGui, QtWidgets
 from test_worker import DLL, REPO, run_worker
 
+from nosgui import looks
 from nosgui.structure import Structure
 from nosgui.viewer import CubeViewer, SceneView
 
@@ -277,7 +278,7 @@ def test_robustness(w, tmp_path):
 # ---- defaults, refinement, slice ---------------------------------------------------------------------------------
 from nosgui.cube import ANGSTROM
 from nosgui.scene_tools import geometry, segments
-from nosgui.viewer import MAPPED_ISO, NCI_CUT, NCI_LOW, SURFACE_OPACITY, load_grids, preset, refine
+from nosgui.viewer import MAPPED_ISO, NCI_CUT, NCI_LOW, SURFACE_OPACITY, default_iso, load_grids, preset, refine
 
 
 @pytest.mark.parametrize("name, kind, iso", [
@@ -285,7 +286,13 @@ from nosgui.viewer import MAPPED_ISO, NCI_CUT, NCI_LOW, SURFACE_OPACITY, load_gr
     ("w_elf.cube", "elf", 0.8), ("epoxide_MO_12.cube", "mo", 0.05), ("w_esp.cube", "esp", 0.05),
     ("w_def.cube", "def", 0.0074), ("w_HDEF.cube", "def", 0.0074), ("w_lap.cube", "lap", 0.1),
     ("w_fukui_plus.cube", "fukui", 0.005), ("w_dual_descriptor.cube", "fukui", 0.005),
-    ("w_signed_rho.cube", "signed", 0.02), ("something.cube", "other", 0.05)])
+    ("w_signed_rho.cube", "signed", 0.02), ("something.cube", "other", 0.05),
+    # the molecule's name says nothing: ascORBic, hELIcene, hESPeridin, overLAP, norbornene, def2
+    ("ascorbic_acid_rho.cube", "rho", 0.05), ("helicene_rho.cube", "rho", 0.05), ("hesperidin_rho.cube", "rho", 0.05),
+    ("overlap_dimer_rho.cube", "rho", 0.05), ("overlap_dimer_esp.cube", "esp", 0.05), ("def2_rho_WFN.cube", "rho", 0.05),
+    ("helicene_s_rho.cube", "spin", 0.002), ("norbornene_signed_rho.cube", "signed", 0.02), ("helicene_IBO_3.cube", "other", 0.05),
+    ("nci_dimer_IBO_3.cube", "other", 0.05), ("def2_hirsh.cube", "other", 0.05),
+    ("orb_rho_diff_RI.cube", "def", 0.0074), ("helicene density.cube", "rho", 0.05), ("my deformation_density.cube", "def", 0.0074)])
 def test_presets_from_file_names(name, kind, iso):
     assert preset(name)[:2] == (kind, iso)
 
@@ -300,6 +307,9 @@ def test_refine_is_smooth_exact_at_nodes_and_never_overshoots(tmp_path):
     assert err.max() < 2e-3  # linear interpolation: ~8e-3
     step = np.where(np.arange(10) < 5, 2.0, 101.0)[:, None, None] * np.ones((1, 3, 3))
     assert refine(step, 4).min() >= 2.0  # no ringing below the plateau: no false RDG = 0.5 surface
+    peak = np.array([0.4, 0.2, 0.1, 9.0, 0.1, 0.0])[:, None, None] * np.ones((1, 2, 2))  # a nucleus on a coarse grid
+    assert refine(peak, 3).min() == 0 and refine(-peak, 3).max() == 0  # a density stays without a negative lobe
+    assert refine(np.array([0, 0.5, 0.9, 0.9, 0.5, 0])[:, None, None] * np.ones((1, 2, 2)), 4).max() > 0.93  # a lobe is not flattened
     c, g, fine = load_grids(write_cube(tmp_path / "x_rho.cube", np.random.default_rng(1).random((6, 6, 6))))
     assert fine.field_data["h"][0] <= 0.15 + 1e-9 and fine.n_points > g.n_points and np.allclose(fine.bounds, g.bounds)
 
@@ -694,6 +704,9 @@ def test_clip_plane_only_cuts_surfaces_and_probe(w, tmp_path):
     w.probed.connect(got.append)
     d = w.probe([0.0, 0.0, 0.0])
     assert np.isclose(d["values"]["rho"], 0.3, rtol=0.05) and got and got[0]["xyz"] == [0, 0, 0]
+    w.set_theme(bar={"density": "A"})  # the text in the unit of the bar, the data in atomic units
+    assert w.probe([0.0, 0.0, 0.0])["values"] == d["values"]
+    assert f"rho: {d['values']['rho'] * ANGSTROM**3:.4g}\n" in w.pl.actors["probe"].GetText(0)
     assert w.probe([50.0, 0, 0])["values"] == {}  # outside every cube
     w.set_mode("probe")
     assert w.actions()["probe"].isChecked() and w.mode == "probe"
@@ -974,8 +987,9 @@ def test_a_click_on_a_critical_point_shows_its_values(w):
     assert {"cp:pick", "cp:card"} <= names(w) and got[-1]["rho"] == b["rho"]
     text = w.pl.actors["cp:card"].GetText(3)
     assert text.startswith("Bond critical point (3,−1)") and f"ρ {b['rho']:.5g}" in text and "Bonded atoms #5–#6" in text
-    for part in ("∇²ρ", "Hessian eigenvalues", "Ellipticity", "G kinetic", "V potential", "H = G + V", "Gradient norm", "converged True"):
+    for part in ("∇²ρ", "Hessian eigenvalues", "Ellipticity", "G kinetic", "V potential", "H = G + V", "converged True"):
         assert part in text
+    assert "Gradient norm" not in text  # how the search ended, not a property of the point
     assert "K energy" not in text  # K = −H, shown as H
     from nosgui.cube import ANGSTROM
     assert f"bond path {1.8077550713935067 / ANGSTROM:.3f} Å, straight {1.8038131000765838 / ANGSTROM:.3f} Å" in text
@@ -1695,3 +1709,294 @@ def test_electrons_of_an_arrangement(w):
     assert not {"e:electrons", "e:pairs", "e:legend"} & names(w) and w.atom_r.max() > thin
     w.add_electrons("e", el[:2], [], "", spot=0.2)
     assert w.objs["e"]["kinds"] == ["alpha", "alpha"] and "e:pairs" not in names(w)
+
+
+def test_bond_paths_are_drawn_from_atom_to_atom(w, tmp_path):
+    """data/json/epoxide_paths.topology.json: -topology epoxide.gbw of the NoSpherA2 that writes the traced curves."""
+    import json
+    from pathlib import Path
+    from nosgui.results import read_topology_json
+    from nosgui.viewer import cp_card
+    from nosgui.views import CriticalPointsView
+    f = Path(__file__).parent / "data/json/epoxide_paths.topology.json"
+    cps, atoms = read_topology_json(f), json.loads(f.read_text())["atoms"]
+    xyz = np.array([a["position"] for a in atoms])
+    bonds = [c for c in cps if c["kind"] == "bond"]
+    assert len(bonds) == 7
+    for c in bonds:
+        p = np.array(c["bond_path"]["points"])
+        assert np.allclose(p[[0, -1]], xyz[c["atoms"]]) and np.linalg.norm(p - c["xyz"], axis=1).min() < 1e-9
+        assert np.linalg.norm(np.diff(p, axis=0), axis=1).sum() == pytest.approx(c["bond_path"]["length"], abs=1e-2)
+    w.set_structure(Structure(np.array([a["Z"] for a in atoms]), xyz))
+    solid = w.pl.actors["bonds"].prop.opacity
+    add = lambda cps: w.add_points("cp", [c["xyz"] for c in cps], [c["kind"] for c in cps], cps=cps)
+    add(cps)
+    seen = lambda: w.pl.actors["bonds"].prop.opacity < solid
+    assert "cp:paths" in names(w) and seen() and w.c_paths.isEnabled() and w.c_paths.isChecked()
+    assert w.pl.actors["cp:paths"].prop.color == pv.Color("black")
+    ends = ds(w, "cp:paths").points
+    assert all(np.linalg.norm(ends - x, axis=1).min() < 0.1 for x in xyz)
+    w.pick_point("cp", cps.index(bonds[0]))
+    text = w.pl.actors["cp:card"].GetText(3)
+    assert "|" not in text and "∣V∣/G 2.3691" in text  # a plain | would split the card into columns
+    w.pick_point()
+    w.set_background("dark")
+    assert sum(w.pl.actors["cp:paths"].prop.color.int_rgb) > 384
+    w.set_background("light")
+    w.c_paths.setChecked(False)
+    assert "cp:paths" not in names(w) and not seen() and "cp:pts" in names(w)
+    state = json.loads(json.dumps(w.state()))
+    w.c_paths.setChecked(True)
+    assert "cp:paths" in names(w) and seen()
+    w.restore(state)
+    assert not w.objs["cp"]["paths"] and "cp:paths" not in names(w)
+    w.remove("cp")
+    assert not seen()
+    old = [{**c, "bond_path": {k: v for k, v in c["bond_path"].items() if k != "points"}} if "bond_path" in c else c for c in cps]
+    add(old)  # a file of an earlier NoSpherA2: the points alone, solid sticks
+    assert "cp:paths" not in names(w) and not seen() and not w.c_paths.isEnabled() and not w.c_paths.isChecked()
+    # an atom with a core potential keeps its name, a non-nuclear attractor has none
+    raw = json.loads(f.read_text())
+    a, b = [c for c in raw["critical_points"] if "path" in c][:2]
+    a["path"]["gaps"], b["path"]["atoms"] = [0.7716, 0.0], [None, "C5"]
+    b["path"]["gaps"] = [1.2, 0.0]
+    (tmp_path / "x.topology.json").write_text(json.dumps(raw))
+    x = [c for c in read_topology_json(tmp_path / "x.topology.json") if c["kind"] == "bond"]
+    assert "The path ends 0.408 Å from #1: no density maximum" in cp_card(x[0]) and "Bonded atoms #1–#2" in cp_card(x[0])
+    assert x[1]["atoms"] == [4] and "ends at a non-nuclear attractor" in cp_card(x[1]) and "The path ends" not in cp_card(x[1])
+    assert "The path ends" not in cp_card(bonds[0])
+    add(x)
+    assert "cp:paths" in names(w) and "C5" in [r["atoms_t"] for r in CriticalPointsView(x, {4: "C5"}).table.visible_rows()]
+
+
+# ---- fix-view: Olex2 maps, rewritten surfaces --------------------------------------------------------------------
+def test_an_olex2_map_is_in_its_own_unit_and_starts_at_three_sigma(w, tmp_path):
+    from nosgui.workflow import EXAMPLES
+    w.add_cube("suc", EXAMPLES / "sucrose_residual/sucrose_diff.cube")
+    o, sigma = w.objs["suc"], 3 * w.objs["suc"]["grid"]["values"].std()
+    assert (o["preset"], o["title"]) == ("fourier", "Δρ (e/Å³)") and o["iso"] == pytest.approx(sigma) and 0.09 < sigma < 0.11
+    assert {"suc:+", "suc:-"} <= names(w) and default_iso(o, w.layers("suc")[0]) == o["iso"]
+    w.set_theme(bar={"density": "A"})
+    w.edit("suc", slice=True)
+    lo, hi = w.bars["suc:slice"].GetLookupTable().GetRange()
+    assert w.bars["suc:slice"].GetTitle() == "Δρ (e/Å³)" and hi == pytest.approx(o["slim0"][1])  # nothing to convert
+    p = write_grid_cube(tmp_path / "m_rho.cube", 0.3 * gauss())
+    w.add_cube("rho", p, colour_by=EXAMPLES / "sucrose_residual/sucrose_diff.cube")
+    assert w.bars["rho:+"].GetTitle() == "Δρ (e/Å³)"
+    w.add_cube("nos", write_grid_cube(tmp_path / "m_diff.cube", 0.3 * gauss()))  # NoSpherA2's own: atomic units
+    assert (w.objs["nos"]["preset"], w.objs["nos"]["iso"], w.objs["nos"]["title"]) == ("def", 0.0074, "Δρ (e/bohr³)")
+
+
+def test_a_rewritten_surface_or_its_values_are_stale(w, tmp_path):
+    obj, dat = tmp_path / "t.obj", tmp_path / "t.dat"
+    obj.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+    dat.write_text("1")
+    w.add_surface("t", obj, values=[0.5], title="ESP")
+    assert not w.stale("t")
+    dat.write_text("1 2")
+    assert w.stale("t")
+    w.add_surface("t", obj, values=[0.5], title="ESP")
+    obj.write_text("v 0 0 0\nv 1 0 0\nv 0 2 0\nv 1 1 1\nf 1 2 3\nf 1 2 4\n")
+    assert w.stale("t")
+    w.add_surface("t", obj)
+    (tmp_path / "Hirshfeld_surface.dat").write_text("1")  # another surface's values
+    assert not w.stale("t")
+    obj.unlink()  # gone meanwhile: what is drawn stays
+    assert not w.stale("t")
+
+
+def test_hiding_and_showing_atoms_is_one_undo_step_each_and_leaves_nothing_unseen_selected(w):
+    said = []
+    w.notice.connect(lambda kind, text: said.append(text))
+    w.set_structure(two_waters())
+    w.show_only()  # nothing selected
+    assert w.visible_mask().all() and len(said) == 1 and "Select" in said[0] and not w.undo.count()
+    w.select_atoms([0, 1])
+    w.set_atoms([0, 1], scale=1.5)
+    w.hide_atoms()
+    assert w.selected_atoms() == [] and w.undo.count() == 2
+    w.undo.undo()
+    assert w.visible_mask().all() and w.atom_over[0] == {"scale": 1.5}
+    w.undo.redo()
+    w.interact.hide_atoms([2])  # the other way of hiding
+    w.show_atoms()
+    assert w.visible_mask().all()
+    w.undo.undo()
+    assert list(np.flatnonzero(~w.visible_mask())) == [0, 1, 2]
+    w.undo.redo()
+    assert w.visible_mask().all()
+    w.select_atoms([3, 4])
+    w.show_only()
+    assert list(np.flatnonzero(w.visible_mask())) == [3, 4] == w.selected_atoms()
+    w.undo.undo()
+    assert w.visible_mask().all()
+
+
+def test_fit_to_selection_leaves_room_and_zoom_keeps_the_lens(w):
+    w.set_structure(water())
+    w.set_style("spacefill")
+    w.select_atoms([0])
+    w.fit_selection()
+    c = w.pl.camera
+    assert c.GetDistance() > 2 * w.atom_r[0]
+    d, angle = c.GetDistance(), c.GetViewAngle()
+    for f in [1 / 1.15] * 22 + [1.15] * 22:
+        w.zoom(f)
+    assert c.GetViewAngle() == angle and np.isclose(c.GetDistance(), d)
+    w.zoom(2.0)
+    assert np.isclose(c.GetDistance(), d / 2)
+    w.set_parallel(True)
+    s = c.GetParallelScale()
+    w.zoom(2.0)
+    assert np.isclose(c.GetParallelScale(), s / 2) and np.isclose(c.GetDistance(), d / 2)
+
+
+def test_atom_size_works_or_is_greyed_out(w):
+    w.set_structure(water())
+    w.select_atoms([0])
+    for style, on in (("ball-stick", True), ("sticks", False), ("spacefill", True), ("wireframe", False)):
+        w.set_style(style)
+        r = w.atom_r.copy()
+        w.set_atom_scale(2.0)
+        assert w.m_atom.isEnabled() is on and np.allclose(w.atom_r, 2 * r if on else r), style
+        assert bool(w.m_atom.toolTip()) is not on and w.interact.c_size.isEnabled()
+        w.set_atom_scale(1.0)
+    w.set_atoms([1], style="ball-stick")  # one ball among the lines
+    assert w.m_atom.isEnabled()
+    w.set_style("ellipsoids")  # no ADPs: balls, but no look of a single atom
+    assert w.m_atom.isEnabled() and not w.interact.c_size.isEnabled() and not w.interact.c_style.isEnabled()
+    w.set_style("ball-stick")
+    w.add_points("cp", np.zeros((1, 3)), ["bond"])
+    assert not w.m_atom.isEnabled() and not w.interact.c_size.isEnabled()
+    w.remove("cp")
+    assert w.m_atom.isEnabled() and w.interact.c_size.isEnabled()
+
+
+def test_a_drag_of_the_slice_plane_is_one_undo_step(w, tmp_path, monkeypatch):
+    w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * gauss()))
+    w.edit("mo", slice=True, axis="free")
+    held = {}
+    monkeypatch.setattr(w, "_light_drag", lambda widget, dropped=None: held.update(drop=dropped))
+    monkeypatch.setattr(w.pl, "iren", object(), raising=False)
+    plane = type("Plane", (), {"Off": lambda _: None, "GetPlaneProperty": lambda _: pv.Property(), "GetSelectedPlaneProperty": lambda _: pv.Property()})
+
+    def widget(*a, **k):
+        w.pl.widgets.plane_widgets.append(p := plane())
+        return p
+    monkeypatch.setattr(w.pl, "add_plane_widget", widget)
+    w.edit("mo", axis="z", slice=True)
+    n, at, count = w.objs["mo"]["normal"], w.objs["mo"]["origin"], w.undo.count()
+    w.edit("mo", contours=False)
+    for z in (0.4, 0.8, 1.2):
+        w._drag("mo", (0, 0, 1), (0, 0, z))
+    held["drop"]()
+    assert w.undo.count() == count + 2 and w.objs["mo"]["origin"] == (0, 0, 1.2)
+    w.undo.undo()
+    assert (w.objs["mo"]["normal"], w.objs["mo"]["origin"], w.objs["mo"]["contours"]) == (n, at, False)
+    w.undo.redo()
+    assert w.objs["mo"]["origin"] == (0, 0, 1.2) and np.allclose(ds(w, "mo:slice").points[:, 2], 1.2)
+    held["drop"]()  # a click on the handle: nothing moved
+    assert w.undo.count() == count + 2
+
+
+def test_the_menus_dark_background_takes_the_place_of_the_looks(w):
+    w.apply_look("Publication")
+    w.dark_background(True)
+    assert w._bg() == w.theme["background"]["dark"] and w.theme["render"]["outline"]  # the rest of the look stays
+    w.undo.undo()
+    assert w.theme["look"] == "Publication" and w._bg() == looks.LOOKS["Publication"]["theme"]["render"]["background"]
+
+
+def test_export_3d_scene_says_what_became_of_it(w, tmp_path, monkeypatch):
+    said, path = [], None
+    w.notice.connect(lambda *a: said.append(a))
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a: (str(path or ""), "glTF (*.gltf)"))
+    w.set_structure(water())
+    assert w._ask_export() is None and not said
+    path = tmp_path / "scene"  # no suffix: the chosen type's
+    assert w._ask_export() == "Saved scene.gltf." and said == [("info", "Saved scene.gltf.")]
+    assert (tmp_path / "scene.gltf").stat().st_size > 2000
+    for path in (tmp_path / "none/s.obj", tmp_path / "none/s.gltf"):
+        assert "not saved" in w._ask_export() and said[-1][0] == "error"
+    with pytest.raises(ValueError):  # it was glTF text under another name
+        w.export_scene(tmp_path / "s.glb")
+
+
+def test_atoms_are_see_through_under_arrows(w):
+    w.set_structure(water())
+    solid = lambda: w.pl.actors["atoms"].prop.opacity
+    was = solid()
+    w.add_vectors("dip", None, np.eye(3), "Dipoles")
+    assert solid() < was  # an arrow starts inside its atom
+    w.set_visible("dip", False)
+    assert solid() == was
+    w.set_visible("dip", True)
+    w.remove("dip")
+    assert solid() == was
+
+
+def test_the_largest_atom_value_is_on_the_scale(w):
+    w.set_structure(water())
+    w.colour_atoms(np.array([-0.8, 0.1, 0.1]), "q")
+    lo, hi = w.pl.actors["atoms"].mapper.scalar_range
+    assert lo <= -0.8 and hi == -lo
+
+
+def test_the_panel_names_a_colouring_by_value_and_can_end_it(w):
+    w.set_structure(water())
+    dropped = []
+    w.valuesDropped.connect(lambda: dropped.append(1))
+    w.colour_atoms(np.array([-0.8, 0.4, 0.4]), "q")
+    assert w.m_colour.currentText() == "By value"
+    w.m_colour.setCurrentIndex(0)
+    assert w.atom_values is None and dropped == [1] and w.colouring == "element" and w.m_colour.count() == 3
+    w.m_colour.setCurrentIndex(1)
+    assert dropped == [1] and w.colouring == "fragment"
+
+
+def test_plane_controls_need_the_plane(w, tmp_path):
+    w.add_cube("rho", write_cube(tmp_path / "r.cube", np.ones((4, 4, 4)) * 0.01))
+    w.select("rho")
+    ws = (w.c_axis, w.c_handle, w.c_contours, w.c_interval, w.c_log)
+    assert not any(x.isEnabled() for x in ws)
+    w.c_slice.setChecked(True)
+    assert all(x.isEnabled() for x in ws)
+
+
+def test_axes_measurements_clip_and_background_are_undone(w):
+    w.set_structure(water())
+    bg = w.bg
+    for do, get in ((lambda: w.set_axes(not w.axes_on), lambda: w.axes_on), (lambda: w.set_scale_bar(not w.scale_bar_on), lambda: w.scale_bar_on),
+                    (lambda: w.add_measurement([0, 1]), lambda: [m["atoms"] for m in w.meas]), (lambda: w.set_clip(True), lambda: bool(w.clip)),
+                    (lambda: w.dark_background(bg != "dark"), lambda: w.bg)):
+        old, n = get(), w.undo.count()
+        do()
+        new = get()
+        assert new != old and w.undo.count() == n + 1
+        w.undo.undo()
+        assert get() == old
+        w.undo.redo()
+        assert get() == new
+    w.remove_measurement(0)
+    w.undo.undo()
+    assert [m["atoms"] for m in w.meas] == [[0, 1]] and "clip" not in w.undo.undoText()
+
+
+def test_two_atoms_on_one_site_alone_are_drawn(w):
+    w.set_structure(Structure(np.array([26, 27]), np.full((2, 3), 3.0)))  # a CIF with Fe1 and Co1 on one site
+    assert "atoms" in names(w) and "bonds" not in names(w)
+
+
+def test_the_probe_text_goes_with_its_tool(w):
+    w.set_structure(water())
+    w.set_mode("probe")
+    w.pl.add_text("rho 0.1", name="probe")
+    w.set_mode("select")
+    assert "probe" not in names(w)
+
+
+def test_actions_that_have_nothing_to_act_on_are_grey(w):
+    a = w.actions()
+    assert not any(a[k].isEnabled() for k in ("view_a", "view_c*", "select_all", "crystal_hbonds"))
+    w.set_structure(water())
+    assert a["select_all"].isEnabled() and not a["view_a"].isEnabled()

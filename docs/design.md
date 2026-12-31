@@ -41,7 +41,7 @@ def bonds(s: Structure) -> np.ndarray      # (m,2) index pairs, distance < 1.2 *
 A scene of named objects over one always-visible structure.
 ```python
 class SceneView(QWidget):
-    atomPicked = Signal(int)          # 0-based index, emitted on left-click on an atom
+    atomPicked = Signal(int)          # 0-based index of the displayed atom, emitted on left-click on it
     selectionChanged = Signal(str)    # key of the object whose controls are shown
     def set_structure(self, s: Structure | None)
     def add_cube(self, key, path, colour_by=None)        # isosurface(s) of a cube; colour_by = path of a second cube mapped onto it

@@ -2,6 +2,7 @@
   "id": "xcw",
   "title": "Fit a wavefunction to your X-ray data (XCW)",
   "summary": "X-ray constrained wavefunction fitting: a Hartree-Fock wavefunction that is pulled step by step towards your measured structure factors.",
+  "keywords": ["HAR", "hkl"],
   "when": "Use this to get a density that carries what the experiment saw (crystal field, polarisation, correlation) and still is a proper wavefunction. A weight called lambda says how hard the fit pulls: 0 is plain Hartree-Fock, larger values follow the data more closely until they start fitting the noise, so a scan over lambda is run and you keep one step; its files carry lambda in millionths (NA2_0010000 is lambda 0.01). The example (a small structure in a minimal basis, six steps) takes about 6 s; real structures take minutes to hours.",
   "group": "Refinement",
   "order": 15,

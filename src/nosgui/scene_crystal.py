@@ -15,10 +15,11 @@ from PySide6 import QtCore, QtWidgets
 
 from nosgui import crystal as X
 from nosgui.cube import ANGSTROM
+from nosgui.decimals import DecimalSpinBox
 from nosgui.scene_style import THEME
-from nosgui.scene_tools import lines_mesh, segments
+from nosgui.scene_tools import PALETTE, lines_mesh, segments
 from nosgui.scene_undo import undoable
-from nosgui.structure import Structure
+from nosgui.structure import BY_Z, UNKNOWN, Structure, bonds
 
 SHOW = {"asu": "Asymmetric unit", "molecules": "Complete molecules", "cell": "Unit cell contents",
         "packing": "Packing", "cluster": "Cluster around the molecule"}
@@ -142,14 +143,30 @@ def ellipsoid_mesh(xyz, M, kind, fine=True, style="rings", toward=None):
     return surf, pv.PolyData(pts, lines=lines) if len(idx) and style != "plain" else None
 
 
+class _Lines(QtWidgets.QLabel):
+    """Wrapped text that is never cut: deep in the panel's layouts Qt keeps the old height when a line is added."""
+    def setText(self, text):
+        super().setText(text)
+        self._fit()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+    def _fit(self):
+        self.setMinimumHeight(0)  # heightForWidth counts it
+        self.setMinimumHeight(self.heightForWidth(self.width()))
+
+
 class CrystalTools:
     def _init_crystal(self):
         self.crystal, self.origin, self._U, self.show_mode, self.part = None, None, None, "molecules", None
+        self.ghosts, self.part_marks = False, None  # the parts not chosen, drawn faintly; compared parts (mark_parts)
         self.pack_n, self.whole, self.cluster_radius = [1, 1, 1], True, 4.0
         self.probability, self.h_spheres, self.sym_codes = 0.5, True, False
         self.hbonds_on, self.contacts_on, self.contacts, self._contact_cells, self._hover = False, False, [], None, -1
         self.npd, self._npd_told = [], set()  # files whose non-positive-definite ADPs were mentioned this session
-        self._build_id, self.threaded_builds = 0, self.pl.iren is not None
+        self._build_id, self._built_how, self.threaded_builds = 0, None, self.pl.iren is not None
         self._built.connect(self._apply_build, QtCore.Qt.QueuedConnection)
         self._cut_dir = None  # the direction to the viewer the cut-out octants were drawn for
         self._cut_timer = QtCore.QTimer(self, singleShot=True, interval=200, timeout=self._recut)
@@ -161,7 +178,7 @@ class CrystalTools:
         if mode is not None:
             self.show_mode = mode
         if part is not ...:
-            self.part = part
+            self.part = tuple(part) if isinstance(part, list) else part  # a list: from a saved scene
         if n is not None:
             self.pack_n = [max(1, int(k)) for k in n]
         if whole is not None:
@@ -200,13 +217,15 @@ class CrystalTools:
             self.notice.emit("error", f"Could not build the {SHOW[self.show_mode].lower()}: {err}")
             return self.pl.render()
         s, o = res
-        self.origin, self._U = o, X.adp_cartesian(self.crystal, o)
+        was = self._atoms_kept() if self.origin is not None else None  # None: a structure just opened
+        how, before = (self.show_mode, *self.pack_n, self.whole, self.cluster_radius), self._built_how
+        self.origin, self._U, self._built_how = o, X.adp_cartesian(self.crystal, o), how
         npd = sorted({self.crystal.labels[a] for a in o.atom[X.non_positive_definite(self._U)]})
         if npd and str(self.crystal.source) not in self._npd_told:
             self._npd_told.add(str(self.crystal.source))
-            self.notice.emit("info", "Non-positive-definite displacement parameters, drawn as cubes: " + ", ".join(npd))
+            self.notice.emit("info", "Non-positive-definite displacement parameters, cubes in the style Displacement ellipsoids: " + ", ".join(npd))
         self.npd = npd
-        self._show(s)
+        self._show(s, was, how == before)  # another disorder part only: the camera stays
         self.crystalChanged.emit()
 
     # ---- picking back to the asymmetric unit ----------------------------------------------------------------
@@ -234,11 +253,82 @@ class CrystalTools:
             return s.labels
         return X.site_labels(self.crystal, self.origin) if self.sym_codes else [self.crystal.labels[a] for a in self.origin.atom]
 
+    @undoable("symmetry codes", "sym_codes")
     def set_symmetry_codes(self, on):
         self.sym_codes = bool(on)
         self._draw_labels()
         self._check_actions()
         self.pl.render()
+
+    # ---- disorder ----------------------------------------------------------------------------------------------
+    def set_ghosts(self, on):
+        """Draw the parts that are not chosen faintly beside the chosen one."""
+        self.ghosts = bool(on)
+        self._draw_structure()
+        self._check_actions()
+        self.pl.render()
+
+    def mark_parts(self, pairs=None, overlay=None):
+        """pairs: (asymmetric-unit atom, asymmetric-unit atom) of two parts, each joined by a dashed line; overlay: a
+        molecule (Structure) laid over the one shown in one colour. Drawn until called again or another crystal comes."""
+        self.part_marks = (list(pairs or ()), overlay) if pairs or overlay is not None else None
+        self._draw_parts()
+        self.pl.render()
+
+    def part_colours(self):
+        return {p: PALETTE[k % len(PALETTE)] for k, p in enumerate(X.parts(self.crystal))} if self.crystal is not None else {}
+
+    def _sticks(self, name, s, atoms, colours, opacity):
+        """Thin sticks and small balls of the atoms (mask) of s and the bonds they take part in; not pickable."""
+        x, b = np.asarray(s.xyz, float), bonds(s)
+        b = b[atoms[b].any(1)] if len(b) else b
+        rgb = np.array([pv.Color(k).int_rgb for k in colours], np.uint8).reshape(-1, 3)
+        pts = pv.PolyData(x[atoms])
+        pts["rgb"] = rgb[atoms]
+        meshes = [pts.glyph(scale=False, orient=False, geom=pv.Sphere(radius=0.2 * ANGSTROM, theta_resolution=14, phi_resolution=14))]
+        if len(b):
+            h, mid = b.T.ravel(), (x[b[:, 0]] + x[b[:, 1]]) / 2
+            k = np.arange(len(h))
+            seg = pv.PolyData(np.concatenate([x[h], np.r_[mid, mid]]), lines=np.column_stack([np.full(len(h), 2), k, len(h) + k]).ravel())
+            seg["rgb"] = np.tile(rgb[h], (2, 1))
+            meshes.append(seg.tube(radius=0.1 * ANGSTROM, n_sides=10))
+        self.pl.add_mesh(pv.merge(meshes, merge_points=False), scalars="rgb", rgb=True, name=name, opacity=opacity, pickable=False,
+                         reset_camera=False, render=False)
+
+    def _draw_parts(self):
+        """The faint parts, the lines between matching atoms and the molecule laid over."""
+        for n in ("ghosts", "part-lines", "part-overlay"):
+            self.pl.remove_actor(n, reset_camera=False, render=False)
+        c, o = self.crystal, self.origin
+        if c is None or o is None or self.structure is None:
+            return
+        elem = lambda s: [self.elem_colours.get(sym, BY_Z.get(int(z), UNKNOWN)[1]) for sym, z in zip(s.symbols, s.z)]
+        # shortcut: ghosts in the two views of single molecules only; a packing with every part is unreadable
+        if self.ghosts and self.part is not None and self.show_mode in ("asu", "molecules"):
+            shown = np.isin(np.arange(len(c.z)), o.atom)
+            hide = self.hydrogens is False
+            meshes = []
+            for site in X.sites(c):
+                for p, atoms in site.items():
+                    if not shown[atoms].any():
+                        meshes.append(p)
+            if meshes:
+                s, g = build(c, self.show_mode, None)
+                faint = ~shown[g.atom] & ~(hide & (s.z == 1))
+                col = self.part_colours()
+                self._sticks("ghosts", s, faint, [col[int(c.part[a])] if self.colouring == "part" and c.part[a] else e
+                                                  for a, e in zip(g.atom, elem(s))], 0.3)
+        if self.part_marks is None or self.show_mode not in ("asu", "molecules"):  # both are where the file lists the atoms
+            return
+        pairs, overlay = self.part_marks
+        if overlay is not None:
+            self._sticks("part-overlay", overlay, np.ones(len(overlay.z), bool), [PALETTE[1]] * len(overlay.z), 0.55)
+        elif pairs:
+            x = X.cartesian(c, c.frac)
+            seg = [segments(x[[i, j]], 0.08 * ANGSTROM) for i, j in pairs if i != j]
+            if seg:
+                self.pl.add_mesh(lines_mesh(np.concatenate(seg)), color=self._fg(), line_width=2 * self._px, name="part-lines",
+                                 lighting=False, pickable=False, reset_camera=False, render=False)
 
     # ---- ellipsoids ------------------------------------------------------------------------------------------
     @undoable("ellipsoid probability", "probability")
@@ -247,6 +337,7 @@ class CrystalTools:
         self.probability = float(np.clip(p, 0.01, 0.99))
         self._redraw_atoms()
 
+    @undoable("small hydrogens", "h_spheres")
     def set_h_spheres(self, on):
         self.h_spheres = bool(on)
         self._redraw_atoms()
@@ -305,10 +396,12 @@ class CrystalTools:
         return a
 
     # ---- contacts --------------------------------------------------------------------------------------------
+    @undoable("hydrogen bonds", "hbonds_on")
     def set_hbonds(self, on):
         self.hbonds_on = bool(on)
         self._update_contacts()
 
+    @undoable("short contacts", "contacts_on")
     def set_contacts(self, on):
         self.contacts_on = bool(on)
         self._update_contacts()
@@ -318,15 +411,15 @@ class CrystalTools:
         if s is not None and len(s.z):
             lab = X.site_labels(self.crystal, self.origin) if self.origin is not None else s.labels
             if self.hbonds_on:
-                for d, h, a, dha, ang in X.hbonds(s):
+                for d, h, a, dha, ang in X.hbonds(s, origin=self.origin):
                     rows.append(dict(kind="H-bond", atoms=[d, h, a], ends=(h, a), distance=dha, angle=ang,
                                      label=f"{lab[d]}–{lab[h]}···{lab[a]}"))
             if self.contacts_on:
-                mol = self.origin.mol if self.origin is not None else self.fragments()
-                for i, j, d in X.short_contacts(s, SimpleNamespace(mol=mol)):
+                for i, j, d in X.short_contacts(s, self.origin if self.origin is not None else SimpleNamespace(mol=self.fragments())):
                     rows.append(dict(kind="contact", atoms=[i, j], ends=(i, j), distance=d, angle=None,
                                      label=f"{lab[i]}···{lab[j]}"))
         self.contacts, self._hover = rows, -1
+        self.contactsChanged.emit()
         if draw:
             self._draw_contacts()
             self._check_actions()
@@ -396,11 +489,11 @@ class CrystalTools:
     # ---- Hirshfeld-surface inputs ----------------------------------------------------------------------------
     def hirshfeld_inputs(self, folder, radius=4.0):
         """Write asu.xyz (the whole molecule) and pack.xyz (the molecules with an atom within `radius` Å of it,
-        without the molecule itself) into folder; returns (asu, pack). Disorder: the selected part, else part 1."""
+        without the molecule itself) into folder; returns (asu, pack). Disorder: the part of crystal.molecule_part."""
         c = self.crystal
         if c is None:
             raise ValueError("No crystal structure is shown.")
-        part = self.part if self.part is not None else next(iter(X.parts(c)), None)
+        part = X.molecule_part(c, self.part)
         n = len(X.complete_molecules(c, part)[0].z)
         s, _ = X.cluster(c, radius, part=part)
         folder = Path(folder)
@@ -414,7 +507,7 @@ class CrystalTools:
     def _build_crystal_controls(self):
         box = self.crystal_box = QtWidgets.QGroupBox("Crystal", visible=False)
         f = QtWidgets.QFormLayout(box)
-        self.x_info = QtWidgets.QLabel(wordWrap=True, objectName="hintLabel")
+        self.x_info = _Lines(wordWrap=True, objectName="hintLabel")
         self.x_show = QtWidgets.QComboBox()
         for k, text in SHOW.items():
             self.x_show.addItem(text, k)
@@ -422,16 +515,27 @@ class CrystalTools:
         self.x_whole = QtWidgets.QCheckBox("whole molecules")
         n = QtWidgets.QHBoxLayout()
         for w in self.x_n:
+            w.setMinimumWidth(80)  # enough for one digit; Qt's own is too wide for three in a small window
             n.addWidget(w)
         self.x_pack = QtWidgets.QWidget()
         v = QtWidgets.QVBoxLayout(self.x_pack)
         v.setContentsMargins(0, 0, 0, 0)
         v.addLayout(n)
         v.addWidget(self.x_whole)
-        self.x_radius = QtWidgets.QDoubleSpinBox(minimum=1.0, maximum=20.0, singleStep=0.5, decimals=1, suffix=" Å")
+        self.x_radius = DecimalSpinBox(minimum=1.0, maximum=20.0, singleStep=0.5, decimals=1, suffix=" Å", keyboardTracking=False)
         self.x_radius.setToolTip("Molecules with an atom closer than this to the central molecule")
         self.x_part = QtWidgets.QComboBox()
-        self.x_part.setToolTip("Disorder: which PART is shown with the ordered atoms")
+        self.x_part.setToolTip("Disorder: which PART is shown with the ordered atoms (with its share of the molecules).\n"
+                               "Other disordered sites then show their most occupied part.")
+        self.x_ghosts = QtWidgets.QCheckBox("show the other parts faintly")
+        self.x_compare = QtWidgets.QPushButton("Compare parts…")
+        self.x_compare.setToolTip("Two parts side by side: how far each atom moves, bonds and angles, and the energy, charges\n"
+                                  "and density calculated for each part")
+        more = QtWidgets.QWidget()
+        h = QtWidgets.QVBoxLayout(more)  # side by side they are wider than the panel of a small window
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(self.x_ghosts)
+        h.addWidget(self.x_compare)
         self.x_prob = QtWidgets.QComboBox()
         for p in PROBABILITIES:
             self.x_prob.addItem(f"{p:.0%} probability", p)
@@ -447,10 +551,10 @@ class CrystalTools:
         self.x_ell = QtWidgets.QComboBox(accessibleName="Ellipsoid style")
         for k, text in ELLIPSOIDS.items():
             self.x_ell.addItem(text, k)
-        self.x_ell.setToolTip("The cut-out octant shows an ellipsoid's shape in print, as ORTEP draws it")
+        self.x_ell.setToolTip("The cut-out octant shows an ellipsoid's shape in print, as ORTEP draws it (style “Displacement ellipsoids”)")
         self.x_h = QtWidgets.QCheckBox("hydrogens as small spheres")
         self.x_hb, self.x_sc = QtWidgets.QCheckBox("hydrogen bonds"), QtWidgets.QCheckBox("short contacts")
-        self.x_hb.setToolTip("D–H···A with H···A ≤ 2.7 Å and angle ≥ 110°, dashed blue")
+        self.x_hb.setToolTip("D–H···A with H···A ≤ 2.7 Å and angle ≥ 110°, dashed blue. D and A are N, O or F")
         self.x_sc.setToolTip("Atoms of different molecules closer than the sum of their van der Waals radii, dashed red")
         self.x_codes = QtWidgets.QCheckBox("symmetry codes in labels")
         contacts = QtWidgets.QHBoxLayout()
@@ -459,7 +563,7 @@ class CrystalTools:
         f.addRow(self.x_info)
         self.x_rows = {}
         for key, label, w in (("show", "Show", self.x_show), ("pack", "Cells", self.x_pack), ("radius", "Radius", self.x_radius),
-                              ("part", "Disorder", self.x_part), ("prob", "Ellipsoids", prob), ("ell", "", self.x_ell),
+                              ("part", "Disorder", self.x_part), ("parts", "", more), ("prob", "Ellipsoids", prob), ("ell", "", self.x_ell),
                               ("h", "", self.x_h),
                               ("contacts", "Contacts", contacts), ("codes", "", self.x_codes)):
             f.addRow(label, w)
@@ -469,11 +573,17 @@ class CrystalTools:
         for w in self.x_n:
             w.valueChanged.connect(lambda _: self.set_crystal_view(n=[s.value() for s in self.x_n]))
         self.x_whole.toggled.connect(lambda on: self.set_crystal_view(whole=on))
-        self.x_radius.editingFinished.connect(lambda: self.set_crystal_view(radius=self.x_radius.value()))
-        self.x_part.currentIndexChanged.connect(lambda i: self.set_crystal_view(part=self.x_part.itemData(i)))
+        self.x_radius.valueChanged.connect(lambda r: self.set_crystal_view(radius=r))
+        self.x_part.currentIndexChanged.connect(lambda i: self.set_crystal_view(part=([None] + [p for p, _ in X.part_choices(self.crystal)])[i]))
+        self.x_ghosts.toggled.connect(self.set_ghosts)
+        self.x_compare.clicked.connect(self.comparePartsRequested)
         self.x_prob.currentIndexChanged.connect(self._pick_probability)
         self.x_pc.valueChanged.connect(lambda v: self.set_probability(v / 100))
         self.x_ell.currentIndexChanged.connect(lambda i: self.set_theme(ellipsoids=self.x_ell.itemData(i)))
+        shown = lambda _: self.style == "ellipsoids" or self.set_style("ellipsoids")  # these three show in this style only
+        self.x_prob.activated.connect(lambda i: self.x_prob.itemData(i) and shown(i))
+        self.x_pc.valueChanged.connect(shown)
+        self.x_ell.activated.connect(shown)
         self.x_h.toggled.connect(self.set_h_spheres)
         self.x_hb.toggled.connect(self.set_hbonds)
         self.x_sc.toggled.connect(self.set_contacts)
@@ -491,7 +601,7 @@ class CrystalTools:
         c = self.crystal
         self.crystal_box.setVisible(c is not None)
         ws = (self.x_show, *self.x_n, self.x_whole, self.x_radius, self.x_part, self.x_prob, self.x_h, self.x_hb,
-              self.x_sc, self.x_codes, self.x_pc, self.x_ell)
+              self.x_sc, self.x_codes, self.x_pc, self.x_ell, self.x_ghosts)
         for w in ws:
             w.blockSignals(True)
         self.x_hb.setChecked(self.hbonds_on)
@@ -499,17 +609,23 @@ class CrystalTools:
         if c is not None:
             self.x_info.setText(" · ".join(x for x in (c.spacegroup, f"Z = {c.formula_z}" if c.formula_z else "",
                                                        f"{len(c.z)} atoms in the asymmetric unit") if x) +
-                                 (f"\nNon-positive-definite ADPs (cubes): {', '.join(self.npd)}" if self.npd else ""))
+                                 (f"\nNon-positive-definite ADPs (cubes in the ellipsoid style): {', '.join(self.npd)}" if self.npd else "") +
+                                 "".join(f"\n{t}." for t in (*c.warnings, *c.notes)))
             self.x_show.setCurrentIndex(list(SHOW).index(self.show_mode))
             for w, k in zip(self.x_n, self.pack_n):
                 w.setValue(k)
             self.x_whole.setChecked(self.whole)
             self.x_radius.setValue(self.cluster_radius)
             self.x_part.clear()
-            self.x_part.addItem("all parts", None)
-            for p in X.parts(c):
-                self.x_part.addItem(f"PART {p}", p)
-            self.x_part.setCurrentIndex(max(self.x_part.findData(self.part), 0))
+            choices = X.part_choices(c)
+            if self.part is not None and self.part not in dict(choices):  # an older scene: one number for sites that are apart now
+                choices.append((self.part, f"PART {self.part}"))
+            for p, name in [(None, "all parts"), *choices]:
+                self.x_part.addItem(name, p)
+            self.x_part.setCurrentIndex(next((k + 1 for k, (p, _) in enumerate(choices) if p == self.part), 0))
+            self.x_ghosts.setChecked(self.ghosts)
+            self.x_ghosts.setEnabled(self.part is not None and self.show_mode in ("asu", "molecules"))
+            self.x_compare.setEnabled(any(len(s) > 1 for s in X.sites(c)))
             self.x_prob.setCurrentIndex(next((i for i, p in enumerate(PROBABILITIES) if abs(p - self.probability) < 5e-3),
                                              len(PROBABILITIES)))  # "Other": the box beside it says which
             self.x_pc.setValue(round(self.probability * 100))
@@ -517,10 +633,11 @@ class CrystalTools:
             self.x_h.setChecked(self.h_spheres)
             self.x_codes.setChecked(self.sym_codes)
             for key, on in (("pack", self.show_mode in ("cell", "packing")), ("radius", self.show_mode == "cluster"),
-                            ("part", bool(X.parts(c)))):
+                            ("part", bool(X.parts(c))), ("parts", bool(X.parts(c)))):
                 w = self.x_rows[key]
                 w.setVisible(on)
-                self.crystal_box.layout().labelForField(w).setVisible(on)
+                if label := self.crystal_box.layout().labelForField(w):
+                    label.setVisible(on)
             for w in self.x_n:
                 w.setVisible(self.show_mode == "packing")
         for w in ws:

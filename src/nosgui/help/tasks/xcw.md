@@ -9,6 +9,15 @@ molecule** (an .xyz file of the complete molecule) when *Grown molecule* is tick
 when *Solvent mask* is ticked, and **Start wavefunction** (an .fchk) when *Restart from a wavefunction* is ticked.
 Run stays off until the file is chosen.
 
+A **grown molecule** keeps the crystal symmetry it has: the density, the orbitals and the form factors of equivalent
+atoms stay equivalent during the fit. Older NoSpherA2 versions did not do this, so a fit of a grown molecule
+can now give somewhat other numbers. Untick *Keep the crystal symmetry of the grown molecule* in the settings
+only to compare with such a fit.
+
+**Unrestricted (UHF)** with multiplicity 1 starts, in newer NoSpherA2 versions, from slightly different alpha and beta orbitals (a
+*Broken-symmetry angle* of 5 degrees, under Advanced settings), so that the fit can reach a solution in which they
+stay different. Set the angle to 0 for the plain start.
+
 ## Going on with a scan, or restarting it
 
 *Restart from a wavefunction* (under Performance and restart in the settings) starts the first lambda from orbitals

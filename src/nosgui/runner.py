@@ -1,4 +1,4 @@
-import datetime, functools, hashlib, json, os, re, shutil, subprocess, time
+import contextlib, datetime, filecmp, functools, hashlib, json, os, re, shutil, subprocess, time
 from pathlib import Path
 from PySide6 import QtCore
 
@@ -23,7 +23,7 @@ def folder_problem(cwd, log):
 
 
 START_TIMEOUT = 30  # s; a worker still "Starting" after this is given up
-TABLES = ("experimental.tsc", "experimental.tscb")  # NoSpherA2's fixed output names: a second run would overwrite
+TABLES = ("experimental.tsc", "experimental.tscb", "experimental.tshb")  # NoSpherA2's fixed output names: a second run would overwrite
 
 
 def makes_table(argv):
@@ -34,20 +34,56 @@ def makes_table(argv):
     return "-cif" in argv and ("-hkl" in argv or "-dmin" in argv) and not one_shot & set(argv)
 
 
+def output_folders(cwd, argv):
+    """The folders a job writes into: its own, its -wfn's and that of its -occ input."""
+    argv = list(argv)
+    return [Path(os.path.abspath(f)) for f in
+            [cwd, *(Path(cwd, argv[argv.index(x) + 1]).parent for x in ("-wfn", "-occ") if x in argv[:-1])]]
+
+
+def job_folders(cwd, argv):
+    """output_folders as they compare."""
+    return {os.path.normcase(f) for f in output_folders(cwd, argv)}
+
+
+def _named(cwd, argv):
+    """The files a command names (as they compare)."""
+    return {os.path.normcase(os.path.abspath(Path(cwd, a))) for a in map(str, argv) if not a.startswith("-")}
+
+
+def merge_copies(cwd, argv):
+    """The text copies NoSpherA2 (libraries before 29 Dec 2026) writes beside the .tscb files it merges, for its own reading."""
+    if not {"-merge", "-merge_nocheck"} & set(argv):
+        return []
+    return [Path(cwd, a).with_suffix(".tsc") for a in map(str, argv) if a.lower().endswith(".tscb")]
+
+
+def writes(cwd, argv):
+    """The tables and coefficients a command writes under a name the user does not choose."""
+    out = [Path(cwd, n) for n in TABLES] if makes_table(argv) else []
+    if "-write_ri_coefs" in argv:
+        out.append(Path(cwd, "RI_COEFS.npy"))
+    if "-tscb" in argv[:-1]:
+        p = Path(cwd, argv[argv.index("-tscb") + 1])
+        out.append(p.with_suffix(".tsc" if p.suffix.lower() == ".tscb" else ".tscb"))
+    if "-tsc_labels" in argv[:-1]:
+        out.append(Path(cwd, argv[argv.index("-tsc_labels") + 1]).with_suffix(".labels.tsc"))
+    if {"-merge", "-merge_nocheck"} & set(argv):
+        out += [Path(cwd, f"combined{x}") for x in (".tsc", ".tscb", ".tshb")]
+    return out + merge_copies(cwd, argv)
+
+
 def set_aside(cwd, argv):
-    """Rename the form-factor tables in cwd that a table-writing job does not read to experimental_<n>.<ext> (first
-    free n), so that no run silently destroys an earlier result. Returns {original: kept}."""
-    if not makes_table(argv):
-        return {}
-    named = {os.path.normcase(os.path.abspath(Path(cwd, a))) for a in argv if not a.startswith("-")}
-    moved = {}
-    for name in TABLES:
-        p = Path(cwd, name)
-        if p.is_file() and os.path.normcase(os.path.abspath(p)) not in named:
+    """Rename what a job would write over (writes) to <name>_<n>.<ext> (first free n), so that no run silently destroys
+    an earlier result or a file of the user's; one the command reads as well stays in place and is copied.
+    Returns {original: kept}."""
+    named, moved = _named(cwd, argv), {}
+    for p in dict.fromkeys(writes(cwd, argv)):
+        if p.is_file():
             n = 1
             while (k := p.with_name(f"{p.stem}_{n}{p.suffix}")).exists():
                 n += 1
-            p.rename(k)
+            shutil.copy2(p, k) if os.path.normcase(os.path.abspath(p)) in named else p.rename(k)
             moved[p] = k
     return moved
 
@@ -122,6 +158,11 @@ def run_record(j):
     for key, flag in (("xcw_settings", "-XCW_settings"), ("dusk_toml", "-occ")):
         if (t := text(flag)) is not None:
             rec[key] = t
+    if "dusk_toml" in rec:  # how the exchange was made, from the SCF's own log
+        from nosgui.dusk import SCF_LOG, parse_scf_log
+        with contextlib.suppress(OSError):
+            if (cwd / SCF_LOG).stat().st_mtime >= (j.get("started") or 0) - 1:
+                rec["dusk_options"] = parse_scf_log((cwd / SCF_LOG).read_text(errors="replace"))["options"]
     return rec
 
 
@@ -144,7 +185,7 @@ def methods_sentence(rec):
     arg = lambda f: argv[argv.index(f) + 1] if f in argv[:-1] else None
     lib = [x for x in (rec.get("library_build"), rec.get("library_sha256") and f"library SHA-256 {rec['library_sha256'][:16]}") if x]
     nos = f"NoSpherA2 ({', '.join(lib)})" if lib else "NoSpherA2"
-    from nosgui.dusk import method_name
+    from nosgui.dusk import fitting_text, method_name
     solvent = f" in implicit {opts['dusk_solvent']} (C-PCM)" if opts.get("dusk_solvent", "none") != "none" else ""
     if rec.get("olex2"):
         if task.get("id") == "flint":
@@ -157,20 +198,31 @@ def methods_sentence(rec):
                 f"{density}, {opts.get('partition', '').capitalize() if opts.get('partition') in ('hirshfeld', 'becke') else opts.get('partition', '').upper()} "
                 f"partition, integration accuracy {opts.get('acc')}; hydrogen atoms were {h.get(opts.get('h_pos'))}.")
     if (toml := rec.get("dusk_toml")) is not None:
-        m = dict(re.findall(r'^\s*(method|basis)\s*=\s*"([^"]*)"', toml, re.M))
-        level = f" at the {method_name(m['method'])}/{m['basis']} level" if len(m) == 2 else ""
-        return f"The wavefunction was computed{level} with DUSK in {nos}."
+        m = {k: v.strip() for k, v in re.findall(
+            r'^\s*(method|basis|td_functional|df-basis|jk|cosx_grid|task|ccsd_backend)\s*=\s*"?([^"#\r\n]*)', toml, re.M)}
+        if ran := re.search(r"cosx grid (\d)", rec.get("dusk_options") or ""):
+            m.update(jk="cosx", cosx_grid=ran[1])
+        fit = " and ".join(fitting_text(m, new=False))  # an automatic COSX is in the options; a record without them is an older library's
+        level = f" at the {method_name(m['method'], m.get('td_functional'))}/{m['basis']} level" if "method" in m and "basis" in m else ""
+        return f"The wavefunction was computed{level} with DUSK in {nos}{', with ' + fit if fit else ''}."
     table = makes_table(argv)
     parts = []
-    if opts.get("source") == "dusk" and opts.get("dusk_method") and opts.get("dusk_basis"):
-        parts.append(f"from a {method_name(opts['dusk_method'])}/{opts['dusk_basis']} wavefunction computed with DUSK{solvent}")
+    if model := arg("-SALTED"):  # -wfn is then only the molecule the density was predicted for
+        # the Hirshfeld surface itself is cut from spherical atoms: only its potential is the model's
+        parts.append(("with the electrostatic potential " if "-hirshfeld_surface" in argv else "")
+                     + f"from an electron density predicted by the SALTED model {Path(model).name}"
+                     + (f" for {Path(w).name}" if (w := arg("-wfn")) else ""))
+    elif opts.get("source") == "dusk" and opts.get("dusk_method") and opts.get("dusk_basis"):
+        cosx = "COSX exchange, " if 'jk = "cosx"' in (task.get("dusk_toml") or "") else ""
+        parts.append(f"from a {method_name(opts['dusk_method'])}/{opts['dusk_basis']} wavefunction computed with DUSK{solvent} ({cosx}density fitting)")
     elif w := arg("-wfn"):
         parts.append(f"from the wavefunction {Path(w).name}")
-    if part := next((v for f, v in PARTITIONS.items() if f in argv), None):
+    predicted = table and model  # its table holds the model's own atoms: partition and grid accuracy do not enter
+    if not predicted and (part := next((v for f, v in PARTITIONS.items() if f in argv), None)):
         parts.append(f"{part} partition")
-    elif table and opts.get("partition") == "hirshfeld":  # Hirshfeld has no flag: only the task's choice says it
+    elif table and not predicted and opts.get("partition") == "hirshfeld":  # Hirshfeld has no flag: only the task's choice says it
         parts.append("Hirshfeld partition")
-    if acc := arg("-acc"):
+    if (acc := arg("-acc")) and not predicted:
         parts.append(f"integration accuracy {acc}")
     if "-twin" in argv:
         parts.append("with twin laws")
@@ -199,10 +251,13 @@ class Runner(QtCore.QObject):
     lines only; the unfinished last line is re-read on every poll and sent once its newline is there (or at the
     end of the job), so the concatenated output equals the final file. `progress` reports the bar being drawn,
     parsed from the last 2 KB of the file."""
+    olex2 = None  # the Olex2 that does this job, when it is not NoSpherA2's
     output = QtCore.Signal(str)
+    detail = QtCore.Signal(str)  # what the job writes into NoSpherA2_cube.log: maps say there what they compute
     progress = QtCore.Signal(str, float)
     done = QtCore.Signal(int, bool)  # exit code, crashed or killed
     finished = QtCore.Signal(dict)  # the job record
+    cubes = None  # the NoSpherA2_cube.log of the job
 
     def __init__(self, parent=None, env=None):
         super().__init__(parent)
@@ -243,6 +298,8 @@ class Runner(QtCore.QObject):
         # the previous run's log stays until NoSpherA2 rewrites it; stream only once it has changed
         self.old = self._stamp()
         self.pos, self.stdout, self.bar, self.kept, self.staged, self.stage_kept = 0, "", None, {}, [], {}
+        self.cubes = Path(cwd, "NoSpherA2_cube.log")
+        self.cubes_old, self.cubes_pos = self._stamp(self.cubes), 0
         if problem := folder_problem(cwd, self.log):
             return self._fail(problem)
         src = None
@@ -269,7 +326,7 @@ class Runner(QtCore.QObject):
             self.kept.update(set_aside(cwd, argv))
             self.job["set_aside"] = {**self.kept, **self.stage_kept}  # {original: kept}; the queue repoints earlier jobs' outputs
         except OSError as e:
-            return self._fail(f"An earlier form-factor table could not be set aside, so the job was not started: {e}")
+            return self._fail(f"An earlier result could not be set aside, so the job was not started: {e}")
         self.olex2, env = (dll, QtCore.QProcessEnvironment()) if hasattr(dll, "try_out") else (None, self.env)
         if self.olex2:  # it has no -out: what it prints is the log
             (exe, *args), start, job = dll.command(argv), str(cwd), ""
@@ -288,6 +345,7 @@ class Runner(QtCore.QObject):
 
     def cancel(self):
         if self.running():
+            self.job["cancelled"] = True
             self.proc.kill()
         elif self.job and self.job["ended"] is None:
             self._fail("Cancelled before the worker started.")
@@ -304,7 +362,7 @@ class Runner(QtCore.QObject):
             self._fail(f"The worker process could not be started: {self.proc.errorString()}")
 
     def _put_back(self, failed=False):
-        """Tables set aside go back unless the job wrote a new one; returns the ones kept under numbered names.
+        """Files set aside go back unless the job wrote a new, different one; returns those kept under numbered names.
         After a failed job the earlier table always goes back; what it wrote is kept as experimental_failed.<ext>."""
         kept, self.kept_starts = [], []
         for dst, mtime, size in self.staged:
@@ -322,6 +380,9 @@ class Runner(QtCore.QObject):
         self.staged, self.stage_kept = [], {}
         for p, k in self.kept.items():
             try:
+                if p.exists() and filecmp.cmp(p, k, shallow=False):  # the same again (or only read): one is enough
+                    k.unlink()
+                    continue
                 if failed and p.exists():
                     p.replace(p.with_name(f"{p.stem}_failed{p.suffix}"))
                 if not p.exists():
@@ -349,9 +410,9 @@ class Runner(QtCore.QObject):
         self.stdout += text
         self.output.emit(text)
 
-    def _stamp(self):
+    def _stamp(self, path=None):
         try:
-            s = os.stat(self.log)
+            s = os.stat(path or self.log)
             return s.st_mtime_ns, s.st_size
         except OSError:
             return None
@@ -361,6 +422,7 @@ class Runner(QtCore.QObject):
         if self.proc.state() == QtCore.QProcess.Starting and time.time() - self.job["started"] > START_TIMEOUT:
             self.proc.kill()
             return self._fail(f"The worker process did not start within {START_TIMEOUT} s.")
+        self._poll_cubes(final)
         if self.old is not None:
             if self._stamp() in (self.old, None):
                 return
@@ -379,6 +441,23 @@ class Runner(QtCore.QObject):
         if not final and (bar := parse_progress(data[-2048:].decode(errors="replace"))) and bar != self.bar:
             self.bar = bar
             self.progress.emit(*bar)
+
+    def _poll_cubes(self, final):
+        """NoSpherA2_cube.log, once this job writes it: its new complete lines go to `detail`."""
+        if self.cubes is None or (now := self._stamp(self.cubes)) in (None, self.cubes_old):  # none, or an earlier run's
+            return
+        self.cubes_old = None
+        try:
+            with open(self.cubes, "rb") as f:
+                f.seek(self.cubes_pos if now[1] >= self.cubes_pos else 0)
+                data = f.read()
+                end = f.tell()
+        except OSError:
+            return
+        text = data if final else data[:data.rfind(b"\n") + 1]
+        if text:
+            self.cubes_pos = end - len(data) + len(text)
+            self.detail.emit(text.decode(errors="replace"))
 
     def _finished(self, code, status):
         if self.job["ended"] is not None:  # already given up on (start timeout)
@@ -412,20 +491,31 @@ class Runner(QtCore.QObject):
         try:
             self._poll(final=True)
             j, argv = self.job, self.job["argv"]
-            folders = [j["cwd"]]
-            if "-wfn" in argv[:-1]:
-                folders.append(Path(j["cwd"], argv[argv.index("-wfn") + 1]).parent)
-            outputs = [] if crashed else \
-                classify_outputs(list(dict.fromkeys(Path(os.path.abspath(f)) for f in folders)), j["started"])
+            for p in merge_copies(j["cwd"], argv):  # not results; one that was there before had been set aside
+                if os.path.normcase(os.path.abspath(p)) not in _named(j["cwd"], argv) and p.name != "combined.tsc":
+                    with contextlib.suppress(OSError):
+                        p.unlink(missing_ok=True)
+            xcw = None
+            if "-do_XCW" in argv:
+                from nosgui.xcw_monitor import read_run
+                xcw = read_run(j["cwd"], self.log, j["started"])
+            steps = xcw is not None and j.get("cancelled")  # a cancelled fit keeps the steps it had finished
+            outputs = [] if crashed and not steps else \
+                classify_outputs(list(dict.fromkeys(output_folders(j["cwd"], argv))), j["started"])
+            if steps:
+                outputs = [o for o in outputs if xcw.has_files(Path(o["path"]).name)]
         finally:
             kept = self._put_back(failed)  # the earlier table goes back even if collecting failed
-        outputs += [{"kind": "tsc", "path": k, "label": f"Earlier table, kept as {k.name}"} for k in kept]
+        outputs += [{"kind": "tsc" if k.suffix in (".tsc", ".tscb") else "other", "path": k,
+                     "label": f"Earlier {'coefficients' if k.suffix == '.npy' else 'table'}, kept as {k.name}"} for k in kept]
         outputs += [{"kind": "wavefunction", "path": k, "label": f"Earlier wavefunction, kept as {k.name}"}
                     for k in getattr(self, "kept_starts", [])]
         if not failed and not self.job["stopped"] and (self.old is not None or self._stamp() is None):
             # the library opens its log first: none (or the earlier run's, untouched) means it could not write here
             self.job["error"] = (f"NoSpherA2 ended without writing its log ({self.log.name}), so nothing was computed. "
                                  f"Check that files can be written in {self.job['cwd']}.")
+        elif not failed and not self.job["stopped"] and xcw is not None and xcw.stopped and not xcw.rows and not xcw.excited:
+            self.job["error"] = f"The fit has no result, its first step did not converge: {xcw.stopped}"
         if failed:
             try:
                 log = read_log(self.log) if self.old is None else ""
@@ -450,10 +540,12 @@ class JobQueue(QtCore.QObject):
         super().__init__(parent)
         self.runner = Runner(self, env)
         self.runner.output.connect(self.output)
+        self.runner.detail.connect(self.output)
         self.runner.progress.connect(self.progress)
         self.runner.progress.connect(lambda t, f: self.current and self.jobProgress.emit(self.current["id"], t, f))
         self.runner.finished.connect(self._finished)
         self.jobs, self.current, self.next_id, self.finishing, self.side = [], None, 0, False, {}
+        self.ended = []  # every job that ran, also those taken off the list: their nodes stay in the Project tree
 
     def add(self, dll, cwd, argv, title="", first=False, now=False, stage=()):
         """Raises ValueError for an -out without a file name or a missing folder, before queueing. first: ahead of
@@ -475,12 +567,8 @@ class JobQueue(QtCore.QObject):
         """A running job works in a folder this job would work in (its own, its -wfn's): the two would share the log
         and the fixed output names (NoSpherA2.log, experimental.tsc, NA2_*) and claim each other's files, so this one
         waits until that job has ended."""
-        def folders(c, a):
-            a = list(a)
-            return {os.path.normcase(os.path.abspath(f)) for f in
-                    [c, *([Path(c, a[a.index("-wfn") + 1]).parent] if "-wfn" in a[:-1] else [])]}
-        mine = folders(cwd, argv)
-        return any(mine & folders(j["cwd"], j["argv"]) for j in self.running_jobs())
+        mine = job_folders(cwd, argv)
+        return any(mine & job_folders(j["cwd"], j["argv"]) for j in self.running_jobs())
 
     def _beside(self, j):
         r = self.side[j["id"]] = Runner(self)
@@ -540,7 +628,11 @@ class JobQueue(QtCore.QObject):
         j.update(record)
         j["status"] = "cancelled" if status == "cancelled" else "failed" if record["error"] or record["crashed"] or \
             record["code"] and not record["stopped"] else "stopped" if record["stopped"] else "done"
+        if j["status"] == "cancelled":  # what it had printed is no reason
+            j["error"] = None
         self._repoint({k: p for p, k in record.get("set_aside", {}).items() if p.exists() and not k.exists()}, j)  # put back
+        self.mark_overwritten(j)
+        self.ended.append(j)
         try:
             j["record"] = write_record(j)
         except OSError:  # a read-only or vanished folder: the job's own result counts, not its record
@@ -558,6 +650,26 @@ class JobQueue(QtCore.QObject):
         so its result never shows the later job's table."""
         key = lambda p: os.path.normcase(os.path.abspath(p))
         moved = {key(a): Path(b) for a, b in moved.items()}
-        for o in (o for other in self.jobs if other is not job for o in other.get("outputs") or []):
+        for o in (o for other in self.ended if other is not job for o in other["outputs"]):
             if (to := moved.get(key(o["path"]))) is not None:
                 o["path"], o["note"] = to, f"renamed to {to.name}: a later run in this folder wrote a file of this name"
+
+    def mark_overwritten(self, job):
+        """What earlier jobs made and `job` (ended, or still running) wrote anew gets "overwritten": the title of `job`,
+        so that an old entry never shows another run's numbers as its own; an earlier job's log is marked on the job.
+        Told by the file's time: one set aside keeps its old time, and a cancelled job may list no outputs."""
+        mine = job_folders(job["cwd"], job["argv"]) | {os.path.normcase(os.path.abspath(Path(job["log"]).parent))}
+
+        def hit(path):
+            try:
+                return os.path.normcase(os.path.abspath(Path(path).parent)) in mine and os.stat(path).st_mtime > job["started"]
+            except OSError:  # gone
+                return False
+        for other in self.ended:
+            if other["ended"] > job["started"]:  # itself, or a job that ran beside it
+                continue
+            for o in other["outputs"]:
+                if hit(o["path"]):
+                    o["overwritten"] = job["title"]
+            if other.get("log") and hit(other["log"]):
+                other["overwritten"] = job["title"]

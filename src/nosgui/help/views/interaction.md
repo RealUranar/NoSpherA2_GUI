@@ -9,7 +9,7 @@ One row per neighbour of the reference molecule, strongest first:
 
 - **Partner**: the symmetry operation that makes the neighbour; **Cell shift** the whole cells it is moved by.
 - **Distance** between the two molecules' centres (Å).
-- **Electrostatic**, **Polarisation**, **Dispersion**, **Repulsion**, **Exchange** and their **Total** (kJ/mol by
+- **Total** of the parts **Electrostatic**, **Polarisation**, **Dispersion**, **Repulsion** and **Exchange** (kJ/mol by
   default; switch the unit). Negative holds the pair together. The bars show the totals.
 
 Selecting a pair centres the 3D view between the two molecules. The pairs with the most negative totals are the

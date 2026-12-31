@@ -1,7 +1,9 @@
 """Run Hartree-Fock with every basis set the DUSK panel would offer and write src/nosgui/dusk_basis.json, the verdict per
 set that dusk.py reads: "fine", "fails" (the run stops) or "wrong" (it runs, but the energy cannot be right).
 
-Molecules: water and H2S (all-electron), HI for the sets with an ECP. A set is "wrong" when on some molecule its energy
+Molecules: water and H2S (all-electron), HI for the sets with an ECP. The x2c sets are contracted for the X2C
+Hamiltonian: they run with it, on water and H2S (DUSK stops on them beyond Kr), and are judged against the X2C runs of
+each other and of X2C_REF only. A set is "wrong" when on some molecule its energy
 - is above the STO-3G energy of that molecule, or
 - is more than 0.15 Eh above the lowest energy of the sets with at most as many basis functions (a larger set must not be
   much worse than a smaller one; honest small sets such as 3-21G and STO-3G are measured against smaller ones only), or
@@ -12,11 +14,12 @@ reference for the others. A run stopped after 300 s fails. Fitting sets run as d
 RI-MP2/def2-SVP ("corr": the verdict for RI-MP2, DF-CCSD and double hybrids) and is "wrong" there when the MP2
 correlation energy is more than 0.001 Eh from the exact-integral MP2 one.
 Also checked, for the record only (the panel does not offer them): names a user may type that NoSpherA2 resolves
-otherwise (DUSK's .gbs files that are not in the library), and the x2c sets.
+otherwise (DUSK's .gbs files that are not in the library).
 
 usage: uv run python tools/check_dusk_basis.py   (NOS_DLL: the NoSpherA2.dll whose exe beside it is run; NOS_REPO)
 """
-import json, os, re, subprocess, tempfile, time
+import functools, json, os, re, subprocess, tempfile, time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from nosgui import dusk
 
@@ -27,17 +30,23 @@ MOLS = {"water": "O 0.000000 0.000000 0.117300\nH 0.000000 0.757200 -0.469200\nH
         "H2S": "S 0.000000 0.000000 0.103500\nH 0.000000 0.966800 -0.828000\nH 0.000000 -0.966800 -0.828000",
         "HI": "I 0.000000 0.000000 0.000000\nH 0.000000 0.000000 1.609000"}
 Z = {"water": [8, 1, 1], "H2S": [16, 1, 1], "HI": [53, 1]}
+for m in ("water", "H2S"):
+    MOLS[m + " X2C"], Z[m + " X2C"] = MOLS[m], Z[m]
+X2C_REF = ["sto-3g", "def2-svp", "def2-tzvpp", "cc-pvtz"]
+JOBS, THREADS = 4, 4  # runs at once, threads each
 TIMEOUT = 300
-EXTRA = ["def2-svpd", "def2-qzvppd", "aug-cc-pvtz", "cc-pv6z", "x2c-svpall", "x2c-tzvpall", "x2c-tzvppall"]
+EXTRA = ["def2-svpd", "def2-qzvppd", "aug-cc-pvtz", "cc-pv6z"]
 
 
+@functools.cache
 def run(mol, basis, df=None, method="hf"):
     """{"code", "energy", "corr", "message", "used", "seconds"} of `method` on `mol` in `basis` (corr: E(MP2 correlation))."""
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         (d / "mol.xyz").write_text(f"{len(Z[mol])}\n{mol}\n{MOLS[mol]}\n")
         (d / "job.toml").write_text(dusk.format_input({"input": "mol.xyz", "method": method, "basis": basis, "spherical": True,
-                                                       "df-basis": df}))
+                                                       "df-basis": df, "threads": THREADS,
+                                                       "relativistic": "x2c" if mol.endswith("X2C") else None}))
         t = time.time()
         try:
             p = subprocess.run([str(EXE), "-occ", "job.toml"], cwd=d, capture_output=True, text=True, errors="replace",
@@ -63,17 +72,22 @@ def nbf(name, mol):
     return None if per is None or any(str(z) not in per for z in Z[mol]) else sum(per[str(z)] for z in Z[mol])
 
 
+def judged(b, mol):
+    """X2C runs count for the x2c sets; X2C_REF ran there only to compare them with."""
+    return b.startswith("x2c") or not mol.endswith("X2C")
+
+
 def judge(runs):
     """runs: {basis: {mol: run}} -> {basis: (verdict, reason)}."""
     out = {b: ("fine", "") for b in runs}
     for b, rs in runs.items():
-        if bad := [f"{m}: {r['message']}" for m, r in rs.items() if r["energy"] is None]:
+        if bad := [f"{m}: {r['message']}" for m, r in rs.items() if r["energy"] is None and judged(b, m)]:
             out[b] = ("fails", "; ".join(bad))
     for mol in MOLS:
         e = {b: (rs[mol]["energy"], rs[mol]["n"]) for b, rs in runs.items() if mol in rs and rs[mol]["energy"] is not None}
         sto = e.get("sto-3g", (None,))[0]
         for b, (eb, n) in e.items():
-            if out[b][0] != "fine":
+            if out[b][0] != "fine" or not judged(b, mol):
                 continue
             ref = [(x, k) for c, (x, k) in e.items() if c != b and not runs[c][mol]["used"]]  # a name resolved to another set is no reference
             small = [x for x, k in ref if None not in (k, n) and k <= n]
@@ -86,19 +100,31 @@ def judge(runs):
     return out
 
 
+def wants(b, mol, ecp):
+    """The orbital set b is run on mol."""
+    if mol.endswith("X2C") != b.startswith("x2c") and not (mol.endswith("X2C") and b in X2C_REF):
+        return False
+    if mol == "HI" and b not in ecp:  # beyond Kr only the sets with DUSK's ECP file run
+        return False
+    return b not in dusk.data()["basis"] or nbf(b, mol) is not None  # else no functions for an element of this molecule
+
+
 def main():
     groups = dict(dusk.basis_sets(every=True))
     orbital = [n for g, names in groups.items() if g != dusk.AUX for n in names]
     ecp = dusk.ecp_sets()
+    light = ("water", "H2S")
+    todo = [(m, b) for b in orbital + EXTRA for m in MOLS if wants(b, m, ecp)] + [(m, "def2-svp", None, "mp2") for m in light]
+    todo += [(m, "def2-svp", b, *x) for b in groups[dusk.AUX] for m in light if nbf(b, m) is not None for x in ((), ("ri-mp2",))]
+    with ThreadPoolExecutor(JOBS) as ex:  # run() keeps every answer: the loops below only read them
+        list(ex.map(lambda a: run(*a), todo))
     runs = {}
     for b in orbital + EXTRA:
         runs[b] = {}
         for mol in MOLS:
-            if mol == "HI" and b not in ecp:  # beyond Kr only the sets with DUSK's ECP file run
+            if not wants(b, mol, ecp):
                 continue
-            if b in dusk.data()["basis"] and nbf(b, mol) is None:
-                continue  # the set has no functions for an element of this molecule
-            r = run(mol, b)
+            r = {**run(mol, b), "n": None}
             r["n"] = nbf(r["used"] or b, mol)
             runs[b][mol] = r
             print(f"{b:24s} {mol:6s} {r['energy']} {r['message'] or ''} ({r['seconds']} s)", flush=True)

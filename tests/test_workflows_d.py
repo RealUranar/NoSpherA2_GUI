@@ -62,8 +62,8 @@ def test_commands_put_what_the_parser_reads_first_before_the_one_shot(tmp_path):
     assert "DFT.gbw is a .gbw file" in c.problems()[0]  # the second fragment takes .wfn only
     assert c.argv() == ["-cmos1", "5", "-cmos1", "6", "-cmos2", "7", "-combine_mos", "DFT.gbw", "DFT.gbw"]
     q = panel("cube_tools", tmp_path, inputs={"cube": "", "wfn": "x"}, task="line", atom1=[0], atom2=[1])
-    assert "-wfn" in flat(q.chosen()) and flat(q.chosen())["-calc_dens_1D"] == "0 1 1000 2"  # the parser reads all four, always
-    assert q.argv()[-5:] == ["-calc_dens_1D", "0", "1", "1000", "2"] and q.argv().index("-ri_fit") < q.argv().index("-calc_dens_1D")
+    assert "-wfn" in flat(q.chosen()) and flat(q.chosen())["-calc_dens_1D"] == "0 1 1000 3.8"  # the parser reads all four, always
+    assert q.argv()[-5:] == ["-calc_dens_1D", "0", "1", "1000", "3.8"] and q.argv().index("-ri_fit") < q.argv().index("-calc_dens_1D")
     i = panel("interaction_energy", tmp_path, inputs={"job": "", "a": "epoxide.gbw", "b": "epoxide_b.xyz"}, mode="pair")
     assert flat(i.chosen())["-interaction_energy"] == "epoxide.gbw epoxide_b.xyz"
     i.set_option("coef_a", str(tmp_path / "epoxide_pairs/epoxide.npy"))
@@ -78,7 +78,9 @@ def test_inputs_follow_the_task(tmp_path):
     c = panel("cube_tools", tmp_path, task="binary")
     assert c.problems() == [] and not c.slots["wfn"].isVisibleTo(c)
     (tmp_path / "sucrose_residual/sucrose_diff.cubeb").write_text("x")
-    c.set_input("cube", tmp_path / "sucrose_residual/sucrose_diff.cubeb")  # a binary cube cannot go to binary
+    c.set_input("cube", tmp_path / "sucrose_residual/sucrose_diff.cubeb")
+    assert c.values["task"] == "text" and c.problems() == []  # a binary cube can only go to text
+    c.set_option("task", "binary")
     assert c.problems() == ["“Text cube to binary (.cubeb)” needs a .cube file as “Cube file”."]
     c.set_option("task", "line")
     assert c.problems() == ["Choose the wavefunction file.", "Fill in “First atom”.", "Fill in “Second atom”."]
