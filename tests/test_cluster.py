@@ -226,6 +226,26 @@ def test_a_version_without_dusk_is_named(window, far, folder):
     assert ended(w, id) and (job(w, id)["status"], job(w, id)["error"]) == ("failed", cluster.NO_DUSK)
 
 
+def test_dusk_takes_the_cpus_of_the_job(window, far, folder):
+    w = window()
+    (folder / "a.toml").write_text('threads = 16\n\n[scf]\nmethod = "hf"\n')
+    id = w._queue(folder, ["-occ", "a.toml"], "DUSK")
+    assert wait(lambda: job(w, id).get("number"), 5000)
+    assert "threads" not in (sent := (far.root / "100/a.toml").read_text()) and 'method = "hf"' in sent
+    far.end("100", **{"a.owf.fchk": "x", "dusk-1.tmp": "x", "NoSpherA2.log": LOG + "DUSK\n"})
+    assert ended(w, id) and job(w, id)["status"] == "done" and not (folder / "dusk-1.tmp").exists()
+    assert "threads = 16" in (folder / "a.toml").read_text() and not list((w.data_dir / "cluster").glob("*.toml"))
+
+
+def test_lost_results_are_no_success(window, far, folder, monkeypatch):
+    monkeypatch.setattr(cluster, "MISSING_FOR", 0.5)
+    w = window()
+    id = w._queue(folder, ARGS, "Maps")
+    assert wait(lambda: job(w, id).get("number"), 5000)
+    far.made["100"].update(state="COMPLETED", finished=True, elapsed="1:05")
+    assert ended(w, id) and (job(w, id)["status"], job(w, id)["error"]) == ("failed", cluster.LOST)
+
+
 def test_two_jobs_that_end_together_keep_their_own_files(window, far, folder):
     w = window()
     ids = [w._queue(folder, [*ARGS, "-out", f"{t}.log"], t) for t in "ab"]

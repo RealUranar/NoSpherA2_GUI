@@ -17,10 +17,13 @@ LOG = "NoSpherA2.log"  # what the job type shows while the job runs
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*")  # file names JobDesk takes
 EVERY = 30  # s between two questions; JobDesk itself looks at Slurm's queue once a minute
 UNKNOWN_FOR = 600  # s to wait for Slurm to say how a job ended
+MISSING_FOR = 60  # s until a finished job's absent log counts as lost: the cluster shows new files late
 WHY = {"TIMEOUT": "The job reached its time limit on the cluster.", "NODE_FAIL": "The cluster's computer failed during the job.",
        "OUT_OF_MEMORY": "The job needed more memory than it had asked for on the cluster.",
        "CANCELLED": "The job was cancelled on the cluster.",
        "UNKNOWN": "The cluster does not say how the job ended; its log may."}
+LOST = ("The cluster says the job has finished, but its results are not there: copying them from the computer it ran on must have failed. "
+        "Run it again.")
 NO_DUSK = "The NoSpherA2 chosen on the cluster has no DUSK, so it cannot calculate this. Choose a version with DUSK in File > Compute cluster…, or run the task on this computer."
 _clients = {}
 
@@ -129,6 +132,7 @@ class ClusterRunner(Runner):
         self.queue, self.rec, self.lock, self.stdout = queue, record, lock, ""
         self.path = queue.cluster_dir / f"{record['request']}.job"
         self.halt, self.wanted, self.doubt = threading.Event(), False, bool(record.get("doubt"))
+        self.missing = None
         self.lost = False  # cancelled, but the cluster cannot be asked whether it has the job
         self.busy, self.over, self.reason, self.unknown = False, False, None, None  # busy: a call of this job is under way
         cwd = Path(record["cwd"])
@@ -161,6 +165,17 @@ class ClusterRunner(Runner):
         new.write_text(json.dumps(self.rec, default=str), encoding="utf-8")
         os.replace(new, self.path)
 
+    def data(self):
+        """What is sent. DUSK's input goes without "threads": it is this computer's number and would beat the job's CPUs."""
+        out = dict(self.rec["files"])
+        for name, path in out.items():
+            if name.lower().endswith(".toml"):
+                text = Path(path).read_text(encoding="utf-8")
+                if (without := re.sub(r"(?m)^[ \t]*threads[ \t]*=.*\n?", "", text)) != text:
+                    out[name] = str(self.path.with_name(f"{self.rec['request']}-{name}"))
+                    Path(out[name]).write_text(without, encoding="utf-8")
+        return out
+
     # ---- handing over ------------------------------------------------------------------------------------
     def submit(self):
         if self.over:
@@ -169,11 +184,12 @@ class ClusterRunner(Runner):
             return self.look()
         r = self.rec
         try:
+            data = self.data()
             self.save()
-        except OSError as e:
-            return self.end(1, f"The job was not sent, because its record could not be written: {e}")
+        except (OSError, ValueError) as e:
+            return self.end(1, f"The job was not sent, because a file could not be read or written: {e}")
         self.say("sending the files")
-        self._call(lambda: client(r["where"]).submit(KIND, job_name(r["title"]), {**r["where"]["values"], "args": r["args"], "data": r["files"]},
+        self._call(lambda: client(r["where"]).submit(KIND, job_name(r["title"]), {**r["where"]["values"], "args": r["args"], "data": data},
                                                      request=r["request"], stop=self.halt), self._submitted)
 
     def _submitted(self, number, error):
@@ -265,13 +281,19 @@ class ClusterRunner(Runner):
 
         def get():
             c = client(r["where"])
-            names = [f["name"] for f in c.files(r["number"]) if f["name"] not in r["files"] and f["name"] != "job.sh"]
-            if names:
+            names = [f["name"] for f in c.files(r["number"]) if f["name"] not in r["files"] and f["name"] != "job.sh"
+                     and not re.fullmatch(r"dusk-.*\.tmp", f["name"])]  # DUSK's, left behind when it was killed
+            if names and (LOG in names or state != "COMPLETED"):
                 c.fetch(r["number"], self.stage, names, stop=self.halt)
             return names
 
         def then(names, error):
             if error is None:
+                if state == "COMPLETED" and LOG not in names:
+                    self.missing = self.missing or time.monotonic()
+                    if time.monotonic() - self.missing < MISSING_FOR:
+                        return self.say("waiting for the results to appear on the cluster")  # the next look at the state asks again
+                    return self.end(1, LOST)
                 return self._install(state, names)
             if again(error):
                 return self.say(f"no connection, trying again: {error}")  # the next look at the state fetches again
@@ -328,7 +350,8 @@ class ClusterRunner(Runner):
         self.job["cancelled"] = self.wanted and not reason
         self.job["note"] = ""
         self.job["started"] = self.job["started"] or time.time()
-        self.path.unlink(missing_ok=True)
+        for p in (self.path, *self.path.parent.glob(f"{self.rec['request']}-*.toml")):
+            p.unlink(missing_ok=True)
         if self.lock:
             self.lock.unlock()
         self._finished(code, QtCore.QProcess.NormalExit)
