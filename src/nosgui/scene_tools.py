@@ -14,7 +14,7 @@ from nosgui import looks, theme
 from nosgui.cube import ANGSTROM
 from nosgui.scene_style import ATOM, THEME
 from nosgui.scene_undo import step, tag, undoable
-from nosgui.structure import BY_Z, UNKNOWN
+from nosgui.structure import BY_Z, UNKNOWN, bonds
 
 ANNOT, SELECT = THEME["annotation"], THEME["select"]  # the defaults; a view draws from its own theme
 SURFACES = ("+", "-", "surf")  # the actors the clip plane cuts and the camera frames
@@ -122,6 +122,8 @@ class Tools:
         i = self._atom_at(hit) if hit is not None else -1
         if i >= 0:
             self.click_atom(i, ctrl=bool(mods & QtCore.Qt.ControlModifier), shift=bool(mods & QtCore.Qt.ShiftModifier))
+        elif hit is not None and self.bond_wanted() and (b := self._bond_at(hit)):
+            self.bondPicked.emit(*b)
         elif self.mode == "select" and (k := self._pick_contact(x, y)) >= 0:
             self.pick_contact(k)
         elif self.mode == "select" and not mods:
@@ -162,6 +164,20 @@ class Tools:
         d[~self.visible_mask()] = np.inf
         i = int(np.argmin(d))
         return i if d[i] <= 1.2 * self.atom_r[i] + 0.1 else -1
+
+    bond_wanted = staticmethod(lambda: False)  # whether a click on a bond is asked for now (SceneGlue)
+
+    def _bond_at(self, p):
+        """The two displayed atoms of the bond at world point p, None when there is none."""
+        ab = bonds(self.structure)
+        if not len(ab):
+            return None
+        a, b = (np.asarray(self.structure.xyz, float)[ab[:, k]] for k in (0, 1))
+        d, w = b - a, np.asarray(p, float) - a
+        t = np.clip((w * d).sum(1) / (d * d).sum(1), 0, 1)[:, None]
+        far = np.linalg.norm(w - t * d, axis=1)
+        k = int(far.argmin())
+        return tuple(int(i) for i in ab[k]) if far[k] < 1.0 else None
 
     def click_atom(self, i, ctrl=False, shift=False):
         """What a click on atom i does in the current mode (Ctrl adds/removes, Shift takes its whole molecule)."""

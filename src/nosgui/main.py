@@ -29,6 +29,12 @@ DUSK_CARD = {"id": "dusk", "title": "Run a quantum-chemical calculation (DUSK)",
             "example": {"folder": "epoxide_xyz", "file": "epoxide.xyz"},
             "summary": "Compute a wavefunction for a molecule with DUSK, NoSpherA2's own quantum chemistry; the other tasks "
                        "take it from there."}
+SCAN_CARD = {"id": "scan", "title": "Energy scan: turn, stretch, bend", "group": "Analysis", "order": 48, "icon": "chart",
+             "inputs": [{"label": "a molecule (.xyz), or the one shown", "required": True, "ext": [".xyz"]}],
+             "keywords": ["barrier", "rotation", "torsion", "dihedral", "inversion", "conformation", "PES", "potential", "relaxed", "DUSK"],
+             "example": {"folder": "energy_scan", "file": "ammonia.xyz"},
+             "summary": "How the energy changes when a bond turns or stretches, an angle bends or an atom turns inside out, and how high the "
+                        "barrier is."}
 SHORTCUTS = [("Ctrl+O", "Open a file"), ("Ctrl+Shift+O", "Work in another folder"), ("Alt+Home", "Back to all tasks"), ("Ctrl+E", "All options (expert page)"),
              ("Ctrl+Enter", "Run the task shown"), ("Alt+R / Alt+C", "Run / cancel (in the panel)"),
              ("Ctrl+1 / Ctrl+2 / Ctrl+3", "Task, Display, Help"), ("Esc", "Stop picking atoms; end a tour"),
@@ -645,7 +651,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.recent_menu.setEnabled(bool(files))
 
     def _recent_chosen(self, r):
-        if r.get("workflow") in self.workflows or r.get("workflow") == "dusk":
+        if r.get("workflow") in self.workflows or r.get("workflow") in ("dusk", "scan"):
             self.reopen_task(r["workflow"], r.get("inputs", {}), r.get("values", {}))
         else:
             self.open_path(r["path"])
@@ -822,7 +828,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
 
     # ---- navigation --------------------------------------------------------------------------------------
     def _cards(self):
-        return list(self.workflows.values()) + ([DUSK_CARD] if self.DuskPanel else [])
+        return list(self.workflows.values()) + ([DUSK_CARD, SCAN_CARD] if self.DuskPanel else [])
 
     def _crumb(self, text=None):
         """None hides the bar (start page); a task's title is not repeated: the page shows it in large type."""
@@ -876,8 +882,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
     def show_workflow(self, wid, inputs=None, example=False, carry=None):
         """Opens a task; inputs: files set into it (as dropped), carry: the panel is cleared and given only these
         (WorkflowPanel.apply_carry: "What next?", "Run again with these settings")."""
-        if wid == "dusk":
-            d = self._show_dusk()
+        if wid in ("dusk", "scan"):
+            d = self._show_dusk(wid == "scan")
             if example:
                 self.dusk_example()
             return d
@@ -1046,7 +1052,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         dlg.resize(560, 700)
         dlg.exec()
 
-    def _show_dusk(self):
+    def _show_dusk(self, scan=False):
+        """The DUSK page; scan: as the task "Energy scan"."""
         if self.dusk is None:
             self.dusk = self.DuskPanel()
             self.pages.addWidget(self.dusk)
@@ -1057,20 +1064,27 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             self.dusk.cancelRequested.connect(self._cancel_dusk)
             self.dusk.pickRequested.connect(lambda on, p=self.dusk: self._dusk_pick(p) if on else self.stop_pick())
             self.dusk.pickedChanged.connect(lambda p=self.dusk: self.picking is p.picker and self._mark_picked())
+            self.dusk.previewRequested.connect(self._dusk_preview)
             self._dusk_wire(self.dusk)
             self.dusk.set_queue_busy(self.queue.current is not None)
         if self.scene.structure is not None and self.dusk.xyz is None:
             self._dusk_use_view()  # the molecule on screen is the one to compute
+        if scan:
+            self.dusk.set_guided(True)
+        elif self.dusk.guided:
+            self.dusk.guide.leave()
         self._dusk_offer()
         self.pages.setCurrentWidget(self.dusk)
         self._dusk_inputs()
         self._crumb("")
         return self.dusk
 
-    def dusk_example(self):
-        ex = DUSK_CARD["example"]
+    def dusk_example(self, file=""):
+        ex = (SCAN_CARD if self.dusk.guided else DUSK_CARD)["example"]
         try:
-            self.dusk.set_xyz(example_root(ex["folder"], self.data_dir) / ex["folder"] / ex["file"])
+            self.dusk.set_xyz(example_root(ex["folder"], self.data_dir) / ex["folder"] / (file or ex["file"]))
+            if self.dusk.guided:
+                self.dusk.guide.example(file or ex["file"])
         except OSError as e:
             self.banner.say(f"Could not copy the example: {e}", "error")
 
@@ -1079,7 +1093,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         first, *then = jobs
         self.banner.clear("kept")
         if id := self._queue(first["cwd"], first["argv"], first.get("title") or "DUSK", now=first.get("now", False)):
-            self.meta[id].update({"dusk": True, "workflow": "dusk", "inputs": {}, "then": then, "toml": first.get("toml"),
+            self.meta[id].update({"dusk": True, "workflow": first.get("workflow", "dusk"), "inputs": {}, "then": then, "toml": first.get("toml"),
                                   "method": first.get("method")})
             self.dusk_job = id
             if kept := first.get("kept"):

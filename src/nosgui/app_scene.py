@@ -42,6 +42,8 @@ class SceneGlue:
         sc = self.scene
         sc.notice.connect(self._notice)
         sc.atomClicked.connect(self._atom_clicked)
+        sc.bond_wanted = lambda: getattr(self.picking, "guide", None) is not None and self.picking.guide.kind in ("turn", "stretch")
+        sc.bondPicked.connect(self._bond_picked)
         sc.crystalChanged.connect(self._view_changed)
         sc.atomSelectionChanged.connect(self._selection_changed)
         sc.atomSelectionChanged.connect(lambda _: self._dusk_offer())
@@ -587,8 +589,8 @@ class SceneGlue:
         self._mark_picked()
 
     def _pick_prompt(self):
-        self.banner.say("Click atoms in the 3D view (or select them, then “Use selection”); a second click takes an atom out. "
-                        "Press Esc when done.", "info",
+        self.banner.say(getattr(self.picking, "prompt", None) or "Click atoms in the 3D view (or select them, then “Use selection”); a second click "
+                        "takes an atom out. Press Esc when done.", "info",
                         "Done", self.stop_pick, "pick", ("Use selection", self.use_selection))
         self._selection_changed(self.scene.selected_atoms())
 
@@ -601,6 +603,10 @@ class SceneGlue:
 
     def _atom_picked(self, i):
         self._take_atoms([i], toggle=True)
+
+    def _bond_picked(self, i, j):
+        self.picking.guide.clicked = []
+        self._take_atoms([i, j])
 
     def use_selection(self):
         """The atoms selected in the 3D view go to the task's atom field."""
@@ -686,6 +692,13 @@ class SceneGlue:
         if panel.mol is not None:
             self._own[self._own_key(panel.xyz)] = panel.mol
         self.start_pick(panel.picker)
+
+    def _dusk_preview(self, xyz):
+        """A motion of DUSK's molecule played in the animation window."""
+        s, m = self.scene.structure, self.dusk.mol
+        if s is None or s.xyz.shape != m.xyz.shape or not np.allclose(s.xyz, m.xyz, atol=1e-3):
+            self._dusk_structure(m)
+        self.scene._ask_animation(title="This motion", path=xyz).play()
 
     def _view_molecule(self):
         """DUSK's molecule from the view and how it was chosen: the selected atoms; else for a crystal the complete
