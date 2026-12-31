@@ -14,7 +14,7 @@ GUIDE_DIR = Path(__file__).resolve().parent / "help"  # user-guide.md and its sc
 CHAPTERS = [  # (heading on the contents page, general pages under it)
     ("Start here", ["overview", "which-task", "user-guide"]),
     ("Working with the program", ["files", "sources", "presets", "queue", "results", "viewer", "looks", "measuring", "crystal", "figures",
-                                  "dusk", "expert"]),
+                                  "dusk", "scan", "expert"]),
     ("When something goes wrong", ["problems", "glossary"])]
 GENERAL = [p for _, ps in CHAPTERS for p in ps]
 VIEWS = {  # result kind (results.classify, views.view_for) -> page on how to read its table or plot (help/views/)
@@ -263,7 +263,7 @@ def context(w):
         if cls in VIEW_CLASSES:
             return VIEW_CLASSES[cls], None
         if cls == "DuskPanel":
-            return "dusk", None
+            return ("scan" if w.guided else "dusk"), None
         if cls in ("SceneView", "CubeViewer") or name == "emptyScene":
             return "viewer", None
         if cls == "ProjectTree" or name in ("bottomDock", "projectDock"):

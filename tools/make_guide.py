@@ -32,6 +32,8 @@ The screenshots, as the guide uses them (docs/user-guide/<name>.png), in the gui
 | ellipsoids | The same crystal as 50 % displacement ellipsoids with an octant cut out |
 | export | The Export image window: preview on the left, a journal's column width, the Publication look |
 | dusk | DUSK after a quick-look run: convergence plot, energies, orbital levels, What next? |
+| scan | Energy scan of biphenyl: the turn about its central bond chosen, the four atoms lit in the 3D view |
+| scan-result | The inversion of ammonia after its run: the barrier in words, the curve, its top in the 3D view |
 | queue | Jobs tab with one job running and two queued; the toolbar counts them |
 | assistant | MCP switched on: the command for the assistant above the view, a job it started, the button at the bottom right |
 | failure | A failed job: the red banner with Show details and What does this mean? |
@@ -452,6 +454,37 @@ def _export(g):
     return {"widget": d}
 
 
+def _scan(g):
+    m = g.m
+    m.show_workflow("scan").exampleRequested.emit("biphenyl.xyz")
+    g.structure_ready()
+    m.dusk.guide.choose("turn", (0, 6), pick=True)
+    m.scene.view_along("y")
+    m.scene.rotate(0, 25)
+    _scroll(g, m.dusk.guide.head)
+
+
+def _scan_result(g):
+    m = g.m
+    p = m.show_workflow("scan", example=True)
+    g.structure_ready()
+    p.run_btn.click()
+    g.wait_jobs("the scan of ammonia")
+    m.show_bottom(2)
+    g.bottom(400)
+    if (i := m.results.currentIndex()) >= 0:  # not in the offscreen test
+        m.results.widget(i).show_point(6)
+    m.scene.rotate(0, -70)
+    _scroll(g, p.steps[3][0])
+
+
+def _scroll(g, w):
+    """The DUSK page from this widget on."""
+    from PySide6 import QtCore
+    g.settle(0.3)  # laid out
+    g.m.dusk.scroll.verticalScrollBar().setValue(w.mapTo(g.m.dusk.body, QtCore.QPoint()).y() - 8)
+
+
 def _dusk(g):
     """DUSK with the epoxide as its molecule (copied into the data folder), after a Quick look run."""
     from PySide6 import QtCore, QtWidgets
@@ -536,7 +569,7 @@ PREPARE = {
     "look": _look,
     "ellipsoids": lambda g: _crystal(g, "ellipsoids", "cut"),
     "export": _export,
-    "dusk": _dusk, "queue": _queue, "assistant": _assistant, "failure": _failure, "xcw": _xcw}
+    "dusk": _dusk, "scan": _scan, "scan-result": _scan_result, "queue": _queue, "assistant": _assistant, "failure": _failure, "xcw": _xcw}
 
 
 def main(argv=None):
