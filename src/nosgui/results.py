@@ -773,10 +773,11 @@ def parse_eqc(text: str) -> dict:
 
 def parse_scf(text: str) -> dict:
     """NoSpherA2_OCC.log of a DUSK SCF: {"toml": its input, "settings": "r2scan, def2-svp, ...", "iterations":
-    [(n, E, dE, commutator)], "converged": the iteration count or None, "energy": the last E in Eh or None}."""
+    [(n, E, dE, commutator)] of its last run, "converged": the iteration count or None, "energy": the last E in Eh or None}."""
     head = re.search(r"^DUSK SCF of (\S+): (.*)$", text, re.M)
     its = [(int(m[1]), float(m[2]), float(m[3]), float(m[4]))
            for m in re.finditer(rf"^\s*(\d+)\s+({_NUM})\s+({_NUM})\s+({_NUM})\s*$", text, re.M)]
+    its = its[max((i for i in range(1, len(its)) if its[i][0] <= its[i - 1][0]), default=0):]  # an SCF started again counts from 1
     done = re.search(rf"(NOT )?converged in (\d+) iterations, E = ({_NUM})", text)
     return {"toml": head and head[1], "settings": head and head[2].strip(), "iterations": its,
             "converged": int(done[2]) if done and not done[1] else None,

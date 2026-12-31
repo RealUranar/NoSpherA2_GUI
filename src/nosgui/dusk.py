@@ -4,9 +4,10 @@ which DUSK replaced): its input, logs and outputs, and a guided panel.
 Read from NoSpherA2 dusk-bite (Src/core/wfn/ccsd_density.cpp, wavefunction_from_toml) and checked by runs:
 - the TOML reader takes `key = value`, [tables], comments and double-quoted strings, no arrays; a key it does not read
   stops the run. The keys, functionals, basis sets and ECPs are in dusk_data.json (tools/gen_dusk.py).
-- HF, DFT and correlated runs write <toml stem>.owf.fchk into the working folder only with output = "fchk" (correlated:
+- HF, DFT and correlated runs write <toml stem>.owf.fchk beside the toml only with output = "fchk" (correlated:
   natural orbitals, occupations in place of orbital energies); CI and TD always write <toml stem>.molden beside the toml.
-- without df-basis the SCF uses exact integrals; df-basis is RI-J/K of the SCF for HF, DFT and TD, and the auxiliary
+- without df-basis the SCF uses exact integrals; df-basis fits J and K of the SCF for HF, DFT and TD (what jk makes of
+  it: exchange()), and is the auxiliary
   basis of the correlation integrals for ri-mp2 (required), df-ccsd (else DUSK's AutoAux) and double hybrids (then RI-MP2
   part); the SCF of those stays exact. Other correlated methods ignore it.
 - the iterations go to NoSpherA2_OCC.log in the working folder (rewritten per run); the correlation energies, CI states
@@ -76,6 +77,11 @@ def can_opt() -> bool:
     return library_reads("task")
 
 
+def new_jk() -> bool:
+    """The library in use knows jk = ri and exact, and takes COSX for an energy run with a fitting basis (it then reads nosym)."""
+    return library_reads("nosym")
+
+
 def toml_keys() -> set[str]:
     return {k.removeprefix("scf.") for k in data()["keys"]}
 
@@ -127,12 +133,16 @@ SOLVENTS = [("water", 78.355), ("dimethylsulfoxide", 46.826), ("n,n-dimethylform
             ("tetrahydrofuran", 7.4257), ("chloroform", 4.7113), ("toluene", 2.3741), ("benzene", 2.2706), ("n-hexane", 1.8819)]
 
 
+# how the SCF makes its exchange; the last two only with new_jk()
+EXCHANGE = [("auto", "Automatic"), ("cosx", "COSX"), ("ri", "Fitted (RI)"), ("exact", "Exact")]
+
+
 def env_options(method) -> set[str]:
-    """The [scf] keys of dispersion, solvent, X2C and COSX that `method` takes and the library in use reads."""
+    """The [scf] keys of dispersion, solvent, X2C and exchange that `method` takes and the library in use reads."""
     k = kind(method)
     scf = k in ("hf", "dft")
     on = {"dispersion": scf or double_hybrid(method), "solvent": scf or k == "td", "solvent_model": scf or k == "td",
-          "relativistic": True, "jk": scf, "cosx_grid": scf}
+          "relativistic": True, "jk": scf or k == "td" and new_jk(), "cosx_grid": scf}
     return {x for x in ENV if on[x] and library_reads(x)}
 
 
@@ -147,6 +157,33 @@ def fit_used(method) -> bool:
     """DUSK reads df-basis for this method: the SCF's RI-J/K, or the integrals of RI-MP2, DF-CCSD or a double hybrid."""
     m = str(method or "").lower()
     return kind(m) in ("hf", "dft", "td") or double_hybrid(m) or (m != bare(m) and bare(m) in ("mp2", "ccsd"))
+
+
+def exact_exchange(method) -> bool:
+    """HF or a hybrid functional: other functionals have no exchange integrals, so COSX changes nothing for them."""
+    m = bare(method)
+    return kind(m) == "hf" or kind(m) == "dft" and "hybrid" in _family(data()["functionals"].get(m, m).split(","))
+
+
+def exchange(settings, new=None) -> str:
+    """What jk comes to for this input: cosx, ri (Coulomb and exchange fitted) or exact. new: by the rule of new_jk()
+    (None: ask the library in use)."""
+    jk, k = str(settings.get("jk", "auto")).lower(), kind(settings.get("method", "hf"))
+    fit = "ri" if settings.get("df-basis") and k not in ("correlated", "ci") else "exact"
+    if jk == "auto":
+        energy = str(settings.get("task", "energy")).lower() == "energy"
+        jk = "cosx" if fit == "ri" and k != "td" and energy and (new_jk() if new is None else new) else fit
+    return fit if jk == "cosx" and not exact_exchange(settings.get("method", "hf")) else jk
+
+
+def fitting_text(settings, new=None) -> list[str]:
+    """COSX and density fitting as this input uses them, for a sentence; empty with exact integrals."""
+    mode, m, df = exchange(settings, new), settings.get("method", "hf"), settings.get("df-basis")
+    if mode == "cosx":
+        grid = settings.get("cosx_grid") or (1 if str(settings.get("task", "energy")).lower() == "energy" else 2)
+        return [f"COSX exchange (grid {grid})"] + [f"density fitting of the Coulomb part ({df})"] * bool(df)
+    used = mode == "ri" or kind(m) == "correlated" and (fit_used(m) or settings.get("ccsd_backend") == "df")
+    return [f"density fitting ({df})"] if df and used else []
 
 
 def _family(ids):
@@ -388,7 +425,7 @@ def validate(settings: dict, structure) -> list[str]:
 def _validate_env(settings, m, k, task, basis, zs) -> list[str]:
     """The refusals of dispersion, solvent, relativistic and jk/cosx_grid (NoSpherA2's ccsd_density.cpp)."""
     out, name = [], method_name(m)
-    if lacking := [x for x in ENV if x in settings and not library_reads(x)]:
+    if lacking := [x for x in (*ENV, "nosym") if x in settings and not library_reads(x)]:
         return [f"This NoSpherA2 library does not read {', '.join(lacking)}: it needs a newer build."]
     disp, flat = str(settings.get("dispersion", "none")).lower(), re.sub(r"[-_]", "", m)
     freq_analytic = "freq" in task and str(settings.get("freq_method", "auto")).lower() == "analytic"
@@ -431,15 +468,20 @@ def _validate_env(settings, m, k, task, basis, zs) -> list[str]:
             out.append(f"This version has no X2C basis set for elements beyond Kr (here {_symbols(heavy)}): switch X2C off and use "
                        f"{' or '.join(ecp_sets())}, whose ECPs include the relativistic effects of the core.")
     jk, grid = str(settings.get("jk", "auto")).lower(), settings.get("cosx_grid")
-    if jk not in ("auto", "cosx"):
-        out.append("DUSK knows jk = auto or cosx.")
+    if jk not in dict(EXCHANGE if new_jk() else EXCHANGE[:2]):
+        out.append(f"This NoSpherA2 library knows jk = {'auto, cosx, ri or exact' if new_jk() else 'auto or cosx'}.")
+    elif jk == "ri" and k in ("correlated", "ci"):
+        out.append(f"Fitted exchange is for the SCF of HF, DFT and excited states; {name} needs exact exchange.")
+    elif jk == "ri" and not settings.get("df-basis"):
+        out.append("Fitted exchange needs a fitting basis: choose one under Advanced, e.g. def2-universal-jkfit.")
     elif jk == "cosx":
         if k not in ("hf", "dft"):
-            out.append(f"COSX is semi-numerical exchange for the SCF of HF and DFT; {name} needs exact exchange.")
+            out.append(f"COSX is semi-numerical exchange for the SCF of HF and DFT; {name} needs "
+                       f"{'exact or fitted' if k == 'td' and new_jk() else 'exact'} exchange.")
         if freq_analytic:
             out.append("COSX has no analytic Hessian: freq_method must be fd or auto, not analytic.")
     if grid is not None:
-        if jk != "cosx":
+        if jk != "cosx" and exchange(settings) != "cosx":
             out.append("A COSX grid needs COSX exchange (jk = cosx).")
         elif not 1 <= int(grid) <= 5:
             out.append("The COSX grid level is 1 to 5.")
@@ -482,13 +524,13 @@ _CI = re.compile(r"^root (\d+): E = (-?[\d.]+) Eh, <S\^2> = (-?[\d.]+)(\s+\(dens
 def parse_scf_log(text: str) -> dict:
     """NoSpherA2_OCC.log (optionally with the -out log appended): the last SCF's iterations [(n, E, |ΔE|, error, TRAH)],
     converged, total (Eh), method, basis, aux, grid, the E(...) lines (correlation; solvation, part of the SCF energy;
-    dispersion (name, Eh), not part of it), the "DUSK options" line, CI states, TD excitations, the natural
+    dispersion (name, Eh), not part of it), the "DUSK options" line, the use of symmetry, CI states, TD excitations, the natural
     occupations line and the error text. Fine on a log still being written."""
     from nosgui.results import error_summary
     r = {"iterations": [], "converged": False, "total": None, "method": None, "basis": None, "aux": None, "grid": None,
          "correlation": {}, "states": [], "excitations": [], "occupations": None, "error": None,
          "opt": [], "opt_message": None, "frequencies": [], "thermo": {}, "temperature": None,
-         "options": None, "solvation": None, "dispersion": None}
+         "options": None, "symmetry": None, "solvation": None, "dispersion": None}
     thermo = False
     for line in text.splitlines():
         s = line.strip()
@@ -510,8 +552,11 @@ def parse_scf_log(text: str) -> dict:
         else:
             thermo = False
         if m := _HEAD.match(s):
-            r.update(iterations=[], converged=False, total=None, method=m[1], basis=m[2], aux=m[3], grid=int(m[4]), options=None)
+            r.update(iterations=[], converged=False, total=None, method=m[1], basis=m[2], aux=m[3], grid=int(m[4]), options=None,
+                     symmetry=None)
         elif (m := _ITER.match(line)) and r["total"] is None:
+            if r["iterations"] and int(m[1]) <= r["iterations"][-1][0]:  # started again (second-order steps, or without symmetry)
+                r["iterations"] = []
             try:
                 r["iterations"].append((int(m[1]), float(m[2]), abs(float(m[3])), float(m[4]), bool(m[5])))
             except ValueError:  # a line cut short while written
@@ -525,6 +570,10 @@ def parse_scf_log(text: str) -> dict:
             r["states"].append({"root": int(m[1]), "hartree": float(m[2]), "s2": float(m[3]), "density": bool(m[4])})
         if m := re.match(r"DUSK options: (.+)$", s):
             r["options"] = m[1]
+        elif m := re.match(r"symmetry: (\d+) operations", s):
+            r["symmetry"] = f"{m[1]} operations used"
+        elif s.startswith("the symmetric solution is a saddle point"):
+            r["symmetry"] = "the symmetric solution was a saddle point, so the SCF was repeated without symmetry"
         elif m := re.search(r"E\(([^)]*(?:\([^)]*\))?[^)]*)\) = (-?\d+\.\d+)", s):
             if m[1] == "solvation":  # the reaction field: part of the SCF energy
                 r["solvation"] = float(m[2])
@@ -605,7 +654,7 @@ GRID_KEYS = ("dft_grid_max_angular",)
 MANAGED = {"threads", "input", "method", "basis", "charge", "multiplicity", "spherical", "output", "df-basis",
            "task", "opt_convergence", "freq_temperature",
            "ccsd_frozen_core", "ccsd_local", "ci_active_orbitals", "ci_active_electrons", "ci_virtuals", "ci_roots", "ci_root",
-           "td_roots", "td_root", "td_triplet", "td_relaxed", "td_functional", "ci_multiplicity", "td_solver", "guess", *ENV}
+           "td_roots", "td_root", "td_triplet", "td_relaxed", "td_functional", "ci_multiplicity", "td_solver", "guess", "nosym", *ENV}
 UNITS = [("Hartree", 1.0, "{:.8f}"), ("kJ/mol", HARTREE_KJ, "{:.2f}"), ("eV", HARTREE_EV, "{:.4f}")]
 
 
@@ -1071,8 +1120,8 @@ class DuskPanel(QtWidgets.QWidget):
         fit = [(g, [(n, n) for n in names]) for g, names in basis_sets() if g == AUX]
         self.df = Picker([(None, [("", "none: exact integrals")])] + fit, "duskFitBasis")
         self.df.setToolTip("Auxiliary basis for density fitting (RI): faster for larger molecules, a small fitting error. "
-                           "HF, DFT, excited states: Coulomb and exchange of the SCF (def2-universal-jkfit suits the def2 "
-                           "sets). RI-MP2, DF-CCSD, double hybrids: the correlation integrals (a -rifit set); RI-MP2 "
+                           "HF, DFT, excited states: the Coulomb part of the SCF, and its exchange unless that goes by COSX (see "
+                           "Exchange; def2-universal-jkfit suits the def2 sets). RI-MP2, DF-CCSD, double hybrids: the correlation integrals (a -rifit set); RI-MP2 "
                            "needs one, DF-CCSD makes its own without.")
         self.grid = QtWidgets.QComboBox(objectName="duskGrid")
         self.grid.addItems([g for g, _ in GRIDS])
@@ -1094,6 +1143,12 @@ class DuskPanel(QtWidgets.QWidget):
                               "when it keeps ending in the same wrong state.")
         self.fresh.toggled.connect(self._changed)
         a.addRow(self.fresh)
+        self.nosym = QtWidgets.QCheckBox("Do not use the molecule's symmetry", objectName="duskNosym")
+        self.nosym.setToolTip("The density of a closed-shell molecule with at least 4 symmetry operations and no transition metal is "
+                              "computed with its symmetry, which is faster. That moves atoms by at most 1e-4 bohr and changes "
+                              "the energy by about 1e-5 Eh (DFT) to 1e-4 Eh (HF with COSX). Tick this for a run without it.")
+        self.nosym.toggled.connect(self._changed)
+        a.addRow(self.nosym)
         v.addWidget(self.advanced)
         self.method_problem = _label("", "problemLabel")
         v.addWidget(self.method_problem)
@@ -1207,7 +1262,9 @@ class DuskPanel(QtWidgets.QWidget):
         for key, text in SOLVENT_MODELS:
             self.solv_model.addItem(text, key)
         self.x2c = QtWidgets.QCheckBox("Scalar-relativistic X2C (all-electron basis sets only)", objectName="duskX2c")
-        self.cosx = QtWidgets.QCheckBox("COSX exchange (faster hybrid DFT for large molecules)", objectName="duskCosx")
+        self.jk = QtWidgets.QComboBox(objectName="duskExchange")
+        for key, text in EXCHANGE[:2]:  # _changed adds the others when the library knows them
+            self.jk.addItem(text, key)
         self.cosx_grid = QtWidgets.QSpinBox(minimum=0, maximum=5, objectName="duskCosxGrid",
                                             specialValueText="Automatic (1; 2 for optimisation and frequencies)")
         self._section(v, "env", "Environment and corrections", [
@@ -1222,11 +1279,14 @@ class DuskPanel(QtWidgets.QWidget):
             (None, self.x2c, "Spin-free X2C: relativistic core contraction of heavy atoms with an all-electron basis (no "
              "ECP). Up to Kr in this version; for heavier elements use def2-svp or def2-tzvp without X2C. Frequencies go by finite "
              "differences, which takes longer."),
-            (None, self.cosx, "Semi-numerical exchange: hybrid DFT and HF of large molecules much faster, with an error "
-             "of about 1e-6 Eh."),
+            ("Exchange", self.jk, "How the SCF makes the exchange of HF and hybrid functionals. Automatic: exact without a "
+             "fitting basis (Advanced); with one what NoSpherA2 picks, named in the box: COSX for a density at this geometry "
+             "(older versions: fitted), fitted for optimisation, frequencies and TD-DFT.\nCOSX: semi-numerical, the fastest for "
+             "large molecules. Fitted (RI): Coulomb and exchange in the fitting basis, faster than COSX below about 100 "
+             "atoms. Exact: nothing is fitted, a fitting basis is not used. Total energies of COSX and RI lie 0.1 to 3 mEh apart."),
             ("COSX grid", self.cosx_grid, "Grid of the COSX exchange, 1 (coarse) to 5; an optimisation or frequencies "
              "need 2 or more.")],
-            "HF and DFT; solvent also for excited states, dispersion also for double hybrids, X2C for every method.")
+            "HF and DFT; solvent and exchange also for excited states, dispersion also for double hybrids, X2C for every method.")
 
     def _run(self, v):
         self.produce = _label("", "produceLabel")
@@ -1416,10 +1476,12 @@ class DuskPanel(QtWidgets.QWidget):
                 s["solvent_model"] = self.solv_model.currentData()
         if "relativistic" in env and self.x2c.isChecked():
             s["relativistic"] = "x2c"
-        if "jk" in env and self.cosx.isChecked():
-            s["jk"] = "cosx"
-            if self.cosx_grid.value() and "cosx_grid" in env:
-                s["cosx_grid"] = self.cosx_grid.value()
+        if "jk" in env and self.jk.currentData() != "auto":
+            s["jk"] = self.jk.currentData()
+        if self.cosx_grid.value() and "cosx_grid" in env and exchange(s) == "cosx":
+            s["cosx_grid"] = self.cosx_grid.value()
+        if self.nosym.isChecked() and library_reads("nosym"):
+            s["nosym"] = True
         return s
 
     def _xyz_ref(self):
@@ -1580,13 +1642,13 @@ class DuskPanel(QtWidgets.QWidget):
         for combo, value in ((self.ci_mult, int(s.get("ci_multiplicity", 1))), (self.td_solver, str(s.get("td_solver", "auto")).lower()),
                              (self.td_func, str(s.get("td_functional", "hf")).lower()),
                              (self.disp, str(s.get("dispersion", "none")).lower()), (self.solvent, str(sv)),
-                             (self.solv_model, str(s.get("solvent_model", "cpcm")).lower())):
+                             (self.solv_model, str(s.get("solvent_model", "cpcm")).lower()), (self.jk, str(s.get("jk", "auto")).lower())):
             if combo.findData(value) < 0:  # shown as it is; validate names what DUSK would refuse
-                combo.addItem(str(value), value)
+                combo.addItem(dict(EXCHANGE).get(value, str(value)), value)
             combo.setCurrentIndex(combo.findData(value))
         self.fresh.setChecked(str(s.get("guess", "auto")).lower() == "sad")
         self.x2c.setChecked(str(s.get("relativistic", "none")).lower() == "x2c")
-        self.cosx.setChecked(str(s.get("jk", "auto")).lower() == "cosx")
+        self.nosym.setChecked(str(s.get("nosym", False)).lower() == "true")
         self.cosx_grid.setValue(int(s.get("cosx_grid", 0)))
         lno = s.get("lno_threshold")
         e = round(-math.log10(lno)) if isinstance(lno, (int, float)) and lno > 0 else None
@@ -1605,7 +1667,8 @@ class DuskPanel(QtWidgets.QWidget):
         now = self.settings()
         lost += [f"{x} = {s[x]}, because " + (f"{method_name(s.get('method', 'hf'))} does not take it" if library_reads(x)
                                               else "this NoSpherA2 library does not read it")
-                 for x in ENV if x in s and x not in now and str(s[x]).lower() != ENV_DEFAULT.get(x)]
+                 for x in (*ENV, "nosym") if x in s and x not in now and str(s[x]).lower() != ENV_DEFAULT.get(x)
+                 and (x, s[x]) != ("jk", "exact")]  # exact is left out only where the SCF is exact anyway
         if dropped or lost:
             self._banner("warning", f"Left out of {path.name}: " + "; ".join(
                 ([f"{', '.join(dropped)}, because DUSK does not read {'it' if len(dropped) == 1 else 'them'}"] if dropped else []) +
@@ -1716,8 +1779,9 @@ class DuskPanel(QtWidgets.QWidget):
             if r["total"] is not None:
                 rows.append(("SCF + dispersion", r["total"] + e))
         rows += [(f"E({k})", v) for k, v in r["correlation"].items()]
-        self.run_options.setText(f"DUSK options: {r['options']}" if r["options"] else "")
-        self.run_options.setVisible(bool(r["options"]))
+        notes = [f"DUSK options: {r['options']}"] * bool(r["options"]) + [f"Symmetry: {r['symmetry']}."] * bool(r["symmetry"])
+        self.run_options.setText("\n".join(notes))
+        self.run_options.setVisible(bool(notes))
         t, T = r["thermo"], r["temperature"]
         rows += [(label, t[key]) for key, label in (("zero-point energy", "Zero-point energy"), ("E0 + ZPE", "E + zero-point energy"),
                                                      ("H", f"Enthalpy H ({T:g} K)" if T else "H"), ("G", f"Free energy G ({T:g} K)" if T else "G"))
@@ -1863,9 +1927,20 @@ class DuskPanel(QtWidgets.QWidget):
             parts.append(f"{model} solvent " + (f"of dielectric constant {sv}" if _epsilon(sv) is not None else sv))
         if s.get("relativistic") == "x2c":
             parts.append("scalar-relativistic X2C")
-        if s.get("jk") == "cosx":
-            parts.append("COSX exchange" + (f" (grid {s['cosx_grid']})" if "cosx_grid" in s else ""))
+        parts += fitting_text(s)
         return ", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else "".join(parts)
+
+    def _offer_exchange(self):
+        """The choices the library in use knows (a loaded one stays), Automatic with what it comes to here."""
+        self.jk.blockSignals(True)
+        for key, text in EXCHANGE[2:]:
+            i = self.jk.findData(key)
+            if new_jk() and i < 0:
+                self.jk.addItem(text, key)
+            elif not new_jk() and i >= 0 and i != self.jk.currentIndex():
+                self.jk.removeItem(i)
+        self.jk.setItemText(0, f"Automatic: {dict(EXCHANGE)[exchange({**self.settings(), 'jk': 'auto'})]}")
+        self.jk.blockSignals(False)
 
     def _changed(self, *_):
         m, b = self.method.key(), self.basis.key()
@@ -1873,6 +1948,8 @@ class DuskPanel(QtWidgets.QWidget):
         env = env_options(m)
         for key, box in self.sections.items():
             box.setVisible(key == k or key == "task" and k in ("hf", "dft") and can_opt() or key == "env" and bool(env))
+        self._offer_exchange()
+        cosx = "cosx_grid" in env and exchange(self.settings()) == "cosx"
         task = self.task.currentData()
         solvent = "solvent" in env and bool(self.solvent.currentData())
         for w, on, box in ((self.opt_conv, "opt" in task, "task"), (self.temp, "freq" in task, "task"),
@@ -1880,7 +1957,7 @@ class DuskPanel(QtWidgets.QWidget):
                            (self.eps, solvent and self.solvent.currentData() == "custom", "env"),
                            (self.solv_model, solvent, "env"), (self.x2c, "relativistic" in env, "env"),
                            (self.ci_orb, m == "casci", "ci"), (self.ci_el, m == "casci", "ci"), (self.ci_valence, m == "casci", "ci"),
-                           (self.cosx, "jk" in env, "env"), (self.cosx_grid, "jk" in env and self.cosx.isChecked(), "env")):
+                           (self.jk, "jk" in env, "env"), (self.cosx_grid, cosx, "env")):
             w.setVisible(on)
             if label := self.sections[box].layout().labelForField(w):
                 label.setVisible(on)
@@ -1890,6 +1967,7 @@ class DuskPanel(QtWidgets.QWidget):
         self.local.setEnabled(m == "ccsd")
         self.lno.setEnabled(m == "ccsd" and self.local.isChecked())
         self.fresh.setVisible(k in ("hf", "dft") and "opt" not in (self.task.currentData() or ""))
+        self.nosym.setVisible(k in ("hf", "dft") and task == "energy" and library_reads("nosym"))
         if self.mol is not None:
             self.electrons.setText(spin_problem(self.mol, self.charge.value(), self.mult.value(), b)
                                    or spin_text(electrons(self.mol, self.charge.value(), b), self.mult.value()))

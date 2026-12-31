@@ -775,11 +775,15 @@ def reads_all(monkeypatch):
     ({"relativistic": "dkh2"}, "DUSK knows relativistic = none or x2c."),
     ({"relativistic": "x2c", "task": "freq", "freq_method": "analytic"},
      "Frequencies with X2C go by finite differences: freq_method must be fd or auto, not analytic."),
-    ({"jk": "rijk"}, "DUSK knows jk = auto or cosx."),
+    ({"jk": "rijk"}, "This NoSpherA2 library knows jk = auto, cosx, ri or exact."),
+    ({"jk": "ri"}, "Fitted exchange needs a fitting basis: choose one under Advanced, e.g. def2-universal-jkfit."),
+    ({"method": "mp2", "basis": "cc-pvdz", "jk": "ri", "df-basis": "def2-universal-jkfit"},
+     "Fitted exchange is for the SCF of HF, DFT and excited states; MP2 needs exact exchange."),
     ({"method": "mp2", "basis": "cc-pvdz", "jk": "cosx"}, "COSX is semi-numerical exchange for the SCF of HF and DFT; MP2 needs exact exchange."),
-    ({"method": "tddft", "jk": "cosx"}, "COSX is semi-numerical exchange for the SCF of HF and DFT; TDDFT needs exact exchange."),
+    ({"method": "tddft", "jk": "cosx"}, "COSX is semi-numerical exchange for the SCF of HF and DFT; TDDFT needs exact or fitted exchange."),
     ({"jk": "cosx", "task": "freq", "freq_method": "analytic"}, "COSX has no analytic Hessian: freq_method must be fd or auto, not analytic."),
     ({"cosx_grid": 2}, "A COSX grid needs COSX exchange (jk = cosx)."),
+    ({"cosx_grid": 2, "df-basis": "def2-universal-jkfit", "task": "opt"}, "A COSX grid needs COSX exchange (jk = cosx)."),
     ({"jk": "cosx", "cosx_grid": 6}, "The COSX grid level is 1 to 5."),
     ({"jk": "cosx", "cosx_grid": 1, "task": "opt"}, "An optimisation or frequencies with COSX need a COSX grid of 2 or more.")])
 def test_option_refusals_in_plain_words(reads_all, monkeypatch, extra, expect):
@@ -794,7 +798,9 @@ def test_options_dusk_accepts_pass(reads_all, monkeypatch):
     for extra in ({"dispersion": "d3bj", "task": "opt"}, {"dispersion": "d4", "method": "b2plyp"}, {"solvent": "78.4", "solvent_model": "cosmo"},
                   {"solvent": "water", "method": "tda"}, {"solvent": "water", "task": "freq", "freq_method": "fd"},
                   {"relativistic": "x2c", "method": "ccsd", "basis": "cc-pvdz"}, {"jk": "cosx", "cosx_grid": 2, "task": "opt+freq"},
-                  {"jk": "cosx", "method": "hf"}):
+                  {"jk": "cosx", "method": "hf"}, {"jk": "exact"}, {"jk": "exact", "method": "mp2", "basis": "cc-pvdz"},
+                  *({"df-basis": "def2-universal-jkfit", **x} for x in ({"cosx_grid": 3}, {"jk": "ri"}, {"jk": "ri", "method": "tddft"},
+                                                                       {"nosym": True}))):
         assert dusk.validate({**base, **extra}, water()) == [], extra
 
 
@@ -837,20 +843,65 @@ def test_the_installed_library_reads_every_option(monkeypatch):
     assert dusk.env_options("pbe0") == set(dusk.ENV)
 
 
+FIT = {"df-basis": "def2-universal-jkfit"}
+
+
+@pytest.mark.parametrize("extra,new,old", [
+    ({}, "exact", "exact"), (FIT, "cosx", "ri"), ({**FIT, "method": "hf"}, "cosx", "ri"), ({**FIT, "method": "r2scan"}, "ri", "ri"),
+    ({**FIT, "task": "opt"}, "ri", "ri"), ({**FIT, "method": "tddft"}, "ri", "ri"), ({**FIT, "method": "ri-mp2"}, "exact", "exact"),
+    ({**FIT, "jk": "ri"}, "ri", "ri"), ({**FIT, "jk": "exact"}, "exact", "exact"), ({"jk": "cosx"}, "cosx", "cosx"),
+    ({"jk": "cosx", "method": "pbe"}, "exact", "exact"), ({**FIT, "method": "hyb_gga_xc_b3lyp"}, "cosx", "ri")])
+def test_exchange_is_what_the_library_makes_of_jk(extra, new, old):
+    s = {"method": "pbe0", **extra}
+    assert (dusk.exchange(s, new=True), dusk.exchange(s, new=False)) == (new, old)
+
+
+def test_the_exchange_of_a_loaded_input_is_kept_and_named(app, tmp_path, reads_all):
+    s = {"input": "water.xyz", "method": "pbe0", "basis": "def2-svp", "spherical": True, **FIT}
+    (tmp_path / "water.xyz").write_text(WATER_XYZ.read_text())
+    p = dusk.DuskPanel()
+    for extra, shown, sentence in (
+            ({"jk": "ri"}, "Fitted (RI)", "With density fitting (def2-universal-jkfit)."),
+            ({"jk": "exact", "nosym": True}, "Exact", "writes w.owf.fchk."),
+            ({"cosx_grid": 3}, "Automatic: COSX", "With COSX exchange (grid 3) and density fitting of the Coulomb part (def2-universal-jkfit)."),
+            ({}, "Automatic: COSX", "With COSX exchange (grid 1) and density fitting of the Coulomb part (def2-universal-jkfit).")):
+        dusk.write_input(tmp_path / "w.toml", {**s, **extra})
+        p.load_input(tmp_path / "w.toml")
+        now = p.settings()
+        assert {k: now[k] for k in ("jk", "cosx_grid", "nosym") if k in now} == extra
+        assert "Left out" not in p.banner.text() and p.problems() == [] and p.jk.currentText() == shown
+        assert p.produce.text().endswith(sentence), p.produce.text()
+        assert p.cosx_grid.isHidden() == ("COSX" not in sentence) and not p.nosym.isHidden()
+    p.method.set_key("r2scan")  # no exact exchange: the grid has no use
+    p._changed()
+    assert p.jk.currentText() == "Automatic: Fitted (RI)" and p.cosx_grid.isHidden()
+
+
+def test_an_older_library_is_not_offered_what_it_does_not_know(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(dusk, "library_reads", lambda key: key in dusk.toml_keys() and key != "nosym")
+    p = panel(tmp_path, "pbe0", "def2-svp")
+    p.df.set_key("def2-universal-jkfit")
+    assert [p.jk.itemText(i) for i in range(p.jk.count())] == ["Automatic: Fitted (RI)", "COSX"] and p.nosym.isHidden()
+    dusk.write_input(tmp_path / "w.toml", {**p.settings(), "jk": "ri", "nosym": True})
+    p.load_input(tmp_path / "w.toml")
+    assert p.settings()["jk"] == "ri" and p.problems() == ["This NoSpherA2 library knows jk = auto or cosx."]
+    assert "nosym = True, because this NoSpherA2 library does not read it" in p.banner.text()
+
+
 def _shown(p):
-    return {x for x, w in (("dispersion", p.disp), ("solvent", p.solvent), ("relativistic", p.x2c), ("jk", p.cosx))
+    return {x for x, w in (("dispersion", p.disp), ("solvent", p.solvent), ("relativistic", p.x2c), ("jk", p.jk))
             if not w.isHidden()} if not p.sections["env"].isHidden() else set()
 
 
 @pytest.mark.parametrize("method,basis,shown", [
     ("hf", "def2-svp", {"dispersion", "solvent", "relativistic", "jk"}), ("pbe0", "def2-svp", {"dispersion", "solvent", "relativistic", "jk"}),
     ("mp2", "cc-pvdz", {"relativistic"}), ("ccsd", "cc-pvdz", {"relativistic"}), ("b2plyp", "def2-svp", {"dispersion", "relativistic"}),
-    ("tda", "def2-svp", {"solvent", "relativistic"}), ("casci", "cc-pvdz", {"relativistic"})])
+    ("tda", "def2-svp", {"solvent", "relativistic", "jk"}), ("casci", "cc-pvdz", {"relativistic"})])
 def test_options_are_shown_for_the_methods_that_take_them(app, tmp_path, reads_all, method, basis, shown):
     p = panel(tmp_path, method, basis)
     assert _shown(p) == shown
-    for w in (p.disp, p.solvent, p.solv_model, p.cosx):  # whatever is ticked, what the method does not take stays out
-        w.setCurrentIndex(1) if isinstance(w, QtWidgets.QComboBox) else w.setChecked(True)
+    for w in (p.disp, p.solvent, p.solv_model, p.jk):  # whatever is ticked, what the method does not take stays out
+        w.setCurrentIndex(1)
     p.x2c.setChecked(True)
     s = p.settings()
     assert {x for x in ("dispersion", "solvent", "relativistic", "jk") if x in s} == shown
@@ -882,7 +933,7 @@ def test_options_round_trip_and_the_sentence(app, tmp_path, reads_all, monkeypat
     p.eps.setValue(4.5)
     p.solv_model.setCurrentIndex(p.solv_model.findData("iefpcm"))
     p.x2c.setChecked(True)
-    p.cosx.setChecked(True)
+    p.jk.setCurrentIndex(p.jk.findData("cosx"))
     p.cosx_grid.setValue(3)
     s = p.settings()
     assert {k: s[k] for k in dusk.ENV} == {"dispersion": "d3bj", "solvent": "4.5", "solvent_model": "iefpcm",
@@ -918,6 +969,22 @@ def test_parse_option_energies(app, tmp_path):
                     "Dispersion D3BJ (not in the SCF energy)": "-0.00027687", "SCF + dispersion": "-76.28602310"}
     assert p.run_options.text().startswith("DUSK options: dispersion d3bj") and not p.run_options.isHidden()
     assert dusk.parse_scf_log(log("pbe_df"))["options"] is None
+
+
+def test_an_scf_started_again_counts_its_last_run(app, tmp_path):
+    step = "{:4d}   -76.{:02d}00000000  -1.000e-05   1.000e-04\n".format
+    text = ("DUSK SCF of w.toml: hf, def2-svp, grid level 3\n" + "".join(step(i, i) for i in range(1, 11)) +
+            "symmetry: 8 operations, atoms moved by at most 0 bohr (nosym = true switches it off)\n"
+            "the symmetric solution is a saddle point: once more without symmetry\n" + "".join(step(i, 20 + i) for i in range(1, 7)) +
+            "converged in 6 iterations, E = -76.2600000000\n")
+    from nosgui.results import parse_scf
+    r, s = dusk.parse_scf_log(text), parse_scf(text)
+    assert [i[0] for i in r["iterations"]] == [i[0] for i in s["iterations"]] == [1, 2, 3, 4, 5, 6] and s["converged"] == 6
+    p = panel(tmp_path)
+    p.parsed = r
+    p._fill_tables()
+    assert p.run_options.text() == "Symmetry: the symmetric solution was a saddle point, so the SCF was repeated without symmetry."
+    assert dusk.parse_scf_log(text[:text.index("the symmetric")])["symmetry"] == "8 operations used"
 
 
 def _energy_of(tmp, scf, xyz=None):

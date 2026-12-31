@@ -2693,8 +2693,10 @@ class WorkflowPanel(QtWidgets.QWidget):
         names ={v: t.split(" (")[0] for t, v in SRC.DUSK_METHODS + SRC.DUSK_BASES}
         log = wfn.parent / "NoSpherA2_OCC.log"
         scf = parse_scf(read_log(log)) if log.is_file() else {}
-        how = f"{names[st['dusk_method']]}/{names[st['dusk_basis']]}, density fitting"
-        if scf.get("toml") != wfn.name.removesuffix(".owf.fchk") + ".toml" or scf.get("energy") is None:  # the log of another calculation
+        toml = wfn.with_name(wfn.name.removesuffix(".owf.fchk") + ".toml")
+        cosx = toml.is_file() and 'jk = "cosx"' in toml.read_text(encoding="utf-8", errors="replace")
+        how = f"{names[st['dusk_method']]}/{names[st['dusk_basis']]}, {'COSX exchange, ' * cosx}density fitting"
+        if scf.get("toml") != toml.name or scf.get("energy") is None:  # the log of another calculation
             text = f"Wavefunction calculated with DUSK ({how})"
         else:
             n = scf["converged"]
