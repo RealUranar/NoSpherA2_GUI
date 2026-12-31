@@ -91,6 +91,24 @@ def test_search_without_an_end_or_frequencies(view):
     assert w.now == ("ts", 1)
 
 
+def test_a_missing_free_energy_is_no_missing_barrier(view, tmp_path):
+    import json
+    d = json.loads(EXAMPLE.read_text())
+    d["transition_states"][4]["free_energy"] = None
+    (tmp_path / "x.path.json").write_text(json.dumps(d))
+    w = PathView(tmp_path / "x.path.json")
+    assert w.route.itemText(0) == "1: M1 → TS5 → M2, 74.1"
+    w.kind.setCurrentIndex(1)
+    assert w.route.itemText(0) == "1: M1 → TS5 → M2, ΔG not computed"
+    d.update(task="ts", routes=[], selection=[], connected=False)
+    (tmp_path / "x.path.json").write_text(json.dumps(d))
+    w = PathView(tmp_path / "x.path.json")
+    assert w.route.count() == 0 and not w.table.visible_rows() and not w.every.isHidden()
+    w.every.click()
+    w.show_structure("ts", 4)
+    assert len(w.table.visible_rows()) == 11 and w.now == ("ts", 4)
+
+
 def test_scan_shows_the_point_clicked(view):
     w, got = view_for({"kind": "scan", "path": DATA / "formamide.scan.json"}), []
     assert isinstance(w, ScanView) and w.plot.xlabel == "Dihedral O1–C2–N3–H5 / °"
@@ -126,6 +144,42 @@ def test_the_window_shows_the_structure_chosen_and_plays_the_path(make, tmp_path
     from nosgui.results import read_freq_molden
     f = folder / "vinylalcohol.ts4.freq.molden"
     assert w.shown_structure() == str(f.resolve()) and np.allclose(w.scene.structure.xyz, read_freq_molden(f)["xyz"])
+    f.write_text(f.read_text()[:900])  # still being written
+    assert w.open_view({"kind": "frequencies", "path": f}) is None and f"Could not read {f.name}" in w.banner.text.text()
+
+
+def test_a_picture_of_a_transition_state_opens_with_it(make, tmp_path):  # noqa: F811
+    from nosgui import scene_export as X
+    w = make(library=None)
+    folder = shutil.copytree(EXAMPLE.parent, tmp_path / "ex")
+    w.open_path(folder / EXAMPLE.name)
+    v = w.results.widget(w.results.currentIndex())
+    v.show_structure("ts", 4)
+    X.save(w.scene, tmp_path / "ts5.png", size=(200, 150), embed=True)
+    v.show_structure("min", 1)
+    for win in (w, make(library=None, ini="other.ini")):  # over another structure of the file, and in a new window
+        win.open_session_image(str(tmp_path / "ts5.png"))
+        assert np.allclose(win.scene.structure.xyz, v.d["transition_states"][4]["xyz"]) and "Opened the session" in win.statusBar().currentMessage()
+
+
+def test_maps_after_a_search_are_drawn_over_the_atoms_of_its_wavefunction(make, tmp_path, monkeypatch):  # noqa: F811
+    from test_runner import FakeRunner
+    from test_viewer import gauss, write_grid_cube
+    monkeypatch.setattr("nosgui.runner.Runner", FakeRunner)
+    w = make()
+    path, wfn = shutil.copy(EXAMPLE, tmp_path), Path(shutil.copy(DATA / "hcn_ts.owf.fchk", tmp_path))
+    w._run_dusk([{"title": "DUSK", "cwd": tmp_path, "argv": ["-occ", "x.toml", "-out", "d.log"]},
+                 {"title": "Maps", "cwd": tmp_path, "needs": wfn, "argv": ["-wfn", wfn.name, "-rho", "-out", "m.log"]}])
+    q = w.queue
+    os.utime(wfn)
+    q.runner.job["outputs"] = [{"kind": "reaction", "path": Path(path), "label": ""}, {"kind": "wavefunction", "path": wfn, "label": ""}]
+    q.runner.end(0)
+    assert wait(lambda: q.current is not None and q.current["title"] == "Maps", 10000) and w.shown_structure() == str(Path(path).resolve())
+    cube = write_grid_cube(tmp_path / "x_rho.cube", 0.3 * gauss(n=16, h=0.6))
+    q.runner.job["outputs"] = [{"kind": "cube", "path": cube, "label": "Electron density"}]
+    q.runner.end(0)
+    assert wait(lambda: w.keys.get(str(cube)) in w.scene.keys(), 10000)
+    assert w.shown_structure() == str(wfn.resolve()) == w.owner[w.keys[str(cube)]] and "made for" not in w.banner.text.text()
 
 
 def test_a_finished_search_opens_its_profile_not_a_vibration(make, tmp_path):  # noqa: F811

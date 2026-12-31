@@ -394,6 +394,9 @@ class SceneGlue:
                                        + ", ".join(Path(str(m)).name for m in missing), "warning")
             self.statusBar().showMessage(f"Opened the session of {Path(path).name}.", 15000)
 
+        if g := st.get("geometry"):  # a point of a path or scan: its atoms are in the picture
+            self.show_geometry(src, g["z"], g["xyz"])
+            return show()
         if not src or self.shown_structure() == str(Path(src).resolve()):
             return show()
         scenes = self._scenes()  # the scene remembered for this structure would come back first: the session replaces it

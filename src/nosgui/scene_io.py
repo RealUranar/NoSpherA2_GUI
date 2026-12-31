@@ -230,6 +230,7 @@ class Export:
         s = self.structure
         return dict(
             version=2, structure=str(s.source) if s is not None and s.source else None, objects=objs, selected=self.sel,
+            **({"geometry": dict(z=np.asarray(s.z).tolist(), xyz=s.xyz.tolist())} if s is not None and s.picked else {}),
             theme={k: deepcopy(v) for k, v in self.theme.items() if v != THEME[k]},  # what differs from the defaults
             atoms={str(i): dict(a) for i, a in sorted(self.atom_over.items())},  # single atoms' own look (set_atoms)
             display=dict(style=self.style, labels=self.labels_on, label_mode=self.label_mode, background=self.bg,

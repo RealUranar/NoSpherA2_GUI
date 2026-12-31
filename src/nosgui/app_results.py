@@ -386,17 +386,17 @@ class ResultsHost:
         and transition states of a search are in no other file: their own coordinates are shown."""
         from nosgui.results import read_freq_molden
         from nosgui.structure import ELEMENTS, load_structure
-        if STATIONARY.search(path.name):
-            d = read_freq_molden(path)
-            return self.show_geometry(path, [ELEMENTS[s][0] for s in d["symbols"]], d["xyz"])
         opt = path.with_name(path.name.removesuffix(".freq.molden") + ".opt.xyz")
         try:
+            if STATIONARY.search(path.name):
+                d = read_freq_molden(path)
+                return self.show_geometry(path, [ELEMENTS[s][0] for s in d["symbols"]], d["xyz"])
             if not opt.is_file() or Path(str(self.shown_structure())).resolve() == opt.resolve():
                 return
             xyz, s = read_freq_molden(path)["xyz"], load_structure(opt)
             if s.xyz.shape == xyz.shape and float(abs(s.xyz - xyz).max()) < 1e-3:  # both in bohr
                 self.load_structure(opt)
-        except (OSError, ValueError, KeyError):
+        except (OSError, ValueError, KeyError):  # open_view says so
             pass
 
     def show_geometry(self, path, z, xyz, title=""):
@@ -405,7 +405,7 @@ class ResultsHost:
         cam = self.scene.camera_state() if self.shown_structure() == str(Path(path).resolve()) else None
         self._loading = self.reading = None  # a file still being read would replace it
         self.save_scene()
-        s = Structure(np.asarray(z), np.asarray(xyz, float), None, Path(path))
+        s = Structure(np.asarray(z), np.asarray(xyz, float), None, Path(path), picked=True)
         self.scene.set_structure(s)
         if cam:
             self.scene.set_camera_state(cam)
