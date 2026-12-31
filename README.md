@@ -27,6 +27,7 @@ No Python and no install are needed. Developers: `uv run nosgui`, see "For maint
 - A 3D view for molecules and crystals: surfaces, slices, ellipsoids, packing, contacts, measuring.
 - Figures: looks, journal column widths, transparent background, animations, 3D scene files.
 - A job queue: jobs run one after another, each in its own process, so a crash never takes the window down.
+- Or on a compute cluster with Slurm, through JobDesk (**File > Compute cluster...**; [how](src/nosgui/help/queue.md#run-on-a-compute-cluster)).
 - Help on F1, five tours, a glossary and an explanation for every failure message.
 - Every NoSpherA2 flag under **All options**, for experts.
 

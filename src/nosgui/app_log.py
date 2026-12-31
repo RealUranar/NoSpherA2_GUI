@@ -1,5 +1,5 @@
 """The main window's bottom dock: the log of the running job with its progress, the job list, the Results tab host."""
-import re, time
+import html, re, time
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -108,6 +108,9 @@ class LogPane:
         if j["id"] == self.log_job and j["status"] == "running" and Path(j["log"]).is_file():
             self.log.setPlainText(Path(j["log"]).read_text(encoding="utf-8", errors="replace"))
             self.log.moveCursor(QtGui.QTextCursor.End)
+        if (j.get("note") or "").startswith("no connection") and not (m := self.meta.setdefault(j["id"], {})).get("told"):
+            m["told"] = True  # once: it goes on trying
+            self.banner.say(html.escape(f"{j['title']}: {j['note']}"), "warning", tag="job")
         self._jobs_changed()
         self._sync_panels()
 

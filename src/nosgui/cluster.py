@@ -21,6 +21,7 @@ WHY = {"TIMEOUT": "The job reached its time limit on the cluster.", "NODE_FAIL":
        "OUT_OF_MEMORY": "The job needed more memory than it had asked for on the cluster.",
        "CANCELLED": "The job was cancelled on the cluster.",
        "UNKNOWN": "The cluster does not say how the job ended; its log may."}
+NO_DUSK = "The NoSpherA2 chosen on the cluster has no DUSK, so it cannot calculate this. Choose a version with DUSK in File > Compute cluster…, or run the task on this computer."
 _clients = {}
 
 
@@ -33,6 +34,12 @@ def client(where):
                          "package: pip install <JobDesk folder>/client") from None
     key = where["host"], where.get("program") or None
     return _clients.get(key) or _clients.setdefault(key, jobdesk.Cluster(key[0], program=key[1]))  # called from several threads
+
+
+def seconds(elapsed):
+    """Slurm's running time ("1-02:03:04", "02:03") in seconds; None for anything else."""
+    m = re.fullmatch(r"(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)", str(elapsed))
+    return m and sum(int(n or 0) * f for n, f in zip(m.groups(), (86400, 3600, 60, 1)))
 
 
 def again(error):
@@ -110,6 +117,7 @@ class ClusterRunner(Runner):
         self.halt, self.wanted, self.doubt = threading.Event(), False, bool(record.get("doubt"))
         self.busy, self.over, self.reason, self.unknown = False, False, None, None  # busy: a call of this job is under way
         cwd = Path(record["cwd"])
+        self.placed = set()  # its files, as they were put into the folder
         self.cubes = self.log = None  # log: this run's, once it is here
         self.stage = cwd / f".cluster-{record['request'][:8]}"  # on the disk of the results: they only have to be renamed
         self.job = {"title": record["title"], "argv": record["argv"], "cwd": cwd, "log": self.path.with_suffix(".log"),
@@ -229,6 +237,8 @@ class ClusterRunner(Runner):
             if time.monotonic() - self.unknown < UNKNOWN_FOR:
                 return
         self.wanted = False  # it had ended before the cancelling reached it: its results count
+        if (ran := seconds(row.get("elapsed"))) is not None:  # not the wait before it, nor the time until it was seen
+            self.job["started"] = time.time() - ran
         self._fetch(state)
 
     def _fetch(self, state):
@@ -279,8 +289,13 @@ class ClusterRunner(Runner):
                     continue
                 target = self.log if name == LOG else cwd / name
                 target.parent.mkdir(parents=True, exist_ok=True)
+                if source.suffix == ".vmd":  # the one result that names files by their full path, the cluster's
+                    text = source.read_text(encoding="utf-8", errors="replace")
+                    here = lambda m: f'"{(cwd / m[1]).as_posix()}"' if m[1] in names or m[1] in self.rec["files"] else m[0]
+                    source.write_text(re.sub(r'"/[^"]*/([^"/]+)"', here, text), encoding="utf-8")
                 os.utime(source, (now, now))  # this computer's clock: results are told from older files by their time
                 os.replace(source, target)
+                self.placed.add(target)
         except OSError as e:
             return self.end(1, f"The job has ended, but its results could not be put into the folder: {e} They are in {self.stage}.")
         shutil.rmtree(self.stage, ignore_errors=True)
@@ -302,6 +317,10 @@ class ClusterRunner(Runner):
 
     def _collect(self, code, crashed):
         outputs = super()._collect(code, crashed) if self.log else []  # no log: nothing came back
+        mine = self.placed | set(self.job.get("set_aside", {}).values())
+        outputs = [o for o in outputs if Path(o["path"]) in mine]  # another job's may have come within the same second
+        if self.log and "-occ" in self.job["argv"] and self.log.is_file() and "DUSK" not in self.log.read_text(errors="replace"):
+            self.reason = self.reason or NO_DUSK  # NoSpherA2 without it reads the same option for OCC, and ends well
         if self.reason:
             self.job["error"] = self.reason
         elif code and not self.job["error"]:

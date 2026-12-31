@@ -96,7 +96,7 @@ class FakeCluster:
             p.write_text(text)
             os.utime(p, (1e9, 1e9))  # another computer's clock
         (self.made[n]["dir"] / "job.sh").write_text("")
-        self.made[n].update(state=state, finished=True)
+        self.made[n].update(state=state, finished=True, elapsed="1:05")
 
 
 WHERE = {"host": "somewhere", "program": "", "values": {"version": "12_26", "cpus": 8, "time": "04:00:00"}}
@@ -182,12 +182,14 @@ def test_a_job_runs_there_and_its_results_open_here(window, far, folder):
     assert wait(lambda: job(w, id)["status"] == "running", 5000)
     assert wait(lambda: "line two" in w.log.toPlainText(), 5000)
     assert not w.queue.busy_folder(folder)  # a job here may work in the folder meanwhile
-    far.end("100", **{"epoxide_rho.cube": "new", "slurm-100.out": "x"})
+    far.end("100", **{"epoxide_rho.cube": "new", "slurm-100.out": "x", "v.vmd": 'mol new "/scratch/job_100/epoxide_rho.cube" type cube'})
     assert ended(w, id)
     j = job(w, id)
     assert j["status"] == "done", j["error"]
     assert (folder / "epoxide_rho.cube").read_text() == "new" and (folder / "mine.log").read_text() == LOG
-    assert {o["path"].name for o in j["outputs"]} == {"epoxide_rho.cube", "mine.log"}
+    assert {o["path"].name for o in j["outputs"]} == {"epoxide_rho.cube", "mine.log", "v.vmd"}
+    assert (folder / "epoxide_rho.cube").as_posix() in (folder / "v.vmd").read_text(encoding="utf-8")
+    assert 65 <= j["ended"] - j["started"] < 70  # not the wait
     assert not [p for p in folder.iterdir() if p.name.startswith((".cluster", "slurm", "job.sh"))]
     assert not list(w.queue.cluster_dir.glob("*.job"))
     rec = json.loads(j["record"].read_text())
@@ -204,6 +206,26 @@ def test_a_failed_job_says_why(window, far, folder):
     assert ended(w, a) and ended(w, b)
     assert {job(w, x)["error"] for x in (a, b)} == {"the basis is unknown", cluster.WHY["TIMEOUT"]}
     assert job(w, a)["status"] == job(w, b)["status"] == "failed"
+
+
+def test_a_version_without_dusk_is_named(window, far, folder):
+    w = window()
+    (folder / "a.toml").write_text("[scf]\n")
+    id = w._queue(folder, ["-occ", "a.toml"], "DUSK")
+    assert wait(lambda: far.made, 5000)
+    far.end("100", **{"a.owf.json": "{}"})
+    assert ended(w, id) and (job(w, id)["status"], job(w, id)["error"]) == ("failed", cluster.NO_DUSK)
+
+
+def test_two_jobs_that_end_together_keep_their_own_files(window, far, folder):
+    w = window()
+    ids = [w._queue(folder, [*ARGS, "-out", f"{t}.log"], t) for t in "ab"]
+    assert wait(lambda: len(far.made) == 2, 5000)
+    for n, m in far.made.items():
+        far.end(n, **{f"{n}.cube": ""})
+    assert all(ended(w, i) for i in ids)
+    for i in ids:
+        assert {o["path"].name for o in job(w, i)["outputs"]} == {f"{job(w, i)['number']}.cube", f"{job(w, i)['title']}.log"}
 
 
 def test_cancel_reaches_the_cluster(window, far, folder):
@@ -228,6 +250,7 @@ def test_no_connection_waits_and_a_refused_login_fails(window, far, folder):
     far.fail["submit"] = Unreachable("No connection to somewhere.")
     id = w._queue(folder, ARGS, "Maps")
     assert wait(lambda: "No connection" in job(w, id).get("note", ""), 5000) and job(w, id)["status"] == "queued"
+    assert "No connection to somewhere" in w.banner.text.text()
     far.fail["submit"] = JobDeskError("somewhere did not accept the login.")
     far.fail["jobs"] = None
     assert ended(w, id) and job(w, id)["status"] == "failed"
@@ -290,7 +313,7 @@ def test_the_steps_of_a_run_stay_in_one_place(window, far, tmp_path):
     assert wait(lambda: far.made, 5000), p.problems()
     w.where_box.setCurrentIndex(0)  # chosen for the next run, not for this one
     toml = next(n for n in far.made["100"]["values"]["data"] if n.endswith(".toml"))
-    far.end("100", **{toml.replace(".toml", ".owf.fchk"): "x"})
+    far.end("100", **{toml.replace(".toml", ".owf.fchk"): "x", "NoSpherA2.log": LOG + "DUSK"})
     assert wait(lambda: len(far.made) == 2, 10000), [j["error"] for j in w.queue.jobs]
     assert toml.replace(".toml", ".owf.fchk") in far.made["101"]["values"]["data"]
 
