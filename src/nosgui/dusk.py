@@ -1902,6 +1902,8 @@ class DuskPanel(QtWidgets.QWidget):
             if job.get("status") == "cancelled":
                 self._banner("info", "Cancelled.")
             elif found:
+                if failed and not found.startswith("Not connected"):  # that one says why itself
+                    found = f"The calculation failed: {(r['error'] or job.get('error') or 'see the log').rstrip('.')}. {found}"
                 self._banner("warning" if failed or doubt else "success", (f"{job['title']} · " if job.get("title") else "") + found
                              + (f" · {job['ended'] - job['started']:.1f} s" if job.get("ended") and job.get("started") else ""))
             elif failed:
@@ -1952,7 +1954,7 @@ class DuskPanel(QtWidgets.QWidget):
             try:
                 if o["kind"] == "reaction":
                     d = reaction.read_path(o["path"])
-                    return reaction.summary(d) + wfn(reaction.wavefunction_of(d)), bool(reaction.remark(d))
+                    return reaction.summary(d) + wfn(reaction.wavefunction_of(d)), reaction.incomplete(d)
                 if o["kind"] == "scan":
                     d = reaction.read_scan(o["path"])
                     return reaction.scan_summary(d) + wfn("the last point"), not all(d["converged"])

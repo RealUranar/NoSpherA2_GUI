@@ -1,4 +1,4 @@
-import os, shutil, sys
+import json, os, shutil, sys
 from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import numpy as np
@@ -669,6 +669,18 @@ def test_a_finished_search_says_what_it_found(app, tmp_path, reacts):
     f.write_text("{")
     p.show_results({**job, "code": 1, "error": "stopped"})
     assert p.banner.text() == "The calculation failed: stopped"
+
+
+def test_a_scan_that_ended_early_says_why(app, tmp_path):
+    from nosgui.results import classify
+    p, d = panel(tmp_path, "hf", "def2-svp"), json.loads((Path(__file__).parent / "data/reaction/formamide.scan.json").read_text())
+    for k in ("values", "energies", "converged", "geometries"):
+        d[k] = d[k][:2]
+    f = tmp_path / "water.scan.json"
+    f.write_text(json.dumps(d))
+    says = 'task = "scan" ended early: SCF not converged; what was computed before, 2 of 13 points, is in water.scan.json'
+    p.show_results({"argv": ["-occ", "water.toml"], "cwd": tmp_path, "code": 1, "title": "DUSK", "error": says, "outputs": [classify(f)]})
+    assert p.banner.property("kind") == "warning" and f"{says}. O1–C2–N3–H5 from 0 to 15°" in p.banner.text()
 
 
 def test_a_running_search_says_how_far_it_is(app, tmp_path):

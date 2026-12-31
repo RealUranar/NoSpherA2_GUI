@@ -152,6 +152,12 @@ def remark(d) -> str:
     return renumbered("; ".join(said))
 
 
+def incomplete(d) -> bool:
+    """Whether the remark is a reason to warn: that two minima need no barrier between them is none."""
+    return any(x and not x.endswith(("with equivalent end atoms exchanged", "are the same separate molecules in two arrangements"))
+               for x in remark(d).split("; "))
+
+
 def wavefunction_of(d) -> str:
     """The structure whose wavefunction NoSpherA2 writes at the end: the highest transition state of the best route, without one M1;
     without routes the lowest transition state listed."""

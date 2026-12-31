@@ -76,6 +76,9 @@ def test_a_search_that_ended_early_says_so_and_knows_no_more_than_it_found():
     d = R.read_path(EXAMPLE)
     d["message"] = "connected; no transition state found between minima 0 and 4; minimum 3 is minimum 2 with equivalent end atoms exchanged"
     assert R.summary(d).startswith("No transition state found between M1 and M5; M4 is M3 with equivalent end atoms exchanged. 2 routes") and R.wavefunction_of(d) == "TS5"
+    assert R.incomplete(d)
+    d["message"] = "connected; minimum 3 is minimum 2 with equivalent end atoms exchanged; minima 0 and 1 are the same separate molecules in two arrangements"
+    assert "M4 is M3" in R.summary(d) and not R.incomplete(d)  # nothing is missing
     d["transition_states"][0].update({"from": -1, "to": -1})
     r = next(r for r in R.transitions(d) if r["ts"] == 0)
     assert r["name"] == "TS1: M? → M?" and r["barrier"] is None and r["reaction"] is None
