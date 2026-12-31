@@ -52,9 +52,10 @@ and `_m<multiplicity>` when the multiplicity is not 1 (`alanine_r2scan_def2-svp`
   energy. It is an ordinary wavefunction file: choose it under *A wavefunction file* in any other task.
 - `<molecule>_<method>_<basis>.toml`: DUSK's input, written by this window.
 
-The calculation uses **density fitting** (fitting basis def2-universal-jkfit), which is faster. The [DUSK panel](help:dusk) uses exact
-integrals unless you choose a fitting basis there, so its energy for the same method and basis set differs a little
-(about 0.1 mEh for water).
+The calculation uses **density fitting** (fitting basis def2-universal-jkfit), which is faster; Hartree-Fock and the hybrid functionals
+(PBE0, B3LYP, ωB97X) make their exchange by [COSX](help:dusk#environment-and-corrections) (older NoSpherA2
+versions: fitted too). The [DUSK panel](help:dusk) uses exact integrals unless you choose a fitting basis there, so its energy for
+the same method and basis set differs a little (with def2-SVP 0.03 mEh for water, 0.04 to 0.12 mEh for alanine).
 
 **It is reused.** Press Run again with the same molecule and the same method, basis set, charge and multiplicity,
 and the calculation is not repeated: step 4 says *Using the wavefunction calculated before*. Edit the `.xyz` (or put

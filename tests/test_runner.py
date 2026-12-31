@@ -415,6 +415,30 @@ def test_the_methods_sentence_says_only_what_the_record_holds():
     assert methods_sentence(scf) == "The wavefunction was computed at the PBE0/def2-svp level with DUSK in NoSpherA2."
     scf["dusk_toml"] += 'df-basis = "def2-universal-jkfit"\n'
     assert methods_sentence(scf).endswith("with DUSK in NoSpherA2, with density fitting (def2-universal-jkfit).")
+    cosx = "with COSX exchange (grid 1) and density fitting of the Coulomb part (def2-universal-jkfit)."
+    ran = {**scf, "dusk_options": "cosx grid 1, RI-J with def2-universal-jkfit"}
+    assert methods_sentence(ran).endswith(cosx)
+    assert methods_sentence({**scf, "dusk_toml": scf["dusk_toml"] + 'jk = "cosx"\n'}).endswith(cosx)
+    assert methods_sentence({**scf, "dusk_toml": scf["dusk_toml"] + 'jk = "exact"\n'}).endswith("with DUSK in NoSpherA2.")
+    assert "COSX" not in methods_sentence({**ran, "dusk_toml": ran["dusk_toml"].replace("pbe0", "r2scan")})  # it has no exact exchange
+    tsc["task"]["dusk_toml"] = 'jk = "cosx"\n'
+    assert "computed with DUSK (COSX exchange, density fitting)" in methods_sentence(tsc)
+
+
+def test_an_occ_input_elsewhere_has_its_outputs_collected(tmp_path):
+    """The wavefunction is written beside the .toml, not into the working folder."""
+    import time
+    from nosgui.runner import Runner, job_folders
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(), b.mkdir()
+    (a / "w.owf.fchk").write_text("made")
+    r = Runner()
+    r.log, r.old, r.stdout = b / "NoSpherA2.log", None, ""
+    r.log.write_text("ran")
+    r.job = {"cwd": b, "argv": ["-occ", str(a / "w.toml")], "started": time.time() - 60, "stopped": None}
+    r._poll = lambda final=False: None
+    assert {Path(o["path"]) for o in r._collect(0, False)} >= {a / "w.owf.fchk"}
+    assert job_folders(b, ["-occ", "../a/w.toml"]) == job_folders(a, []) | job_folders(b, [])
 
 
 def test_a_run_that_ends_well_without_writing_its_log_has_failed(tmp_path, monkeypatch):

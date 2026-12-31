@@ -28,9 +28,18 @@ def test_stage_writes_an_input_the_reader_takes(tmp_path):
     assert s["toml"].startswith(SRC.MARK) and 'input = "mol.xyz"' in s["toml"] and "charge = 0" in s["toml"]
     # only keys the strict [scf] reader knows, no arrays
     keys = re.findall(r"^(\S+) = ", s["toml"], re.M)
-    assert set(keys) <= {"input", "method", "basis", "df-basis", "charge", "multiplicity", "output", "spherical"}
+    assert set(keys) <= {"input", "method", "basis", "df-basis", "jk", "charge", "multiplicity", "output", "spherical"}
     away = SRC.dusk_stage(tmp_path / "far away/mol.xyz", "hf", "sto-3g", -1, 2, tmp_path)
     assert f'input = "{(tmp_path / "far away/mol.xyz").resolve().as_posix()}"' in away["toml"] and "multiplicity = 2" in away["toml"]
+
+
+def test_the_stage_names_cosx_where_the_library_picks_it(tmp_path, monkeypatch):
+    from nosgui import dusk
+    named = lambda: {m for _, m in SRC.DUSK_METHODS if 'jk = "cosx"' in stage(tmp_path, method=m)["toml"]}
+    monkeypatch.setattr(dusk, "library_reads", lambda key: True)
+    assert named() == {"pbe0", "b3lyp", "wb97x", "hf"}
+    monkeypatch.setattr(dusk, "library_reads", lambda key: key != "nosym")  # an older one: its files stay as they were
+    assert named() == set()
 
 
 def test_other_settings_never_share_a_file(tmp_path):

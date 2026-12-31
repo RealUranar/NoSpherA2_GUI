@@ -281,7 +281,7 @@
   "syntax": "<MB>",
   "nargs": "1",
   "default": "`1000.0`",
-  "desc": "Memory budget the block size is derived from. Half of it (else half of the memory the job can have) is DUSK's budget for `-occ`, XCW and EQC; stored integrals, RI tensors and post-HF blocks beyond it are streamed from `dusk-<pid>-<n>.tmp` files in the working directory (deleted afterwards).",
+  "desc": "Memory budget the block size is derived from. Half of it (else half of the memory the job can have) is DUSK's budget for `-occ`, XCW and EQC; stored integrals, RI tensors and post-HF blocks beyond it are streamed from `dusk-<pid>-<n>.tmp` files in the working directory (deleted afterwards); XCW recomputes integrals beyond it instead. See [what each way costs](#memory-for-the-two-electron-integrals).",
   "section": "2. Scattering factors and .tsc/.tscb tables",
   "one_shot": false,
   "nbo_sub": false,
