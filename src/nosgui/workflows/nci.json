@@ -43,7 +43,7 @@
      "help": "The signed density at which the surface colour reaches full blue (attractive) or full red (repulsive). Lower it if every patch looks green; raise it if strong hydrogen bonds swamp the rest."},
     {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
      "min_text": "All",
-     "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
+     "help": "How many cores to use. Lower it to keep the computer usable while the job runs. On a cluster the CPUs set in File > Compute cluster… count instead."}
   ],
   "outputs": [
     {"key": "rdg", "pattern": "{wfn.stem}_rdg.cube", "kind": "cube", "label": "Reduced density gradient", "show_if": {"method": "wfn"}},

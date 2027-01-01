@@ -176,7 +176,7 @@ class ProjectTree(QtWidgets.QTreeWidget):
             it.setFont(0, f)
         started = j.get("started")
         it.setText(1, time.strftime("%H:%M", time.localtime(started)) if started else j["status"])
-        it.setToolTip(0, f"{j['title']}: {j['status']}")
+        it.setToolTip(0, f"{j['title']}: {j['status']}\n{j.get('cwd', '')}")
         self._icon(it, STATUS_ICON.get(j["status"], "queue"))
         return it
 
@@ -264,6 +264,13 @@ class ProjectTree(QtWidgets.QTreeWidget):
             other.setExpanded(other is it)
         if not outputs:
             self._hint(it, "No new files")
+
+    def drop_unread(self, path):
+        """An opened file that cannot be read leaves the list: there is nothing to tick. Later: its row may be sending the tick now."""
+        def drop():
+            for it in [it for it in self.items_for(path) if self.opened is not None and it.parent() is self.opened]:
+                self.remove_node(it)
+        QtCore.QTimer.singleShot(0, self, drop)
 
     def add_opened(self, o, can_show):
         if self.opened is None:

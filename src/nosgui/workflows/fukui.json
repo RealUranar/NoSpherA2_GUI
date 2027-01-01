@@ -31,7 +31,7 @@
      ]},
     {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
      "min_text": "All",
-     "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
+     "help": "How many cores to use. Lower it to keep the computer usable while the job runs. On a cluster the CPUs set in File > Compute cluster… count instead."}
   ],
   "fixed": {"-fukui": ""},
   "outputs": [

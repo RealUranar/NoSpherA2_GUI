@@ -68,7 +68,7 @@ def cancel_job(w, job):
     if j["status"] not in BUSY:
         raise Refused(f"Job {job} is not waiting or running: {j['status']}.")
     w.queue.cancel(j["id"])
-    return {"job": job, "status": "cancelled"}
+    return {"job": job, "status": "cancelling" if j.get("where") and j["status"] in BUSY else "cancelled"}
 
 
 def _task(w, task):

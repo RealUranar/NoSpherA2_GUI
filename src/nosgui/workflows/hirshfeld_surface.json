@@ -43,7 +43,7 @@
      "help": "Spacing of the grid the surface is cut from. 0.1-0.2 Å gives a smooth surface and a detailed fingerprint; 0.5-0.8 Å is quick for a first look but the surface looks faceted."},
     {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
      "min_text": "All",
-     "help": "How many cores to use. Lower it to keep the computer usable while the job runs."}
+     "help": "How many cores to use. Lower it to keep the computer usable while the job runs. On a cluster the CPUs set in File > Compute cluster… count instead."}
   ],
   "fixed": {"-hirshfeld_surface": "{asu} {pack}"},
   "outputs": [

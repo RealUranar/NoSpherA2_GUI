@@ -51,7 +51,9 @@ def test_every_page_renders_without_unresolved_links():
     ids = {w["id"] for w in wfs}
     assert ids <= set(pane.pages) and set(H.GENERAL) <= set(pane.pages)
     for page in pane.pages:
-        assert pane.show_page(page) and pane.text.toPlainText().strip(), page
+        assert pane.show_page(page) and (shown := pane.text.toPlainText()).strip(), page
+        if heads := re.findall(r"(?m)^## ([\w ,]+)$", pane.pages[page] if isinstance(pane.pages[page], str) else ""):
+            assert heads[-1] in shown, (page, heads[-1])  # an unescaped <tag> in the text swallows all after it
         assert not broken_links(pane, page, ids), (page, broken_links(pane, page, ids))
 
 

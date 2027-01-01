@@ -69,7 +69,7 @@
      ]},
     {"key": "cpus", "label": "CPU cores to use", "type": "int", "flag": "-cpus", "default": 0, "min": 0, "max": 1024, "advanced": true,
      "min_text": "All",
-     "help": "How many cores to use. Lower it to keep the computer usable while the job runs."},
+     "help": "How many cores to use. Lower it to keep the computer usable while the job runs. On a cluster the CPUs set in File > Compute cluster… count instead."},
     {"key": "mem", "label": "Memory", "type": "int", "flag": "-mem", "default": 1000, "min": 100, "max": 1000000, "step": 500, "unit": "MB", "advanced": true,
      "help": "How much memory the table may hold at once. More only lets bigger blocks of reflections be done together; it does not make the result different."}
   ],

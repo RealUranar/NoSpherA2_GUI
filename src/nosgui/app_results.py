@@ -114,6 +114,7 @@ class ResultsHost:
                         self.scene.carry_layers(key, old)
             except Exception as e:  # unreadable file: say so, keep the window
                 self.tree.set_checked(o["path"], False)
+                self.tree.drop_unread(o["path"])
                 return self.banner.say(f"Could not show {path.name}: {e}", "error", tag="file")
             self._show_scene()
             if opened and cur and key in self.scene.keys() and not self.scene.fits(key):
@@ -226,7 +227,8 @@ class ResultsHost:
         """True for an output whose file a later run wrote over: says so and offers that run's result, instead of showing
         its data under the old title. A job's log, no output of it, carries the job ("job"), which has the mark."""
         for j in self.queue.running_jobs():  # a long fit writes over the earlier one hours before it ends
-            self.queue.mark_overwritten(j)
+            if not j.get("where"):  # one on the cluster writes here only at its end
+                self.queue.mark_overwritten(j)
         if not (by := o.get("job", o).get("overwritten")):
             self.banner.clear("overwritten")
             return False
@@ -255,7 +257,7 @@ class ResultsHost:
             log, name = Path(o["scf_log"]), Path(o["path"]).name
             scf = {"kind": "scf", "path": log, "label": f"SCF convergence of {name}"}
             if log.is_file() and parse_scf(text_of(log, None) or "").get("toml") != name.removesuffix(".owf.fchk") + ".toml":
-                scf["overwritten"] = next((j["title"] for j in [*self.queue.running_jobs(), *reversed(self.queue.ended)]
+                scf["overwritten"] = next((j["title"] for j in [*(r for r in self.queue.running_jobs() if not r.get("where")), *reversed(self.queue.ended)]
                                            if j["argv"][:1] == ["-occ"] and Path(j["cwd"]) == log.parent), "Another DUSK calculation")
             return self.open_view(scf)
         self.open_view(o, quiet=self.can_show(o), text=True)
@@ -363,7 +365,7 @@ class ResultsHost:
 
     # ---- XCW: the monitor follows a running fit; a clicked step is drawn or carried on ----------------------------
     def xcw_started(self, j):
-        if "-do_XCW" not in j["argv"]:
+        if "-do_XCW" not in j["argv"] or j.get("where"):  # on the cluster: its files come at the end
             return
         self._xcw_live = None  # a new run gets a new monitor
         for path, key in list(self.keys.items()):  # an earlier run's step drawings in this folder are out of date
@@ -517,8 +519,8 @@ class ResultsHost:
         if action == "density" and cube.is_file() and cube.stat().st_mtime >= p.stat().st_mtime:
             return self.display({"kind": "cube", "path": cube})
         if id := self._queue(p.parent, ["-wfn", wfn.name, *extra, "-resolution", "0.2", "-radius", "2", "-out", "xcw_maps.log"],
-                             title, stage=stage):
-            self.meta[id].update({"workflow": None, "inputs": {}})
+                             title, stage=stage, where=False):
+            self.meta[id].update({"workflow": None, "inputs": {}, "here": True})
             self._xcw_draw = {**getattr(self, "_xcw_draw", {}), id: cube}
             if next(j for j in self.queue.jobs if j["id"] == id)["status"] == "queued":
                 self.banner.say(f"“{title}” waits in the job queue: it starts when the running job has ended.", "info", tag="job")
@@ -577,7 +579,7 @@ class ResultsHost:
         cif = self.sender_cif()
         for chain in chains:
             first, *then = chain
-            if id := self._queue(first["cwd"], first["argv"], first["title"]):
+            if id := self._queue(first["cwd"], first["argv"], first["title"], where=False):  # one part needs the other's files
                 self.meta[id].update({"disorder": cif, "part": first["title"], "then": then, "structure": cif})
         self._disorder_follow()
 
@@ -672,7 +674,7 @@ class ResultsHost:
             j = next((x for x in [*self.queue.jobs, *self.queue.ended] if x["id"] == d[1]), None)  # ended: also after "Clear finished"
             if j is not None:
                 m.addAction("Show in folder", lambda: show_in_folder(j["cwd"]))
-                m.addAction("Open log", lambda: self.open_view({"kind": "log", "path": j["log"], "label": "Log", "job": j}) if j.get("log") else None)
+                m.addAction("Open log", lambda: self.show_job_log(j) if j.get("where") and (j["status"] == "running" or not Path(j["log"]).is_file()) else self.open_view({"kind": "log", "path": j["log"], "label": "Log", "job": j}) if j.get("log") else None)
                 m.addAction("Run again with these settings…", lambda: self._job_rerun(j))
                 m.addAction("Copy command", lambda: QtWidgets.QApplication.clipboard().setText(command_line(j["argv"])))
                 if j["status"] in ("done", "stopped") and j.get("record"):

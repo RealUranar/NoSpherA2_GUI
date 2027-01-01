@@ -6,7 +6,7 @@ overwrite each other.
 
 ## Where you see it
 
-- **Step 3 of the task** says *Queued: 1 job ahead*, then *Running: <step> · 0:12* with a progress bar. While the
+- **Step 3 of the task** says *Queued: 1 job ahead*, then *Running: step · 0:12* with a progress bar. While the
   job waits or runs, **Run** turns into **Cancel**.
 - **The toolbar** (top right) shows *1 running, 2 queued*; click it for the Jobs tab.
 - **Jobs** (bottom panel): every job of this session with its status (Queued, Running, Done, Failed, Cancelled; Stopped early: an XCW fit ended at its target),
@@ -40,7 +40,31 @@ memory, and both get slower.
   (NoSpherA2.log, the form-factor table, the NA2_ files of an XCW). It waits in the queue instead, and the banner says so.
 - The tick is for one run: it is cleared after Run.
 - **Cancel** works as for any job.
-- Quitting the program stops every running job.
+- Quitting the program stops every job running on this computer.
+
+## Run on a compute cluster
+
+A long task can run on your group's cluster (a remote server or supercomputer with Slurm) instead of on this computer. The cluster needs JobDesk,
+and this program needs JobDesk's Python package; ask whoever looks after the cluster.
+
+1. Log in once in a terminal with `ssh <name>`. It must work without any question.
+2. **File → Compute cluster…**: type that name, click **Connect**, set version, CPUs, memory and time limit, then **OK**.
+3. Below the task, set **Run tasks on** to the cluster. It stays so until you change it.
+4. Press **Run** as always.
+
+- The Jobs tab says *Queued (cluster)*, then *Running (cluster)*; point at it to see more. The state can be a minute old.
+- Jobs on the cluster do not wait for the ones here, and the ones here do not wait for them.
+- While it runs, the **Log** tab shows the end of its log if no job runs here; right-click the job in the Project tree,
+  **Open log**, brings it back there. There is no progress bar.
+- When it ends, its files are copied into the task's folder and open like those of a run here.
+- Once the cluster has the job (*Queued (cluster)*), you can close the program: the job goes on. The next start finds it again. If other steps were to follow (after DUSK),
+  they start by themselves then, or a message leads you to the task.
+- **Cancel** ends the job on the cluster; its files are not copied. Without a connection it is cancelled as soon as there is one.
+- File names may have letters without accents, digits and `_ . + -` only. Folder names do not matter.
+- The cluster has its own NoSpherA2. An older one may not know every task: **DUSK needs a version that contains it**. When
+  a file is missing after a run, the task says which.
+- The comparison of disorder parts and the maps of a single XCW step always run here, and an XCW fit on the cluster has no live monitor.
+  A DUSK search with a machine-learned potential can run only here, where the potential is installed.
 
 ## Let an AI assistant run jobs
 
@@ -65,6 +89,6 @@ yourself tells nothing. Turn them off with **View → Notify when a job ends**.
 
 - Jobs of DUSK's *Afterwards* boxes (maps, form factors, bonding analysis) start only when DUSK finished and wrote a
   new wavefunction; otherwise they are not started and the window says why.
-- Closing the window while a job runs or waits asks first; then it cancels the running job and drops the queued ones.
+- Closing the window while a job runs or waits here asks first; then it cancels the running job and drops the queued ones.
 - Each job writes `NoSpherA2.log` (or the name the task gives) into its working folder; the Project tree's
   right-click **Open log** shows it later.

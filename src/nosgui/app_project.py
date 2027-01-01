@@ -190,7 +190,7 @@ class ProjectFolder:
             if self.results.widget(i) not in lives:
                 self.results.removeTab(i, delete=True)
         self._results_empty()
-        for tag in ("foreign", "loading", "job", "overwritten", "kept", "file", "scene", "table", "potential"):
+        for tag in ("foreign", "loading", "job", "overwritten", "kept", "file", "scene", "table", "potential", "done"):
             self.banner.clear(tag)
         self.task_banner.clear("rerun")
         busy = [self.meta.get(j["id"], {}) for j in self.queue.jobs if j["status"] in BUSY]

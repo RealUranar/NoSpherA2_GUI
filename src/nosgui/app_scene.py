@@ -97,12 +97,16 @@ class SceneGlue:
                 self.statusBar().showMessage(say, 20000)
             else:
                 self.banner.say(say, "error", tag="file")
+            if (p := self.current_panel()) is not None:  # its slot says so too
+                p._changed()
             return
         s, crystal = r
         if not len(s.z):
             return self.banner.say(f"{path.name} holds no atoms, so the 3D view keeps what it shows.", "warning", tag="file")
         self.banner.clear("scene")  # both spoke of the structure shown until now
         self.banner.clear("table")
+        if str(path) == self._done_for:  # the molecule of the job that ended meanwhile
+            self.banner.clear("done")
         self.banner.clear("potential")
         self._potential = None
         self._stamp = stamp
@@ -496,6 +500,7 @@ class SceneGlue:
         self.statusBar().clearMessage()
         if e is not None:
             self.tree.set_checked(o["path"], False)
+            self.tree.drop_unread(o["path"])
             return self.banner.say(f"Could not show {Path(o['path']).name}: {e}", "error", tag="file")
         items = self.tree.items_for(o["path"], own=True)
         if items and all(it.checkState(0) != QtCore.Qt.Checked for it in items):
