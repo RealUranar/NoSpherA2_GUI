@@ -99,7 +99,10 @@ def _read_text(path: Path) -> Cube:
         atoms = np.array([f.readline().split()[:5] for _ in range(abs(na))], dtype=float).reshape(-1, 5)
         nmo = int(f.readline().split()[0]) if na < 0 else 1  # "nMO idx..." line; interleaved MOs: keep the first
         count = n[0] * n[1] * n[2] * nmo
-        vals, got, at = np.empty(count), 0, f.tell()
+        at = f.tell()
+        if count > len(data):  # a garbled header: not a question of memory
+            raise Bad(f"it is too short for {n[0]}*{n[1]}*{n[2]}*{nmo} values")
+        vals, got = np.empty(count), 0
         end = b" " if b" " in data[at:at + 1000].strip() else b"\n"  # several values on a line, or one
         with threads() as pool:
             for v in pool.map(_values, pieces(data, at, end=end)):

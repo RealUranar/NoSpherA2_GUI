@@ -213,6 +213,8 @@ class CrystalTools:
         if bid != self._build_id:  # a later request is on its way
             return
         self.pl.remove_actor("building", reset_camera=False, render=False)
+        if self.crystal is None:
+            return self.pl.render()
         if err is not None:
             self.notice.emit("error", f"Could not build the {SHOW[self.show_mode].lower()}: {err}")
             return self.pl.render()

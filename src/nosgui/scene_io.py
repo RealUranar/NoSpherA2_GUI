@@ -320,7 +320,7 @@ class Export:
         self.elem_colours, self.hydrogens = dict(v.get("element_colours", {})), v.get("hydrogens", True)
         self.cell_on = v.get("cell", True)
         self.cartoon, self.cartoon_colour = v.get("cartoon", "chain"), v.get("cartoon_colour", self.cartoon_colour)
-        if (shown := v.get("atoms_shown", self.atoms_shown)) != self.atoms_shown:
+        if (shown := v.get("atoms_shown", "all" if self.bio is None else self.atoms_shown)) != self.atoms_shown:
             self.atoms_shown = shown
             self._find_bonds()
         n = len(self.structure.z) if self.structure is not None else 0

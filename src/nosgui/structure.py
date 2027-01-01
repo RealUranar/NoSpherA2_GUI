@@ -228,7 +228,8 @@ def _cif(path):
     if biomol.is_mmcif(data):
         return biomol.parse(data, path, cif=True)
     if path.suffix.lower() == ".gz":
-        raise ValueError(f"{path.name} holds the CIF of a crystal structure: unpack it first, then open the .cif file.")
+        raise ValueError(f"{path.name} has no list of a macromolecule's atoms. If it is the CIF of a crystal structure, "
+                         "unpack it first, then open the .cif file.")
     from nosgui.crystal import read_crystal  # late: crystal builds on this module; one CIF reader for both
     c = read_crystal(path)
     return c.z, c.frac @ c.cell, c.cell
@@ -294,6 +295,8 @@ def load_structure(path, dll=None):
     ext = path.suffix.lower()
     if ext == ".gz" and extension(path) in (".cif", ".mmcif", ".pdb", ".ent"):
         return read_structure(path)
+    if ext == ".gz":
+        raise ValueError(f"{path.name} is packed: unpack it first, then open it.")
     if ext in (".gbw", ".mp2nat", ".nat"):  # ORCA's natural orbitals are .gbw files under another name
         if dll is None or not Path(dll).exists():
             raise ValueError(f"An ORCA {path.suffix} file can only be shown once the NoSpherA2 library is found.")

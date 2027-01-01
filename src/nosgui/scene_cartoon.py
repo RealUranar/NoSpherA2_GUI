@@ -112,9 +112,13 @@ class Cartoon:
         """"ligands" (and ions; of a protein or nucleic acid), "all" or "none"."""
         if which not in ATOMS:
             raise ValueError(f"the atoms shown are one of {', '.join(ATOMS)}, not {which!r}")
+        # nothing was there to aim the camera at, and the user has not turned it either
+        blank = not self.objs and self.bio is None and not self.visible_mask().any() and getattr(self, "framed", True)
         self.atoms_shown = which
         self._find_bonds()
         self._redraw_atoms()
+        if blank:
+            self.reset_view()
         self._unselect_hidden()
 
     def _shown_residues(self):

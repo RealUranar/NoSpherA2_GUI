@@ -183,7 +183,10 @@ class Tools:
         tries every triangle, 0.3 s for each million of them: heavy ones are asked with _meet instead."""
         r, heavy, off = self.pl.renderer, [], []
         for n, a in self.pl.actors.items():
-            if not isinstance(a, vtk.vtkActor) or not (a.GetPickable() and a.GetVisibility()) or scene_many.drawn(a):
+            if not isinstance(a, vtk.vtkActor) or not (a.GetPickable() and a.GetVisibility()):
+                continue
+            if scene_many.drawn(a):
+                off.append(a)
                 continue
             big = isinstance(d := a.GetMapper() and a.GetMapper().GetInput(), vtk.vtkPolyData) and d.GetNumberOfCells() > HEAVY_PICK
             if a is skip or only not in (None, a) or big:
@@ -531,8 +534,8 @@ class Tools:
         idx = np.flatnonzero(m)
         if not len(idx):
             return
-        if len(idx) > MANY:
-            return self.notice.emit("info", f"{len(idx):,} labels are not drawn: none could be read. Label the selected atoms only "
+        if len(idx) > 10 * MANY:
+            return self.notice.emit("info", f"{len(idx):,} labels are too many to draw. Label the selected atoms only "
                                             "(Display › Molecule › Labels).")
         text = [own[i] if isinstance(own.get(i), str) else t for i, t in zip(idx.tolist(), self.atom_labels(idx))]
         # labels that would collide are left out by VTK's label placer; size follows the view height
@@ -689,7 +692,7 @@ class Tools:
             pts.append(self._padded(seen[:: max(1, len(seen) // 50_000)]))
             if self._ribbon_key and (a := self.pl.actors.get("cartoon")) is not None:
                 a.mapper.Update()
-                x = np.asarray(a.mapper.dataset.points)
+                x = np.asarray(a.mapper.dataset.points)[self._shown_residues()[self._ribbons[3]]]  # the mesh keeps hidden ones
                 pts.append(x[:: max(10, len(x) // 100_000)])
             if self.structure.cell is not None and self.cell_on:  # the cell box and its a, b, c labels (6 % beyond the axis ends)
                 cell = np.asarray(self.structure.cell, float)
@@ -959,6 +962,8 @@ class Tools:
         self._reclip()
 
     def _reclip(self):
+        if self._held:
+            self._turning(False)
         for o in self.objs.values():
             for n in o["actors"]:
                 p, i = part_of(n)

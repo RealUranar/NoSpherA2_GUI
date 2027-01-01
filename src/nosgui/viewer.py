@@ -724,11 +724,13 @@ class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidget
     def _build_structure(self):
         for n in ("atoms", "rings", "bonds", "bondlines", "halo", "cell", "cellaxes", *(f"cellaxis-{a}-labels" for a in "abc")):
             self.pl.remove_actor(n, reset_camera=False, render=False)
+            self._light.pop(n, None)
         self._bar("atoms", None)
         self._draw_cartoon()
         s = self.structure
         if s is None or not len(s.z):
             self.atom_r = np.zeros(0)
+            self.atoms_actor = self._many = None
             self._draw_selection()
             self._draw_labels()
             self._draw_measurements()
@@ -858,6 +860,13 @@ class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidget
         self._ahead.add(stamp(path))
         return r
 
+    def unread(self, paths):
+        """Cubes read ahead that will not be drawn after all: their memory is given back."""
+        gone = set(map(str, paths)) - {str(p) for o in self.objs.values() for p in (o.get("path"), *o.get("maps", ())) if p}
+        self._ahead = {k for k in self._ahead if k[0] not in gone}
+        for k in [k for k in self._grids if k[0] in gone]:
+            del self._grids[k]
+
     def cached(self, path):
         return stamp(path) in self._grids
 
@@ -866,7 +875,9 @@ class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidget
         atoms) has: it was made for another molecule. For a protein or nucleic acid the atoms' places decide."""
         o, s = self.objs[key], self.structure
         n = o.get("natoms")
-        return not n or s is None or s.bio is not None and self.same_place(key) or n in (len(s.z), len(self.crystal.labels) if self.origin is not None else len(s.z))
+        if n and s is not None and s.bio is not None:
+            return self.same_place(key)
+        return not n or s is None or n in (len(s.z), len(self.crystal.labels) if self.origin is not None else len(s.z))
 
     def stale(self, key):
         """True when the file a cube or a surface was drawn from has changed since."""
@@ -1959,6 +1970,8 @@ class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidget
             return
         if layer is not None and o.layer(layer) is None:  # not the first layer in its place
             raise KeyError(f"{key} has no layer {layer}")
+        if self._held:
+            self._turning(False)
         if kw.get("axis", "free") != "free":  # a normal given beside the axis wins
             kw = {"normal": tuple(float(kw["axis"] == a) for a in "xyz"), **kw}
         cube = o["kind"] == "cube"

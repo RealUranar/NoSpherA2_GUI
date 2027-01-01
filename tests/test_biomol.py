@@ -3,6 +3,7 @@ data/bio: entries 2ERL and 1ZFF (heavy atoms) and two chains of 7K00 from the Pr
 import gzip
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -102,12 +103,110 @@ def test_secondary_structure_found_without_records(tmp_path):
     assert (a.ss[k] == b.ss[k]).mean() >= 0.85 and (a.ss[k] == "H").sum() > 20
 
 
+# the lines of 2ERL's protein, moved to a chain and a place
+ATOMS = [l for l in ERL.read_text().splitlines() if l.startswith("ATOM")]
+
+
+def chain(c, dx=0.0, atoms=ATOMS):
+    return [l[:21] + c + l[22:30] + f"{float(l[30:38]) + dx:8.3f}" + l[38:] for l in atoms]
+
+
+def pdb(lines):
+    return B.parse(("\n".join(lines) + "\n").encode(), Path("x.pdb"), cif=False)
+
+
+def cif(f):
+    """What is read from 7k00_part.cif after f(its text)."""
+    return B.parse(f(RIBO.read_text()).encode(), Path("x.cif"), cif=True)
+
+
+def same(a, b):
+    return np.array_equal(a.xyz, b.xyz) and np.array_equal(a.z, b.z) and np.array_equal(a.bio.kind, b.bio.kind) and np.array_equal(a.bio.ss, b.bio.ss)
+
+
+def test_mmcif_as_other_programs_write_it():
+    a = load_structure(RIBO)
+    indented = re.sub(r"(?m)^(?=_)", "  ", RIBO.read_text())  # cctbx, Phenix
+    assert same(a, cif(lambda t: indented))
+    rows = [l for l in RIBO.read_text().splitlines(True) if l.startswith(("ATOM", "HETATM"))]
+    b = cif(lambda t: t.replace(rows[50], "# " + rows[50]))  # one atom commented out: the others stay
+    assert len(b.z) == len(a.z) - 1 and len(set(b.bio.chain)) == 2
+
+
+def atom_columns(t):
+    return [l.strip()[len("_atom_site."):] for l in t.splitlines() if l.startswith("_atom_site.")]
+
+
+def test_mmcif_without_sequence_numbers_has_its_ribbons():
+    k = atom_columns(RIBO.read_text()).index("label_seq_id")  # gemmi, for a file without the chain's sequence
+
+    def dots(t):
+        out = []
+        for l in t.splitlines():
+            w = l.split()
+            if l.startswith(("ATOM", "HETATM")):
+                w[k] = "."
+            out.append(" ".join(w) if l.startswith(("ATOM", "HETATM")) else l)
+        return "\n".join(out) + "\n"
+    a, b = load_structure(RIBO).bio, cif(dots).bio
+    assert np.array_equal(a.kind, b.kind)
+
+
+def test_helices_named_by_the_authors_numbers():
+    """Phenix writes those as label_seq_id, which elsewhere counts from 1: the residues' names tell."""
+    head = "data_x\nloop_\n" + "".join(f"  _atom_site.{c}\n" for c in (
+        "group_PDB", "label_atom_id", "label_alt_id", "label_comp_id", "auth_asym_id", "auth_seq_id", "pdbx_PDB_ins_code", "Cartn_x", "Cartn_y",
+        "Cartn_z", "type_symbol", "label_asym_id", "label_seq_id", "pdbx_PDB_model_num"))
+    num = lambda l: int(l[22:26]) - 5  # the first residue is -4
+    rows = "".join(f"  ATOM {l[12:16].strip()} . {l[17:20]} A {num(l)} ? {l[30:38]} {l[38:46]} {l[46:54]} {l[76:78]} A {int(l[22:26])} 1\n" for l in ATOMS)
+    name = {int(l[22:26]): l[17:20] for l in ATOMS}
+    conf = lambda lo, hi, off: ("loop_\n" + "".join(f"  _struct_conf.{c}\n" for c in (
+        "conf_type_id", "id", "beg_label_comp_id", "beg_label_asym_id", "beg_label_seq_id", "end_label_seq_id")) +
+        f"  HELX_P 1 {name[lo]} A {lo + off} {hi + off}\n")
+    for off in (0, -5):  # the file's own count, the authors' numbers
+        b = B.parse((head + rows + conf(1, 9, off) + conf(1, 9, off).split("loop_")[0]).encode(), Path("x.cif"), cif=True).bio
+        assert np.flatnonzero(b.ss == "H").tolist() == list(range(9)), off
+
+
+def test_pdb_files_with_odd_lines():
+    a = pdb(ATOMS)
+    left = [l[:12] + l[12:16].strip().ljust(4) + l[16:66] for l in ATOMS]  # names from column 13 on, no element column
+    assert np.array_equal(pdb(left).z, a.z)
+    ions = ["ATOM    900 CA    CA B   1      50.000  50.000  50.000", "ATOM    901  P   POP B   2      50.000  55.000  50.000",
+            "ATOM    902  C1  POP B   2      51.500  55.000  50.000", "ATOM    903  P   POP B   3      50.000  61.000  50.000",
+            "ATOM    904  C1  POP B   3      51.500  61.000  50.000"]  # an MD program's: everything is ATOM
+    b = pdb(ATOMS + ions)
+    assert b.bio.kind[-3:].tolist() == ["l"] * 3 and b.z[len(a.z)] == 20
+    keep = [l for l in ZFF.read_text().splitlines() if l.startswith("ATOM") and l[12:16].strip() in ("P", "C4'")]
+    assert set(pdb(keep).bio.kind) == {"n"}  # a coarse model keeps its ribbon
+    models = pdb(["MODEL        1", *ATOMS, "ENDMDL", "MODEL        2", *chain(" ", 5), "ENDMDL"])
+    assert np.array_equal(models.xyz, a.xyz)
+    changed = [("HETATM" + l[6:17] + "MSE" + l[20:]) if int(l[22:26]) == 15 else l for l in ATOMS]  # a modified residue in the chain
+    b = pdb(changed)
+    assert len(B.pieces(b.bio, B.Atoms(b.bio, b.xyz / ANGSTROM))[0]) == 1
+
+
+def test_helices_and_strands_go_to_their_chain():
+    h = ["HELIX    1  H1 ASP A   1  GLN A   9  1                                   9",
+         "SHEET    1   A 1 THR B  20  GLU B  23  0                                        "]
+    b = pdb(h + chain("A") + chain("B", 60)).bio
+    got = {(c, k): [int(n) for n in b.num[(b.chain == c) & (b.ss == k)]] for c in "AB" for k in "HE"}
+    assert got == {("A", "H"): list(range(1, 10)), ("A", "E"): [], ("B", "H"): [], ("B", "E"): [20, 21, 22, 23]}
+
+
 def test_gzip_and_endings(tmp_path):
     for f in (ERL, RIBO):
         g = tmp_path / (f.name + ".gz")
         g.write_bytes(gzip.compress(f.read_bytes()))
         assert extension(g) == f.suffix
         assert np.array_equal(load_structure(g).xyz, load_structure(f).xyz)
+
+
+def test_packed_files_it_cannot_read_say_what_to_do(tmp_path):
+    for name, data in (("sf.cif.gz", b"data_x\nloop_\n_refln.index_h\n1\n"), ("water.xyz.gz", b"1\n\nO 0 0 0\n")):
+        (tmp_path / name).write_bytes(gzip.compress(data))
+        with pytest.raises(ValueError, match="unpack it first"):
+            load_structure(tmp_path / name)
 
 
 def test_a_crystal_cif_stays_a_crystal(v, tmp_path):
@@ -171,6 +270,11 @@ def test_a_gap_in_the_chain_is_not_bridged():
     assert len(segs) == 2
 
 
+def test_whole_residues_missing_leave_a_gap():
+    b = pdb([l for l in ATOMS if int(l[22:26]) not in (20, 21, 22)])
+    assert len(B.pieces(b.bio, B.Atoms(b.bio, b.xyz / ANGSTROM))[0]) == 2
+
+
 def test_the_quick_reader_and_the_patient_one_agree(tmp_path):
     lines = RIBO.read_text().splitlines()
     rows = [i for i, l in enumerate(lines) if l.startswith(("ATOM", "HETATM"))]
@@ -224,6 +328,40 @@ def test_hiding_the_molecule_hides_its_ribbons(v):
     assert not v.molecule_shown()
     v.show_atoms()
     assert shown(v).n_cells == n
+
+
+def test_the_view_fits_what_is_shown_of_the_ribbons(v):
+    s = pdb(chain("A") + chain("B", 60))
+    v.set_structure(s)
+    v.hide_atoms(np.flatnonzero((s.bio.chain == "B")[s.bio.res]).tolist())
+    x = np.asarray(v._scene_points())
+    assert x[:, 0].max() < s.xyz[s.bio.chain[s.bio.res] == "A", 0].max() + 10
+
+
+def test_only_the_ligands_atoms_are_bonded(v):
+    v.set_structure(load_structure(ERL))
+    n = v.bio.name
+    assert {frozenset((n[i], n[j])) for i, j in v._bonds} == {frozenset(("C1", "C2")), frozenset(("C1", "O"))} and v.bio.ligand_atoms[v._bonds].all()
+
+
+def test_a_potential_on_another_grid(v, tmp_path):
+    """Sampled where the surface is; no colour outside its box."""
+    s = load_structure(ERL)
+    f = lambda p: 0.01 * (p[:, 0] + 0.5 * p[:, 1])
+    rho = cube(tmp_path / "q_rho.cube", s, density(s))
+    esp = cube(tmp_path / "q_esp.cube", s, lambda p: f(p + 2))
+    t = esp.read_text().splitlines()
+    lo = np.array(t[2].split()[1:], float) + 2
+    t[2] = f"{len(s.z)} " + " ".join(f"{x:.6f}" for x in lo)
+    esp.write_text("\n".join(t) + "\n")
+    v.set_structure(s)
+    v.add_cube("rho", rho)
+    v.add_cube("esp", esp)
+    v.potential_surface("rho", "esp")
+    m = shown(v, "rho:+")
+    q, x = np.asarray(m["mapped"]), np.asarray(m.points)
+    ok, out = np.isfinite(q), (x < lo - 1e-3).any(1)
+    assert np.abs(q - f(x))[ok].max() < 3e-3 and out.any() and not ok[out].any()
 
 
 def test_potential_on_the_surface_in_one_step_and_back(v, cubes, tmp_path):
@@ -328,6 +466,15 @@ def test_another_molecules_cube_does_not_fit(v, cubes):
     assert not v.fits("rho")
 
 
+def test_a_moved_copys_cube_does_not_fit(v, cubes):
+    """As many atoms, elsewhere: another pose of the same protein."""
+    s = load_structure(ERL)
+    s.xyz = s.xyz + 3.0
+    v.set_structure(s)
+    v.add_cube("rho", cubes[0])
+    assert not v.fits("rho") and not v.same_place("rho")
+
+
 def test_many_atoms_are_not_drawn_unasked(v, monkeypatch):
     monkeypatch.setattr("nosgui.scene_cartoon.MANY", 100)
     s = load_structure(ERL)
@@ -379,6 +526,66 @@ def test_many_atoms_are_drawn_by_the_graphics_card_and_can_be_worked_with(v, mon
     with pytest.raises(ValueError, match="too many for a 3D file"):
         v.export_scene(tmp_path / "t.gltf")
     assert not (tmp_path / "t.gltf").exists()
+
+
+@pytest.fixture
+def few(monkeypatch):
+    """100 atoms are many."""
+    for m in (scene_many, viewer, scene_cartoon, scene_tools):
+        monkeypatch.setattr(m, "MANY", 100)
+
+
+def test_many_atoms_coloured_by_values(v, few):
+    s = load_structure(ERL)
+    v.set_structure(s)
+    v.set_atoms_shown("all")
+    plain = v.image(1)
+    v.colour_atoms(np.linspace(-1, 1, len(s.z)), "q")  # ended the program once
+    assert scene_many.drawn(v.pl.actors["atoms"]) and (v.image(1) != plain).any()
+
+
+def test_a_click_finds_the_atom_when_others_are_hidden(v, few):
+    s = load_structure(ERL)
+    v.set_structure(s)
+    v.set_atoms_shown("all")
+    v.set_style("spacefill")
+    v.hide_atoms(range(50))
+    v.pl.render_window.SetSize(400, 400)
+    v.pl.reset_camera()
+    r = v.pl.renderer
+    k = 50 + int(np.argmin(s.xyz[50:] @ np.asarray(v.pl.camera.direction)))  # the atom in front of all others
+    r.SetWorldPoint(*s.xyz[k], 1)
+    r.WorldToDisplay()
+    x, y = r.GetDisplayPoint()[:2]
+    assert v._many_at(x, y)[0] == k
+    assert v._mesh_at(x, y) is None  # the probe asks for surfaces: an atom's centre is none
+    v.set_structure(None)  # nothing is left to point at
+    assert v.interact.target(x, y)["kind"] == "empty" and not v.interact.hover_text(x, y)
+
+
+def test_many_atoms_come_back_with_the_scene(v, few):
+    s = load_structure(ERL)
+    v.set_structure(Structure(s.z, s.xyz, source=ERL))
+    v.set_atoms_shown("all")
+    at = np.asarray(v.pl.camera.focal_point)
+    assert np.linalg.norm(at - s.xyz.mean(0)) < 15  # the view was framed on nothing until now
+    st = v.state()
+    v.set_atoms_shown("none")
+    v.restore(st)
+    assert v.visible_mask().all()
+
+
+def test_a_clip_set_while_the_surface_is_coarse_stays(v, cubes, monkeypatch):
+    monkeypatch.setattr(viewer, "BIG", 5000)
+    monkeypatch.setattr(viewer, "MAX_FINE", 4000)
+    monkeypatch.setattr(SceneView, "HEAVY", 10)
+    v.set_structure(load_structure(ERL))
+    v.add_cube("rho", cubes[0])
+    v._turning(True)
+    assert v._held
+    v.set_clip(True)
+    v._turning(False)
+    assert v.pl.actors["rho:+"].mapper.GetClippingPlanes() is not None
 
 
 def test_bonds_are_looked_for_when_needed(v, monkeypatch):
@@ -473,6 +680,71 @@ def test_open_a_protein_and_its_two_cubes(make, cubes, tmp_path):  # noqa: F811
     esp = next(iter(w.tree.items_for(tmp_path / cubes[1].name)))
     assert esp.checkState(0).value == 0
     assert w.scene.structure.source == tmp_path / ERL.name
+
+
+def open_all(w, *paths):
+    for p in paths:
+        w.open_path(p)
+        assert wait(lambda: w.scene is not None and not w.reading and (p.suffix != ".cube" or any(Path(o["path"]) == p for o in w.scene.objs.values())))
+
+
+def test_another_pose_hides_the_surface_and_says_so(make, cubes, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("nosgui.app_scene.ASYNC_BYTES", 0)  # every cube is read in a thread, as large ones are
+    pose = tmp_path / "pose.pdb"
+    pose.write_text("\n".join(chain(" ", 3.0, [l for l in ERL.read_text().splitlines() if l.startswith(("ATOM", "HETATM"))])) + "\n")
+    for f in (ERL, *cubes):
+        shutil.copy(f, tmp_path)
+    w = make()
+    open_all(w, tmp_path / ERL.name, *(tmp_path / c.name for c in cubes))
+    assert wait(lambda: w.banner.tag == "potential")
+    w.banner.button.click()
+    w.scene.undo.undo()  # the potential is shown again: so is its tick
+    assert all(next(iter(w.tree.items_for(tmp_path / c.name))).checkState(0).value == 2 for c in cubes)
+    open_all(w, pose)
+    assert not w.scene.objs and "were hidden" in w.statusBar().currentMessage()
+    w.open_path(tmp_path / cubes[0].name)
+    assert wait(lambda: w.banner.tag == "foreign") and "other places" in w.banner.text.text()
+
+
+def test_opened_together_they_belong_together(make, cubes, tmp_path, monkeypatch):  # noqa: F811
+    """While another structure is shown, the cubes named first; and beside a structure that cannot be read."""
+    monkeypatch.setattr("nosgui.app_scene.ASYNC_BYTES", 0)
+    for f in (ERL, ZFF, *cubes):
+        shutil.copy(f, tmp_path)
+    w = make()
+    open_all(w, tmp_path / ZFF.name)
+    files = [tmp_path / c.name for c in cubes]
+    w.open_together([*files, tmp_path / ERL.name])
+    assert wait(lambda: len(w.scene.objs) == 2 and w.banner.tag == "potential")
+    assert set(w.owner.values()) == {str((tmp_path / ERL.name).resolve())}
+    w.tree.set_checked(files[1], False)
+    w.display({"kind": "cube", "path": files[1], "label": "", "structure": w.shown_structure()}, on=False)
+    assert w.banner.isHidden()  # one of the two is gone: so is the offer
+    w._clear_view()
+    (tmp_path / "bad.pdb").write_text("words\n")
+    open_all(w, tmp_path / ERL.name)
+    w.open_together([files[0], tmp_path / "bad.pdb"])
+    assert wait(lambda: len(w.scene.objs) == 1)
+    assert "Could not read bad.pdb" in w.banner.text.text() and set(w.owner[k] for k in w.scene.objs) == {str((tmp_path / ERL.name).resolve())}
+
+
+def test_leaving_one_proteins_cubes_keeps_the_others(v, cubes):
+    """Both were read ahead; the view is still empty."""
+    for c in cubes:
+        v.preload(c)
+    v.unread([cubes[0]])
+    assert not v.cached(cubes[0]) and v.cached(cubes[1])
+
+
+def test_calculating_from_a_protein(make, tmp_path):  # noqa: F811
+    from nosgui.checks import file_doubt
+    shutil.copy(ERL, tmp_path)
+    w = make()
+    open_all(w, tmp_path / ERL.name)
+    assert "no hydrogen atoms" in w._view_molecule()[1]
+    p = tmp_path / "p.cif"
+    p.write_text(RIBO.read_text() + "_cell.length_a 90.0\n")  # the Protein Data Bank's files have a cell too
+    assert "not the CIF of a crystal structure" in file_doubt(p) and not file_doubt(EPOXIDE)
 
 
 def test_a_crystals_task_is_not_offered_the_protein(make, tmp_path):  # noqa: F811

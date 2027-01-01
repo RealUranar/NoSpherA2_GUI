@@ -526,6 +526,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.a_labels, self.a_save = sa["labels"], sa["save_image"]
         sa["escape"].triggered.connect(self.stop_pick)  # one Esc: the view's own also ends picking
         sa["escape"].triggered.connect(self._unmark)  # and takes the marks of a table's rows
+        self.scene.undo.indexChanged.connect(lambda: [self._list_shown(k, o["visible"]) for k, o in self.scene.objs.items()])
         self.scene.themeChanged.connect(lambda: self.a_bg.setChecked(self.scene.bg == "dark"))  # undone: the tick follows
         tb = self.toolbar
         from nosgui.scene_panel import LookButton
@@ -981,6 +982,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         if self.scene.structure is not None:
             self.scene.set_structure(None)
         self.tree.set_structure(None)
+        self.banner.clear("potential")
 
     def _gallery_loaded(self, path):
         """A gallery example's structure has arrived: the crystal view the example asks for."""
@@ -1380,7 +1382,11 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             self, "Open", self.settings.value("last_dir", str(Path.home())),
             "Structures and results (*.xyz *.molden *.fchk *.fch *.wfn *.wfx *.cif *.mmcif *.pdb *.ent *.gz *.gbw *.mp2nat *.nat *.cube *.cubeb *.obj *.json *.tsc "
             "*.tscb *.dat *.log *.eli_log *.qtaim_log);;All files (*)")
-        for n, p in enumerate(paths):
+        self.open_together(paths)
+
+    def open_together(self, paths):
+        """Structures first: the cubes opened with one are drawn over it, in whatever order the files were named."""
+        for n, p in enumerate(sorted(paths, key=lambda p: extension(p) not in STRUCTURE_EXT)):
             self.open_path(p, keep=n > 0)
 
     @needs_scene
@@ -1422,8 +1428,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             e.acceptProposedAction()
 
     def dropEvent(self, e):
-        for n, u in enumerate(u for u in e.mimeData().urls() if u.isLocalFile()):
-            self.open_path(u.toLocalFile(), keep=n > 0)
+        self.open_together([u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()])
         e.acceptProposedAction()
 
     # ---- help --------------------------------------------------------------------------------------------

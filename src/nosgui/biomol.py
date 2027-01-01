@@ -124,7 +124,7 @@ def _category(lines, name):
     if at is None:
         return {}
     unquote = lambda t: t[1:-1] if len(t) > 1 and t[0] in "'\"" and t[-1] == t[0] else t
-    loop = next((l for l in reversed(lines[max(at - 5, 0):at]) if l.strip()), "").strip().lower() == "loop_"
+    loop = next((l for l in reversed(lines[max(at - 5, 0):at]) if l.strip() and l[0] != "#"), "").strip().lower() == "loop_"
     if not loop:
         out = {}
         for l in lines[at:]:
@@ -185,10 +185,15 @@ def _atom_site(b):
             tags.append(b[i:k].split()[0][len(pre):].decode("utf-8", "replace").lower())
             i = k + 1
         j = len(b)
-        for end in (b"\n#", b"\nloop_", b"\n_", b"\ndata_"):
+        for end in (b"\nloop_", b"\n_", b"\ndata_"):
             k = b.find(end, i - 1, j)
             j = k + 1 if k >= 0 else j
-        if (c := _loop(b, tags, i, j, _ITEMS, _XYZ)) is not None:
+        rows = b
+        if (k := b.find(b"\n#", i - 1, j) + 1) and (rest := re.sub(rb"(?m)^#.*\n?", b"", b[k:j])).strip():  # comments among the rows
+            rows, i, j = b[i:k] + rest, 0, k - i + len(rest)
+        else:
+            j = k or j
+        if (c := _loop(rows, tags, i, j, _ITEMS, _XYZ)) is not None:
             return c
     c = _category(b.decode("utf-8", "replace").splitlines(), "atom_site")
     return {t: np.array(v, float) if t in _XYZ else np.array([x.encode() for x in v]) for t, v in c.items() if t in _ITEMS or t in _XYZ}
@@ -202,17 +207,20 @@ def _lines_of(b, name):
 
 
 def _cif_rows(b):
+    if any(c + t in b for c in (b" _", b"\t_") for t in (b"atom_site.", b"struct_conf.", b"struct_sheet_range.")):  # cctbx, Phenix: indented
+        b = re.sub(rb"(?m)^[ \t]+(?=_)", b"", b)
     a = _atom_site(b)
     n = len(a["cartn_x"])
     col = lambda *tags: next((a[t] for t in tags if t in a), np.full(n, b"."))
     seq = col("label_seq_id")
+    polymer = ~np.isin(seq, [b".", b"?", b""])
     rows = dict(het=col("group_pdb") == b"HETATM", name=col("label_atom_id", "auth_atom_id"), alt=col("label_alt_id"),
                 resname=col("label_comp_id", "auth_comp_id"), chain=col("auth_asym_id", "label_asym_id"),
                 num=col("auth_seq_id", "label_seq_id"), icode=col("pdbx_pdb_ins_code"), xyz=np.column_stack([a[t] for t in _XYZ]),
                 el=_unique(col("type_symbol")), model=col("pdbx_pdb_model_num"),
-                polymer=~np.isin(seq, [b".", b"?", b""]) if "label_seq_id" in a else None)
+                polymer=polymer if polymer.any() else None)  # gemmi writes "." for all when it has no sequence
     key = col("label_asym_id", "auth_asym_id"), seq  # what the lists of helices and strands name
-    ranges = []
+    ranges, named = [], []
     for cat, code in (("struct_conf", "H"), ("struct_sheet_range", "E")):
         try:
             c = _category(_lines_of(b, cat.encode()), cat)
@@ -222,8 +230,14 @@ def _cif_rows(b):
         if None in need:
             continue
         for ty, ch, s, e in zip(c.get("conf_type_id", ["HELX"] * len(need[0])), *need):
-            if (code == "E" or ty.upper().startswith("HELX")) and s.isdigit() and e.isdigit():
+            if (code == "E" or ty.upper().startswith("HELX")) and s.lstrip("-").isdigit() and e.lstrip("-").isdigit():
                 ranges.append((code, ch.encode(), int(s), int(e)))
+        if "beg_auth_seq_id" not in c:
+            named += [*zip(need[0], need[1], c.get("beg_label_comp_id", [])), *zip(need[0], need[2], c.get("end_label_comp_id", []))]
+    if named:  # cctbx and Phenix write the authors' numbers as label_seq_id: the residues' names tell which they are
+        named = [[x.encode() for x in r] for r in named[::max(1, len(named) // 20)]]
+        fits = lambda k: sum(bool((rows["resname"][(k[0] == ch) & (k[1] == s)] == r).any()) for ch, s, r in named)
+        key = max([key, (key[0], rows["num"]), (rows["chain"], rows["num"])], key=fits)  # the first of equals
     return rows, key, ranges
 
 
@@ -231,6 +245,8 @@ def _pdb_element(l):
     e = l[76:78].strip()
     if e.isalpha() and e.capitalize() in ELEMENTS or e in ("D", "d"):
         return e
+    if l[:4] == "ATOM" and l[12:14] in ("CA", "CD", "CE", "NE", "ND", "HE", "HG") and l[12:16].split() != l[17:20].split():
+        return l[12]  # a name from column 13 on: CA of a residue, not calcium
     a = l[12:14]  # no element column: columns 13-14 of the atom name hold it, right-aligned
     if a[0] == " " or a[0].isdigit() or a[0] == "H" and l[15:16].strip():  # HG11: a hydrogen, not mercury
         return a[0] if a[0] == "H" else a[1]
@@ -256,13 +272,13 @@ def _pdb_rows(b):
                 x = x + ((x < y) & (a[np.minimum(x, len(a) - 1)] == 32))
                 y = y - ((x < y) & (a[y - 1] == 32))
             return f(a, x, y)
-        raw = np.full((len(s), 6), 32, np.uint8)  # the atom's name as it stands and its element: _pdb_element
-        for k, c in enumerate((12, 13, 14, 15, 76, 77)):
+        raw = np.full((len(s), 13), 32, np.uint8)  # the atom's name as it stands and its element: _pdb_element
+        for k, c in enumerate((0, 1, 2, 3, 12, 13, 14, 15, 17, 18, 19, 76, 77)):
             m = s + c < e
             raw[m, k] = a[s[m] + c]
         return lines, len(s), dict(
             het=kind[atom] == b"HETATM", name=field(12, 16), alt=field(16, 17), resname=field(17, 20), chain=field(21, 22), num=field(22, 26),
-            icode=field(26, 27), x=field(30, 38, _numbers), y=field(38, 46, _numbers), z=field(46, 54, _numbers), raw=raw.view("S6")[:, 0])
+            icode=field(26, 27), x=field(30, 38, _numbers), y=field(38, 46, _numbers), z=field(46, 54, _numbers), raw=raw.view("S13")[:, 0])
     parts = _in_pieces(part, b)
     if not sum(p[1] for p in parts):
         raise ValueError("it has no ATOM lines")
@@ -279,8 +295,8 @@ def _pdb_rows(b):
         done += n
     c["chain"], c["alt"] = np.where(c["chain"] == b"", b"A", c["chain"]), np.where(c["alt"] == b"", b".", c["alt"])
     u, at = _unique(c.pop("raw"))
-    raw = [x.decode("latin-1").ljust(6) for x in u.tolist()]
-    c["el"] = [_pdb_element(" " * 12 + x[:4] + " " * 60 + x[4:]).encode() for x in raw], at
+    raw = [x.decode("latin-1").ljust(13) for x in u.tolist()]
+    c["el"] = [_pdb_element(x[:4].ljust(12) + x[4:8] + " " + x[8:11] + " " * 56 + x[11:]).encode() for x in raw], at
     model = np.searchsorted([m[0] for m in models], np.arange(done), "right") - 1
     c |= dict(xyz=np.column_stack([c.pop(k) for k in "xyz"]), model=np.array([m[1].encode() for m in models])[model], polymer=None)
     return c, (c["chain"], c["num"]), ranges
@@ -324,7 +340,7 @@ def parse(data, path, cif):
         if first.setdefault(at, alt) != alt:
             keep[i] = False
     if first:
-        notes.append("Of atoms with several positions the first is shown")
+        notes.append("Where a residue has several positions only its first is shown")
     k = slice(None) if keep.all() else np.flatnonzero(keep)
     new = np.zeros(int(keep.sum()), bool)
     new[0] = True
@@ -369,12 +385,14 @@ def _dist(a, b):
 def _kinds(b, at, het, polymer):
     has = lambda *n: np.isfinite(at(*n)).all(1)
     p, n = has("CA") & has("C") & has("N"), has("C4'") & has("C1'")
+    P = has("P")
     if polymer is None:  # a PDB file: its ATOM lines, and modified residues (HETATM) bonded into the chain
         near = lambda x, y, d: _dist(at(x)[:-1], at(y)[1:]) < d  # nan: False
         link = near("C", "N", 2.0) | near("O3'", "P", 2.2) if at.n > 1 else np.zeros(0, bool)
         polymer = ~het | np.r_[link, False] | np.r_[False, link]
+        P &= has("C4'") | (np.bincount(b.res) == 1)  # not a lipid, which an MD program writes as ATOM too
     water = np.isin(b.resname, list(WATER))
-    alone = (has("CA") | has("P")) & polymer & ~p & ~n  # a trace of single atoms per residue: drawn as a coil
+    alone = (has("CA") & (b.resname != "CA") | P) & polymer & ~p & ~n  # a trace of few atoms per residue: drawn as a coil
     return np.where(water, "w", np.where(polymer & (p | alone & has("CA")), "p", np.where(polymer & (n | alone), "n", "l")))
 
 

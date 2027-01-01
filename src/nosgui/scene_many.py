@@ -21,6 +21,7 @@ def _take_over(actor, m, colours):
     """Mapper m draws what `actor` did, coloured by the same array."""
     old = actor.mapper
     m.ShallowCopy(old)
+    m.SetInterpolateScalarsBeforeMapping(False)
     clim = old.scalar_range
     m.dataset = old.dataset
     m.SetScalarModeToUsePointFieldData()
