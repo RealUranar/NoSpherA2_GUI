@@ -835,10 +835,9 @@ def crash(monkeypatch, r, after):
     monkeypatch.setattr(cluster.os, "replace", replace)
 
 
-def test_a_job_given_up_after_a_crash_leaves_the_folder_as_it_was(window, far, tables, monkeypatch):
+def test_a_job_given_up_after_a_crash_names_the_kept_files(window, far, tables, monkeypatch):
     w = window()
     id = w._queue(tables, MERGE, "Merge")
-    before = {p.name: p.read_bytes() for p in tables.iterdir() if p.is_file()}
     far.end(sent(w, far, id), "FAILED", **{"combined.tscb": "far", "y.cube": "y"})
     crash(monkeypatch, w.queue.side[id], 3)
     w.close()
@@ -847,7 +846,36 @@ def test_a_job_given_up_after_a_crash_leaves_the_folder_as_it_was(window, far, t
     w._cluster_restore()
     id = w.queue.jobs[-1]["id"]
     assert ended(w, id) and job(w, id)["status"] == "failed"
-    assert {p.name: p.read_bytes() for p in tables.iterdir() if p.is_file()} == before
+    assert "combined_1.tscb" in job(w, id)["error"] and (tables / "combined_1.tscb").read_text() == "mine combined.tscb"
+    assert (tables / "combined.tscb").read_text() == "far"  # nothing is deleted unasked
+
+
+def test_a_crash_before_the_first_file_leaves_no_copy(window, far, tables, monkeypatch):
+    w = window()
+    id = w._queue(tables, MERGE, "Merge")
+    far.end(sent(w, far, id), **{"combined.tscb": "merged", "y.cube": "y"})
+    crash(monkeypatch, w.queue.side[id], 1)
+    w.close()
+    w = window()
+    w._cluster_restore()
+    id = w.queue.jobs[-1]["id"]
+    assert ended(w, id) and job(w, id)["status"] == "done" and (tables / "combined.tscb").read_text() == "merged"
+    assert [p.read_text() for p in tables.glob("combined_*.tscb")] == ["mine combined.tscb"]
+
+
+def test_results_that_are_no_longer_on_the_cluster_stay(window, far, folder, monkeypatch):
+    w = window()
+    id = w._queue(folder, ARGS, "Maps")
+    n = sent(w, far, id)
+    far.end(n, **{"a.cube": "a", "b.cube": "b", "c.cube": "c"})
+    crash(monkeypatch, w.queue.side[id], 4)
+    w.close()
+    there = {p.name for p in folder.glob("?.cube")}
+    for name in there:
+        (far.made[n]["dir"] / name).unlink()
+    w = window()
+    w._cluster_restore()
+    assert ended(w, w.queue.jobs[-1]["id"]) and there and {p.name for p in folder.glob("?.cube")} == {"a.cube", "b.cube", "c.cube"}
 
 
 def test_a_file_written_after_a_crash_is_kept(window, far, tables, monkeypatch):
@@ -971,6 +999,11 @@ def test_run_again_takes_the_file_as_it_is_now(window, far, folder):
     assert ended(w, id)
     again = w._job_rerun(job(w, id))
     assert w.meta[again]["then_beside"][0]["was"] == cluster.stamp(wfn)
+    w.meta[id].update(structure="m.owf.fchk", profile="m.scan.json")
+    w.queue._next = lambda: None
+    w.where_box.setCurrentIndex(0)
+    w.shown_structure = lambda: "m.scan.json"
+    assert w.meta[w._job_rerun(job(w, id))]["structure"] == "m.owf.fchk"
 
 
 def test_run_again_here_counts_as_a_run_of_its_own(window, far, folder):

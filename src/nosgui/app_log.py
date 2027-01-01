@@ -236,7 +236,10 @@ class LogPane:
         if id:
             far = next(x for x in self.queue.jobs if x["id"] == id).get("where")
             then = [{**x, "was": stamp(x["needs"])} if x.get("needs") else x for x in meta.get("then_beside") or []]  # on the file as it is now
-            self.meta[id] = {**meta, "then_beside": then, "structure": self.meta[id]["structure"], "more": False, "told": None, "run": meta.get("run") if far else None}
+            self.meta[id] = {**meta, "then_beside": then,
+                             # the view may show the profile of the search whose maps these are, not their molecule
+                             "structure": meta.get("structure") if (shown := self.meta[id]["structure"]) and shown == meta.get("profile") else shown,
+                             "more": False, "told": None, "run": meta.get("run") if far else None}
         return id
 
     def _own_input(self, j, meta):

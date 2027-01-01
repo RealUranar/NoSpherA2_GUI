@@ -405,7 +405,7 @@ class ClusterRunner(Runner):
                     source.write_text(re.sub(r'"/[^"]*/([^"/]+)"', here, text), encoding="utf-8")
                 os.utime(source, (now, now))  # this computer's clock: results are told from older files by their time
                 moves.append((name, source, target))
-            self.rec["placing"] = {str(target): stamp(source) for _, source, target in moves}
+            self.rec["placing"] = {str(target): [name, stamp(source)] for name, source, target in moves}
             self._note_kept()
             for name, source, target in moves:
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -433,13 +433,17 @@ class ClusterRunner(Runner):
             self._install(*held)
 
     def _undo(self):
-        """The folder as it was before a program that ended while it put the results there: they come again, or are given up."""
-        for p, was in self.rec.pop("placing", {}).items():
-            if stamp(p) == was:
-                os.unlink(p)
+        """The folder as it was before a program that ended while it put the results there; only once they are all here again."""
+        for p, (name, was) in self.rec.pop("placing", {}).items():
+            if stamp(p) == was and (self.stage / name).is_file():
+                with contextlib.suppress(OSError):
+                    os.unlink(p)
         for p, k in self.rec.pop("kept", {}).items():
-            if os.path.isfile(k) and not os.path.exists(p):
-                os.rename(k, p)
+            with contextlib.suppress(OSError):
+                if os.path.isfile(k) and not os.path.exists(p):
+                    os.rename(k, p)
+                elif os.path.isfile(k) and stamp(k) == stamp(p):  # the copy of a file that the job reads as well
+                    os.unlink(k)
 
     def _note_kept(self):
         """What was set aside, and what comes in its place, for a start after a crash."""
@@ -463,9 +467,8 @@ class ClusterRunner(Runner):
         self.job["cancelled"] = self.wanted and not reason
         self.job["note"] = ""
         self.job["started"] = self.job["started"] or time.time()
-        if self.log is None:
-            with contextlib.suppress(OSError):
-                self._undo()
+        if reason and self.log is None and (kept := [Path(k).name for k in self.rec.get("kept", {}).values() if os.path.isfile(k)]):
+            self.reason = reason = f"{reason} A part of its results is in the folder already; the earlier files are kept as {', '.join(kept)}."
         if self.job["cancelled"]:
             shutil.rmtree(self.stage, ignore_errors=True)
         self._finished(code, QtCore.QProcess.NormalExit)

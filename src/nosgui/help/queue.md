@@ -64,6 +64,7 @@ and this program needs JobDesk's Python package; ask whoever looks after the clu
 - The cluster has its own NoSpherA2. An older one may not know every task: **DUSK needs a version that contains it**. When
   a file is missing after a run, the task says which.
 - The comparison of disorder parts and the maps of a single XCW step always run here, and an XCW fit on the cluster has no live monitor.
+  A DUSK search with a machine-learned potential can run only here, where the potential is installed.
 
 ## Let an AI assistant run jobs
 
