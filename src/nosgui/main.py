@@ -714,6 +714,14 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         return b.question(self, "Quit", f"The molecule you are building ({self.builder.mol.formula}) is not saved. Quit without it?\n\n"
                           "“Use this molecule…” on the page “Build a molecule” saves it.", b.Yes | b.No, b.No) == b.Yes
 
+    def confirm_discard(self):
+        """Asked before another molecule takes the place of a built one that is in no file (tests replace it)."""
+        if QtGui.QGuiApplication.platformName() == "offscreen":  # no one to ask
+            return True
+        b = QtWidgets.QMessageBox
+        return b.question(self, "Build a molecule", f"The molecule you were building ({self.builder.mol.formula}) is not saved. Discard it?\n\n"
+                          "“Use this molecule…” saves it.", b.Yes | b.No, b.No) == b.Yes
+
     def closeEvent(self, e):
         if any(j["status"] in ("queued", "running") for j in self.queue.jobs) and not self.confirm_quit() \
                 or self.builder is not None and self.builder.unsaved() and not self.confirm_unsaved():
@@ -1197,7 +1205,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             if not external_view.confirm(self, name, command, "Run it", "Do not run"):
                 self.banner.say(f"{title} was not started: {name} names a program for its search that you did not allow.", "warning", tag="job")
                 return None
-            external.trust(command)
+            external.trust(command, cwd)
         try:
             id = self.queue.add(self.dll, cwd, argv, title, first, now, stage)
             self.meta[id] = {"structure": self.shown_structure(), "project": self.project}  # what its results belong to (see display)

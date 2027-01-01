@@ -187,14 +187,18 @@ class Builder(QtWidgets.QWidget):
                 self._put(mol)
 
     def from_zmatrix(self, text):
-        """The molecule of a Z-matrix in place of the one being built, as written; ValueError names the line that is wrong."""
+        """The molecule of a Z-matrix in place of the one being built, as written; ValueError names the line that is wrong.
+        False when the user keeps the unsaved one built before."""
         mol = B.from_zmatrix(text)
         if not self.active():
             self.newRequested.emit()
+            if not self.active():
+                return False
         self._set(mol, "Z-matrix")
         self.view.reset_view()
         self.view.framed = False
         self.note.setText(f"{mol.formula} from the Z-matrix. Check the bond orders: they are found from the distances.")
+        return True
 
     def ask_zmatrix(self):
         """The window for it, over an example to type over; an error stays under the field until it is mended."""
@@ -215,7 +219,8 @@ class Builder(QtWidgets.QWidget):
 
         def build():
             try:
-                self.from_zmatrix(d.text.toPlainText())
+                if not self.from_zmatrix(d.text.toPlainText()):
+                    return
             except ValueError as e:
                 return d.error.setText(str(e))
             d.accept()

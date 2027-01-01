@@ -26,7 +26,7 @@ def confirm(parent, name, command, yes, no):
     text.setFixedHeight(110)
     lay.addWidget(text)
     lay.addWidget(_label("It runs with your rights: it can read, change and delete whatever you can. Allow it only if you know where the file comes from "
-                         "and what the program does. You are asked once for each command.", ""))
+                         "and what the program does. You are asked once for each command and folder.", ""))
     box = QtWidgets.QDialogButtonBox()
     box.addButton(yes, QtWidgets.QDialogButtonBox.AcceptRole)
     refuse = box.addButton(no, QtWidgets.QDialogButtonBox.RejectRole)

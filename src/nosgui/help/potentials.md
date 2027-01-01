@@ -75,4 +75,4 @@ energies. Do not use a model that fails this.
 
 The choice is stored in DUSK's input file as a command line (`path_external`), which DUSK starts **with your rights**. An input file
 from somebody else could name any program. So when a file names a command that is none of your installations, the window shows it and asks
-before anything runs, once for each command. Leave it out if you do not know it: DUSK then searches by itself.
+before anything runs, once for each command and folder. Leave it out if you do not know it: DUSK then searches by itself.

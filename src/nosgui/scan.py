@@ -133,6 +133,32 @@ def plan(s, kind, clicked) -> dict:
                     + (", so it is flat already and is bent to both sides." if now >= 170 else ".")}
 
 
+def moves_whole(s, atoms) -> bool:
+    """A scan of these atoms without relaxation means something: DUSK (with_value in opt/internals.cpp) finds a part of the
+    molecule that moves as a whole, or the molecule has no other atoms, which would stay behind (the inversion of ammonia)."""
+    g, xyz, atoms = graph(s), np.asarray(s.xyz, float), list(atoms)
+    while len(side := reach(g, 0)) < len(g):  # as DUSK does: molecules are joined where they are closest
+        a, b = sorted(side), sorted(set(range(len(g))) - side)
+        d = np.linalg.norm(xyz[a][:, None] - xyz[b][None], axis=2)
+        i, j = np.unravel_index(d.argmin(), d.shape)
+        g[a[i]].add(b[j])
+        g[b[j]].add(a[i])
+    a, b = atoms[-3:-1] if len(atoms) == 4 else atoms[-2:]
+    side = beyond(g, a, b)
+    k = atoms.index(b)
+    return len(atoms) == len(g) or side is not None and set(atoms[k:]) <= side and not set(atoms[:k]) & side
+
+
+def reach(g, i) -> set:
+    """The atoms that hang together with atom i."""
+    side, todo = {i}, [i]
+    while todo:
+        new = g[todo.pop()] - side
+        side |= new
+        todo += new
+    return side
+
+
 def inversion(s, atoms) -> bool:
     """The dihedral is that of an atom with its three neighbours, as plan makes it."""
     return len(atoms) == 4 and {atoms[0], atoms[2], atoms[3]} <= graph(s)[atoms[1]]

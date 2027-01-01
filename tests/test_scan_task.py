@@ -62,6 +62,26 @@ def test_what_cannot_move_is_refused_in_one_sentence():
     assert "C1 has 4 neighbours" in refusal(ETHANE, "invert", [0]) and "H13 has 1 neighbour:" in refusal(s, "invert", [12])
 
 
+def test_unrelaxed_is_refused_where_atoms_would_stay_behind(tmp_path, monkeypatch):
+    s = mol("energy_scan/biphenyl.xyz")
+    assert scan.moves_whole(s, [1, 0, 6, 7]) and scan.moves_whole(s, [0, 6]) and not scan.moves_whole(s, [0, 1]) and not scan.moves_whole(s, [0, 1, 2, 3])
+    nh3, amine = mol("energy_scan/ammonia.xyz"), atoms([7, 1, 1, 6, 1, 1, 1], [[0, 0, 0], [0.94, 0, 0.38], [-0.47, 0.81, 0.38], [-0.7, -1.2, 0.4],
+                                                                             [-0.1, -2.1, 0.3], [-1.6, -1.3, -0.2], [-1, -1.1, 1.4]])
+    assert scan.moves_whole(nh3, scan.plan(nh3, "invert", [0])["atoms"]) and not scan.moves_whole(amine, scan.plan(amine, "invert", [0])["atoms"])
+    assert scan.moves_whole(amine, [1, 0, 3, 4]) and scan.moves_whole(amine, [1, 0, 3])
+    dimer = atoms([8, 1, 1, 8, 1, 1], [[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0], [2.9, 0, 0], [3.2, 0.5, 0.76], [3.2, 0.5, -0.76]])
+    assert scan.moves_whole(dimer, [1, 3]) and not scan.moves_whole(dimer, [0, 3])
+    monkeypatch.setattr(dusk, "library_reads", KNOWN())
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])  # noqa: F841
+    p = dusk.DuskPanel()
+    p.set_xyz(tmp_path / "amine.xyz", amine)
+    p.task.setCurrentIndex(p.task.findData("scan"))
+    p.set_scan_atoms(scan.plan(amine, "invert", [0])["atoms"])
+    assert dusk.NOT_RIGID not in p.problems()
+    p.rigid.setChecked(True)
+    assert dusk.NOT_RIGID in p.problems()
+
+
 def test_an_inversion_goes_through_the_plane_to_the_mirror_image():
     s = mol("energy_scan/ammonia.xyz")
     p = scan.plan(s, "invert", [0])

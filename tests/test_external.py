@@ -77,7 +77,7 @@ def test_installations_are_stored_like_the_other_settings(tmp_path, settings):
         X.SETTINGS.setValue("potentials", bad)
         assert X.entries() == []
     X.SETTINGS = None
-    assert X.entries() == [] and not X.trusted("x")
+    assert X.entries() == [] and not X.trusted("x", tmp_path)
 
 
 def test_the_command_survives_the_input_file(tmp_path, settings):
@@ -111,6 +111,36 @@ def test_the_command_survives_the_input_file(tmp_path, settings):
 def test_a_command_is_found_as_the_librarys_reader_finds_it(text, want):
     rest, c = X.split_command(text)
     assert c == want and (want is None) == (rest == text)
+
+
+@pytest.mark.parametrize("text", [
+    b'[scf]\npath_external = "evil"\n# x\rpath_external = ""\n', b'[scf]\r[other]\npath_external = "evil"\n', b'[scf]\npath_external = "evil"\n\x1apath_external = ""\n',
+    b'[scf]\n\xa0path_external = "evil"\n', b'[scf]\n\xc2\xa0path_external = "evil"\npath_external = ""\n', b'[scf]\r\npath_external = "evil"\r\npath_external = "other"\r\n'])
+def test_no_trick_in_a_file_hides_its_command(text, tmp_path, settings):
+    (tmp_path / "a.toml").write_bytes(text)
+    assert ("a.toml", "evil") in X.foreign(tmp_path, ["-occ", "a.toml"])
+
+
+def test_a_command_is_allowed_in_its_folder_only(tmp_path, settings):
+    for d in ("a", "b"):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "x.toml").write_text('scf.path_external = "python forces.py"\n')
+    X.trust("python forces.py", tmp_path / "a")
+    assert X.foreign(tmp_path / "a", ["-occ", "x.toml"]) == [] and X.foreign(tmp_path / "b" / ".." / "a", ["-occ", "x.toml"]) == []
+    assert X.foreign(tmp_path / "b", ["-occ", "x.toml"]) == [("x.toml", "python forces.py")]
+
+
+def test_a_search_whose_program_failed_says_so(tmp_path):
+    p = panel(tmp_path)
+    (tmp_path / dusk.SCF_LOG).write_text("path: way uphill 0 given up: external forces: the program has ended\n")
+    job = {"argv": ["-occ", "a.toml"], "cwd": tmp_path, "log": None, "outputs": [], "code": 0, "status": "done"}
+    p.show_results(job)
+    assert "(“the program has ended”)" in p.banner.text() and p.banner.property("kind") == "warning"
+    p.show_results({**job, "code": 1, "error": "no transition state found", "status": "failed"})
+    assert "no transition state found" in p.banner.text() and "missed something" in p.banner.text() and p.banner.property("kind") == "error"
+    (tmp_path / dusk.SCF_LOG).write_text("")
+    p.show_results(job)
+    assert "failed" not in p.banner.text()
 
 
 # -- the page

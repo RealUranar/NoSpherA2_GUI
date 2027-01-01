@@ -41,7 +41,9 @@ scanned.
   molecule bends and stretches a little to get over the top as cheaply as it can, and an experiment measures that way.
 - **Unrelaxed**: nothing else moves, one energy per point. This is many times faster and good for a first look, but the
   atoms run into each other, so the barrier is wrong, usually too high. It needs a NoSpherA2 library that can
-  do it; without one the choice is grey.
+  do it; without one the choice is grey. It is refused where no part of the molecule can move as a whole: for atoms of a
+  ring, an inversion with more than hydrogens on the atom (trimethylamine), or two molecules that are not pulled apart
+  at their closest atoms.
 
 *Standard DFT* is a good first choice. A barrier changes by a kcal/mol or so between methods, so name the method with the
 number. **All settings of DUSK for this scan** opens the same scan with every method, solvents and dispersion.

@@ -12,12 +12,12 @@ Read from NoSpherA2 dusk-bite (Src/core/wfn/ccsd_density.cpp, wavefunction_from_
   part); the SCF of those stays exact. Other correlated methods ignore it.
 - the iterations go to NoSpherA2_OCC.log in the working folder (rewritten per run); the correlation energies, CI states
   and excitations go to the -out log."""
-import functools, json, math, os, re, time, tomllib
+import functools, itertools, json, math, os, re, time, tomllib
 from pathlib import Path
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from nosgui import external, reaction, source
+from nosgui import external, reaction, scan, source
 from nosgui.cube import ANGSTROM
 from nosgui.decimals import DecimalSpinBox
 from nosgui.results import start_in
@@ -456,6 +456,8 @@ def validate(settings: dict, structure) -> list[str]:
 
 
 NO_ATOMS = "A scan needs the atoms of a distance (2), an angle (3) or a dihedral (4)."
+NOT_RIGID = ("Unrelaxed cannot do this motion: no part of the molecule moves as a whole, so other atoms would stay behind and the energies would mean "
+             "nothing. Choose Relaxed.")
 NO_RIGID = "This NoSpherA2 library cannot do an unrelaxed scan: it needs a newer build."
 
 
@@ -691,6 +693,12 @@ def xyz_text(s):
     lines = [str(len(s.z)), f"from {Path(s.source).name}"] + [
         f"{BY_Z[int(z)][0]:<3}{x / ANGSTROM:14.8f}{y / ANGSTROM:14.8f}{w / ANGSTROM:14.8f}" for z, (x, y, w) in zip(s.z, s.xyz)]
     return "\n".join(lines) + "\n"
+
+
+def free_xyz(path, text):
+    """`path`, or with _2, _3, … the first one that is not there yet or has this very text."""
+    return next(q for n in itertools.count(1) if not (q := path.with_name(f"{path.stem}_{n}{path.suffix}") if n > 1 else path).is_file()
+                or q.read_text(encoding="utf-8", errors="replace") == text)
 
 
 def write_xyz(s, path):
@@ -1722,6 +1730,8 @@ class DuskPanel(QtWidgets.QWidget):
             out.append(msg)
         if task == "scan" and (bad := self.scan_atoms()[1]):
             out.append(f"“{bad[0]}” is not an atom of this structure.")
+        elif task == "scan" and self.rigid.isChecked() and self.mol is not None and len(at := self.scan_atoms()[0]) > 1 and not scan.moves_whole(self.mol, at):
+            out.append(NOT_RIGID)
         if takes(task, "path_external"):
             out += [x for e in external.entries() if external.command(e) == self.search.currentData() and (x := external.problem(e))]
         return out
@@ -1883,14 +1893,15 @@ class DuskPanel(QtWidgets.QWidget):
                         "argv": ["-eli_analysis", rel(wfn), "-acc", "2", "-out", f"{stem}_basins.log"]})
         return out
 
-    def set_structure(self, s, note="", whole=True, folder=None):
+    def set_structure(self, s, note="", whole=True, folder=None, fresh=False):
         """Use a structure the app shows (`note`: what it is, for the panel): a whole .xyz is taken as it is; anything
         else (part of it, a crystal's molecule) becomes <stem>_dusk.xyz next to its source (or in `folder`), written
-        when the jobs are."""
+        when the jobs are. fresh: another molecule's file of that name, and so its results, stay (free_xyz)."""
         src = Path(s.source)
         if src.suffix.lower() == ".xyz" and folder is None and whole:
             return self.set_xyz(src, s, note)
-        self.set_xyz(Path(folder or src.parent) / f"{src.stem}_dusk.xyz", s, note)
+        path = Path(folder or src.parent) / f"{src.stem}_dusk.xyz"
+        self.set_xyz(free_xyz(path, xyz_text(s)) if fresh else path, s, note)
         self.unsaved = s
         if src.suffix.lower() == ".cif" and not self.cif.text().strip():
             self.auto_cif = str(src)
@@ -2016,8 +2027,8 @@ class DuskPanel(QtWidgets.QWidget):
                 no_search = ["path_external, because this NoSpherA2 library does not read it: DUSK searches by itself"]
             elif e := external.entry_of(search):
                 search = external.command(e)
-            elif external.trusted(search) or external_view.confirm(self, path.name, search, "Keep it", "Leave it out"):
-                external.trust(search)
+            elif external.trusted(search, path.parent) or external_view.confirm(self, path.name, search, "Keep it", "Leave it out"):
+                external.trust(search, path.parent)
                 self.own_search = f"The program of {path.name}", search
             else:
                 no_search = ["the program it names for the search (path_external): DUSK searches by itself"]
@@ -2108,6 +2119,9 @@ class DuskPanel(QtWidgets.QWidget):
                              + f"SCF converged in {len(r['iterations'])} iterations, {tot}"
                              + (f" · {imag} imaginary frequenc{'y' if imag == 1 else 'ies'}: not a minimum" if imag else "")
                              + (f" · {job['ended'] - job['started']:.1f} s" if job.get("ended") and job.get("started") else ""))
+            if job.get("status") != "cancelled" and (m := re.search(r"external forces: (.+)", scf + "\n" + out)):  # DUSK goes on as after an SCF without solution
+                self._banner("error" if failed and not found else "warning", f"{self.banner.text()}\nThe program that gives the forces of the search failed "
+                             f"(“{m[1].strip()}”), so the search may have missed something. Repeat it, or search with DUSK.")
             wfn = next((o["path"] for o in job.get("outputs", []) if Path(o["path"]).name == f"{Path(argv[1]).stem}.owf.fchk"), None)
             d = None
             if job.get("method") and kind(job["method"]) in ("hf", "dft") and wfn is not None and not failed:

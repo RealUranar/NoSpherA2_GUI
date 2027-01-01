@@ -1,6 +1,6 @@
 """The main window's glue around the 3D scene: structures, cubes and surfaces read off the GUI thread, the scene kept
 per structure between sessions, crystal contacts and Hirshfeld inputs, atoms picked for a task, DUSK's molecule."""
-import itertools, json, time
+import json, time
 import numpy as np
 import shiboken6
 from pathlib import Path
@@ -8,7 +8,7 @@ from PySide6 import QtCore, QtWidgets
 
 from nosgui.app_results import face_values, surface_values
 from nosgui.crystal import cartesian, complete_molecules, molecule_part, part_choices, site_labels, sites
-from nosgui.dusk import xyz_text
+from nosgui.dusk import free_xyz, xyz_text
 from nosgui.project import Call
 from nosgui.results import start_in
 from nosgui.structure import Structure, load_structure, same_atoms
@@ -677,6 +677,8 @@ class SceneGlue:
         shown leaves the view with its maps; it comes back with its file, which is never written to."""
         from nosgui import build as B
         b = self.builder
+        if what != "before" and b.unsaved() and not self.confirm_discard():
+            return
         if what == "shown":
             s, _ = self._view_molecule()
             src = Path(s.source)
@@ -783,8 +785,7 @@ class SceneGlue:
         for folder in dict.fromkeys(f for f in (p.cwd(), src.parent, self.data_dir / "molecules") if f):
             try:
                 Path(folder).mkdir(parents=True, exist_ok=True)
-                path = next(q for n in itertools.count(1) if not (q := Path(folder) / f"{src.stem}_molecule{f'_{n}' * (n > 1)}.xyz")
-                            .is_file() or q.read_text(encoding="utf-8", errors="replace") == text)
+                path = free_xyz(Path(folder) / f"{src.stem}_molecule.xyz", text)
                 if not path.is_file():
                     path.write_text(text, encoding="utf-8")
                 break
@@ -816,7 +817,8 @@ class SceneGlue:
     def _dusk_use_view(self):
         try:
             self._handing = True
-            self.dusk.set_structure(*self._view_molecule(), whole=not self.scene.selected_atoms())
+            self.dusk.set_structure(*self._view_molecule(), whole=not self.scene.selected_atoms(),
+                                    fresh=self.builder is not None and self.builder.active())
             if self.builder is not None and self.builder.active() and not self.scene.selected_atoms():
                 self.dusk.charge.setValue(self.builder.mol.charge)
                 self.dusk.mult.setValue(self.builder.mol.multiplicity)

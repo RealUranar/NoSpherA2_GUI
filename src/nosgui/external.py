@@ -77,10 +77,16 @@ def entry_of(command_) -> dict | None:
 
 # -- commands of input files
 def split_command(text):
-    """(the text of a DUSK input without its path_external, that command or None), read as NoSpherA2's own reader does
-    (read_toml in ccsd_density.cpp): line by line, what is between the first and the last quote as it is. A command with quotes
-    in it is not TOML, so tomllib cannot read it."""
-    keep, found, table = [], None, ""
+    """(the text of a DUSK input without its path_external, that command or None): the last one, as in _commands."""
+    keep, found = _commands(text)
+    return keep, found[-1] if found else None
+
+
+def _commands(text):
+    """(the text without them, every path_external in it), read as NoSpherA2's own reader does (read_toml in
+    ccsd_density.cpp): lines end at \\n only, and what is between the first and the last quote is taken as it is. A command
+    with quotes in it is not TOML, so tomllib cannot read it."""
+    keep, found, table = [], [], ""
     for raw in text.split("\n"):
         s, quoted = raw, False
         for i, c in enumerate(raw):
@@ -91,39 +97,40 @@ def split_command(text):
                 break
         s = s.strip()
         if s.startswith("["):
-            table = s[1:].split("]")[0].strip() + "."
-        elif "=" in s and table + s.split("=")[0].strip() == KEY:
+            table = s[1:].split("]")[0] + "."
+        elif "=" in s and re.sub(r"[^!-~]", "", table + s.split("=")[0]) == KEY:  # which blanks NoSpherA2 drops depends on the system
             v = s.split("=", 1)[1].strip()
             for a, b in ("[]", '""'):
                 if len(v) > 1 and v[0] == a and v[-1] == b:
                     v = v[1:-1] if a == '"' else v[1:-1].strip()
-            found = v
+            found.append(v)
             continue
         keep.append(raw)
     return "\n".join(keep), found
 
 
-def trusted(command_) -> bool:
-    """DUSK may start this without asking: an installation set up here, or a command the user allowed before."""
-    return command_ in [command(e) for e in entries()] or command_ in _list("potentials_allowed")
+def trusted(command_, folder) -> bool:
+    """DUSK may start this in `folder` without asking: an installation set up here, or a command the user allowed there
+    before. In another folder the same words can mean another program (python forces.py)."""
+    return command_ in [command(e) for e in entries()] or [str(Path(folder).resolve()), command_] in _list("potentials_allowed")
 
 
-def trust(command_):
-    if SETTINGS is not None and not trusted(command_):
-        SETTINGS.setValue("potentials_allowed", json.dumps([*_list("potentials_allowed"), command_]))
+def trust(command_, folder):
+    if SETTINGS is not None and not trusted(command_, folder):
+        SETTINGS.setValue("potentials_allowed", json.dumps([*_list("potentials_allowed"), [str(Path(folder).resolve()), command_]]))
 
 
 def foreign(cwd, argv_) -> list[tuple[str, str]]:
-    """(input file, command) of the programs that DUSK would start for these arguments of NoSpherA2 without the user's word."""
+    """(input file, command) of the programs that DUSK would start for these arguments of NoSpherA2 without the user's word:
+    every command in the file, also one that a later line replaces. So no trick in the file can hide the one that counts."""
     out = []
     for a in argv_:
         if a.lower().endswith(".toml"):
             try:
-                c = split_command(Path(cwd, a).read_text(encoding="utf-8", errors="replace"))[1]
+                found = _commands(Path(cwd, a).read_bytes().decode("utf-8", "replace"))[1]  # read_text would end lines at \r, too
             except OSError:  # NoSpherA2 says so itself
                 continue
-            if c and not trusted(c):
-                out.append((Path(a).name, c))
+            out += [(Path(a).name, c) for c in dict.fromkeys(found) if c and not trusted(c, cwd)]
     return out
 
 

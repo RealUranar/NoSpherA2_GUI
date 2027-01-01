@@ -428,6 +428,43 @@ def test_dusk_takes_a_molecule_that_has_no_file_yet_with_its_charge(built):
     assert not d.use_view.isHidden()  # changed since: offered again
 
 
+def test_a_second_molecule_keeps_the_files_of_the_first(built):
+    w, b = built
+    b.click(-1, (0, 0, 0))
+    d = w.show_workflow("dusk")
+    d.jobs()
+    first, text = d.xyz, d.xyz.read_text()
+    w.dusk_use.click()
+    assert d.xyz == first  # the same molecule: the same files
+    w.start_building()
+    b.choose("O")
+    b.click(-1, (0, 0, 0))
+    d = w.show_workflow("dusk")
+    w.dusk_use.click()
+    d.jobs()
+    assert d.xyz.name == "molecule_dusk_2.xyz" and d.toml_path().name == "molecule_dusk_2.toml" and len(d.structure().z) == 3
+    assert first.name == "molecule_dusk.xyz" and first.read_text() == text
+
+
+def test_an_unsaved_molecule_is_not_replaced_without_a_question(built):
+    from nosgui.builder import ZMATRIX
+    w, b = built
+    asked, answer = [], [False]
+    w.confirm_discard = lambda: asked.append(1) or answer[0]
+    b.click(-1, (0, 0, 0))
+    b.b_new.click()
+    assert len(asked) == 1 and b.active() and b.mol.formula == "CH4"
+    w._clear_view()
+    assert b.from_zmatrix(ZMATRIX) is False and len(asked) == 2 and b.mol.formula == "CH4"
+    w.start_building("before")
+    assert len(asked) == 2 and b.active() and b.unsaved()
+    answer[0] = True
+    b.b_new.click()
+    assert len(asked) == 3 and not b.mol.z
+    b.b_new.click()
+    assert len(asked) == 3  # nothing to lose
+
+
 def test_the_builder_needs_no_other_library():
     code = "import sys, nosgui.build; print(sorted({m.split('.')[0] for m in sys.modules} & {'PySide6', 'rdkit', 'openbabel', 'pyvista'}))"
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
