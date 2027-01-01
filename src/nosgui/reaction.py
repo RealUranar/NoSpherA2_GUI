@@ -1,4 +1,4 @@
-"""Reaction paths, transition states and relaxed scans of DUSK: <stem>.path.json (dusk-path-1) and <stem>.scan.json
+"""Reaction paths, transition states and energy scans of DUSK: <stem>.path.json (dusk-path-1) and <stem>.scan.json
 (dusk-scan-1) read, no Qt. Minima are called M1, M2 … (M1: the start) and transition states TS1 …, in file order."""
 import json, math, re
 from pathlib import Path
@@ -6,7 +6,7 @@ import numpy as np
 
 from nosgui.cube import ANGSTROM
 from nosgui.disorder import superpose
-from nosgui.structure import BY_Z, ELEMENTS
+from nosgui.structure import BY_Z, ELEMENTS, Structure
 
 KCAL = 627.5094740631
 STATIONARY = re.compile(r"\.(min|ts)(\d+)\.freq\.molden$")  # the frequency runs of one search
@@ -188,12 +188,81 @@ def summary(d) -> str:
     return text
 
 
-def scan_summary(d) -> str:
+def both(e) -> str:
+    """An energy (Eh) in the two units chemists use."""
+    return f"{e * KCAL:.1f} kcal/mol ({e * KCAL * 4.184:.1f} kJ/mol)"
+
+
+def _inverts(d) -> bool:
+    """The scan turns an atom inside out (scan.plan)."""
+    from nosgui.scan import inversion
+    return inversion(Structure(d["z"], d["xyz"][0]), d["scan_atoms"])
+
+
+def closed(d) -> bool:
+    """The last point of a scan is the first one again: a dihedral turned by a period of the molecule."""
+    from nosgui.scan import period
+    at, way = d["scan_atoms"], abs(d["values"][-1] - d["values"][0])
+    if len(at) != 4 or way < 1:
+        return False
+    whole = 360 if _inverts(d) else period(Structure(d["z"], d["xyz"][0]), at)
+    return bool(min(way % whole, whole - way % whole) < 0.1)
+
+
+def turning_points(d) -> tuple[list[int], list[int]]:
+    """The points of a scan that are a barrier's top and those that are a minimum; the end of a scan is neither, unless it is closed."""
     e = np.array(d["energies"], float)
-    i, bad = int(e.argmax()), sum(not c for c in d["converged"])
-    unit = " Å" if d["unit"] == "angstrom" else "°"
-    return (f"{names(d, d['scan_atoms'])} from {d['values'][0]:.4g} to {d['values'][-1]:.4g}{unit}: highest at {d['values'][i]:.4g}{unit}, "
-            f"{(e[i] - e.min()) * KCAL:.1f} kcal/mol above the lowest") + (f"; {bad} point{'s' * (bad != 1)} not converged" if bad else "")
+    n, tops, lows = len(e), [], []
+    ring = closed(d)
+    for i in range(0 if ring else 1, n - 1):  # of a closed one the last point is the first
+        a, b = e[i] - e[(i - 1) % (n - 1) if ring else i - 1], e[i] - e[i + 1]
+        for sign, found in ((1, tops), (-1, lows)):
+            if sign * a > 0 and sign * b >= 0 and max(abs(a), abs(b)) * KCAL > 0.02:  # less is the noise of the optimisations
+                found.append(i)
+    return tops, lows
+
+
+def jumps(d) -> list[int]:
+    """The points i after which the molecule falls into another arrangement: the energy to point i + 1 changes by more than the
+    force along the scan can make of it, which lies between the forces of the two points where the way is smooth."""
+    f, e = np.array(d.get("forces") or [0.0], float), np.array(d["energies"], float)
+    if len(f) != len(e) or not f.any():
+        return []
+    step = np.diff(d["values"]) * (ANGSTROM if d["unit"] == "angstrom" else np.pi / 180)
+    ends, de = np.sort([f[:-1] * step, f[1:] * step], axis=0), np.diff(e)
+    return np.flatnonzero(np.maximum(ends[0] - de, de - ends[1]) * KCAL > 1.0).tolist()
+
+
+def scan_doubts(d) -> list[str]:
+    """What is wrong with a scan, in sentences."""
+    e, v, unit, out = d["energies"], d["values"], " Å" if d["unit"] == "angstrom" else "°", []
+    for i in jumps(d):
+        out.append(f"Between {v[i]:.4g} and {v[i + 1]:.4g}{unit} the energy jumps by {abs(e[i + 1] - e[i]) * KCAL:.1f} kcal/mol: there the rest of the molecule fell "
+                   "into another arrangement, so a height that spans this jump is not a barrier. Try smaller steps, or start from a structure beyond it.")
+    if closed(d) and abs(e[-1] - e[0]) * KCAL > 0.3:
+        out.append(f"The first and the last point should be the same but differ by {abs(e[-1] - e[0]) * KCAL:.1f} kcal/mol: the rest of the molecule did not come back "
+                   "to its first arrangement.")
+    if bad := sum(not c for c in d["converged"]):
+        out.append(f"{bad} point{'s' * (bad != 1)} not converged.")
+    return out
+
+
+def scan_summary(d) -> str:
+    """The barrier in words, for the panels and above the curve."""
+    e, v = np.array(d["energies"], float), d["values"]
+    unit, i, low, (tops, _) = " Å" if d["unit"] == "angstrom" else "°", int(e.argmax()), e.min(), turning_points(d)
+    out = [f"{names(d, d['scan_atoms'])} from {v[0]:.4g} to {v[-1]:.4g}{unit}" + (
+               f" (180°: {names(d, d['scan_atoms'][1:2])} lies in the plane of its neighbours)." if _inverts(d) else "."),
+           f"The highest point is {both(e[i] - low)} above the lowest, at {v[i]:.4g}{unit}."]
+    if i not in tops and not (closed(d) and i == len(e) - 1):
+        out.append("That is an end of the scan: the top of a barrier, if there is one, lies beyond it.")
+    heights = {}
+    for k in tops:  # equal ones, as at 0 and 180 degrees, are one barrier
+        heights.setdefault(next((h for h in heights if abs(e[k] - h) * KCAL < 0.05), e[k]), []).append(f"{v[k]:.4g}{unit}")
+    if len(heights) > 1:
+        out.append(f"There are {len(heights)} barriers, counted from the lowest point: " + ", ".join(
+            f"{both(h - low)} at {' and '.join(at)}" for h, at in sorted(heights.items(), reverse=True)) + ".")
+    return " ".join(out + scan_doubts(d))
 
 
 def end_problem(a, b) -> str:

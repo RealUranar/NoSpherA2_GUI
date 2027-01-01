@@ -13,8 +13,8 @@ HELP = Path(__file__).with_name("help")
 GUIDE_DIR = Path(__file__).resolve().parent / "help"  # user-guide.md and its screenshots (user-guide/*.png)
 CHAPTERS = [  # (heading on the contents page, general pages under it)
     ("Start here", ["overview", "which-task", "user-guide"]),
-    ("Working with the program", ["files", "sources", "presets", "queue", "results", "viewer", "looks", "measuring", "crystal", "proteins", "figures",
-                                  "dusk", "expert"]),
+    ("Working with the program", ["files", "build", "sources", "presets", "queue", "results", "viewer", "looks", "measuring", "crystal", "proteins",
+                                  "figures", "dusk", "scan", "potentials", "expert"]),
     ("When something goes wrong", ["problems", "glossary"])]
 GENERAL = [p for _, ps in CHAPTERS for p in ps]
 VIEWS = {  # result kind (results.classify, views.view_for) -> page on how to read its table or plot (help/views/)
@@ -36,6 +36,7 @@ ERRORS = [  # (pattern of NoSpherA2's or the window's failure message, anchor in
     (r"being used by another process", "a-file-is-in-use"),
     (r"No wavefunction specified", "options-in-the-wrong-order"),
     (r"SCATTERER_IDS", "a-table-cannot-be-relabelled"),
+    (r"external forces: ", "the-machine-learned-potential-does-not-work"),
     (r"did not converge|unable to converge", "the-calculation-did-not-converge"),
     (r"SALTED model does not cover", "the-salted-model-does-not-know-an-element"),
     (r"is missing _cell|No reflections read|CIF ends inside", "an-input-file-cannot-be-read"),
@@ -263,7 +264,9 @@ def context(w):
         if cls in VIEW_CLASSES:
             return VIEW_CLASSES[cls], None
         if cls == "DuskPanel":
-            return "dusk", None
+            return ("scan" if w.guided else "dusk"), None
+        if cls == "Builder":
+            return "build", None
         if cls in ("SceneView", "CubeViewer") or name == "emptyScene":
             return "viewer", None
         if cls == "ProjectTree" or name in ("bottomDock", "projectDock"):

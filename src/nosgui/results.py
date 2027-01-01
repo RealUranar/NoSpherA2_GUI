@@ -1082,7 +1082,7 @@ def _classify(p: Path) -> tuple[str, str]:
     if name.endswith(".path.json"):
         return "reaction", "Reaction path and transition states"
     if name.endswith(".scan.json"):
-        return "scan", "Relaxed scan"
+        return "scan", "Energy scan"
     if m := re.search(r"\.(min|ts)(\d+)\.freq\.molden$", name):  # numbered from 0 in the file's name, from 1 in the program
         return "frequencies", f"Vibrations of {'minimum M' if m[1] == 'min' else 'transition state TS'}{int(m[2]) + 1}"
     if name.endswith(".freq.molden"):

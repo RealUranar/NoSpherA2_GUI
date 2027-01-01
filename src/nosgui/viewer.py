@@ -189,6 +189,28 @@ def clog(o, l):
     return (o["slog0"] if l["slog"] is None else l["slog"]) and not l["interval"] if l["clog"] is None else l["clog"]
 
 
+def strands(xyz, b, orders):
+    """The sticks that draw bonds `b`: (atom pairs, shift of each stick, its width as a share of a single one). Without
+    orders one per bond; with them two or three side by side, in the plane of the atoms around, an aromatic one as a
+    stick and a thinner one."""
+    if orders is None:
+        return b, np.zeros((len(b), 3)), np.ones(len(b))
+    at, out = {}, []
+    for i, j in b:
+        at.setdefault(int(i), []).append(int(j))
+        at.setdefault(int(j), []).append(int(i))
+    for (i, j), o in zip(b, orders):
+        d = xyz[j] - xyz[i]
+        d = d / (np.linalg.norm(d) or 1.0)
+        side = [r - (r @ d) * d for r in (xyz[k] - xyz[p] for p in (i, j) for k in at[int(p)] if k not in (i, j))]
+        side = [r for r in side if np.linalg.norm(r) > 0.3] or [np.cross(d, np.eye(3)[np.argmin(abs(d))])]
+        side = side[0] / np.linalg.norm(side[0]) * 0.1 * ANGSTROM
+        for f, w in {2: ((-1, 0.55), (1, 0.55)), 3: ((-1.6, 0.45), (0, 0.45), (1.6, 0.45)), 1.5: ((-0.6, 0.65), (1.4, 0.3))}.get(o, ((0, 1),)):
+            out.append((i, j, f * side, w))
+    i, j, shift, w = zip(*out)
+    return np.column_stack([i, j]), np.array(shift), np.array(w, float)
+
+
 def _cell_box(cell):
     corners = np.array([i * cell[0] + j * cell[1] + k * cell[2] for i in (0, 1) for j in (0, 1) for k in (0, 1)])
     edges = [(p, p | b) for p in range(8) for b in (1, 2, 4) if not p & b]
@@ -522,12 +544,14 @@ class Interactor(QtInteractor):
 
 class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidgets.QWidget):
     atomPicked = QtCore.Signal(int)  # every click on an atom, whatever the mode: the displayed atom (asu_index: its atom in the file)
+    bondPicked = QtCore.Signal(int, int)  # a click on a bond while bond_wanted(): its two displayed atoms
     atomClicked = QtCore.Signal(dict)  # the same click described: atom_info() (label, parent atom, symmetry code)
     selectionChanged = QtCore.Signal(str)  # key of the scene object whose controls are shown
     atomSelectionChanged = QtCore.Signal(list)  # selected atoms (0-based) after any change
     measurementsChanged = QtCore.Signal()
     valuesDropped = QtCore.Signal()  # another colouring was chosen while the atoms were coloured by values
     probed = QtCore.Signal(dict)
+    buildClicked = QtCore.Signal(int, object)  # in mode 'build': the atom clicked, or -1 and the point (bohr)
     modeChanged = QtCore.Signal(str)
     crystalChanged = QtCore.Signal()  # a new crystal view was built
     comparePartsRequested = QtCore.Signal()  # the Crystal box's "Compare parts…"
@@ -600,7 +624,7 @@ class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidget
 
     def _show(self, s, was=None, still=False):
         """Draw structure s. was (_atoms_kept): it is another part of the crystal shown, whose atoms keep what they had;
-        still: the camera stays, as it also does when the atoms are the same ones."""
+        still: the camera stays (a molecule being built, too), as it also does when the atoms are the same ones."""
         first, had = self.structure is None, (self.meas, self.selected)
         was_bio = self.bio is not None
         self.structure, self.halo, self.atom_values = s, [], None
@@ -609,7 +633,7 @@ class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidget
         self._reset_atoms_state()
         if was is not None:
             self._keep_atoms(was)
-        still = was is not None and (still or set(was["sites"]) == set(self._sites()))
+        still = still or was is not None and set(was["sites"]) == set(self._sites())
         self._update_contacts(draw=False)
         self._draw_structure()
         if was_bio != (self.bio is not None):  # a surface over ribbons is drawn otherwise (_front)
@@ -772,29 +796,33 @@ class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidget
             self._bar("atoms", a, self.atom_title or "value")
         # nothing of a bond shows where every atom fills its space
         b = np.zeros((0, 2), int) if self.style == "spacefill" and not thin and not self._over("style") else self._bonds
+        orders = None if thin or s.links is None or not len(b) else np.array([o for *_, o in s.links])
+        shown = vis[b[:, 0]] & vis[b[:, 1]]
         if len(b) and not thin:  # nothing to see between two space-filling atoms
             st = self._atom_styles()
-            b = b[(st[b[:, 0]] != "spacefill") | (st[b[:, 1]] != "spacefill")]
-        b = b[vis[b[:, 0]] & vis[b[:, 1]]] if len(b) else b
+            shown &= (st[b[:, 0]] != "spacefill") | (st[b[:, 1]] != "spacefill")
+        b, orders = b[shown], None if orders is None else orders[shown]
         if len(b):
+            b, shift, size = strands(s.xyz, b, orders)
             # each half of a bond is its atom's: the colour, and the width its style has (0: a line)
             bw = self.bond_scale * (np.full(len(s.z), CP_THIN) if thin else ANGSTROM * np.select(
                 [st == "sticks", st == "ellipsoids", st == "wireframe"], [0.2, 0.07, 0.0], 0.12))
             one = self.atom_values is not None or self.theme["bond_one"]
             col = np.tile(np.array(pv.Color(self.theme["bond"]).int_rgb, np.uint8), (len(s.z), 1)) if one else rgb
             h, mid = b.T.ravel(), (s.xyz[b[:, 0]] + s.xyz[b[:, 1]]) / 2
-            ends, line = np.r_[mid, mid], bw[h] == 0
+            shift, size = np.tile(shift, (2, 1)), np.tile(size, 2)
+            ends, line = np.r_[mid, mid] + shift, bw[h] == 0
             for sel in (~line, line):
                 if not (m := int(sel.sum())):
                     continue
                 if many and sel is not line:
-                    a = self.pl.add_mesh(scene_many.sticks_mesh(s.xyz[h[sel]], ends[sel], bw[h[sel]], col[h[sel]]), scalars="rgb", rgb=True,
+                    a = self.pl.add_mesh(scene_many.sticks_mesh(s.xyz[h[sel]] + shift[sel], ends[sel], (bw[h] * size)[sel], col[h[sel]]), scalars="rgb", rgb=True,
                                          name="bonds", pickable=False, **look)
                     scene_many.sticks(a)
                     continue
                 k = np.arange(m)
-                seg = pv.PolyData(np.concatenate([s.xyz[h[sel]], ends[sel]]), lines=np.column_stack([np.full(m, 2), k, m + k]).ravel())
-                seg["rgb"], seg["r"] = np.tile(col[h[sel]], (2, 1)), np.tile(bw[h[sel]], 2)
+                seg = pv.PolyData(np.concatenate([s.xyz[h[sel]] + shift[sel], ends[sel]]), lines=np.column_stack([np.full(m, 2), k, m + k]).ravel())
+                seg["rgb"], seg["r"] = np.tile(col[h[sel]], (2, 1)), np.tile((bw[h] * size)[sel], 2)
                 if sel is line:  # "bonds" when every bond is a line: the one bond actor, as before single-atom styles
                     self.pl.add_mesh(seg, scalars="rgb", rgb=True, line_width=3 * self._px, name="bondlines" if (~line).any() else "bonds",
                                      pickable=False, lighting=False, reset_camera=False, render=False)

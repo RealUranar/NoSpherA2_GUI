@@ -6,6 +6,7 @@ Find your goal, then click the task. Each link opens the task; its help page (F1
 
 - I have the molecule as `.xyz`: many tasks can start from it. Choose **Density from › Calculate it now (DUSK)** or
   **Predict it with a SALTED model** in step 1 of the task you want ([where the density comes from](help:sources)).
+- I have no file of the molecule at all: [build it](help:build) in the 3D view.
 - I want to choose the method myself (correlated, excited states), or keep one wavefunction for several tasks:
   [compute one with DUSK](task:dusk). Every other task takes its `.owf.fchk`.
 - I have a CIF only: open it, then start [DUSK](task:dusk): it takes the complete molecules of the asymmetric unit (or the atoms you selected).
@@ -54,6 +55,7 @@ Find your goal, then click the task. Each link opens the task; its help page (F1
 - Where the electrons themselves sit, and how often a bond is covalent or ionic: [probability density analysis](task:pda).
 - The Laplacian along each bond: [more analyses](task:properties).
 - Where a molecule reacts: [Fukui functions](task:fukui).
+- How high the barrier is when a bond turns, a bond stretches or an amine turns inside out: [energy scan](task:scan).
 - How polarisable each atom is: [atomic polarisabilities](task:polarizability).
 
 ## I want to check a refinement

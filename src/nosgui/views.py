@@ -1427,10 +1427,11 @@ class Plot(_Plot):
     def plot_rect(self):
         fm = self.fontMetrics()
         (ylo, yhi), legend = self._range(1), any(s["name"] for s in self.lines + self.rects)
-        texts = [t for _, t in self._yticks(ylo, yhi)]
-        left = 14 + fm.height() + max((fm.horizontalAdvance(t) for t in texts), default=20)
         top = 10 + (fm.height() + 8 if legend or any(x is not None and t for x, _, t in self.rules) else 0)
-        return QRectF(left, top, max(self.width() - left - 18, 40), max(self.height() - top - 2 * fm.height() - 16, 40))
+        high = max(self.height() - top - 2 * fm.height() - 16, 40)
+        texts = [t for _, t in self._yticks(ylo, yhi, max(3, int(high / 50)))]  # the ticks drawn
+        left = 14 + fm.height() + max((fm.horizontalAdvance(t) for t in texts), default=20)
+        return QRectF(left, top, max(self.width() - left - 18, 40), high)
 
     def paintEvent(self, e):
         p = QPainter(self)

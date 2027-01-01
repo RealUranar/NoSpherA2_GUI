@@ -1,6 +1,6 @@
 """The main window's glue around the 3D scene: structures, cubes and surfaces read off the GUI thread, the scene kept
 per structure between sessions, crystal contacts and Hirshfeld inputs, atoms picked for a task, DUSK's molecule."""
-import itertools, json, time
+import json, time
 import numpy as np
 import shiboken6
 from pathlib import Path
@@ -8,7 +8,7 @@ from PySide6 import QtCore, QtWidgets
 
 from nosgui.app_results import face_values, surface_values
 from nosgui.crystal import cartesian, complete_molecules, molecule_part, part_choices, site_labels, sites
-from nosgui.dusk import xyz_text
+from nosgui.dusk import free_xyz, xyz_text
 from nosgui.project import Call
 from nosgui.results import start_in
 from nosgui.structure import Structure, load_structure, same_atoms
@@ -51,6 +51,8 @@ class SceneGlue:
         sc = self.scene
         sc.notice.connect(self._notice)
         sc.atomClicked.connect(self._atom_clicked)
+        sc.bond_wanted = lambda: getattr(self.picking, "guide", None) is not None and self.picking.guide.kind in ("turn", "stretch")
+        sc.bondPicked.connect(self._bond_picked)
         sc.crystalChanged.connect(self._view_changed)
         sc.atomSelectionChanged.connect(self._selection_changed)
         sc.atomSelectionChanged.connect(lambda _: self._dusk_offer())
@@ -637,8 +639,8 @@ class SceneGlue:
         self._mark_picked()
 
     def _pick_prompt(self):
-        self.banner.say("Click atoms in the 3D view (or select them, then “Use selection”); a second click takes an atom out. "
-                        "Press Esc when done.", "info",
+        self.banner.say(getattr(self.picking, "prompt", None) or "Click atoms in the 3D view (or select them, then “Use selection”); a second click "
+                        "takes an atom out. Press Esc when done.", "info",
                         "Done", self.stop_pick, "pick", ("Use selection", self.use_selection))
         self._selection_changed(self.scene.selected_atoms())
 
@@ -651,6 +653,10 @@ class SceneGlue:
 
     def _atom_picked(self, i):
         self._take_atoms([i], toggle=True)
+
+    def _bond_picked(self, i, j):
+        self.picking.guide.clicked = []
+        self._take_atoms([i, j])
 
     def use_selection(self):
         """The atoms selected in the 3D view go to the task's atom field."""
@@ -715,6 +721,58 @@ class SceneGlue:
         if self.picking and self.banner.tag == "pick" and self.banner.extra_action == self.use_selection:
             self.banner.extra.setEnabled(bool(sel))
 
+    # ---- the molecule builder ---------------------------------------------------------------------------------
+    def start_building(self, what=""):
+        """The builder with an empty molecule, the one "shown" (chosen as for DUSK) or the one it had "before". What was
+        shown leaves the view with its maps; it comes back with its file, which is never written to."""
+        from nosgui import build as B
+        b = self.builder
+        if what != "before" and b.unsaved() and not self.confirm_discard():
+            return
+        if what == "shown":
+            s, _ = self._view_molecule()
+            src = Path(s.source)
+            mol, source = B.from_structure(s), src.with_name(f"{src.stem.removesuffix('_edited').replace('.', '_')}_edited")  # DUSK cuts a name at its last dot
+        elif what == "before":
+            mol, source = b.mol, b.source
+        else:
+            folder = Path(self.project or self.data_dir / "molecules")
+            folder.mkdir(parents=True, exist_ok=True)
+            mol, source = B.Molecule(), folder / "molecule"
+        self._clear_view()
+        self._show_scene()
+        b.start(mol, source)
+
+    def _built(self):
+        """The builder drew its molecule anew: maps ticked since belong to another one."""
+        sc = self.scene
+        for k in [k for k in sc.keys() if sc.objs[k]["visible"]]:
+            sc.set_visible(k, False)
+            self._list_shown(k, False)
+        self.file_labels = sc.structure.labels
+        self._view_changed()
+
+    def _builder_page(self, _):
+        """Clicks build only while the builder's page is shown; an empty molecule is not left behind for other tasks."""
+        if (b := self.builder) is None:
+            return
+        here = self.pages.currentWidget() is b
+        b.set_tool(here)
+        if not here and b.active() and not b.mol.z:
+            self._clear_view()
+            self.centre.setCurrentIndex(0)
+
+    def _hand_built(self):
+        if self.builder is not None and self.builder.active():
+            self.builder.handed = self.builder.mol
+
+    def _use_built(self, path):
+        q = self.builder.mol.charge
+        self.open_path(path)
+        self.banner.say(f"{Path(path).name} is saved and open: DUSK and every task can use it."
+                        + (f" The file does not say its charge, {q:+d}: set it there." if q else ""), "info",
+                        "Compute it with DUSK", lambda: self.show_workflow("dusk"), "built")
+
     # ---- DUSK's molecule --------------------------------------------------------------------------------------
     @property
     def dusk_use(self):
@@ -736,6 +794,13 @@ class SceneGlue:
         if panel.mol is not None:
             self._own[self._own_key(panel.xyz)] = panel.mol
         self.start_pick(panel.picker)
+
+    def _dusk_preview(self, xyz):
+        """A motion of DUSK's molecule played in the animation window."""
+        s, m = self.scene.structure, self.dusk.mol
+        if s is None or s.xyz.shape != m.xyz.shape or not np.allclose(s.xyz, m.xyz, atol=1e-3):
+            self._dusk_structure(m)
+        self.scene._ask_animation(title="This motion", path=xyz).play()
 
     def _view_molecule(self):
         """DUSK's molecule from the view and how it was chosen: the selected atoms; else for a crystal the complete
@@ -769,14 +834,14 @@ class SceneGlue:
         if self.scene.structure is None:
             return
         s, note = self._view_molecule()
+        self._hand_built()
         src, text = Path(s.source), xyz_text(s)
         if src.suffix.lower() == ".xyz" and not self.scene.selected_atoms():
             return p.set_input("xyz", str(src), f"From the 3D view: {note}.")
         for folder in dict.fromkeys(f for f in (p.cwd(), src.parent, self.data_dir / "molecules") if f):
             try:
                 Path(folder).mkdir(parents=True, exist_ok=True)
-                path = next(q for n in itertools.count(1) if not (q := Path(folder) / f"{src.stem}_molecule{f'_{n}' * (n > 1)}.xyz")
-                            .is_file() or q.read_text(encoding="utf-8", errors="replace") == text)
+                path = free_xyz(Path(folder) / f"{src.stem}_molecule.xyz", text)
                 if not path.is_file():
                     path.write_text(text, encoding="utf-8")
                 break
@@ -790,7 +855,9 @@ class SceneGlue:
     def _view_choice(self):
         """What _view_molecule goes by: file, disorder part, selected atoms (building the molecule can take seconds)."""
         sc = self.scene
-        return (Path(sc.structure.source), sc.crystal and molecule_part(sc.crystal, sc.part), set(sc.selected_atoms())) if sc.structure is not None else None
+        s = sc.structure
+        return (Path(s.source), sc.crystal and molecule_part(sc.crystal, sc.part), set(sc.selected_atoms()),
+                s.links and (s.links, s.xyz.tobytes())) if s is not None else None  # links: one being built has no file that tells it
 
     def _dusk_offer(self):
         if self.dusk is not None:
@@ -806,7 +873,12 @@ class SceneGlue:
     def _dusk_use_view(self):
         try:
             self._handing = True
-            self.dusk.set_structure(*self._view_molecule(), whole=not self.scene.selected_atoms())
+            self._hand_built()
+            self.dusk.set_structure(*self._view_molecule(), whole=not self.scene.selected_atoms(),
+                                    fresh=self.builder is not None and self.builder.active())
+            if self.builder is not None and self.builder.active() and not self.scene.selected_atoms():
+                self.dusk.charge.setValue(self.builder.mol.charge)
+                self.dusk.mult.setValue(self.builder.mol.multiplicity)
         except OSError as e:
             self.banner.say(f"Could not hand the structure to DUSK: {e}", "warning")
         finally:

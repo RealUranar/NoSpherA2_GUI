@@ -36,7 +36,7 @@ def broken_links(pane, page, workflows):
                 bad.append(link)
             pane.show_page(page)
         elif kind == "task":
-            bad += [] if target.split("?")[0] in workflows | {"dusk"} else [link]
+            bad += [] if target.split("?")[0] in workflows | {"dusk", "scan"} else [link]
         elif kind == "term":
             bad += [] if target in H.glossary() else [link]
         else:
@@ -115,6 +115,7 @@ def test_every_sample_error_log_is_explained():
     ("-occ: the DUSK SCF of w.toml did not converge in 100 iterations", "the-calculation-did-not-converge"),
     ("The SALTED model does not cover every atom of mecl.xyz", "the-salted-model-does-not-know-an-element"),
     ("The NoSpherA2 library was not found, so tasks cannot run yet.", "the-library-was-not-found"),
+    ("-occ: external forces: the program has ended", "the-machine-learned-potential-does-not-work"),
     ("The working folder does not exist: D:/x", "the-working-folder-is-missing"),
     ("NoSpherA2 stopped with code 3; the last lines of the log may say why.", "the-run-stopped-without-a-message"),
     ("NoSpherA2 cannot take this argument (characters outside the ANSI code page)", "special-characters-in-a-file-name")])
@@ -145,7 +146,7 @@ def test_every_task_page_answers_a_new_users_questions():
 def test_the_decision_page_reaches_every_task():
     md = H._read("which-task")
     linked = set(re.findall(r"\(task:([\w]+)", md))
-    assert {w["id"] for w in load_workflows()} | {"dusk"} == linked
+    assert {w["id"] for w in load_workflows()} | {"dusk", "scan"} == linked
     assert "## I have no wavefunction yet" in md and "I have disorder" in md
 
 
