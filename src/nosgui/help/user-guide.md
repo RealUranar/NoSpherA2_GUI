@@ -208,6 +208,22 @@ Faster: in most tasks choose **Calculate it now (DUSK)** under **Density from**,
 
 ![The inversion of ammonia and its barrier](user-guide/scan-result.png)
 
+### Transition states, faster: a machine-learned potential searches
+
+The DUSK page also looks for reaction paths and transition states (**Calculation**, under the method). With an expensive functional
+a model such as MACE can do the searching; DUSK then calculates the transition states found and their barriers with your method.
+
+1. *File › Machine-learned potentials…*, then **Install one…**. Read the licences, tick those you accept and click **Install**.
+   MACE-OMOL-0 is for academic, non-commercial use only.
+
+![The installation: nothing is downloaded before the licences are ticked](user-guide/potentials.png)
+
+2. On the DUSK page choose **Transition states out of this minimum**, and the model under **Search with**.
+
+![DUSK looks for transition states with MACE](user-guide/search-with.png)
+
+3. Click **Run**. Check ions and radicals with a search by DUSK itself: models are often wrong there.
+
 ## 8 Fit a wavefunction to X-ray data (XCW)
 
 Fit a wavefunction to your measured data, one λ step after another.

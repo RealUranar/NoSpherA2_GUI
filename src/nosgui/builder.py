@@ -1,7 +1,7 @@
 """The molecule builder: the panel beside the 3D view, whose clicks place, change and join atoms (mode "build" of
 SceneView). The chemistry is build.py; the clean-up of the geometry is a DUSK job in a worker process of its own, in a
 temporary folder, so it is no result and the job list does not show it."""
-import tempfile
+import itertools, re, tempfile
 from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -23,6 +23,17 @@ H 2 0.97 1 100 3 115
 HINT = "Click an empty spot of the 3D view to place {what}, or a hydrogen to put it there{more}. Drag to rotate. Ctrl + click selects atoms."
 
 
+def free_source(path, used=()):
+    """`path` (of no file, see Builder.start) or with _2, _3, … the first that is not in `used` and has no files named after it
+    yet. Results belong to the source they were made from, so another molecule needs another one."""
+    try:
+        there = [p.name for p in path.parent.iterdir()]
+    except OSError:  # the folder is gone: saving will say so
+        there = []
+    return next(q for n in itertools.count(1) if (q := path.with_name(f"{path.name}_{n}") if n > 1 else path) not in used
+                and not any(x.startswith(f"{q.name}_") for x in there))
+
+
 class Builder(QtWidgets.QWidget):
     newRequested = QtCore.Signal()
     editRequested = QtCore.Signal()  # start from the molecule shown
@@ -34,6 +45,8 @@ class Builder(QtWidgets.QWidget):
         super().__init__()
         self.view, self.mol, self.source, self.drawn, self.run, self.what = view, B.Molecule(), None, None, None, "C"
         self.kept = self.mol  # as it was started or last written
+        self.sources = set()  # all there were: results of any may still be listed
+        self.handed = None  # the molecule a task or DUSK took last
         inner = QtWidgets.QWidget()
         scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
@@ -160,6 +173,11 @@ class Builder(QtWidgets.QWidget):
         self.stop()
         if mol != self.mol:  # not built on after something else was shown
             self.kept = mol
+        if mol is not self.mol:
+            if self.source and not self.mol.z:  # nothing was built under this name
+                self.sources.discard(self.source)
+            self.base, source = source, free_source(source, self.sources)
+            self.sources.add(source)
         self.mol, self.source, self.drawn = mol, source, B.structure(mol, source)
         v.set_structure(self.drawn)
         if len(mol.z) < 8:  # room to build in
@@ -173,6 +191,9 @@ class Builder(QtWidgets.QWidget):
         """Draws `mol`; the camera and, as far as the atoms are still there, the selection stay."""
         self.stop()
         v, old, at = self.view, self.mol, list(self.view.selected)
+        if old is self.handed and mol != old:  # what is computed for it is not for this one
+            self.source, self.handed = free_source(self.base, self.sources), None
+            self.sources.add(self.source)
         self.mol, self.drawn = mol, B.structure(mol, self.source)
         v._show(self.drawn, still=True)
         self.edited.emit()
@@ -187,14 +208,18 @@ class Builder(QtWidgets.QWidget):
                 self._put(mol)
 
     def from_zmatrix(self, text):
-        """The molecule of a Z-matrix in place of the one being built, as written; ValueError names the line that is wrong."""
+        """The molecule of a Z-matrix in place of the one being built, as written; ValueError names the line that is wrong.
+        False when the user keeps the unsaved one built before."""
         mol = B.from_zmatrix(text)
         if not self.active():
             self.newRequested.emit()
+            if not self.active():
+                return False
         self._set(mol, "Z-matrix")
         self.view.reset_view()
         self.view.framed = False
         self.note.setText(f"{mol.formula} from the Z-matrix. Check the bond orders: they are found from the distances.")
+        return True
 
     def ask_zmatrix(self):
         """The window for it, over an example to type over; an error stays under the field until it is mended."""
@@ -215,7 +240,8 @@ class Builder(QtWidgets.QWidget):
 
         def build():
             try:
-                self.from_zmatrix(d.text.toPlainText())
+                if not self.from_zmatrix(d.text.toPlainText()):
+                    return
             except ValueError as e:
                 return d.error.setText(str(e))
             d.accept()
@@ -366,7 +392,7 @@ class Builder(QtWidgets.QWidget):
         if not self.active() or not self.mol.z:
             return
         if path is None:
-            name = self.mol.formula if self.source.name == "molecule" else self.source.name
+            name = self.mol.formula if re.fullmatch(r"molecule(_\d+)?", self.source.name) else self.source.name
             path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save the molecule", str(self.source.with_name(f"{name}.xyz")),
                                                             "XYZ files (*.xyz)", options=QtWidgets.QFileDialog.DontConfirmOverwrite)
             if not path:

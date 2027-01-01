@@ -195,7 +195,8 @@ class ScanGuide(QtCore.QObject):
         p = self.p
         values = np.linspace(p.scan_from.value(), p.scan_to.value(), 13)
         try:
-            xyz = scan.frames(p.mol, p.scan_atoms()[0], values)
+            at = p.scan_atoms()[0]
+            xyz = scan.frames(p.mol, scan.rigid_order(p.mol, at) or at, values)
         except (ValueError, IndexError):  # atoms that make no angle: the page says so
             xyz = []
         if xyz:

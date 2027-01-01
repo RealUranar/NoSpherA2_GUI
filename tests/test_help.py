@@ -115,6 +115,7 @@ def test_every_sample_error_log_is_explained():
     ("-occ: the DUSK SCF of w.toml did not converge in 100 iterations", "the-calculation-did-not-converge"),
     ("The SALTED model does not cover every atom of mecl.xyz", "the-salted-model-does-not-know-an-element"),
     ("The NoSpherA2 library was not found, so tasks cannot run yet.", "the-library-was-not-found"),
+    ("-occ: external forces: the program has ended", "the-machine-learned-potential-does-not-work"),
     ("The working folder does not exist: D:/x", "the-working-folder-is-missing"),
     ("NoSpherA2 stopped with code 3; the last lines of the log may say why.", "the-run-stopped-without-a-message"),
     ("NoSpherA2 cannot take this argument (characters outside the ANSI code page)", "special-characters-in-a-file-name")])

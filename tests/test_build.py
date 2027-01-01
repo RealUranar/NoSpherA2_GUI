@@ -428,6 +428,85 @@ def test_dusk_takes_a_molecule_that_has_no_file_yet_with_its_charge(built):
     assert not d.use_view.isHidden()  # changed since: offered again
 
 
+def test_a_second_molecule_keeps_the_files_of_the_first(built):
+    w, b = built
+    b.click(-1, (0, 0, 0))
+    d = w.show_workflow("dusk")
+    d.jobs()
+    first, text = d.xyz, d.xyz.read_text()
+    w.dusk_use.click()
+    assert d.xyz == first  # the same molecule: the same files
+    w.start_building()
+    b.choose("O")
+    b.click(-1, (0, 0, 0))
+    d = w.show_workflow("dusk")
+    w.dusk_use.click()
+    d.jobs()
+    second = d.xyz
+    assert second.name == "molecule_2_dusk.xyz" and d.toml_path().name == "molecule_2_dusk.toml" and len(d.structure().z) == 3
+    assert first.name == "molecule_dusk.xyz" and first.read_text() == text
+    was = w.shown_structure()
+    w.show_workflow("build")
+    b.choose("C")
+    b.click(1)  # another molecule out of it: its maps are not those of water, and the other way round
+    assert w.shown_structure() != was and b.source.name == "molecule_3"
+    b.click(3)
+    assert b.source.name == "molecule_3"  # nothing computed for the one before
+    w.show_workflow("dusk")
+    w.dusk_use.click()
+    d.jobs()
+    assert d.xyz.name == "molecule_3_dusk.xyz" and len(read_structure(second).z) == 3
+
+
+def test_no_source_comes_back_for_another_molecule(tmp_path):
+    from nosgui.builder import free_source
+    (tmp_path / "a_dusk.xyz").touch()
+    a = free_source(tmp_path / "a")
+    b = free_source(tmp_path / "a", {a})
+    assert (a.name, b.name, free_source(tmp_path / "a", {a, b}).name) == ("a_2", "a_3", "a_4")
+    assert free_source(tmp_path / "gone" / "a").name == "a"  # no such folder
+
+
+def test_results_belong_to_the_molecule_handed_over(built, monkeypatch):
+    w, b = built
+    b.click(-1, (0, 0, 0))
+    w.show_workflow("dusk")
+    names = [b.source]
+    for _ in range(2):  # nothing is written, and still no name comes twice
+        b.click(1)
+        names.append(b.source)
+        w._hand_built()
+    assert len(set(names)) == 3
+    monkeypatch.setattr(w, "_queue", lambda *a, **k: w.meta.setdefault(7, {"structure": w.shown_structure()}) and 7)
+    monkeypatch.setattr(w, "_sync_panels", lambda: None)
+    w._run_dusk([{"cwd": names[0].parent, "argv": ["-occ", "x.toml"]}])
+    assert w.meta.pop(7)["structure"] == str(names[0].resolve()) != w.shown_structure()
+    w.start_building()
+    assert b.source not in names
+    empty = b.source
+    w.start_building()
+    assert b.source == empty  # nothing was built under it
+
+
+def test_an_unsaved_molecule_is_not_replaced_without_a_question(built):
+    from nosgui.builder import ZMATRIX
+    w, b = built
+    asked, answer = [], [False]
+    w.confirm_discard = lambda: asked.append(1) or answer[0]
+    b.click(-1, (0, 0, 0))
+    b.b_new.click()
+    assert len(asked) == 1 and b.active() and b.mol.formula == "CH4"
+    w._clear_view()
+    assert b.from_zmatrix(ZMATRIX) is False and len(asked) == 2 and b.mol.formula == "CH4"
+    w.start_building("before")
+    assert len(asked) == 2 and b.active() and b.unsaved()
+    answer[0] = True
+    b.b_new.click()
+    assert len(asked) == 3 and not b.mol.z
+    b.b_new.click()
+    assert len(asked) == 3  # nothing to lose
+
+
 def test_the_builder_needs_no_other_library():
     code = "import sys, nosgui.build; print(sorted({m.split('.')[0] for m in sys.modules} & {'PySide6', 'rdkit', 'openbabel', 'pyvista'}))"
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)

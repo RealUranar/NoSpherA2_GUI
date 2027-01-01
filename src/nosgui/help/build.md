@@ -77,4 +77,4 @@ A mistake is named with its line. Bonds, their orders and the charges are found 
 
 **Use this molecule…** saves an `.xyz` file and opens it, ready for [DUSK](help:dusk) and every task. An `.xyz` file does
 not keep the charge: a message reminds you when it is not 0. If you open something else before you save, the builder
-offers to **Go on with** the molecule; it is gone when you close the program.
+offers to **Go on with** the molecule. It is gone when you start another one or close the program; you are asked before.

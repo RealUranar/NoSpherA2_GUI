@@ -7,7 +7,7 @@ import functools, json, os, re, sys, time
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from nosgui import theme, tour
+from nosgui import external, theme, tour
 from nosgui.app_log import LogPane
 from nosgui.app_project import ProjectFolder, menu_name
 from nosgui.app_results import VIEWABLE, ResultsHost, eqc_fragments, job_wavefunction
@@ -179,8 +179,9 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         super().__init__()
         self.setWindowTitle("NoSpherA2")
         self.setAcceptDrops(True)
-        self.settings = settings or settings_for()[0]
+        self.settings = external.SETTINGS = settings or settings_for()[0]
         self.data_dir = Path(data_dir or QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.AppDataLocation))
+        self.local_dir = Path(data_dir or QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.AppLocalDataLocation))  # for gigabytes: not roaming
         self.dll = find_library(self.settings.value("dll", "")) if library == "" else library and Path(library)
         self.workflows = {w["id"]: w for w in load_workflows()}
         self.DuskPanel, self.view_for = DuskPanel, view_for
@@ -438,6 +439,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.a_build = A("Build a molecule", lambda: self.show_workflow("build"), "molecule", tip="Build a molecule in the 3D view, or change the one shown")
         self.a_expert = A("All options (expert)", self.show_expert, "settings", "Ctrl+E")
         self.a_lib = A("Locate NoSpherA2 library…", self._pick_library)
+        self.a_potentials = A("Machine-learned potentials…", self.show_potentials, tip="Models such as MACE for DUSK's searches of reaction paths")
         self.a_bg = A("Dark 3D background", lambda on: self.when_scene(lambda: self.scene.dark_background(on)), checkable=True)
         self.a_dark = A("Dark mode", self._set_dark, "background", tip="Dark mode for the whole window", checkable=True)
         self.a_dark.setChecked(theme.tokens()["bg"] == theme.TOKENS["dark"]["bg"])
@@ -506,6 +508,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         m.addAction(self.a_build)
         m.addSeparator()
         m.addAction(self.a_lib)
+        m.addAction(self.a_potentials)
         m.addSeparator()
         m.addAction("&Quit", self.close, QtGui.QKeySequence.Quit)
         m = self.view_menu = self.menuBar().addMenu("&View")
@@ -711,6 +714,14 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         return b.question(self, "Quit", f"The molecule you are building ({self.builder.mol.formula}) is not saved. Quit without it?\n\n"
                           "“Use this molecule…” on the page “Build a molecule” saves it.", b.Yes | b.No, b.No) == b.Yes
 
+    def confirm_discard(self):
+        """Asked before another molecule takes the place of a built one that is in no file (tests replace it)."""
+        if QtGui.QGuiApplication.platformName() == "offscreen":  # no one to ask
+            return True
+        b = QtWidgets.QMessageBox
+        return b.question(self, "Build a molecule", f"The molecule you were building ({self.builder.mol.formula}) is not saved. Discard it?\n\n"
+                          "“Use this molecule…” saves it.", b.Yes | b.No, b.No) == b.Yes
+
     def closeEvent(self, e):
         if any(j["status"] in ("queued", "running") for j in self.queue.jobs) and not self.confirm_quit() \
                 or self.builder is not None and self.builder.unsaved() and not self.confirm_unsaved():
@@ -849,6 +860,12 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                                                         "Library (*.dll *.so *.dylib)")
         if path:
             self.set_library(path)
+
+    def show_potentials(self):
+        from nosgui.external_view import Potentials
+        Potentials(self, self.local_dir / "potentials").exec()
+        if self.dusk is not None:
+            self.dusk._changed()
 
     # ---- navigation --------------------------------------------------------------------------------------
     def _cards(self):
@@ -1107,6 +1124,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             self.dusk.pickRequested.connect(lambda on, p=self.dusk: self._dusk_pick(p) if on else self.stop_pick())
             self.dusk.pickedChanged.connect(lambda p=self.dusk: self.picking is p.picker and self._mark_picked())
             self.dusk.previewRequested.connect(self._dusk_preview)
+            self.dusk.potentialsRequested.connect(self.show_potentials)
             self._dusk_wire(self.dusk)
             self.dusk.set_queue_busy(self.queue.current is not None)
         if self.scene.structure is not None and self.dusk.xyz is None:
@@ -1137,6 +1155,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         if id := self._queue(first["cwd"], first["argv"], first.get("title") or "DUSK", now=first.get("now", False)):
             self.meta[id].update({"dusk": True, "workflow": first.get("workflow", "dusk"), "inputs": {}, "then": then, "toml": first.get("toml"),
                                   "method": first.get("method")})
+            if self.builder is not None and (m := self.dusk.mol) is not None and m.source in self.builder.sources:  # it may have been changed since
+                self.meta[id]["structure"] = str(Path(m.source).resolve())
             self.dusk_job = id
             if kept := first.get("kept"):
                 self.banner.say(f"{first['argv'][1]} was not written by this program: your file is kept as {kept.name} beside it.", tag="kept")
@@ -1182,6 +1202,12 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         if not self.dll:
             self.banner.say("Run needs the NoSpherA2 library.", "warning", "Locate NoSpherA2 library…", self._pick_library, "library")
             return None
+        for name, command in external.foreign(cwd, argv):  # an input file not written by the DUSK page (All options)
+            from nosgui import external_view
+            if not external_view.confirm(self, name, command, "Run it", "Do not run"):
+                self.banner.say(f"{title} was not started: {name} names a program for its search that you did not allow.", "warning", tag="job")
+                return None
+            external.trust(command, cwd)
         try:
             id = self.queue.add(self.dll, cwd, argv, title, first, now, stage)
             self.meta[id] = {"structure": self.shown_structure(), "project": self.project}  # what its results belong to (see display)

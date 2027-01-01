@@ -36,6 +36,8 @@ The screenshots, as the guide uses them (docs/user-guide/<name>.png), in the gui
 | dusk | DUSK after a quick-look run: convergence plot, energies, orbital levels, What next? |
 | scan | Energy scan of biphenyl: the turn about its central bond chosen, the four atoms lit in the 3D view |
 | scan-result | The inversion of ammonia after its run: the barrier in words, the curve, its top in the 3D view |
+| search-with | DUSK set up for transition states, the search with a machine-learned potential |
+| potentials | The installation of a machine-learned potential: models, folder, licences not yet ticked |
 | queue | Jobs tab with one job running and two queued; the toolbar counts them |
 | assistant | MCP switched on: the command for the assistant above the view, a job it started, the button at the bottom right |
 | failure | A failed job: the red banner with Show details and What does this mean? |
@@ -103,6 +105,7 @@ def alive(pid):
 class Guide:
     """Brings the window into the state of each screenshot (PREPARE) and takes it (shot). Jobs of the examples run
     once and are reused by later screenshots."""
+    potentials = None  # the window of the installation, once it was shown
     low = 270  # the bottom panel's height in every picture that does not ask for more (else it depends on the one before)
 
     def __init__(self, app, m, out):
@@ -213,6 +216,8 @@ class Guide:
         m.scene.colour_atoms()  # atoms coloured by a table's values
         m.scene.set_style("ball-stick")
         m.scene.apply_look("Default")
+        if self.potentials is not None:
+            self.potentials.close()
         if (d := getattr(m.scene, "_export_dlg", None)) is not None:
             d.close()
         m.show_bottom(0)  # not the Results page of the picture before
@@ -507,6 +512,38 @@ def _scan_result(g):
     _scroll(g, p.steps[3][0])
 
 
+def _search_with(g):
+    """The page only: the installation in the list consists of empty files, no search is run."""
+    from nosgui import external
+    m = g.m
+    home = m.local_dir / "potentials" / "mace-omol-0"
+    home.mkdir(parents=True, exist_ok=True)
+    for f in ("python.exe", "MACE-omol-0-extra-large-1024.model"):
+        (home / f).touch()
+    external.store([{"name": "MACE-OMOL-0", "python": str(home / "python.exe"), "model": str(home / "MACE-omol-0-extra-large-1024.model"), "device": "cpu"}])
+    p = m.show_workflow("dusk")
+    m.dusk_example()
+    g.structure_ready()
+    p.preset_group.button(1).click()
+    p.task.setCurrentIndex(p.task.findData("ts"))
+    p.search.setCurrentIndex(p.search.findText("MACE-OMOL-0"))
+    _scroll(g, p.sections["task"])
+
+
+def _potentials(g):
+    from PySide6 import QtCore
+    from nosgui import external
+    from nosgui.external_view import Install
+    external.store([])
+    d = g.potentials = Install(g.m, r"C:\NoSpherA2\potentials")
+    d.setAttribute(QtCore.Qt.WA_ShowWithoutActivating)
+    d.show()
+    g.wait_for(lambda: d.ways, "the ways to an environment")
+    d.way.setCurrentIndex(next(i for i, w in enumerate(d.ways) if w[0] == "download"))  # the others show this computer's folders
+    g.settle(0.5)
+    return {"widget": d}
+
+
 def _scroll(g, w):
     """The DUSK page from this widget on."""
     from PySide6 import QtCore
@@ -600,7 +637,7 @@ PREPARE = {
     "look": _look,
     "ellipsoids": lambda g: _crystal(g, "ellipsoids", "cut"),
     "export": _export,
-    "dusk": _dusk, "scan": _scan, "scan-result": _scan_result, "queue": _queue, "assistant": _assistant, "failure": _failure, "xcw": _xcw}
+    "dusk": _dusk, "scan": _scan, "scan-result": _scan_result, "search-with": _search_with, "potentials": _potentials, "queue": _queue, "assistant": _assistant, "failure": _failure, "xcw": _xcw}
 
 
 def main(argv=None):
