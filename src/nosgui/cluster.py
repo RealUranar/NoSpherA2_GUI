@@ -24,6 +24,7 @@ WHY = {"TIMEOUT": "The job reached its time limit on the cluster. Set a longer o
        "OUT_OF_MEMORY": "The job needed more memory than it had asked for on the cluster. Set more in File > Compute cluster… and run it again.",
        "CANCELLED": "The job was cancelled on the cluster.",
        "UNKNOWN": "The cluster does not say how the job ended; its log may."}
+ABSENT_FOR = 180  # s a job must be missing from the cluster's list to count as never arrived: JobDesk's list may be a minute old
 LOST = ("The cluster says the job has finished, but its results are not there: copying them from the computer it ran on must have failed. "
         "Run it again.")
 NO_DUSK = "The NoSpherA2 chosen on the cluster has no DUSK, so it cannot calculate this. Choose a version with DUSK in File > Compute cluster…, or run the task on this computer."
@@ -122,7 +123,9 @@ def command(cwd, argv, stage=()):
         if p.suffix.lower() == ".toml" and external.split_command(p.read_bytes().decode("utf-8", "replace"))[1]:
             raise ValueError("The search uses a machine-learned potential, which is installed only on this computer. Run the task on this "
                              "computer, or choose DUSK’s own forces for the search.")
-        for word in set(re.split(r"[\s\"'=,;\[\]]+", p.read_text(encoding="utf-8", errors="replace"))) - {"", "."}:
+        text = p.read_text(encoding="utf-8", errors="replace")
+        quoted = re.findall(r'"([^"\n]*)"', text) if p.suffix.lower() == ".toml" else []  # a name with spaces
+        for word in {*re.split(r"[\s\"'=,;\[\]]+", text), *quoted} - {"", "."}:
             if Path(p.parent, word).is_file():
                 if Path(word).name != word:
                     raise ValueError(f"{p.name} names the file {word} by its folder, which the cluster does not have: put the file "
@@ -148,6 +151,9 @@ class ClusterRunner(Runner):
         # wanted: the user cancelled it, maybe before the program was closed
         self.halt, self.wanted, self.doubt = threading.Event(), bool(record.get("wanted")), bool(record.get("doubt"))
         self.missing = self.refused = None  # refused: why the last try to send it failed
+        self.absent = self.ran = None  # since when the cluster's list lacks it; the seconds it ran, as Slurm says
+        self.ending = False  # it has ended there: from now on Cancel drops its results
+        self.held, self.retry = None, QtCore.QTimer(self, interval=1000, timeout=self.resume)  # results that wait for the folder
         self.lost = ""  # why a further Cancel gives the job up: the cluster cannot be asked, or its results not be copied
         self.folder = ""  # where it is on the cluster
         self.busy, self.over, self.reason, self.unknown = False, False, None, None  # busy: a call of this job is under way
@@ -159,7 +165,8 @@ class ClusterRunner(Runner):
         self.stage = cwd / f".cluster-{record['request'][:8]}"  # on the disk of the results: they only have to be renamed
         self.job = {"title": record["title"], "argv": record["argv"], "cwd": cwd, "log": self.path.with_suffix(".log"),
                     "started": record.get("started"), "ended": None, "code": None, "crashed": False, "outputs": [], "error": None,
-                    "stopped": None, "note": record.get("note", ""), "texts": record["texts"]}
+                    "stopped": None, "note": "", "texts": record["texts"]}
+        self.done.connect(self._over)
 
     def _call(self, fn, then):
         self.busy = True
@@ -178,7 +185,7 @@ class ClusterRunner(Runner):
     def save(self):
         """The record, whole or not at all: it is all that finds the job again."""
         self.rec.update(self.queue.keep(self.rec["id"]))
-        self.rec.update(started=self.job["started"], doubt=self.doubt, wanted=self.wanted, note=self.job["note"])
+        self.rec.update(started=self.job["started"], doubt=self.doubt, wanted=self.wanted)
         new = self.path.with_suffix(".new")
         new.write_text(json.dumps(self.rec, default=str), encoding="utf-8")
         os.replace(new, self.path)
@@ -247,9 +254,15 @@ class ClusterRunner(Runner):
         def then(number, error):
             if error is None and number:
                 self._found(number)
-            elif error is not None:  # whatever it is: the job may be there, so it is not given up unasked
-                self.lost = self.wanted and f"If the job had arrived there, it runs on under the name {job_name(r['title'])}."
+                return
+            self.lost = self.wanted and f"If the job had arrived there, it runs on under the name {job_name(r['title'])}."
+            if error is not None:  # whatever it is: the job may be there, so it is not given up unasked
+                self.absent = None
                 self.say(f"{'no connection' if again(error) else 'the cluster does not answer'}, trying again{' (cancel once more to give the job up)' if self.lost else ''}: {error}")
+                QtCore.QTimer.singleShot(EVERY * 1000, self.look)
+            elif time.monotonic() - (since := self.absent or time.monotonic()) < ABSENT_FOR:  # one list without it proves nothing
+                self.absent = since
+                self.say(f"checking whether the job has arrived{' (cancel once more to give it up)' if self.lost else ''}")
                 QtCore.QTimer.singleShot(EVERY * 1000, self.look)
             else:
                 self.end(1, None if self.wanted else self.refused or
@@ -294,38 +307,41 @@ class ClusterRunner(Runner):
             else:
                 self.say(f"running as job {self.rec['number']}")
             return self.news.emit() if text else None
-        if self.wanted and state == "CANCELLED":
+        if self.rec.get("drop") or self.wanted and state == "CANCELLED":  # drop: cancelled while its results were copied
             return self.end(1, None)
         if state == "UNKNOWN":
             self.unknown = self.unknown or time.monotonic()
             if time.monotonic() - self.unknown < UNKNOWN_FOR:
                 return
+        self.job["cancel_late"] = self.job.get("cancel_late") or self.wanted  # no step after it starts then
         self.wanted = False  # it had ended before the cancelling reached it: its results count
         if (ran := seconds(row.get("elapsed"))) is not None:  # not the wait before it, nor the time until it was seen
-            self.job["started"] = time.time() - ran
+            self.ran, self.job["started"] = ran, time.time() - ran
         self._fetch(state)
 
     def _fetch(self, state):
         r = self.rec
         self.halt.clear()  # a Cancel that came too late must not stop the copying
-        if not self.job["cwd"].is_dir():
-            self.job["made_folder"] = True  # it is made again: the window says so
+        self.ending, cwd = True, self.job["cwd"]
+        # it is made again, now or at the last try: the window says so
+        self.job["made_folder"] = not cwd.is_dir() or self.job.get("made_folder", False) and not any(p != self.stage for p in cwd.iterdir())
+        waited = self.missing is not None and time.monotonic() - self.missing >= MISSING_FOR
         self.say("copying the results")
 
         def get():
             c = client(r["where"])
             names = [f["name"] for f in c.files(r["number"]) if (f["name"] not in r["files"] or f["name"] in r["rewrites"]) and f["name"] != "job.sh"
                      and not re.fullmatch(r"dusk-.*\.tmp", f["name"])]  # DUSK's, left behind when it was killed
-            if names and (LOG in names or state != "COMPLETED"):
-                c.fetch(r["number"], self.stage, names, stop=self.halt)
+            if LOG in names or names and waited and state != "COMPLETED":
+                c.fetch(r["number"], self.stage, names, overwrite=True, stop=self.halt)  # the folder is this job's alone
             return names
 
         def then(names, error):
             if error is None:
-                if state == "COMPLETED" and LOG not in names:
+                if LOG not in names and not waited:
                     self.missing = self.missing or time.monotonic()
-                    if time.monotonic() - self.missing < MISSING_FOR:
-                        return self.say("waiting for the results to appear on the cluster")  # the next look at the state asks again
+                    return self.say("waiting for the results to appear on the cluster")  # the next look at the state asks again
+                if LOG not in names and state == "COMPLETED":
                     return self.end(1, LOST)
                 return self._install(state, names)
             if stopped(error) or self.halt.is_set() and self.wanted:
@@ -348,14 +364,20 @@ class ClusterRunner(Runner):
             return self.end(1, None)
         cwd, argv = self.job["cwd"], self.job["argv"]
         if self.queue.busy_folder(cwd, argv):  # that run would take these files for its own
-            self.busy = True
+            self.busy, self.held = True, (state, names)
             self.say("waits for a running job in the same folder")
-            return QtCore.QTimer.singleShot(1000, lambda: (setattr(self, "busy", False), self._install(state, names)))
+            return self.retry.start()
         said = f"slurm-{self.rec['number']}.out"
         now = time.time()
         self.since = now - 0.5
         self.job["started"] = self.job["started"] or self.rec["sent"]
+        if self.ran is not None:  # without the wait for the folder
+            self.job["started"] = now - self.ran
         try:
+            # a program that ended in the middle of this: what it had put here comes again, what it had set aside is known
+            for p in [p for p, was in self.rec.get("placing", {}).items() if stamp(p) == was]:
+                os.unlink(p)
+            self.kept.update({Path(p): Path(k) for p, k in self.rec.get("kept", {}).items() if Path(k).is_file()})
             self.kept.update(set_aside(cwd, argv))
             self.job["set_aside"] = dict(self.kept)
             self.log = self.job["log"]  # from here on there is something to collect; without a log of NoSpherA2's, what the job printed
@@ -366,6 +388,7 @@ class ClusterRunner(Runner):
                 self.job["log"] = self.log = log_path(cwd, argv) or cwd / LOG
             fixed = {p.name for p in writes(cwd, argv)}  # the cluster has one folder: a table made beside an input of another one comes here
             copies = {p.name for p in merge_copies(cwd, argv)} - {"combined.tsc", *self.rec["files"]}  # not results
+            moves = []
             for name in names:
                 source = self.stage / name
                 if name in copies:
@@ -378,11 +401,16 @@ class ClusterRunner(Runner):
                 if self.rec["rewrites"].get(name) == digest(source):
                     continue  # only read there
                 target = self.log if name == LOG else cwd / name
-                target.parent.mkdir(parents=True, exist_ok=True)
                 if source.suffix == ".vmd":  # the one result that names files by their full path, the cluster's
                     text = source.read_text(encoding="utf-8", errors="replace")
                     here = lambda m: f'"{(cwd / m[1]).as_posix()}"' if m[1] in names or m[1] in self.rec["files"] else m[0]
                     source.write_text(re.sub(r'"/[^"]*/([^"/]+)"', here, text), encoding="utf-8")
+                os.utime(source, (now, now))  # this computer's clock: results are told from older files by their time
+                moves.append((name, source, target))
+            self.rec["placing"] = {str(target): stamp(source) for _, source, target in moves}
+            self._note_kept()
+            for name, source, target in moves:
+                target.parent.mkdir(parents=True, exist_ok=True)
                 theirs = target not in self.kept and self.not_ours(target)  # somebody wrote it while the job was away
                 if theirs or (name in self.rec["rewrites"] or name in fixed) and target not in self.kept and target.is_file():
                     if theirs:
@@ -390,7 +418,7 @@ class ClusterRunner(Runner):
                     self.job["set_aside"][target] = k = free_name(target)
                     target.rename(k)
                     self.kept[target] = k
-                os.utime(source, (now, now))  # this computer's clock: results are told from older files by their time
+                    self._note_kept()
                 os.replace(source, target)
                 self.placed.add(target)
         except OSError as e:
@@ -399,12 +427,25 @@ class ClusterRunner(Runner):
         shutil.rmtree(self.stage, ignore_errors=True)
         self.end(0 if state == "COMPLETED" else 1, WHY.get(state) or (None if state in ("COMPLETED", "FAILED") else f"The cluster ended the job ({state})."))
 
+    def resume(self):
+        """Puts the results that wait into the folder, if it is free now."""
+        self.retry.stop()
+        if self.held:
+            held, self.held, self.busy = self.held, None, False
+            self._install(*held)
+
+    def _note_kept(self):
+        """What was set aside, and what comes in its place, for a start after a crash."""
+        self.rec["kept"] = {str(p): str(k) for p, k in self.kept.items()}
+        with contextlib.suppress(OSError):
+            self.save()
+
     def not_ours(self, target):
-        """A file there that came after Run and is not, as it is now, a job's result. A copy keeps its old date, but not the
-        time it was made at (Windows) or changed at."""
-        if target == self.log or not target.is_file() or max((st := target.stat()).st_mtime, st.st_ctime) <= self.rec["sent"]:
+        """A file there that is another than at Run and is not, as it is now, a job's result."""
+        if target == self.log or not target.is_file():
             return False
-        return self.queue.made.get(there(target)) != stamp(target)
+        now = stamp(target)
+        return now != self.rec.get("had", {}).get(os.path.normcase(target.name)) and now != self.queue.made.get(there(target))
 
     # ---- the end -----------------------------------------------------------------------------------------
     def end(self, code, reason=None):
@@ -417,11 +458,14 @@ class ClusterRunner(Runner):
         self.job["started"] = self.job["started"] or time.time()
         if self.job["cancelled"]:
             shutil.rmtree(self.stage, ignore_errors=True)
+        self._finished(code, QtCore.QProcess.NormalExit)
+
+    def _over(self, *_):
+        """Its results are collected: the record goes, before anything that follows starts."""
         for p in (self.path, *self.path.parent.glob(f"{self.rec['request']}-*.toml")):
             forget(p)
         if self.lock:
             self.lock.unlock()
-        self._finished(code, QtCore.QProcess.NormalExit)
 
     def _collect(self, code, crashed):
         outputs = super()._collect(code, crashed) if self.log else []  # no log: nothing came back
@@ -450,6 +494,9 @@ class ClusterRunner(Runner):
         self.wanted = True
         if self.over:
             return
+        self.rec["drop"] = self.ending
+        if self.ending and not self.busy:  # between two tries
+            return self.end(1, None)
         with contextlib.suppress(OSError):
             self.save()  # a program closed now cancels it at its next start
         if self.rec.get("number"):
@@ -471,16 +518,18 @@ class ClusterRunner(Runner):
         """NoSpherA2 has no stop of its own, and a cancelled job's files stay on the cluster."""
         self.cancel()
 
-    def leave(self):
-        """The window closes: the job goes on, its record stays. One whose answer has not come yet is looked for at the next start."""
-        self.over = True
-        self.halt.set()
-        if not self.rec.get("number"):
-            end = time.monotonic() + 3
-            while self.busy and time.monotonic() < end:  # a call that is just handing the job over
-                QtCore.QCoreApplication.processEvents(QtCore.QEventLoop.ExcludeUserInputEvents, 50)
-        if self.lock:
-            self.lock.unlock()
+
+def leave(runners):
+    """The window closes: the jobs go on, their records stay. One whose answer has not come yet is looked for at the next start."""
+    for r in runners:
+        r.over = True
+        r.halt.set()
+    end = time.monotonic() + 3
+    while any(r.busy and not r.rec.get("number") for r in runners) and time.monotonic() < end:  # calls that are just handing a job over
+        QtCore.QCoreApplication.processEvents(QtCore.QEventLoop.ExcludeUserInputEvents, 50)
+    for r in runners:
+        if r.lock:
+            r.lock.unlock()
 
 
 def forget(path, tries=5):
@@ -510,11 +559,14 @@ def new_record(where, cwd, argv, title, stage=()):
     # inputs NoSpherA2 may write anew: they come back if they are others then
     rewrites = {p.name for p in writes(cwd, argv)} | {Path(t() if callable(t) else t).name for _, t in stage}
     own = Path(argv[argv.index("-occ") + 1]).name if "-occ" in texts else None
+    if own:  # DUSK names all it writes after its input: a search carried on from its own last geometry
+        rewrites |= {n for n in files if n != own and n.startswith(f"{Path(own).stem}.")}
+    had = {os.path.normcase(p.name): stamp(p) for p in Path(cwd).iterdir() if p.is_file()}  # a file that comes later is the user's
     if not files:
         raise ValueError("The cluster needs at least one input file for a job.")
     return {"request": secrets.token_hex(16), "where": where, "cwd": str(cwd), "argv": argv, "title": title, "args": args,
             "texts": texts, "rewrites": {n: digest(p) for n, p in files.items() if n in rewrites}, "stamps": {n: stamp(p) for n, p in files.items() if n != own},
-            "files": {n: str(p.resolve()) for n, p in files.items()}, "sent": time.time()}
+            "files": {n: str(p.resolve()) for n, p in files.items()}, "had": had, "sent": time.time()}
 
 
 class ClusterDialog(QtWidgets.QDialog):

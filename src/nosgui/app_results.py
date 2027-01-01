@@ -257,7 +257,7 @@ class ResultsHost:
             log, name = Path(o["scf_log"]), Path(o["path"]).name
             scf = {"kind": "scf", "path": log, "label": f"SCF convergence of {name}"}
             if log.is_file() and parse_scf(text_of(log, None) or "").get("toml") != name.removesuffix(".owf.fchk") + ".toml":
-                scf["overwritten"] = next((j["title"] for j in [*self.queue.running_jobs(), *reversed(self.queue.ended)]
+                scf["overwritten"] = next((j["title"] for j in [*(r for r in self.queue.running_jobs() if not r.get("where")), *reversed(self.queue.ended)]
                                            if j["argv"][:1] == ["-occ"] and Path(j["cwd"]) == log.parent), "Another DUSK calculation")
             return self.open_view(scf)
         self.open_view(o, quiet=self.can_show(o), text=True)
@@ -520,7 +520,7 @@ class ResultsHost:
             return self.display({"kind": "cube", "path": cube})
         if id := self._queue(p.parent, ["-wfn", wfn.name, *extra, "-resolution", "0.2", "-radius", "2", "-out", "xcw_maps.log"],
                              title, stage=stage, where=False):
-            self.meta[id].update({"workflow": None, "inputs": {}})
+            self.meta[id].update({"workflow": None, "inputs": {}, "here": True})
             self._xcw_draw = {**getattr(self, "_xcw_draw", {}), id: cube}
             if next(j for j in self.queue.jobs if j["id"] == id)["status"] == "queued":
                 self.banner.say(f"“{title}” waits in the job queue: it starts when the running job has ended.", "info", tag="job")

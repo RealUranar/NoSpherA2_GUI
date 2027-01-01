@@ -84,7 +84,7 @@ class FakeCluster:
         self._call("files")
         return [{"name": p.name, "size": p.stat().st_size} for p in self.made[n]["dir"].iterdir()]
 
-    def fetch(self, n, folder, names=None, stop=None):
+    def fetch(self, n, folder, names=None, overwrite=False, stop=None):
         self._call("fetch")
         Path(folder).mkdir(parents=True, exist_ok=True)
         for x in names:
@@ -108,6 +108,8 @@ def far(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "jobdesk", types.SimpleNamespace(Cluster=lambda host, program=None: c))
     monkeypatch.setattr(cluster, "_clients", {})
     monkeypatch.setattr(cluster, "EVERY", 0.2)
+    monkeypatch.setattr(cluster, "ABSENT_FOR", 0.5)
+    monkeypatch.setattr(cluster, "MISSING_FOR", 0.5)
     return c
 
 
@@ -672,3 +674,282 @@ def test_an_input_changed_here_meanwhile_stays(window, far, tables):
     (tables / "combined.tscb").write_text("newer")
     far.end("100", "FAILED")
     assert ended(w, id) and (tables / "combined.tscb").read_text() == "newer" and not (tables / "combined_failed.tscb").exists()
+
+
+# ---- from the review against main ------------------------------------------------------------------------------------
+DUSK = LOG + "DUSK\n"
+
+
+def sent(w, far, id):
+    """Its number, once the cluster has the job."""
+    assert wait(lambda: job(w, id).get("number"), 5000)
+    return job(w, id)["number"]
+
+
+def dusk_run(w, folder, method, *then):
+    (folder / "m.toml").write_text(f'[scf]\ninput = "m.xyz"\nmethod = "{method}"\n')
+    wfn = folder / "m.owf.fchk"
+    w._run_dusk([{"title": method, "argv": ["-occ", "m.toml", "-out", "m.log"], "cwd": folder, "toml": "x", "method": method},
+                 *({"title": t, "cwd": folder, "needs": wfn, "argv": ["-wfn", wfn.name, f"-{t}", "-out", f"{t}.log"]} for t in then)])
+    return w.queue.jobs[-1]["id"]
+
+
+def test_a_later_step_never_reads_another_runs_wavefunction(window, far, folder):
+    w = window()
+    (folder / "m.xyz").write_text("1\n\nHe 0 0 0\n")
+    w._show_dusk()
+    first = dusk_run(w, folder, "hf", "rho", "elf")
+    far.end(sent(w, far, first), **{"m.owf.fchk": "of hf", "NoSpherA2.log": DUSK})
+    assert wait(lambda: w.queue.jobs[-1]["title"] == "rho" and w.queue.jobs[-1].get("number"), 5000)
+    maps = w.queue.jobs[-1]["id"]
+    second = dusk_run(w, folder, "pbe")
+    far.end(sent(w, far, second), **{"m.owf.fchk": "of pbe", "NoSpherA2.log": DUSK})
+    assert ended(w, second)
+    far.end(job(w, maps)["number"], **{"m_rho.cube": "x"})
+    assert ended(w, maps) and "elf was not started" in w.banner.text.text()
+    assert [j["title"] for j in w.queue.jobs] == ["hf", "rho", "pbe"]
+
+
+def test_a_search_carried_on_from_its_own_geometry_brings_the_new_one(window, far, folder):
+    w = window()
+    (folder / "m.opt.xyz").write_text("old")
+    (folder / "m.toml").write_text('threads = 4\ninput = "m.opt.xyz"\n')
+    id = w._queue(folder, ["-occ", "m.toml"], "DUSK")
+    far.end(sent(w, far, id), **{"m.opt.xyz": "new", "NoSpherA2.log": DUSK})
+    assert ended(w, id) and job(w, id)["status"] == "done"
+    assert (folder / "m.opt.xyz").read_text() == "new" and (folder / "m.opt_1.xyz").read_text() == "old" and not (folder / "m_1.toml").exists()
+
+
+def test_a_structure_whose_name_has_a_space_is_not_forgotten(tmp_path):
+    for n in ("a.xyz", "second end.xyz"):
+        (tmp_path / n).write_text("")
+    (tmp_path / "a.toml").write_text('input = "a.xyz"\nxyz_end = "second end.xyz"\n')
+    with pytest.raises(ValueError, match="rename the file"):
+        cluster.command(tmp_path, ["-occ", "a.toml"])
+
+
+@pytest.mark.parametrize("state", ["FAILED", "TIMEOUT"])
+def test_results_that_appear_late_are_waited_for(window, far, folder, state):
+    w = window()
+    id = w._queue(folder, ARGS, "Maps")
+    n = sent(w, far, id)
+    (far.made[n]["dir"] / "slurm-100.out").write_text("printed")
+    far.made[n].update(state=state, finished=True, elapsed="1:05")
+    assert wait(lambda: job(w, id)["note"].startswith("waiting for the results"), 5000)
+    far.end(n, state, **{"step1.cube": "x"})
+    assert ended(w, id) and job(w, id)["status"] == "failed" and (folder / "step1.cube").exists()
+
+
+def test_a_users_file_renamed_to_a_results_name_is_kept(window, far, folder):
+    (folder / "precious.cube").write_text("mine")
+    w = window()
+    id = w._queue(folder, ARGS, "Maps")
+    n = sent(w, far, id)
+    (folder / "precious.cube").rename(folder / "epoxide_rho.cube")
+    far.end(n, **{"epoxide_rho.cube": "x"})
+    assert ended(w, id) and (folder / "epoxide_rho_1.cube").read_text() == "mine"
+
+
+def test_one_list_without_the_job_proves_nothing(window, far, folder, monkeypatch):
+    monkeypatch.setattr(cluster, "ABSENT_FOR", 60)
+    w, jobs = window(), far.jobs
+    far.lose_answer, far.jobs = True, lambda **k: []
+    id = w._queue(folder, ARGS, "Maps")
+    assert wait(lambda: far.made, 5000)
+    w.queue.cancel(id)
+    far.fail["submit"] = Unreachable("No connection.")
+    assert wait(lambda: job(w, id)["note"].startswith("checking whether"), 5000)
+    far.jobs = jobs
+    assert ended(w, id) and far.made["100"]["state"] == "CANCELLED"
+
+
+def test_a_cancel_that_came_late_stops_the_steps_after_it(window, far, folder):
+    w = window()
+    (folder / "m.xyz").write_text("1\n\nHe 0 0 0\n")
+    w._show_dusk()
+    id = dusk_run(w, folder, "hf", "rho")
+    n = sent(w, far, id)
+    far.cancel = lambda n: far.calls.append("cancel")  # it has ended there: nothing to cancel
+    far.end(n, **{"m.owf.fchk": "x", "NoSpherA2.log": DUSK})
+    w.queue.cancel(id)
+    assert ended(w, id) and job(w, id)["status"] == "done" and (folder / "m.owf.fchk").exists()
+    wait(lambda: False, 500)
+    assert len(w.queue.jobs) == 1 and "were not started" in w.statusBar().currentMessage()
+
+
+def test_a_log_that_cannot_be_read_hides_no_other_job(window, far, folder):
+    w = window()
+    a, b = w._queue(folder, ARGS, "One"), w._queue(folder, [*ARGS, "-acc", "1"], "Two")
+    na, nb = sent(w, far, a), sent(w, far, b)
+
+    def gone(numbers):
+        raise JobDeskError("its folder is gone")
+    far.tail = gone
+    far.made[na]["state"] = "RUNNING"
+    far.end(nb)
+    assert ended(w, b) and job(w, b)["status"] == "done" and wait(lambda: job(w, a)["status"] == "running", 5000)
+
+
+@pytest.mark.parametrize("state", ["COMPLETED", "FAILED"])
+def test_a_crash_while_the_results_are_put_there(window, far, tables, monkeypatch, state):
+    """The window dies between two files: the next one finishes, and every earlier file is where it belongs."""
+    w, replace, n = window(), os.replace, []
+    id = w._queue(tables, MERGE, "Merge")
+    far.end(sent(w, far, id), state, **{"combined.tscb": "merged", "x.cube": "x", "y.cube": "y"})
+    r = w.queue.side[id]
+
+    def dies(a, b):
+        if ".cluster-" in str(a):
+            n.append(b)
+            if len(n) == 3:
+                cluster.leave([r])
+                raise OSError("dead")
+        return replace(a, b)
+    monkeypatch.setattr(cluster.os, "replace", dies)
+    assert wait(lambda: len(n) == 3, 8000)
+    monkeypatch.setattr(cluster.os, "replace", replace)
+    w.close()
+    w = window()
+    w._cluster_restore()
+    id = w.queue.jobs[-1]["id"]
+    assert ended(w, id) and job(w, id)["status"] == ("done" if state == "COMPLETED" else "failed"), job(w, id)["error"]
+    ok = state == "COMPLETED"
+    assert (tables / "combined.tscb").read_text() == ("merged" if ok else "mine combined.tscb")
+    assert (tables / ("combined_1.tscb" if ok else "combined_failed.tscb")).read_text() == ("mine combined.tscb" if ok else "merged")
+    assert {p.name for p in tables.iterdir()} & {"x.cube", "x_1.cube", "y.cube", "y_1.cube", "combined_2.tscb"} == {"x.cube", "y.cube"}
+    assert not list(tables.glob(".cluster-*")) and not list(w.queue.cluster_dir.glob("*.job"))
+
+
+def test_a_cancel_while_copying_outlives_the_program(window, far, folder):
+    w, go = window(), threading.Event()
+
+    def fetch(n, folder, names=None, overwrite=False, stop=None):
+        far.calls.append("fetch")
+        go.wait(5)
+        raise Stopped("Stopped.")
+    was, far.fetch = far.fetch, fetch
+    id = w._queue(folder, ARGS, "Maps")
+    far.end(sent(w, far, id), **{"a.cube": "x"})
+    assert wait(lambda: "fetch" in far.calls, 5000)
+    w.queue.cancel(id)
+    w.close()
+    go.set()
+    far.fetch = was
+    w = window()
+    w._cluster_restore()
+    id = w.queue.jobs[-1]["id"]
+    assert ended(w, id) and job(w, id)["status"] == "cancelled" and not (folder / "a.cube").exists()
+
+
+def test_results_go_before_the_next_job_in_their_folder(window, far, folder, monkeypatch):
+    w, busy, order = window(), [True], []
+    monkeypatch.setattr(w.queue, "busy_folder", lambda *a: busy[0])
+    id = w._queue(folder, ARGS, "Maps")
+    far.end(sent(w, far, id), **{"a.cube": "x"})
+    assert wait(lambda: job(w, id)["note"].startswith("waits for a running job"), 5000)
+    monkeypatch.setattr(w.queue, "_next", lambda: order.append(job(w, id)["status"]))
+    busy[0] = False
+    w.queue._go_on()
+    assert order[0] == "done" and (folder / "a.cube").exists() and 65 <= job(w, id)["ended"] - job(w, id)["started"] < 66
+
+
+def test_the_log_stays_where_it_is_read(window, far, folder):
+    w, n = window(), [200]
+    w.show()
+    far.tail = lambda numbers: {x: "".join(f"line {i}\n" for i in range(n[0])) for x in numbers}
+    id = w._queue(folder, ARGS, "Maps")
+    far.made[sent(w, far, id)]["state"] = "RUNNING"
+    assert wait(lambda: "line 199" in w.log.toPlainText(), 5000)
+    bar = w.log.verticalScrollBar()
+    assert w.log_end
+    bar.setValue(5)
+    n[0] = 210
+    assert wait(lambda: "line 209" in w.log.toPlainText(), 5000) and bar.value() == 5
+    bar.setValue(bar.maximum())
+    n[0] = 220
+    assert wait(lambda: "line 219" in w.log.toPlainText(), 5000) and bar.value() == bar.maximum()
+
+
+def test_cancelling_shows_and_a_kept_trouble_is_said_again(window, far, folder):
+    w = window()
+    id = w._queue(folder, ARGS, "Maps")
+    far.made[sent(w, far, id)]["state"] = "RUNNING"
+    assert wait(lambda: job(w, id)["status"] == "running", 5000)
+    far.fail["cancel"] = far.fail["status"] = Unreachable("No connection to somewhere.")
+    w.queue.cancel(id)
+    assert wait(lambda: w.jobs.topLevelItem(0).text(1) == "Cancelling (cluster)", 5000)
+    assert wait(lambda: not w.banner.isHidden() and "No connection" in w.banner.text.text(), 5000)
+    w.close()
+    w = window()
+    w._cluster_restore()
+    assert wait(lambda: not w.banner.isHidden() and "No connection" in w.banner.text.text(), 5000)
+
+
+def test_run_again_stays_where_the_job_belongs(window, far, folder, monkeypatch):
+    w, where = window(), []
+    monkeypatch.setattr(w, "_queue", lambda cwd, argv, title, **k: where.append(k["where"]))
+    for id, meta in ((1, {"disorder": "a.cif"}), (2, {"here": True}), (3, {})):
+        w.meta[id] = {"workflow": None, "inputs": {}, **meta}
+        w._job_rerun({"id": id, "cwd": folder, "argv": ARGS, "title": "x"})
+    assert where == [False, False, None]
+
+
+def test_run_again_here_counts_as_a_run_of_its_own(window, far, folder):
+    w = window()
+    id = w._queue(folder, ARGS, "Maps")
+    w.meta[id].update(run=id, workflow=None, inputs={})
+    w.where_box.setCurrentIndex(0)
+    w.queue._next = lambda: None  # nothing runs on this computer
+    again = w._job_rerun(job(w, id))
+    assert not job(w, again).get("where") and w.meta[again]["run"] is None
+
+
+def test_a_program_of_this_computer_is_refused_without_a_question(window, far, folder, monkeypatch):
+    from nosgui import external_view
+    monkeypatch.setattr(external_view, "confirm", lambda *a: pytest.fail("asked"))
+    w = window()
+    (folder / "m.toml").write_text('input = "epoxide.gbw"\n[scf]\npath_external = "python forces.py"\n')
+    assert w._queue(folder, ["-occ", "m.toml"], "Path") is None and "only on this computer" in w.banner.text.text()
+
+
+def test_the_page_shows_no_old_log_for_a_job_that_never_ran(window, far, folder):
+    from nosgui.dusk import SCF_LOG
+    w = window()
+    w._show_dusk()
+    shutil.copy(Path(__file__).parent / "data" / "dusk_failed.log", folder / SCF_LOG)
+    os.utime(folder / SCF_LOG, (1e9, 1e9))
+    (folder / "m.xyz").write_text("1\n\nHe 0 0 0\n")
+    far.fail["submit"] = JobDeskError("somewhere did not accept the login.")
+    id = dusk_run(w, folder, "hf")
+    assert ended(w, id) and "did not accept the login" in w.dusk.banner.text()
+
+
+def test_maps_leave_the_profile_of_another_molecule_alone(window, far, folder, monkeypatch):
+    w = window()
+    shown, loaded = [str(folder / "other.scan.json")], []
+    monkeypatch.setattr(w, "shown_structure", lambda: shown[0])
+    monkeypatch.setattr(w, "load_structure", lambda p: loaded.append(str(p)))
+    monkeypatch.setattr(w, "can_show", lambda o: o["kind"] == "cube")
+    monkeypatch.setattr(w, "auto_show", lambda outs: None)
+    for profile, title in (("other", "One"), ("m", "Two")):
+        shown[0] = str(folder / f"{profile}.scan.json")
+        id = w._queue(folder, [*ARGS, "-out", f"{title}.log"], title)
+        w.meta[id].update(dusk=True, workflow=None, inputs={}, structure=str(folder / "m.owf.fchk"))
+        far.end(sent(w, far, id), **{"m_rho.cube": "x"})
+        assert ended(w, id)
+        assert loaded == ([] if profile == "other" else [str(folder / "m.owf.fchk")])
+
+
+def test_a_built_molecule_changed_since_is_shown_as_it_ran(window, far, folder, monkeypatch):
+    w, loaded = window(), []
+    (folder / "molecule_dusk.xyz").write_text("1\n\nHe 0 0 0\n")
+    monkeypatch.setattr(w, "shown_structure", lambda: str(folder / "molecule_2"))
+    monkeypatch.setattr(w, "load_structure", lambda p: loaded.append(Path(p).name))
+    monkeypatch.setattr(w, "can_show", lambda o: o["kind"] == "cube")
+    monkeypatch.setattr(w, "auto_show", lambda outs: None)
+    id = w._queue(folder, ARGS, "Maps")
+    w.meta[id].update(dusk=True, workflow=None, inputs={}, structure=str(folder / "molecule"), dusk_of=folder / "molecule_dusk.xyz")
+    far.end(sent(w, far, id), **{"m_rho.cube": "x"})
+    assert ended(w, id) and "molecule_dusk.xyz" in w.banner.text.text()
+    w.banner.button.click()
+    assert loaded == ["molecule_dusk.xyz"]

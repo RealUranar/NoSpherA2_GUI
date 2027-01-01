@@ -674,7 +674,10 @@ class JobQueue(QtCore.QObject):
                 c = client(where)
                 rows = c.status(numbers)
                 on = [n for n, row in rows.items() if row["state"] in ("RUNNING", "COMPLETING")]
-                return rows, c.tail(on) if on else {}
+                try:
+                    return rows, c.tail(on) if on else {}
+                except Exception:  # one folder that is gone must not hide the state of the other jobs
+                    return rows, {}
 
             def told(answer, error, key=key, rs=rs):
                 self.asking.discard(key)
@@ -763,7 +766,14 @@ class JobQueue(QtCore.QObject):
         finally:
             self.finishing = False
         self.changed.emit()
-        QtCore.QTimer.singleShot(0, self._next)  # not from inside the QProcess's own finished handler
+        QtCore.QTimer.singleShot(0, self._go_on)  # not from inside the QProcess's own finished handler
+
+    def _go_on(self):
+        """The next job; results from the cluster that waited for the folder come before it."""
+        for r in list(self.side.values()):
+            if hasattr(r, "rec"):
+                r.resume()
+        self._next()
 
     def _repoint(self, moved, job):
         """A later job set an earlier job's table aside (or gave it back): the earlier job's outputs follow the file,

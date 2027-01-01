@@ -12,6 +12,8 @@ class LogPane:
     log_job = None  # the id of the job the Log tab shows
     TROUBLE = ("no connection", "the cluster does not answer", "not cancelled yet", "the results cannot be copied")  # notes the user must see
 
+    CANCELLING = ("cancelling", "not cancelled yet")
+
     def _bottom_dock(self):
         log = QtWidgets.QWidget()
         v = QtWidgets.QVBoxLayout(log)
@@ -111,13 +113,19 @@ class LogPane:
 
     def _cluster_news(self, j):
         if j["id"] == self.log_job and j["status"] == "running" and Path(j["log"]).is_file():
-            self.log.setPlainText(Path(j["log"]).read_text(encoding="utf-8", errors="replace"))
-            self.log.moveCursor(QtGui.QTextCursor.End)
+            text, was = Path(j["log"]).read_text(encoding="utf-8", errors="replace"), self.log.toPlainText()
+            if text != was and not self.log.textCursor().hasSelection():  # lines selected to copy stay until the next look
+                bar, at = self.log.verticalScrollBar(), None if self.log_end or not was else self.log.verticalScrollBar().value()
+                self.log.setPlainText(text)
+                if at is None:
+                    self.log_end = True
+                    self.log.moveCursor(QtGui.QTextCursor.End)
+                bar.setValue(bar.maximum() if at is None else at)
         note, m = j.get("note") or "", self.meta.setdefault(j["id"], {})
         if note.startswith(self.TROUBLE) and m.get("told") != note[:12]:
             m["told"] = note[:12]  # once for each kind: it goes on trying
             self.banner.say(html.escape(f"{j['title']}: {note}"), "warning", tag="connection")
-        elif note.startswith(("waiting in the cluster's queue", "job ", "running as", "waits for a running job", "waiting for the results")):  # it has answered
+        elif note.startswith(("waiting in the cluster's queue", "job ", "running as", "waits for a running job", "waiting for the results", "checking whether")):  # it has answered
             self._answered(j)
         self._jobs_changed()
         self._sync_panels()
@@ -170,7 +178,8 @@ class LogPane:
             it = QtWidgets.QTreeWidgetItem(self.jobs, [j["title"], word, started, ""])
             it.setToolTip(0, "\n".join([*(Path(p).name for p in self.meta.get(j["id"], {}).get("inputs", {}).values() if p), str(j["cwd"])]))
             if j.get("where"):
-                it.setText(1, "Copying results" if (j.get("note") or "").startswith("copying") else f"{word} (cluster)")
+                note = j.get("note") or ""
+                it.setText(1, "Copying results" if note.startswith("copying") else f"{'Cancelling' if note.startswith(self.CANCELLING) else word} (cluster)")
                 it.setToolTip(1, j.get("note") or "")
             it.setData(0, QtCore.Qt.UserRole, j)
             it.setIcon(1, theme.icon(STATUS_ICON.get(j["status"], "queue")))
@@ -222,9 +231,10 @@ class LogPane:
                 argv, meta = self._own_input(j, meta)
             except OSError as e:
                 return self.banner.say(f"The input of {j['title']} could not be written again: {e.strerror or e}.", "error")
-        id = self._queue(j["cwd"], argv, j["title"])
+        id = self._queue(j["cwd"], argv, j["title"], where=False if meta.get("disorder") or meta.get("here") else None)
         if id:
-            self.meta[id] = {**meta, "structure": self.meta[id]["structure"], "more": False, "told": None}
+            far = next(x for x in self.queue.jobs if x["id"] == id).get("where")
+            self.meta[id] = {**meta, "structure": self.meta[id]["structure"], "more": False, "told": None, "run": meta.get("run") if far else None}
         return id
 
     def _own_input(self, j, meta):

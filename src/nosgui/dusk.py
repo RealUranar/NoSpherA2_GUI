@@ -2106,7 +2106,7 @@ class DuskPanel(QtWidgets.QWidget):
             scf = (cwd / SCF_LOG).read_text(errors="replace") if (cwd / SCF_LOG).is_file() else ""
             now = scf if scf and (cwd / SCF_LOG).stat().st_mtime >= (job.get("started") or 0) - 1 else ""  # not an earlier run's
             found, doubt = self._found(job)
-            r = self.parsed = parse_scf_log(scf + "\n" + out)
+            r = self.parsed = parse_scf_log(now + "\n" + out)
             self.plot.set_data(r["iterations"], r["converged"])
             self._fill_tables()
             if job.get("status") == "cancelled":
