@@ -108,7 +108,7 @@ def new_jk() -> bool:
 
 
 def toml_keys() -> set[str]:
-    return {k.removeprefix("scf.") for k in data()["keys"]} | REACTION_KEYS
+    return {k.removeprefix("scf.") for k in data()["keys"]} | REACTION_KEYS | {"bonds"}  # bonds: of the force field (builder.py)
 
 
 # -- methods and basis sets

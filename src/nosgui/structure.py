@@ -37,6 +37,7 @@ class Structure:
     source: Path | None = None
     part: np.ndarray | None = None  # disorder part per atom (0: ordered): atoms of two different parts never bond
     picked: bool = False  # one of several structures in `source`, which load_structure cannot read back
+    links: tuple | None = None  # (i, j, order) of the molecule builder; None: the distances say what is bonded
 
     @property
     def symbols(self):
@@ -51,6 +52,8 @@ _DENSE = 2000  # above this many atoms bonds() bins atoms into cells instead of 
 
 
 def bonds(s):
+    if s.links is not None:
+        return np.array([b[:2] for b in s.links], int).reshape(-1, 2)
     p = close_pairs(s.xyz, np.array([BY_Z.get(int(z), UNKNOWN)[2] for z in s.z]) * ANGSTROM * 1.2)
     p = p[np.linalg.norm(s.xyz[p[:, 0]] - s.xyz[p[:, 1]], axis=1) > 0.1]  # two atoms on one site: a bond without length
     if s.part is not None and len(p):

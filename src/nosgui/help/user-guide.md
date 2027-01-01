@@ -26,6 +26,22 @@ Any structure, cube or surface file opens in the 3D view.
 
 ![A CIF just opened](user-guide/open.png)
 
+### Or build one
+
+**Build a molecule** (start page, or **File › Build a molecule**) puts a molecule together with clicks, or changes the
+one shown (a copy of it: the file stays as it is).
+
+![The builder with nothing built yet](user-guide/build-empty.png)
+
+1. Choose an element or a group in the panel.
+2. Click an empty spot of the 3D view to place it with its hydrogens, a hydrogen to put it there, or any other atom to
+   turn it into that element.
+3. **Ctrl + click** two atoms to set the bond between them, one to give it a charge. **Undo** takes back every step.
+4. **Clean up** optimises the geometry in the background.
+5. **Use this molecule…** saves it as an `.xyz` file and opens it, for DUSK and every task.
+
+![A molecule after the clean-up, its C=O bond selected](user-guide/build.png)
+
 ## 3 Run your first task
 
 Make the form-factor table for a refinement with non-spherical atoms (HAR) from the built-in example.

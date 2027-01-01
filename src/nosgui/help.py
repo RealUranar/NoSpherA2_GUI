@@ -13,7 +13,7 @@ HELP = Path(__file__).with_name("help")
 GUIDE_DIR = Path(__file__).resolve().parent / "help"  # user-guide.md and its screenshots (user-guide/*.png)
 CHAPTERS = [  # (heading on the contents page, general pages under it)
     ("Start here", ["overview", "which-task", "user-guide"]),
-    ("Working with the program", ["files", "sources", "presets", "queue", "results", "viewer", "looks", "measuring", "crystal", "figures",
+    ("Working with the program", ["files", "build", "sources", "presets", "queue", "results", "viewer", "looks", "measuring", "crystal", "figures",
                                   "dusk", "expert"]),
     ("When something goes wrong", ["problems", "glossary"])]
 GENERAL = [p for _, ps in CHAPTERS for p in ps]
@@ -264,6 +264,8 @@ def context(w):
             return VIEW_CLASSES[cls], None
         if cls == "DuskPanel":
             return "dusk", None
+        if cls == "Builder":
+            return "build", None
         if cls in ("SceneView", "CubeViewer") or name == "emptyScene":
             return "viewer", None
         if cls == "ProjectTree" or name in ("bottomDock", "projectDock"):

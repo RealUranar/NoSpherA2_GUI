@@ -29,6 +29,10 @@ DUSK_CARD = {"id": "dusk", "title": "Run a quantum-chemical calculation (DUSK)",
             "example": {"folder": "epoxide_xyz", "file": "epoxide.xyz"},
             "summary": "Compute a wavefunction for a molecule with DUSK, NoSpherA2's own quantum chemistry; the other tasks "
                        "take it from there."}
+BUILD_CARD = {"id": "build", "title": "Build a molecule", "group": "Tools", "order": 4, "icon": "molecule", "inputs": [],
+              "keywords": ["draw", "sketch", "editor", "structure", "force field", "avogadro"],
+              "summary": "Put a molecule together with clicks in the 3D view, or change the one shown, and clean up its geometry; "
+                         "DUSK and the other tasks take it from there."}
 SHORTCUTS = [("Ctrl+O", "Open a file"), ("Ctrl+Shift+O", "Work in another folder"), ("Alt+Home", "Back to all tasks"), ("Ctrl+E", "All options (expert page)"),
              ("Ctrl+Enter", "Run the task shown"), ("Alt+R / Alt+C", "Run / cancel (in the panel)"),
              ("Ctrl+1 / Ctrl+2 / Ctrl+3", "Task, Display, Help"), ("Esc", "Stop picking atoms; end a tour"),
@@ -36,6 +40,7 @@ SHORTCUTS = [("Ctrl+O", "Open a file"), ("Ctrl+Shift+O", "Work in another folder
              ("Ctrl+Shift+S", "Export again with the last settings (the first time: the export window)"),
              ("Ctrl+Z", "Undo a change of the 3D view"), ("Ctrl+Y / Ctrl+Shift+Z", "Redo it"),
              ("F2 / Ctrl+D / Del", "Rename / duplicate / delete the row chosen in the list on the Display tab"),
+             ("Del", "Delete the selected atoms while you build a molecule"),
              ("Ctrl+L", "Show the log"), ("F1", "Help for what you are doing")]
 
 HINTS = {  # what to do with a file the window cannot open itself
@@ -175,7 +180,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.DuskPanel, self.view_for = DuskPanel, view_for
         self.panels, self.meta, self.icons, self.keys = {}, {}, [], {}
         self.panel_jobs, self._task_structures = {}, set()  # task id -> its latest job; structures tasks showed
-        self.picking, self.dusk, self.build_line, self._revealed = None, None, "", set()
+        self.picking, self.dusk, self.builder, self.build_line, self._revealed = None, None, None, "", set()
         self.queue = JobQueue(self)
         self.dusk_timer = QtCore.QTimer(self, interval=1000, timeout=self._poll_dusk)
         self.scene, self._scene_waiting = None, []
@@ -253,9 +258,11 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                                 alignment=QtCore.Qt.AlignCenter, objectName="hintLabel")
         self.empty_open = QtWidgets.QPushButton("Open a file…")
         self.empty_open.setProperty("primary", True)
+        self.empty_build = QtWidgets.QPushButton("Build a molecule")
         row = QtWidgets.QHBoxLayout()
         row.addStretch()
         row.addWidget(self.empty_open)
+        row.addWidget(self.empty_build)
         row.addStretch()
         for w in (self.empty_icon, title, hint):
             v.addWidget(w)
@@ -422,6 +429,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.a_home = A("Home", self.go_home, "home", "Alt+Home", "All tasks")
         self.a_open = A("Open file…", self.open_dialog, "open", QtGui.QKeySequence.Open, "Open a structure, cube or result file")
         self._folder_actions()
+        self.a_build = A("Build a molecule", lambda: self.show_workflow("build"), "molecule", tip="Build a molecule in the 3D view, or change the one shown")
         self.a_expert = A("All options (expert)", self.show_expert, "settings", "Ctrl+E")
         self.a_lib = A("Locate NoSpherA2 library…", self._pick_library)
         self.a_bg = A("Dark 3D background", lambda on: self.when_scene(lambda: self.scene.dark_background(on)), checkable=True)
@@ -465,6 +473,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         tb.addAction(self.a_home)
         tb.addAction(self.a_open)
         tb.addWidget(self.folder_btn)
+        tb.addAction(self.a_build)
+        tb.widgetForAction(self.a_build).setToolButtonStyle(QtCore.Qt.ToolButtonIconOnly)
         tb.addSeparator()
         tb.addAction(self.a_style)
         tb.widgetForAction(self.a_style).setPopupMode(QtWidgets.QToolButton.InstantPopup)
@@ -487,6 +497,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.recent_menu = m.addMenu("Open &recent")
         self.recent_menu.setToolTipsVisible(True)
         m.addMenu(self.folder_menu)
+        m.addAction(self.a_build)
         m.addSeparator()
         m.addAction(self.a_lib)
         m.addSeparator()
@@ -593,6 +604,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.pages.currentChanged.connect(lambda: self.current_panel() is None and self._task_hints())
         self.pages.currentChanged.connect(self._home_first)
         self.empty_open.clicked.connect(self.open_dialog)
+        self.empty_build.clicked.connect(self.a_build.trigger)
+        self.pages.currentChanged.connect(self._builder_page)
         self.form.changed.connect(self._update_expert)
         self.extra.textChanged.connect(self._update_expert)
         self.lib_edit.editingFinished.connect(lambda: self.set_library(self.lib_edit.text().strip() or None))
@@ -684,8 +697,17 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         return b.question(self, "Quit", "A calculation is still running. Stop it and quit?\n\nIt cannot keep running "
                           "in the background once the app is closed.", b.Yes | b.No, b.No) == b.Yes
 
+    def confirm_unsaved(self):
+        """Asked before closing with a built molecule that is in no file (tests replace it); the default answer is to stay."""
+        if QtGui.QGuiApplication.platformName() == "offscreen":  # no one to ask
+            return True
+        b = QtWidgets.QMessageBox
+        return b.question(self, "Quit", f"The molecule you are building ({self.builder.mol.formula}) is not saved. Quit without it?\n\n"
+                          "“Use this molecule…” on the page “Build a molecule” saves it.", b.Yes | b.No, b.No) == b.Yes
+
     def closeEvent(self, e):
-        if any(j["status"] in ("queued", "running") for j in self.queue.jobs) and not self.confirm_quit():
+        if any(j["status"] in ("queued", "running") for j in self.queue.jobs) and not self.confirm_quit() \
+                or self.builder is not None and self.builder.unsaved() and not self.confirm_unsaved():
             e.ignore()
             return
         self.when_scene(self.save_scene)  # (before the 3D view there is nothing to save; queued, never run)
@@ -697,6 +719,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             self.queue.jobs = [j for j in self.queue.jobs if j["status"] != "queued"]
             self.queue.cancel(self.queue.current["id"])  # "cancelled", not "failed"
             self.queue.runner.proc.waitForFinished(3000)
+        if self.builder is not None:
+            self.builder.stop()
         for id, r in list(self.queue.side.items()):
             self.queue.cancel(id)  # "cancelled", not "failed"
             r.proc.waitForFinished(3000)
@@ -822,7 +846,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
 
     # ---- navigation --------------------------------------------------------------------------------------
     def _cards(self):
-        return list(self.workflows.values()) + ([DUSK_CARD] if self.DuskPanel else [])
+        return list(self.workflows.values()) + [BUILD_CARD] + ([DUSK_CARD] if self.DuskPanel else [])
 
     def _crumb(self, text=None):
         """None hides the bar (start page); a task's title is not repeated: the page shows it in large type."""
@@ -881,6 +905,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             if example:
                 self.dusk_example()
             return d
+        if wid == "build":
+            return self._show_builder()
         if wid not in self.workflows:
             return self.banner.say(f"There is no task called “{wid}”.", "error")
         p = self.panels.get(wid) or self._make_panel(self.workflows[wid])
@@ -1045,6 +1071,22 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         lay.addWidget(box)
         dlg.resize(560, 700)
         dlg.exec()
+
+    def _show_builder(self):
+        if self.builder is None:
+            from nosgui.builder import Builder
+            b = self.builder = Builder(self.scene)
+            self.pages.addWidget(b)
+            b.newRequested.connect(self.start_building)
+            b.editRequested.connect(lambda: self.start_building("shown"))
+            b.resumeRequested.connect(lambda: self.start_building("before"))
+            b.edited.connect(self._built)
+            b.written.connect(self._use_built)
+        self.pages.setCurrentWidget(self.builder)
+        self._crumb("")
+        if self.scene.structure is None:
+            self.start_building("before" if self.builder.mol.z else "")
+        return self.builder
 
     def _show_dusk(self):
         if self.dusk is None:

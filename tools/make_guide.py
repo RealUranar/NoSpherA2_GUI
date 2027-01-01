@@ -21,6 +21,8 @@ The screenshots, as the guide uses them (docs/user-guide/<name>.png), in the gui
 | --- | --- |
 | start | Start page on a first start: the task cards, the tour offer above them |
 | open | A CIF (the copper complex of the first task's example) as it opens: complete molecules in the cell |
+| build-empty | The molecule builder with nothing built yet: the panel, the empty 3D view |
+| build | A molecule put together with it and cleaned up, two atoms selected: their bond in the panel |
 | first-task | Form factors for a refinement after Try example and Run, with numbered marks on the parts of the window |
 | results | Atomic charges of the example: the table under Results, atoms coloured by charge, dipole arrows |
 | critical-points | Critical points and bond paths of the epoxide, one bond point clicked: its card in the view, the table below |
@@ -315,6 +317,33 @@ def _crystal(g, style="ball-stick", ellipsoids="rings"):
     g.settle(2)
 
 
+def _build_empty(g):
+    g.hide_results()
+    g.m.show_workflow("build")
+    g.m.start_building()
+
+
+def _build(g):
+    """4-Nitrobenzoic acid from clicks: benzene, then two groups on opposite hydrogens; cleaned up by the library."""
+    import numpy as np
+    m = g.m
+    _build_empty(g)
+    b, s = m.builder, m.scene
+    b.choose("Phenyl C₆H₅")
+    b.click(-1, (0, 0, 0))
+    for at, group in ((0, "Carboxy COOH"), (3, "Nitro NO₂")):
+        b.choose(group)
+        carbon = [i for i, z in enumerate(b.mol.z) if z == 6][at]
+        b.click(next(i for i in b.mol.around(carbon) if b.mol.z[i] == 1))
+    b.clean_up()
+    g.wait_for(lambda: b.run is None, "the clean-up", JOB_TIMEOUT)
+    x = np.array(b.mol.xyz)
+    s.view_along(np.linalg.svd(x - x.mean(0))[2][2])  # onto the ring's plane
+    s.rotate(12, 18)
+    c, o = next((i, j) for i, j, order in b.mol.bonds if order == 2)
+    s.select_atoms([c, o])
+
+
 def _first_task(g):
     m = g.m
     _view("tsc_hkl", bottom=g.low)(g)
@@ -526,6 +555,8 @@ def _xcw(g):
 PREPARE = {
     "start": _start,
     "open": _crystal,
+    "build-empty": _build_empty,
+    "build": _build,
     "first-task": _first_task,
     "results": _view("charges", boxes=("Colour atoms", "Show dipole arrows")),
     "critical-points": _critical,
