@@ -196,6 +196,18 @@ DUSK calculates a wavefunction from an `.xyz` file; no ORCA or Gaussian is neede
 
 Faster: in most tasks choose **Calculate it now (DUSK)** under **Density from**, and the task runs DUSK first.
 
+### How high is the barrier: energy scan
+
+1. **Home**, then the card **Energy scan: turn, stretch, bend**, and choose a molecule.
+2. Say what moves, for example **Turn about a bond**, and click the bond in the 3D view. **Show the motion** plays it.
+3. Keep **Relaxed**, choose a method and click **Run**.
+
+![The turn about the central bond of biphenyl, chosen with one click](user-guide/scan.png)
+
+4. The page says how high the barrier is, the curve opens under **Results**; click a point to see that structure.
+
+![The inversion of ammonia and its barrier](user-guide/scan-result.png)
+
 ## 8 Fit a wavefunction to X-ray data (XCW)
 
 Fit a wavefunction to your measured data, one λ step after another.

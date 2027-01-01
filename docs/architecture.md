@@ -32,7 +32,8 @@ All under `src/nosgui/`. "Pure" means no Qt.
 | `cube.py` | Cube reader (text and binary) and `ANGSTROM`. |
 | `dusk.py` | DUSK panel: `-occ` TOML input, method/basis lists from `dusk_data.json` (`tools/gen_dusk.py`), logs and outputs. |
 | `build.py`, `builder.py` | Molecule builder: pure numpy chemistry (`Molecule` with bond orders and charges, valences, hydrogens, groups, orders guessed for a file, Z-matrices), and the panel; clicks come from the view's mode `build`. Its clean-up is a DUSK optimisation in a `Runner` of its own and a temporary folder, not a job of the queue. |
-| `reaction.py`, `reaction_view.py` | Reaction paths, transition states and scans of DUSK (`.path.json`, `.scan.json`): pure reader, and the views of kinds `reaction` and `scan`. |
+| `reaction.py`, `reaction_view.py` | Reaction paths, transition states and scans of DUSK (`.path.json`, `.scan.json`): pure reader (with the barrier of a scan in words), and the views of kinds `reaction` and `scan`. |
+| `scan.py`, `scan_panel.py` | The task "Energy scan": what moves out of the atoms clicked (pure), and the DUSK page in its guided form (`DuskPanel.set_guided`). It has no `workflows/*.json`: input, checks and run are the page's. |
 | `xcw.py` | Settings editor for `-do_XCW`. |
 | `tour.py`, `help.py` | Tours as data with a spotlight overlay; help pages, glossary popovers, error-to-page mapping, Help pane. |
 | `theme.py` | Style sheet, light/dark palette, line icons (`icons/`). |

@@ -36,7 +36,7 @@ def broken_links(pane, page, workflows):
                 bad.append(link)
             pane.show_page(page)
         elif kind == "task":
-            bad += [] if target.split("?")[0] in workflows | {"dusk"} else [link]
+            bad += [] if target.split("?")[0] in workflows | {"dusk", "scan"} else [link]
         elif kind == "term":
             bad += [] if target in H.glossary() else [link]
         else:
@@ -145,7 +145,7 @@ def test_every_task_page_answers_a_new_users_questions():
 def test_the_decision_page_reaches_every_task():
     md = H._read("which-task")
     linked = set(re.findall(r"\(task:([\w]+)", md))
-    assert {w["id"] for w in load_workflows()} | {"dusk"} == linked
+    assert {w["id"] for w in load_workflows()} | {"dusk", "scan"} == linked
     assert "## I have no wavefunction yet" in md and "I have disorder" in md
 
 

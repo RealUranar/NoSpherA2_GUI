@@ -126,8 +126,9 @@ its atoms are not where the crystal has them. For another structure, use it as t
   and the like are left out unless you tick **Show trivial ones too**.
 - **Explore**: the network of minima and transition states around your molecule, and with a second structure also the
   routes to it. The second structure can stay empty.
-- **Relaxed scan**: a distance (2 atoms), an angle (3) or a dihedral (4) is set to each value from **From** to **To**
-  and everything else optimised. Press **Pick in 3D** and click the atoms in order, or type them (`C1, N2`). An angle
+- **Energy scan** (as a guided task: [energy scan](help:scan)): a distance (2 atoms), an angle (3) or a dihedral (4) is set
+  to each value from **From** to **To** and everything else optimised, or kept as it is (**Unrelaxed**, with a library that reads
+  `scan_relax`). Press **Pick in 3D** and click the atoms in order, or type them (`C1, N2`). An angle
   goes from 5° to just below 175°, and three atoms in a line make no angle or dihedral that can be scanned.
 
 A yellow line in the results means that DUSK ended early, reached a limit (`path_max_evaluations`, `path_max_minima`)
