@@ -754,7 +754,7 @@ class SceneGlue:
         for k in [k for k in sc.keys() if sc.objs[k]["visible"]]:
             sc.set_visible(k, False)
             self._list_shown(k, False)
-        self.file_labels = sc.structure.labels
+        self.labelled = sc.structure
         self._view_changed()
 
     def _builder_page(self, _):
