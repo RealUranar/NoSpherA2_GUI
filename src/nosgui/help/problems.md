@@ -226,6 +226,15 @@ folder beside it, whether the library knows `-occ task`, and where the settings 
 check is written in capitals, and the command then ends with exit code 1. On Linux it also names the libraries
 Qt's X11 plugin cannot find and gives the `sudo dnf install` line for them.
 
+## The 3D view cannot start
+
+**What it means:** the computer offers only an old version of OpenGL, the graphics interface the 3D view draws with.
+It needs OpenGL 3.2 or newer. This happens in some remote desktops and virtual machines, and without a current
+graphics driver.
+
+**Do:** install the driver of the graphics card's maker, or start the program while you sit at the computer. Tasks,
+tables and plots work without the 3D view.
+
 ## The processor is too old for this build
 
 **You see:** "NoSpherA2 cannot run on this computer: the processor lacks the instruction set (AVX/AVX2)".
