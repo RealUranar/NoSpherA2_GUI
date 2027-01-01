@@ -97,8 +97,8 @@ def _commands(text):
                 s = raw[:i]
                 break
         s = s.strip(BLANK)
-        if s.strip().startswith("["):
-            table = s.strip()[1:].split("]")[0] + "."
+        if s.startswith("["):
+            table = s[1:].split("]")[0] + "."
         elif "=" in s and re.sub(r"[^!-~]", "", table + s.split("=")[0]) == KEY:  # which blanks NoSpherA2 drops depends on the system
             v = s.split("=", 1)[1].strip(BLANK)
             for a, b in ("[]", '""'):

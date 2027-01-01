@@ -1155,6 +1155,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         if id := self._queue(first["cwd"], first["argv"], first.get("title") or "DUSK", now=first.get("now", False)):
             self.meta[id].update({"dusk": True, "workflow": first.get("workflow", "dusk"), "inputs": {}, "then": then, "toml": first.get("toml"),
                                   "method": first.get("method")})
+            if self.builder is not None and (m := self.dusk.mol) is not None and m.source in self.builder.sources:  # it may have been changed since
+                self.meta[id]["structure"] = str(Path(m.source).resolve())
             self.dusk_job = id
             if kept := first.get("kept"):
                 self.banner.say(f"{first['argv'][1]} was not written by this program: your file is kept as {kept.name} beside it.", tag="kept")

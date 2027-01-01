@@ -23,11 +23,14 @@ H 2 0.97 1 100 3 115
 HINT = "Click an empty spot of the 3D view to place {what}, or a hydrogen to put it there{more}. Drag to rotate. Ctrl + click selects atoms."
 
 
-def free_source(path, used=None):
-    """`path` (of no file, see Builder.start) or with _2, _3, … the first that is not `used` and has no files named after it
+def free_source(path, used=()):
+    """`path` (of no file, see Builder.start) or with _2, _3, … the first that is not in `used` and has no files named after it
     yet. Results belong to the source they were made from, so another molecule needs another one."""
-    there = [p.name for p in path.parent.iterdir()]
-    return next(q for n in itertools.count(1) if (q := path.with_name(f"{path.name}_{n}") if n > 1 else path) != used
+    try:
+        there = [p.name for p in path.parent.iterdir()]
+    except OSError:  # the folder is gone: saving will say so
+        there = []
+    return next(q for n in itertools.count(1) if (q := path.with_name(f"{path.name}_{n}") if n > 1 else path) not in used
                 and not any(x.startswith(f"{q.name}_") for x in there))
 
 
@@ -42,6 +45,7 @@ class Builder(QtWidgets.QWidget):
         super().__init__()
         self.view, self.mol, self.source, self.drawn, self.run, self.what = view, B.Molecule(), None, None, None, "C"
         self.kept = self.mol  # as it was started or last written
+        self.sources = set()  # all there were: results of any may still be listed
         self.handed = None  # the molecule a task or DUSK took last
         inner = QtWidgets.QWidget()
         scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame)
@@ -170,7 +174,10 @@ class Builder(QtWidgets.QWidget):
         if mol != self.mol:  # not built on after something else was shown
             self.kept = mol
         if mol is not self.mol:
-            self.base, source = source, free_source(source, self.source if self.mol.z else None)
+            if self.source and not self.mol.z:  # nothing was built under this name
+                self.sources.discard(self.source)
+            self.base, source = source, free_source(source, self.sources)
+            self.sources.add(source)
         self.mol, self.source, self.drawn = mol, source, B.structure(mol, source)
         v.set_structure(self.drawn)
         if len(mol.z) < 8:  # room to build in
@@ -185,7 +192,8 @@ class Builder(QtWidgets.QWidget):
         self.stop()
         v, old, at = self.view, self.mol, list(self.view.selected)
         if old is self.handed and mol != old:  # what is computed for it is not for this one
-            self.source, self.handed = free_source(self.base, self.source), None
+            self.source, self.handed = free_source(self.base, self.sources), None
+            self.sources.add(self.source)
         self.mol, self.drawn = mol, B.structure(mol, self.source)
         v._show(self.drawn, still=True)
         self.edited.emit()

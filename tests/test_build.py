@@ -458,6 +458,36 @@ def test_a_second_molecule_keeps_the_files_of_the_first(built):
     assert d.xyz.name == "molecule_3_dusk.xyz" and len(read_structure(second).z) == 3
 
 
+def test_no_source_comes_back_for_another_molecule(tmp_path):
+    from nosgui.builder import free_source
+    (tmp_path / "a_dusk.xyz").touch()
+    a = free_source(tmp_path / "a")
+    b = free_source(tmp_path / "a", {a})
+    assert (a.name, b.name, free_source(tmp_path / "a", {a, b}).name) == ("a_2", "a_3", "a_4")
+    assert free_source(tmp_path / "gone" / "a").name == "a"  # no such folder
+
+
+def test_results_belong_to_the_molecule_handed_over(built, monkeypatch):
+    w, b = built
+    b.click(-1, (0, 0, 0))
+    w.show_workflow("dusk")
+    names = [b.source]
+    for _ in range(2):  # nothing is written, and still no name comes twice
+        b.click(1)
+        names.append(b.source)
+        w._hand_built()
+    assert len(set(names)) == 3
+    monkeypatch.setattr(w, "_queue", lambda *a, **k: w.meta.setdefault(7, {"structure": w.shown_structure()}) and 7)
+    monkeypatch.setattr(w, "_sync_panels", lambda: None)
+    w._run_dusk([{"cwd": names[0].parent, "argv": ["-occ", "x.toml"]}])
+    assert w.meta.pop(7)["structure"] == str(names[0].resolve()) != w.shown_structure()
+    w.start_building()
+    assert b.source not in names
+    empty = b.source
+    w.start_building()
+    assert b.source == empty  # nothing was built under it
+
+
 def test_an_unsaved_molecule_is_not_replaced_without_a_question(built):
     from nosgui.builder import ZMATRIX
     w, b = built

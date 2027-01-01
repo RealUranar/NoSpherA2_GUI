@@ -682,7 +682,7 @@ class SceneGlue:
         if what == "shown":
             s, _ = self._view_molecule()
             src = Path(s.source)
-            mol, source = B.from_structure(s), src.with_name(f"{src.stem.removesuffix('_edited')}_edited")
+            mol, source = B.from_structure(s), src.with_name(f"{src.stem.removesuffix('_edited').replace('.', '_')}_edited")  # DUSK cuts a name at its last dot
         elif what == "before":
             mol, source = b.mol, b.source
         else:
