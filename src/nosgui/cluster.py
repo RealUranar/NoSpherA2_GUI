@@ -8,6 +8,7 @@ import contextlib, hashlib, json, os, re, secrets, shutil, sys, threading, time
 from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
+from nosgui import external
 from nosgui.project import STRUCTURE_EXT, Call
 from nosgui.runner import Runner, free_name, log_path, merge_copies, set_aside, stamp, there, writes
 
@@ -118,6 +119,9 @@ def command(cwd, argv, stage=()):
         args.append(a)
         before = a
     for p in [p for p in files.values() if p.suffix.lower() in (".toml", ".job", ".txt")]:  # DUSK's input, molecules of a crystal, XCW settings
+        if p.suffix.lower() == ".toml" and external.split_command(p.read_bytes().decode("utf-8", "replace"))[1]:
+            raise ValueError("The search uses a machine-learned potential, which is installed only on this computer. Run the task on this "
+                             "computer, or choose DUSK’s own forces for the search.")
         for word in set(re.split(r"[\s\"'=,;\[\]]+", p.read_text(encoding="utf-8", errors="replace"))) - {"", "."}:
             if Path(p.parent, word).is_file():
                 if Path(word).name != word:

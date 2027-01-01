@@ -65,9 +65,10 @@ class ResultsHost:
         """Shows (or hides) one output in the 3D view; returns its scene key. An output belongs to the structure its
         job ran on (o["structure"]; else the one shown when it is first drawn): drawn over another one, it says so."""
         key, path, cur = self.key(o), Path(o["path"]), self.shown_structure()
-        opened = cur and not o.get("structure")  # an opened file: compared with the atoms once drawn
-        o["structure"] = o.get("structure") or cur
+        opened = o.pop("opened", False) or not o.get("structure")  # an opened file: compared with the atoms once drawn
+        o["structure"] = o.get("structure") or (str(Path(self.reading).resolve()) if self.reading else cur)
         if on and self.reading and o["structure"] == str(Path(self.reading).resolve()):  # drawn once its atoms are there
+            o["opened"] = opened
             self._pending.append(o)
             self.tree.set_checked(o["path"], True)
             return key
@@ -92,7 +93,7 @@ class ResultsHost:
             mesh = self._meshes.pop(str(path), None)
             try:
                 if o["kind"] in ("cube", "surface") and mesh is None and self._big(o):
-                    self._load_async(o)  # shows it when read; the tick follows now
+                    self._load_async(o | {"opened": opened})  # shows it when read; the tick follows now
                 elif o["kind"] == "cube":
                     self.scene.add_cube(key, path, colour_by=o.get("colour_by") or look.get("colour_by"), iso=look.get("iso"), **how)
                 elif o["kind"] == "surface":
@@ -116,15 +117,18 @@ class ResultsHost:
                 self.tree.drop_unread(o["path"])
                 return self.banner.say(f"Could not show {path.name}: {e}", "error", tag="file")
             self._show_scene()
-            if opened and key in self.scene.keys() and not self.scene.fits(key):
-                self.banner.say(f"{path.name} holds {self.scene.objs[key]['natoms']} atoms, {Path(cur).name} shown now "
-                                f"{len(self.scene.structure.z)}: it may not line up with these atoms.", "info", tag="foreign")
+            if opened and cur and key in self.scene.keys() and not self.scene.fits(key):
+                n, m = self.scene.objs[key]["natoms"], len(self.scene.structure.z)
+                self.banner.say((f"The atoms of {path.name} lie in other places than those of {Path(cur).name} shown now" if n == m else
+                                 f"{path.name} holds {n} atoms, {Path(cur).name} shown now {m}") +
+                                ": it may not line up with these atoms.", "info", tag="foreign")
         if key in self.scene.keys():
             self._opened(path)
             if cur is None and self.scene.structure is not None:  # a cube opened alone brings its own atoms
                 self.tree.set_structure(self.scene.structure.source, len(self.scene.structure.z))
         self.owner[key] = o["structure"] or self.shown_structure()
         self.tree.set_checked(o["path"], on)
+        self._offer_potential()
         return key
 
     def point_picked(self, row):
@@ -414,7 +418,7 @@ class ResultsHost:
         self._drop_foreign()
         self._show_scene()
         self.tree.set_structure(path, len(s.z))
-        self.file_labels = s.labels
+        self.labelled = s
         self._view_changed()
         if title:
             self.statusBar().showMessage(f"{title} of {Path(path).name}", 15000)

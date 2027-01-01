@@ -7,7 +7,7 @@ import functools, html, json, os, re, sys, time
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from nosgui import theme, tour
+from nosgui import external, theme, tour
 from nosgui.app_log import LogPane
 from nosgui.app_project import ProjectFolder, menu_name
 from nosgui.app_results import VIEWABLE, ResultsHost, eqc_fragments, job_wavefunction
@@ -20,6 +20,7 @@ from nosgui.project import (REPO, STRUCTURE_EXT, ProjectTree, duration, example_
 from nosgui.results import classify
 from nosgui.runner import JobQueue
 from nosgui.start import GALLERY, StartPage
+from nosgui.structure import extension
 from nosgui.views import view_for
 from nosgui.workflow import WorkflowPanel, command_line, declared, input_problem, load_workflows, output_label
 
@@ -29,6 +30,16 @@ DUSK_CARD = {"id": "dusk", "title": "Run a quantum-chemical calculation (DUSK)",
             "example": {"folder": "epoxide_xyz", "file": "epoxide.xyz"},
             "summary": "Compute a wavefunction for a molecule with DUSK, NoSpherA2's own quantum chemistry; the other tasks "
                        "take it from there."}
+BUILD_CARD = {"id": "build", "title": "Build a molecule", "group": "Tools", "order": 4, "icon": "molecule", "inputs": [],
+              "keywords": ["draw", "sketch", "editor", "structure", "force field", "avogadro"],
+              "summary": "Put a molecule together with clicks in the 3D view, or change the one shown, and clean up its geometry; "
+                         "DUSK and the other tasks take it from there."}
+SCAN_CARD = {"id": "scan", "title": "Energy scan: turn, stretch, bend", "group": "Analysis", "order": 48, "icon": "chart",
+             "inputs": [{"label": "a molecule (.xyz), or the one shown", "required": True, "ext": [".xyz"]}],
+             "keywords": ["barrier", "rotation", "torsion", "dihedral", "inversion", "conformation", "PES", "potential", "relaxed", "DUSK"],
+             "example": {"folder": "energy_scan", "file": "ammonia.xyz"},
+             "summary": "How the energy changes when a bond turns or stretches, an angle bends or an atom turns inside out, and how high the "
+                        "barrier is."}
 SHORTCUTS = [("Ctrl+O", "Open a file"), ("Ctrl+Shift+O", "Work in another folder"), ("Alt+Home", "Back to all tasks"), ("Ctrl+E", "All options (expert page)"),
              ("Ctrl+Enter", "Run the task shown"), ("Alt+R / Alt+C", "Run / cancel (in the panel)"),
              ("Ctrl+1 / Ctrl+2 / Ctrl+3", "Task, Display, Help"), ("Esc", "Stop picking atoms; end a tour"),
@@ -36,6 +47,7 @@ SHORTCUTS = [("Ctrl+O", "Open a file"), ("Ctrl+Shift+O", "Work in another folder
              ("Ctrl+Shift+S", "Export again with the last settings (the first time: the export window)"),
              ("Ctrl+Z", "Undo a change of the 3D view"), ("Ctrl+Y / Ctrl+Shift+Z", "Redo it"),
              ("F2 / Ctrl+D / Del", "Rename / duplicate / delete the row chosen in the list on the Display tab"),
+             ("Del", "Delete the selected atoms while you build a molecule"),
              ("Ctrl+L", "Show the log"), ("F1", "Help for what you are doing")]
 
 HINTS = {  # what to do with a file the window cannot open itself
@@ -171,14 +183,15 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         super().__init__()
         self.setWindowTitle("NoSpherA2")
         self.setAcceptDrops(True)
-        self.settings = settings or settings_for()[0]
+        self.settings = external.SETTINGS = settings or settings_for()[0]
         self.data_dir = Path(data_dir or QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.AppDataLocation))
+        self.local_dir = Path(data_dir or QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.AppLocalDataLocation))  # for gigabytes: not roaming
         self.dll = find_library(self.settings.value("dll", "")) if library == "" else library and Path(library)
         self.workflows = {w["id"]: w for w in load_workflows()}
         self.DuskPanel, self.view_for = DuskPanel, view_for
         self.panels, self.meta, self.icons, self.keys = {}, {}, [], {}
         self.panel_jobs, self._task_structures = {}, set()  # task id -> its latest job; structures tasks showed
-        self.picking, self.dusk, self.build_line, self._revealed = None, None, "", set()
+        self.picking, self.dusk, self.builder, self.build_line, self._revealed = None, None, None, "", set()
         self.queue = JobQueue(self)
         self.queue.cluster_dir, self.queue.keep, self._damaged = self.data_dir / "cluster", self._cluster_keep, set()
         self.dusk_timer = QtCore.QTimer(self, interval=1000, timeout=self._poll_dusk)
@@ -257,9 +270,11 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                                 alignment=QtCore.Qt.AlignCenter, objectName="hintLabel")
         self.empty_open = QtWidgets.QPushButton("Open a file…")
         self.empty_open.setProperty("primary", True)
+        self.empty_build = QtWidgets.QPushButton("Build a molecule")
         row = QtWidgets.QHBoxLayout()
         row.addStretch()
         row.addWidget(self.empty_open)
+        row.addWidget(self.empty_build)
         row.addStretch()
         for w in (self.empty_icon, title, hint):
             v.addWidget(w)
@@ -435,9 +450,11 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.a_home = A("Home", self.go_home, "home", "Alt+Home", "All tasks")
         self.a_open = A("Open file…", self.open_dialog, "open", QtGui.QKeySequence.Open, "Open a structure, cube or result file")
         self._folder_actions()
+        self.a_build = A("Build a molecule", lambda: self.show_workflow("build"), "molecule", tip="Build a molecule in the 3D view, or change the one shown")
         self.a_expert = A("All options (expert)", self.show_expert, "settings", "Ctrl+E")
         self.a_lib = A("Locate NoSpherA2 library…", self._pick_library)
         self.a_cluster = A("Compute cluster…", self.set_up_cluster, tip="Run tasks on a cluster with Slurm and JobDesk")
+        self.a_potentials = A("Machine-learned potentials…", self.show_potentials, tip="Models such as MACE for DUSK's searches of reaction paths")
         self.a_bg = A("Dark 3D background", lambda on: self.when_scene(lambda: self.scene.dark_background(on)), checkable=True)
         self.a_dark = A("Dark mode", self._set_dark, "background", tip="Dark mode for the whole window", checkable=True)
         self.a_dark.setChecked(theme.tokens()["bg"] == theme.TOKENS["dark"]["bg"])
@@ -479,6 +496,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         tb.addAction(self.a_home)
         tb.addAction(self.a_open)
         tb.addWidget(self.folder_btn)
+        tb.addAction(self.a_build)
+        tb.widgetForAction(self.a_build).setToolButtonStyle(QtCore.Qt.ToolButtonIconOnly)
         tb.addSeparator()
         tb.addAction(self.a_style)
         tb.widgetForAction(self.a_style).setPopupMode(QtWidgets.QToolButton.InstantPopup)
@@ -501,9 +520,11 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.recent_menu = m.addMenu("Open &recent")
         self.recent_menu.setToolTipsVisible(True)
         m.addMenu(self.folder_menu)
+        m.addAction(self.a_build)
         m.addSeparator()
         m.addAction(self.a_lib)
         m.addAction(self.a_cluster)
+        m.addAction(self.a_potentials)
         m.addSeparator()
         m.addAction("&Quit", self.close, QtGui.QKeySequence.Quit)
         m = self.view_menu = self.menuBar().addMenu("&View")
@@ -540,6 +561,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.a_labels, self.a_save = sa["labels"], sa["save_image"]
         sa["escape"].triggered.connect(self.stop_pick)  # one Esc: the view's own also ends picking
         sa["escape"].triggered.connect(self._unmark)  # and takes the marks of a table's rows
+        self.scene.undo.indexChanged.connect(lambda: [self._list_shown(k, o["visible"]) for k, o in self.scene.objs.items()])
         self.scene.themeChanged.connect(lambda: self.a_bg.setChecked(self.scene.bg == "dark"))  # undone: the tick follows
         tb = self.toolbar
         from nosgui.scene_panel import LookButton
@@ -608,6 +630,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.pages.currentChanged.connect(lambda: self.current_panel() is None and self._task_hints())
         self.pages.currentChanged.connect(self._home_first)
         self.empty_open.clicked.connect(self.open_dialog)
+        self.empty_build.clicked.connect(self.a_build.trigger)
+        self.pages.currentChanged.connect(self._builder_page)
         self.form.changed.connect(self._update_expert)
         self.extra.textChanged.connect(self._update_expert)
         self.lib_edit.editingFinished.connect(lambda: self.set_library(self.lib_edit.text().strip() or None))
@@ -661,7 +685,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.recent_menu.setEnabled(bool(files))
 
     def _recent_chosen(self, r):
-        if r.get("workflow") in self.workflows or r.get("workflow") == "dusk":
+        if r.get("workflow") in self.workflows or r.get("workflow") in ("dusk", "scan"):
             self.reopen_task(r["workflow"], r.get("inputs", {}), r.get("values", {}))
         else:
             self.open_path(r["path"])
@@ -762,12 +786,31 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         b = QtWidgets.QMessageBox
         return b.question(self, title, text, b.Yes | b.No, b.No) == b.Yes
 
+    def confirm_unsaved(self):
+        """Asked before closing with a built molecule that is in no file (tests replace it); the default answer is to stay."""
+        if QtGui.QGuiApplication.platformName() == "offscreen":  # no one to ask
+            return True
+        b = QtWidgets.QMessageBox
+        return b.question(self, "Quit", f"The molecule you are building ({self.builder.mol.formula}) is not saved. Quit without it?\n\n"
+                          "“Use this molecule…” on the page “Build a molecule” saves it.", b.Yes | b.No, b.No) == b.Yes
+
+    def confirm_discard(self):
+        """Asked before another molecule takes the place of a built one that is in no file (tests replace it)."""
+        if QtGui.QGuiApplication.platformName() == "offscreen":  # no one to ask
+            return True
+        b = QtWidgets.QMessageBox
+        return b.question(self, "Build a molecule", f"The molecule you were building ({self.builder.mol.formula}) is not saved. Discard it?\n\n"
+                          "“Use this molecule…” saves it.", b.Yes | b.No, b.No) == b.Yes
+
     def closeEvent(self, e):
         if any(j["status"] in ("queued", "running") and not j.get("where") for j in self.queue.jobs) and not self.confirm_quit():
             e.ignore()
             return
         if (j := next((j for j in self.queue.jobs if j.get("where") and j["status"] == "queued" and not j.get("number")), None)) and not self._ask(
                 "Quit", f"{j['title']} has not reached the cluster yet. If you close now, it may not start.\n\nClose anyway?"):
+            e.ignore()
+            return
+        if self.builder is not None and self.builder.unsaved() and not self.confirm_unsaved():
             e.ignore()
             return
         self.when_scene(self.save_scene)  # (before the 3D view there is nothing to save; queued, never run)
@@ -779,6 +822,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             self.queue.jobs = [j for j in self.queue.jobs if j["status"] != "queued"]
             self.queue.cancel(self.queue.current["id"])  # "cancelled", not "failed"
             self.queue.runner.proc.waitForFinished(3000)
+        if self.builder is not None:
+            self.builder.stop()
         for id, r in list(self.queue.side.items()):
             if hasattr(r, "leave"):  # on the cluster: it goes on without the window
                 r.leave()
@@ -916,9 +961,15 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         if path:
             self.set_library(path)
 
+    def show_potentials(self):
+        from nosgui.external_view import Potentials
+        Potentials(self, self.local_dir / "potentials").exec()
+        if self.dusk is not None:
+            self.dusk._changed()
+
     # ---- navigation --------------------------------------------------------------------------------------
     def _cards(self):
-        return list(self.workflows.values()) + ([DUSK_CARD] if self.DuskPanel else [])
+        return list(self.workflows.values()) + [BUILD_CARD] + ([DUSK_CARD, SCAN_CARD] if self.DuskPanel else [])
 
     def _crumb(self, text=None):
         """None hides the bar (start page); a task's title is not repeated: the page shows it in large type."""
@@ -972,11 +1023,13 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
     def show_workflow(self, wid, inputs=None, example=False, carry=None):
         """Opens a task; inputs: files set into it (as dropped), carry: the panel is cleared and given only these
         (WorkflowPanel.apply_carry: "What next?", "Run again with these settings")."""
-        if wid == "dusk":
-            d = self._show_dusk()
+        if wid in ("dusk", "scan"):
+            d = self._show_dusk(wid == "scan")
             if example:
                 self.dusk_example()
             return d
+        if wid == "build":
+            return self._show_builder()
         if wid not in self.workflows:
             return self.banner.say(f"There is no task called “{wid}”.", "error")
         p = self.panels.get(wid) or self._make_panel(self.workflows[wid])
@@ -1077,6 +1130,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         if self.scene.structure is not None:
             self.scene.set_structure(None)
         self.tree.set_structure(None)
+        self.banner.clear("potential")
 
     def _gallery_loaded(self, path):
         """A gallery example's structure has arrived: the crystal view the example asks for."""
@@ -1143,7 +1197,24 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         dlg.resize(560, 700)
         dlg.exec()
 
-    def _show_dusk(self):
+    def _show_builder(self):
+        if self.builder is None:
+            from nosgui.builder import Builder
+            b = self.builder = Builder(self.scene)
+            self.pages.addWidget(b)
+            b.newRequested.connect(self.start_building)
+            b.editRequested.connect(lambda: self.start_building("shown"))
+            b.resumeRequested.connect(lambda: self.start_building("before"))
+            b.edited.connect(self._built)
+            b.written.connect(self._use_built)
+        self.pages.setCurrentWidget(self.builder)
+        self._crumb("")
+        if self.scene.structure is None:
+            self.start_building("before" if self.builder.mol.z else "")
+        return self.builder
+
+    def _show_dusk(self, scan=False):
+        """The DUSK page; scan: as the task "Energy scan"."""
         if self.dusk is None:
             self.dusk = self.DuskPanel()
             self.pages.addWidget(self.dusk)
@@ -1155,20 +1226,28 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             self.dusk.cancelRequested.connect(self._cancel_dusk)
             self.dusk.pickRequested.connect(lambda on, p=self.dusk: self._dusk_pick(p) if on else self.stop_pick())
             self.dusk.pickedChanged.connect(lambda p=self.dusk: self.picking is p.picker and self._mark_picked())
+            self.dusk.previewRequested.connect(self._dusk_preview)
+            self.dusk.potentialsRequested.connect(self.show_potentials)
             self._dusk_wire(self.dusk)
             self.dusk.set_queue_busy(self.queue.current is not None)
         if self.scene.structure is not None and self.dusk.xyz is None:
             self._dusk_use_view()  # the molecule on screen is the one to compute
+        if scan:
+            self.dusk.set_guided(True)
+        elif self.dusk.guided:
+            self.dusk.guide.leave()
         self._dusk_offer()
         self.pages.setCurrentWidget(self.dusk)
         self._dusk_inputs()
         self._crumb("")
         return self.dusk
 
-    def dusk_example(self):
-        ex = DUSK_CARD["example"]
+    def dusk_example(self, file=""):
+        ex = (SCAN_CARD if self.dusk.guided else DUSK_CARD)["example"]
         try:
-            self.dusk.set_xyz(example_root(ex["folder"], self.data_dir) / ex["folder"] / ex["file"])
+            self.dusk.set_xyz(example_root(ex["folder"], self.data_dir) / ex["folder"] / (file or ex["file"]))
+            if self.dusk.guided:
+                self.dusk.guide.example(file or ex["file"])
         except OSError as e:
             self.banner.say(f"Could not copy the example: {e}", "error")
 
@@ -1177,8 +1256,10 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         first, *then = jobs
         self.banner.clear("kept")
         if id := self._queue(first["cwd"], first["argv"], first.get("title") or "DUSK", now=first.get("now", False)):
-            self.meta[id].update({"dusk": True, "workflow": "dusk", "inputs": {}, "then": then, "toml": first.get("toml"),
+            self.meta[id].update({"dusk": True, "workflow": first.get("workflow", "dusk"), "inputs": {}, "then": then, "toml": first.get("toml"),
                                   "method": first.get("method")})
+            if self.builder is not None and (m := self.dusk.mol) is not None and m.source in self.builder.sources:  # it may have been changed since
+                self.meta[id]["structure"] = str(Path(m.source).resolve())
             self.dusk_job = id
             # which run of the page it and the jobs after it belong to, and the page's molecule then
             self.meta[id].update(run=id, dusk_of=self.dusk and self.dusk.xyz)
@@ -1237,6 +1318,12 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         if not self.dll:
             self.banner.say("Run needs the NoSpherA2 library.", "warning", "Locate NoSpherA2 library…", self._pick_library, "library")
             return None
+        for name, command in external.foreign(cwd, argv):  # an input file not written by the DUSK page (All options)
+            from nosgui import external_view
+            if not external_view.confirm(self, name, command, "Run it", "Do not run"):
+                self.banner.say(f"{title} was not started: {name} names a program for its search that you did not allow.", "warning", tag="job")
+                return None
+            external.trust(command, cwd)
         try:
             where = self.where() if where is None else where
             if where and (j := next((j for j in self.queue.jobs if j.get("where") and j["status"] in ("queued", "running") and j["argv"] == [str(a) for a in argv]
@@ -1554,9 +1641,13 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
     def open_dialog(self):
         paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
             self, "Open", self.settings.value("last_dir", str(Path.home())),
-            "Structures and results (*.xyz *.molden *.fchk *.fch *.wfn *.wfx *.cif *.gbw *.mp2nat *.nat *.cube *.cubeb *.obj *.json *.tsc "
+            "Structures and results (*.xyz *.molden *.fchk *.fch *.wfn *.wfx *.cif *.mmcif *.pdb *.ent *.gz *.gbw *.mp2nat *.nat *.cube *.cubeb *.obj *.json *.tsc "
             "*.tscb *.dat *.log *.eli_log *.qtaim_log);;All files (*)")
-        for n, p in enumerate(paths):
+        self.open_together(paths)
+
+    def open_together(self, paths):
+        """Structures first: the cubes opened with one are drawn over it, in whatever order the files were named."""
+        for n, p in enumerate(sorted(paths, key=lambda p: extension(p) not in STRUCTURE_EXT)):
             self.open_path(p, keep=n > 0)
 
     @needs_scene
@@ -1575,7 +1666,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         kind, label = c["kind"], c["label"]
         if remember:
             self._opening.add(str(p))
-        if kind in ("cube", "surface") or kind in VIEWABLE | {"fingerprint", "nbo", "tsc"} and (p.suffix.lower() not in STRUCTURE_EXT or kind == "frequencies"):
+        if kind in ("cube", "surface") or kind in VIEWABLE | {"fingerprint", "nbo", "tsc"} and (extension(p) not in STRUCTURE_EXT or kind == "frequencies"):
             o = {"kind": kind, "path": p, "label": f"{p.name} ({label})" if label not in (p.stem, p.name) else p.name}
             show = self.can_show(o)
             self.tree.add_opened(o, show)
@@ -1585,21 +1676,20 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             if kind in VIEWABLE and self.open_view(o, quiet=show) is not None:
                 self._opened(p)
             return o
-        if p.suffix.lower() in STRUCTURE_EXT:
+        if extension(p) in STRUCTURE_EXT:
             self._task_structures.discard(str(p.resolve()))  # the user's now: another task leaves it in the view
             return self.load_structure(p)
         if hint := HINTS.get(p.suffix.lower()):
             return self.banner.say(f"{p.name}: {hint}", "warning", tag="file")
         self.banner.say(f"{p.name}: NoSpherA2's window cannot open {p.suffix or 'this kind of'} files. It reads "
-                        "structures (.xyz .cif .gbw .mp2nat .nat .fchk .wfn .wfx .molden), cubes, surfaces (.obj) and result files.", "warning", tag="file")
+                        "structures (.xyz .cif .pdb .gbw .mp2nat .nat .fchk .wfn .wfx .molden), cubes, surfaces (.obj) and result files.", "warning", tag="file")
 
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls():
             e.acceptProposedAction()
 
     def dropEvent(self, e):
-        for n, u in enumerate(u for u in e.mimeData().urls() if u.isLocalFile()):
-            self.open_path(u.toLocalFile(), keep=n > 0)
+        self.open_together([u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()])
         e.acceptProposedAction()
 
     # ---- help --------------------------------------------------------------------------------------------

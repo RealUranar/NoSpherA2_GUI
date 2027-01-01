@@ -7,6 +7,7 @@ import shiboken6
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui.project import Call, STRUCTURE_EXT
+from nosgui.structure import extension
 from nosgui.results import classify
 
 LISTED = 200  # files shown of one folder (an XCW scan leaves hundreds)
@@ -20,19 +21,19 @@ def folder_files(folder):
     out = []
     for p in sorted(Path(folder).iterdir(), key=lambda p: p.name.lower()):
         if p.is_file():
-            o = classify(p) or {"kind": "structure" if p.suffix.lower() in STRUCTURE_EXT else "other", "path": p, "label": p.name}
+            o = classify(p) or {"kind": "structure" if extension(p) in STRUCTURE_EXT else "other", "path": p, "label": p.name}
             if p.suffix.lower() == ".hkl":
                 o["label"] = "Reflections: a refinement task takes this file in its step 1"
             if o["kind"] != "other" or p.suffix.lower() == ".hkl":
                 out.append(o)
-    rank = lambda o: 0 if o["path"].suffix.lower() in STRUCTURE_EXT else 1 if o["kind"] in ("cube", "surface") else 2
+    rank = lambda o: 0 if extension(o["path"]) in STRUCTURE_EXT else 1 if o["kind"] in ("cube", "surface") else 2
     out.sort(key=rank)
     return out[:LISTED], max(0, len(out) - LISTED)
 
 
 def only_structure(folder):
     """The structure file to open with a folder never opened before: its one CIF, else its one structure file."""
-    files = [p for p in Path(folder).iterdir() if p.is_file() and p.suffix.lower() in STRUCTURE_EXT]
+    files = [p for p in Path(folder).iterdir() if p.is_file() and extension(p) in STRUCTURE_EXT]
     cifs = [p for p in files if p.suffix.lower() == ".cif"]
     return cifs[0] if len(cifs) == 1 else files[0] if len(files) == 1 else None
 
@@ -182,14 +183,14 @@ class ProjectFolder:
             self.scene.remove(k)
         if self.scene.structure is not None:
             self.scene.set_structure(None)
-        self.file_labels = []
+        self.labelled = None
         self.centre.setCurrentIndex(0)
         lives = list(getattr(self, "_xcw_lives", {}).values())  # monitors of running fits stay: Stop is there
         for i in range(self.results.count() - 1, -1, -1):
             if self.results.widget(i) not in lives:
                 self.results.removeTab(i, delete=True)
         self._results_empty()
-        for tag in ("foreign", "loading", "job", "overwritten", "kept", "file", "scene", "table", "done"):
+        for tag in ("foreign", "loading", "job", "overwritten", "kept", "file", "scene", "table", "potential", "done"):
             self.banner.clear(tag)
         self.task_banner.clear("rerun")
         busy = [self.meta.get(j["id"], {}) for j in self.queue.jobs if j["status"] in BUSY]

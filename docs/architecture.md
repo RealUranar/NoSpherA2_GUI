@@ -32,7 +32,11 @@ All under `src/nosgui/`. "Pure" means no Qt.
 | `crystal.py` | CIF symmetry, packing, molecules, ADPs (pure numpy). |
 | `cube.py` | Cube reader (text and binary) and `ANGSTROM`. |
 | `dusk.py` | DUSK panel: `-occ` TOML input, method/basis lists from `dusk_data.json` (`tools/gen_dusk.py`), logs and outputs. |
-| `reaction.py`, `reaction_view.py` | Reaction paths, transition states and scans of DUSK (`.path.json`, `.scan.json`): pure reader, and the views of kinds `reaction` and `scan`. |
+| `build.py`, `builder.py` | Molecule builder: pure numpy chemistry (`Molecule` with bond orders and charges, valences, hydrogens, groups, orders guessed for a file, Z-matrices), and the panel; clicks come from the view's mode `build`. Its clean-up is a DUSK optimisation in a `Runner` of its own and a temporary folder, not a job of the queue. |
+| `reaction.py`, `reaction_view.py` | Reaction paths, transition states and scans of DUSK (`.path.json`, `.scan.json`): pure reader (with the barrier of a scan in words), and the views of kinds `reaction` and `scan`. |
+| `scan.py`, `scan_panel.py` | The task "Energy scan": what moves out of the atoms clicked (pure), and the DUSK page in its guided form (`DuskPanel.set_guided`). It has no `workflows/*.json`: input, checks and run are the page's. |
+| `external.py`, `external_view.py` | Machine-learned potentials for DUSK's searches (`path_external`): installations known, their command line, which commands of input files may run (asked in `Main._queue` and `DuskPanel.load_input`), test and installer, all without Qt; and the dialogs. |
+| `tools/dusk_forces.py` | DUSK's own program (a copy; its protocol is DUSK's `external.hpp`) that DUSK starts in the Python of a potential. Never imported here; in a folder of its own because Python puts the script's folder first on its path. |
 | `xcw.py` | Settings editor for `-do_XCW`. |
 | `tour.py`, `help.py` | Tours as data with a spotlight overlay; help pages, glossary popovers, error-to-page mapping, Help pane. |
 | `theme.py` | Style sheet, light/dark palette, line icons (`icons/`). |
@@ -72,6 +76,8 @@ The panel also offers `display_plan`, `set_job_state`, `structureRequested` and 
 | Window layout, queueing, Project tree | `main.py`, `app_*.py`, `project.py` |
 | Starting jobs, log streaming | `runner.py`, `worker.py` |
 | DUSK input | `dusk.py` |
+| A model to install, versions and checksums | `MODELS`, `TORCH`, `MACE`, `MICROMAMBA` in `external.py` |
+| Molecule builder: valences, groups; its panel | `build.py`; `builder.py` |
 | Look, icons | `theme.py`, `icons/` |
 | Help, tours | `help/`, `help.py`, `tour.py` |
 | Zips | `tools/make_bundle.py`, `tools/test_bundle/` |

@@ -180,6 +180,13 @@ def test_what_cannot_run_there_is_said_before_anything_is_sent(tmp_path):
             cluster.command(tmp_path, argv)
 
 
+def test_a_potential_of_this_computer_is_not_sent(tmp_path):
+    (tmp_path / "m.xyz").write_text("1\n\nH 0 0 0\n")
+    (tmp_path / "m.toml").write_text('input = "m.xyz"\n[scf]\npath_external = "python forces.py"\n')
+    with pytest.raises(ValueError, match="only on this computer"):
+        cluster.command(tmp_path, ["-occ", "m.toml"])
+
+
 def test_a_job_runs_there_and_its_results_open_here(window, far, folder):
     w = window()
     (folder / "epoxide_rho.cube").write_text("old")

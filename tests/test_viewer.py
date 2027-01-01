@@ -6,7 +6,7 @@ import pyvista as pv
 from PySide6 import QtCore, QtGui, QtWidgets
 from test_worker import DLL, REPO, run_worker
 
-from nosgui import looks
+from nosgui import looks, viewer
 from nosgui.structure import Structure
 from nosgui.viewer import CubeViewer, SceneView
 
@@ -438,8 +438,8 @@ def test_slice_contours_dotted_negative_and_interval(w, tmp_path):
 
 
 def test_logarithmic_contours(w, tmp_path, monkeypatch):
-    drawn, real = [], pv.DataSetFilters.contour
-    monkeypatch.setattr(pv.DataSetFilters, "contour", lambda self, iso, *a, **k: drawn.append(iso) or real(self, iso, *a, **k))
+    drawn, real = [], viewer.level_lines
+    monkeypatch.setattr(viewer, "level_lines", lambda m, levels, dash: drawn.append(levels) or real(m, levels, dash))
     v = gauss(centre=(-1.5, 0, 0)) - gauss(centre=(1.5, 0, 0))
     w.add_cube("mo", write_grid_cube(tmp_path / "s_MO_3.cube", 0.2 * v))
     w._edit("mo", slice=True, interval=0.002)
@@ -449,7 +449,7 @@ def test_logarithmic_contours(w, tmp_path, monkeypatch):
     assert np.allclose(up[:5], [0.002, 0.004, 0.008, 0.02, 0.04]) and np.allclose(drawn[-1], sorted([-x for x in up] + up))
     assert w.c_every.text() == "from" and ds(w, "mo:lines").n_cells
     w._edit("mo", interval=None)  # the lowest line is found from the map's range
-    assert drawn[-1] and max(drawn[-1]) <= abs(ds(w, "mo:slice")["values"]).max() * (1 + 1e-6)
+    assert len(drawn[-1]) and max(drawn[-1]) <= abs(ds(w, "mo:slice")["values"]).max() * (1 + 1e-6)
     w._edit("mo", interval=5.0)  # above every value: no lines, no error
     assert "mo:lines" not in names(w) and "mo:slice" in names(w)
     w.add_cube("rho", write_grid_cube(tmp_path / "s_rho.cube", gauss()))  # coloured on a log scale: so are its lines
@@ -471,7 +471,7 @@ def test_a_dragged_slice_is_a_light_preview_until_it_is_dropped(w, tmp_path, mon
     w.edit("mo", slice=True, axis="free")
     a, bar = w.pl.actors["mo:slice"], w.bars["mo:slice"]
     n = np.array((0.3, 0.2, 1.0)) / np.linalg.norm((0.3, 0.2, 1.0))
-    calls, events = count_contours(o, monkeypatch), {}
+    calls, events = count_contours(monkeypatch), {}
     w._light_drag(type("Handle", (), {"AddObserver": lambda _, name, f: events.update({name: f})})(), lambda: w._draw_slice("mo"))
     events["StartInteractionEvent"]()
     w._drag("mo", n, (0, 0, 0.1))
@@ -680,7 +680,7 @@ def test_display_options(w):
     w.set_style("wireframe")
     assert ds(w, "bonds").n_cells == 8 and w.actions()["style_wireframe"].isChecked()
     w.set_style("licorice")
-    assert w.style == "sticks" and w.mol_controls.findChildren(QtWidgets.QComboBox)[0].currentIndex() == 1
+    assert w.style == "sticks" and w.m_style.currentIndex() == 1
     w.set_scale_bar(True)
     length, frac = w.scale_bar_length()
     assert length in (0.5, 1, 2, 5, 10, 20) and 0.05 < frac <= 0.2 + 1e-9
@@ -1183,17 +1183,16 @@ def two_layers(w, tmp_path):
     return w.objs["mo"], str(esp)
 
 
-def count_contours(o, monkeypatch):
-    calls, grid = [], type(o["fine"])
-    real = grid.contour
-    monkeypatch.setattr(grid, "contour", lambda g, *a, **k: calls.append(1) or real(g, *a, **k), raising=False)
+def count_contours(monkeypatch):
+    calls, real = [], viewer.contoured
+    monkeypatch.setattr(viewer, "contoured", lambda g, iso: calls.append(1) or real(g, iso))
     return calls
 
 
 def test_cheap_layer_edits_keep_the_actors_and_contour_nothing(w, tmp_path, monkeypatch):
     o, esp = two_layers(w, tmp_path)
     had = {n: w.pl.actors[n] for n in ("mo:+", "mo:-", "mo:+#1")}
-    calls = count_contours(o, monkeypatch)
+    calls = count_contours(monkeypatch)
     w.edit("mo", 0, opacity=0.3, style="mesh", colours={"+": "#00ff00", "-": "#ff00ff"})
     w.edit("mo", 1, clim=[-0.02, 0.04], opacity=0.5, name="ESP on the tail")
     w.edit("mo", 1, visible=False)
@@ -1216,10 +1215,59 @@ def test_cheap_layer_edits_keep_the_actors_and_contour_nothing(w, tmp_path, monk
     assert w.pl.actors["mo:+"].prop.opacity == 0.9
 
 
+def test_contours_and_cuts_are_vtks_own_on_a_skewed_grid_too():
+    x = np.stack(np.meshgrid(*[np.linspace(-2, 2, n) for n in (20, 24, 28)], indexing="ij"), -1)
+    v = np.exp(-((x - 0.3) ** 2).sum(-1)) - 0.7 * np.exp(-2 * ((x + 0.8) ** 2).sum(-1))
+    for axes in (np.diag([0.3, 0.28, 0.33]), np.array([[0.3, 0.02, 0], [-0.05, 0.28, 0.03], [0.1, 0.04, -0.33]])):
+        g = viewer.make_grid(v, np.array([1.0, 2, 3]), axes)
+        g.point_data["x"] = np.asarray(g.points, float)[:, 0]  # any other array comes along
+        for iso in (0.2, -0.2):
+            a, b = g.contour([iso], scalars="values", compute_normals=True), viewer.contoured(g, iso)
+            i = [a.find_closest_point(p) for p in b.points]
+            assert (a.n_points, a.n_cells) == (b.n_points, b.n_cells) and np.allclose(a.points[i], b.points, atol=1e-5)
+            assert np.allclose(a["Normals"][i], b["Normals"], atol=1e-3) and np.allclose(b["x"], b.points[:, 0], atol=1e-5)
+        n, box = (1, 0.4, 0.3), (2.5, 5.0, 3.5, 7.0, *sorted((g.center[2] - 2, g.center[2] + 2)))
+        a, b = g.slice(normal=n, origin=g.center), viewer.cut(g, n, g.center)
+        assert a.area == pytest.approx(b.area, rel=1e-5) and np.allclose((b.points - g.center) @ n, 0, atol=1e-5)
+        c, d = a.clip_box(box, invert=False), viewer.trimmed(b, box)
+        assert 0 < d.area < b.area and d.area == pytest.approx(c.area, rel=1e-5) and np.allclose(c.bounds, d.bounds, atol=1e-5)
+
+
+def test_level_lines_run_where_the_map_has_the_level_and_negative_ones_are_dotted():
+    m = pv.Plane(i_size=2, j_size=2, i_resolution=9, j_resolution=9).triangulate()
+    m["values"] = np.asarray(m.points[:, 0], float)
+    seg = viewer.level_lines(m, [-0.5, 0.25, 7.0], 0.1)
+    length = lambda s: np.linalg.norm(s[:, 1] - s[:, 0], axis=1).sum()
+    solid = np.isclose(seg[..., 0], 0.25).all(1)
+    assert np.isclose(seg[~solid][..., 0], -0.5).all() and length(seg[solid]) == pytest.approx(2) and length(seg[~solid]) == pytest.approx(1)
+    assert len(viewer.level_lines(m, [7.0], 0.1)) == 0
+
+
+def test_a_change_asks_for_one_frame_and_an_idle_view_for_none(monkeypatch):
+    monkeypatch.setattr(pv, "OFF_SCREEN", False)  # as in the program: with an interactor
+    w, asked, drawn = SceneView(), [], []
+    w.pl.render_window.AddObserver("StartEvent", lambda *_: drawn.append(1))
+    monkeypatch.setattr(w.pl, "update", lambda: asked.append(1))
+    monkeypatch.setattr(w.pl, "isVisible", lambda: True)
+    w.pl._begin()  # as once Qt has given the widget something to draw on
+    w.pl.render()
+    assert len(asked) == 1 and not drawn  # Qt's repaint draws it, once
+    w.pl.iren.interactor.Render()  # the mouse and the handles
+    assert len(asked) == 2 and not drawn
+    w.pl._drawn = w.pl._changed()
+    w.pl._auto_render()
+    assert len(asked) == 2
+    w.set_structure(Structure(np.array([8]), np.zeros((1, 3))))
+    asked.clear()
+    w.pl._auto_render()  # changed without a render(): the timer sees it
+    assert asked == [1]
+    w.close()
+
+
 def test_an_isovalue_recontours_its_own_layer_only(w, tmp_path, monkeypatch):
     o, esp = two_layers(w, tmp_path)
     other, first = w.pl.actors["mo:+#1"], w.pl.actors["mo:+"]
-    calls = count_contours(o, monkeypatch)
+    calls = count_contours(monkeypatch)
     w.edit("mo", 0, iso=0.08)
     assert len(calls) == 2 and w.pl.actors["mo:+#1"] is other and w.pl.actors["mo:+"] is not first  # both lobes of layer 0
     assert ds(w, "mo:+").n_points < ds(w, "mo:+#1").n_points and "mo:+#1" in w.bars
@@ -1641,9 +1689,9 @@ def test_a_redraw_of_many_objects_lists_the_actors_once_each_and_contours_nothin
     w.set_theme(render={"outline": True})
     before = {n: a.mapper.dataset.n_points for n, a in w.pl.actors.items() if n.startswith("c")}
     assert len(before) == 24  # two lobes and their outlines each
-    listed, contoured, keys, contour = [], [], _PropCollection.keys, pv.DataSetFilters.contour
+    listed, contoured, keys, contour = [], [], _PropCollection.keys, viewer.contoured
     monkeypatch.setattr(_PropCollection, "keys", lambda self: listed.append(1) or keys(self))
-    monkeypatch.setattr(pv.DataSetFilters, "contour", lambda self, *a, **k: contoured.append(1) or contour(self, *a, **k))
+    monkeypatch.setattr(viewer, "contoured", lambda *a: contoured.append(1) or contour(*a))
     w._redraw_all()
     w.set_theme(lobe_pos="#00aa00")
     monkeypatch.undo()
@@ -1949,7 +1997,7 @@ def test_the_panel_names_a_colouring_by_value_and_can_end_it(w):
     w.colour_atoms(np.array([-0.8, 0.4, 0.4]), "q")
     assert w.m_colour.currentText() == "By value"
     w.m_colour.setCurrentIndex(0)
-    assert w.atom_values is None and dropped == [1] and w.colouring == "element" and w.m_colour.count() == 3
+    assert w.atom_values is None and dropped == [1] and w.colouring == "element" and w.m_colour.count() == 4
     w.m_colour.setCurrentIndex(1)
     assert dropped == [1] and w.colouring == "fragment"
 

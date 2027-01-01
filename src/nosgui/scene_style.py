@@ -59,6 +59,7 @@ LAYER = _BASE | dict(opacity=None, style="solid",  # style: solid, mesh, dots
                      clim=None, symmetric=True,  # automatic range: symmetric about 0, or the values' own ends
                      smooth=None, clip=True,  # clip: the view's clip plane cuts this layer
                      material=None, outline=None,  # looks.MATERIALS name; outline True / False; None: as the look has it
+                     front=None,  # see-through with its nearest face only; None: over a protein's cartoon
                      centre=None)  # the value the colour scale's middle colour is pinned to (d_norm: 0)
 SLICE = _BASE | dict(type="slice", axis="z", normal=(0.0, 0.0, 1.0), origin=None, contours=True, interval=None,
                      clog=None,  # contour lines at interval times 1, 2, 4, 10, 20, ...; None: on a log-coloured map without an interval
@@ -103,6 +104,8 @@ def partial(d):
         raise ValueError(f"a layer's material is one of {', '.join(MATERIALS)}, not {d['material']!r}")
     if d.get("outline") not in (None, True, False):
         raise ValueError(f"a layer's outline is true, false or null, not {d['outline']!r}")
+    if d.get("front") not in (None, True, False):
+        raise ValueError(f"a layer's front is true, false or null, not {d['front']!r}")
     if d.get("centre") is not None and not num(d["centre"]):
         raise ValueError(f"a layer's centre is a number, not {d['centre']!r}")
     for k in ("pm", "visible", "reversed", "symmetric", "clip"):

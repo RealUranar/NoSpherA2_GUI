@@ -10,7 +10,7 @@ import pyvista as pv
 import vtk
 from PySide6 import QtCore, QtWidgets
 
-from nosgui import looks
+from nosgui import looks, scene_many
 from nosgui.results import start_in
 from nosgui.scene_style import load_presets
 from nosgui.scene_tools import part_of
@@ -117,15 +117,15 @@ class Looks:
 
     def _render_state(self, p=None, export=False):
         """The look's renderer state on the live view, or on an off-screen copy p of it (looks.apply_render)."""
-        soft = self._software()
+        soft, ribbons = self._software(), self.bio is not None and self.cartoon != "off"
         if p is None:
-            ao = self.theme["render"]["ao"] and looks.ao_radius(self.pl.renderer.ComputeVisiblePropBounds())
+            ao = self.theme["render"]["ao"] and looks.ao_radius(self.pl.renderer.ComputeVisiblePropBounds(), ribbons)
             key = (deepcopy(self.theme["render"]), self.theme["lights"], soft, ao and round(ao, 1))
             if key != self._render_key:  # a new ambient-occlusion pass only for a new look or a scene of another size
                 self._render_key = key
-                looks.apply_render(self.pl, self.theme, False, soft)
+                looks.apply_render(self.pl, self.theme, False, soft, ribbons)
         else:
-            looks.apply_render(p, self.theme, export, soft)
+            looks.apply_render(p, self.theme, export, soft, ribbons)
             r = p.renderer  # the outlines are those of the camera that draws: this copy's while it renders
             r.AddObserver("StartEvent", lambda *_: self._aim(r.GetActiveCamera()))
             r.AddObserver("EndEvent", lambda *_: self._aim(self.pl.renderer.GetActiveCamera()))  # and the view's again
@@ -171,12 +171,20 @@ class Looks:
             self.pl.renderer.RemoveActor(old)
         if actor is None:
             return None
+        if scene_many.drawn(actor):
+            return None
         actor.mapper.Update()  # pyvista feeds mappers through a pipeline that is only current after a render
         d = actor.mapper.dataset
-        if d is None or not d.n_cells or d.n_cells > OUTLINE_MAX:
+        if d is None or not d.n_cells or d.n_cells > OUTLINE_MAX and name != "cartoon":  # that one is hidden while it turns (_turning)
             return None
         if d.n_strips:  # tubes: the filter knows polygons only
             d = d.triangulate()
+        if name == "cartoon":  # its points are double where faces meet at an edge: to the filter a border, drawn or not
+            c = vtk.vtkStaticCleanPolyData()
+            c.SetInputData(d)
+            c.SetTolerance(0)
+            c.Update()
+            d = c.GetOutput()
         r, s = self.theme["render"], vtk.vtkPolyDataSilhouette()
         s.SetInputData(d)
         s.SetCamera(self.pl.renderer.GetActiveCamera())
@@ -190,7 +198,7 @@ class Looks:
     def _dress_mol(self):
         """After the molecule is drawn: its outline, and ambient occlusion for the size the scene has now."""
         on = self.theme["render"]["outline"]
-        for n in ("atoms", "bonds"):
+        for n in ("atoms", "bonds", *(["cartoon"] if self._ribbon_key or "cartoon-outline" in self._outlines else [])):
             self._outline(n, self.pl.actors.get(n) if on else None)
         if self.theme["render"]["ao"]:
             self._render_state()
@@ -213,7 +221,7 @@ class Looks:
         darken it); a clipped one shows its inside, in a lighter shade."""
         clipped = bool(self.clip) and l.get("clip", True)
         cull = 0
-        if not clipped and l.get("style", "solid") == "solid" and self._opacity(l) < 1:
+        if not self._front(actor.name, actor, l) and not clipped and l.get("style", "solid") == "solid" and self._opacity(l) < 1:
             actor.mapper.Update()
             d = actor.mapper.dataset
             if "side" not in d.field_data:  # found once for a mesh: a drag of the opacity asks again and again

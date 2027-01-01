@@ -183,6 +183,15 @@ environment variable `DUSK_BASIS_DIR`.
 pick a basis set that covers every element; a loaded input file loses the lines DUSK does not read (the panel says
 which). Density-fitted correlation (df-mp2, df-ccsd) and ROHF are not in DUSK yet: use mp2, ccsd or UHF.
 
+## The machine-learned potential does not work
+
+**You see** "external forces: …" in the log of a search for a reaction path or transition states.
+
+**Do:** DUSK could not start the program that was chosen under **Search with**, or it ended; the rest of the line is what that program
+said. Open *File › Machine-learned potentials…* and press **Test with water**. "torch.cuda.is_available() is False" means that this
+Python has no PyTorch for the GPU: set **Runs on** to the processor. An element or a charge the model does not know needs another
+model, or *DUSK* under **Search with**. See [Machine-learned potentials](help:potentials).
+
 ## The working folder is missing
 
 **You see:** "The working folder does not exist: …".
