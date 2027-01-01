@@ -568,7 +568,7 @@ class JobQueue(QtCore.QObject):
         self.next_id += 1
         at = next((i for i, j in enumerate(self.jobs) if j["status"] == "queued"), len(self.jobs)) if first else len(self.jobs)
         self.jobs.insert(at, {"id": self.next_id, "dll": dll, "cwd": Path(cwd), "argv": list(argv), "title": title,
-                              "status": "queued", "stage": list(stage)})
+                              "status": "queued", "stage": list(stage), "step": first})
         self.changed.emit()
         if now and (self.current or self.runner.running()) and not self.busy_folder(cwd, argv):
             self._beside(self.jobs[at])
@@ -582,6 +582,11 @@ class JobQueue(QtCore.QObject):
         waits until that job has ended."""
         mine = job_folders(cwd, argv)
         return any(mine & job_folders(j["cwd"], j["argv"]) for j in self.running_jobs() if not j.get("where"))
+
+    def step_waits(self, cwd, argv=()):
+        """The next step of a run here waits for its turn in this folder: nothing may come between it and the file it reads."""
+        mine = job_folders(cwd, argv)
+        return any(j["status"] == "queued" and j.get("step") and not j.get("where") and mine & job_folders(j["cwd"], j["argv"]) for j in self.jobs)
 
     def _beside(self, j):
         r = self.side[j["id"]] = Runner(self)

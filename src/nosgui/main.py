@@ -742,7 +742,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         """What a job's record keeps of the window's own notes, for the window that finds the job after a restart."""
         m = self.meta.get(id, {})
         j = next((j for j in self.queue.jobs if j["id"] == id), {})
-        return {"meta": {**{k: m[k] for k in ("workflow", "inputs", "values", "structure", "project", "atoms", "dusk", "method", "toml", "part", "ran", "then", "then_beside", "dusk_of") if k in m},
+        return {"meta": {**{k: m[k] for k in ("workflow", "inputs", "values", "structure", "project", "atoms", "dusk", "method", "toml", "part", "ran", "then", "then_beside", "dusk_of", "profile") if k in m},
                          "more": bool(m.get("then_task") or m.get("more"))}, "task": j.get("task")}
 
     def _cluster_restore(self):
@@ -1302,7 +1302,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             if id := self._queue(x["cwd"], x["argv"], x["title"], first=True, where=False):
                 kind = {"disorder": cif} if (cif := self.meta[j["id"]].get("disorder")) else {"dusk": True, "workflow": "dusk", "inputs": {}}
                 self.meta[id].update({**kind, "part": x.get("part", x["title"]), "structure": structure, "project": project,
-                                      "run": self.meta[j["id"]].get("run")})
+                                      "run": self.meta[j["id"]].get("run"), "profile": self.meta[j["id"]].get("profile")})
 
     def _then_beside(self, then, of, where=False):
         """The first of these jobs, the rest from its end. of: the notes of the job before. part: maps and bonding analysis
@@ -1313,7 +1313,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                                                "Run the calculation again for it."), "warning", tag="job")
         if id := self._queue(x["cwd"], x["argv"], x["title"], first=True, now=True, where=where):
             self.meta[id].update({"dusk": True, "workflow": "dusk", "part": x.get("part", x["title"]), "inputs": {}, "then_beside": rest,
-                                  **{k: of.get(k) for k in ("structure", "project", "run", "dusk_of")}})
+                                  **{k: of.get(k) for k in ("structure", "project", "run", "dusk_of", "profile")}})
 
     def _poll_dusk(self):
         if self.dusk is not None and any(j["id"] == self.dusk_job and not j.get("where") for j in self.queue.running_jobs()):  # not a task's own DUSK step
@@ -1511,8 +1511,9 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             was, meta["structure"] = meta.get("structure"), str(Path(opt["path"]).resolve())
             if here and self.shown_structure() == was:  # the view still shows what Run started from (an earlier .opt.xyz: rewritten)
                 self.load_structure(opt["path"])
-        elif ok and meta.get("dusk") and any(o["kind"] in ("reaction", "scan") for o in outs) and (wfn := next((o for o in outs if o["kind"] == "wavefunction"), None)):
+        elif ok and meta.get("dusk") and (seen := next((o for o in outs if o["kind"] in ("reaction", "scan")), None)) and (wfn := next((o for o in outs if o["kind"] == "wavefunction"), None)):
             meta["structure"] = str(Path(wfn["path"]).resolve())  # a transition state or the last point: the jobs on it are for that geometry
+            meta["profile"] = str(Path(seen["path"]).resolve())
         cif =next((v for v in meta.get("inputs", {}).values() if v and str(v).lower().endswith(".cif")), None)
         for o in outs:
             o["structure"], o["since"], o["molecule"] = meta.get("structure"), j["started"], job_wavefunction(j)
@@ -1568,8 +1569,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         if ok:
             self.replace_earlier(j, outs)
             if not task and here:
-                stem = str(meta.get("structure")).removesuffix(".owf.fchk")  # of this run's own search, not of another molecule's
-                if meta.get("dusk") and any(self.can_show(o) for o in outs) and self.shown_structure() in (f"{stem}.path.json", f"{stem}.scan.json"):
+                if meta.get("dusk") and any(self.can_show(o) for o in outs) and meta.get("profile") and self.shown_structure() == meta["profile"]:
                     self.load_structure(meta["structure"])  # maps after a search: over their own atoms, not those of the profile's structure
                     away = False
 

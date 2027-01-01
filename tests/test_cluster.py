@@ -790,24 +790,89 @@ def test_a_log_that_cannot_be_read_hides_no_other_job(window, far, folder):
     assert ended(w, b) and job(w, b)["status"] == "done" and wait(lambda: job(w, a)["status"] == "running", 5000)
 
 
-@pytest.mark.parametrize("state", ["COMPLETED", "FAILED"])
-def test_a_crash_while_the_results_are_put_there(window, far, tables, monkeypatch, state):
-    """The window dies between two files: the next one finishes, and every earlier file is where it belongs."""
-    w, replace, n = window(), os.replace, []
-    id = w._queue(tables, MERGE, "Merge")
-    far.end(sent(w, far, id), state, **{"combined.tscb": "merged", "x.cube": "x", "y.cube": "y"})
-    r = w.queue.side[id]
+def test_results_wait_for_the_steps_of_a_run_here(window, far, folder, monkeypatch):
+    """One on the cluster ends while the same calculation runs here: the steps after that read their own wavefunction."""
+    w, read = window(), []
+    q, r, wfn = w.queue, w.queue.runner, folder / "m.owf.fchk"
+    (folder / "m.xyz").write_text("1\n\nHe 0 0 0\n")
+    w._show_dusk()
+    hf = dusk_run(w, folder, "hf")
+    n = sent(w, far, hf)
+    w.where_box.setCurrentIndex(0)
+
+    def start(dll, cwd, argv, title="", stage=()):
+        r.job = {"title": title, "argv": argv, "cwd": Path(cwd), "log": Path(cwd, f"{title}.log"), "started": cluster.time.time(), "ended": None,
+                 "code": 0, "crashed": False, "outputs": [], "error": None, "stopped": None}
+        if title != "pbe":
+            read.append((title, wfn.read_text()))
+            QtCore.QTimer.singleShot(1200, over)  # longer than the time between two looks at the folder
+
+    def over():
+        r.job["ended"] = cluster.time.time()
+        r.finished.emit(r.job)
+    monkeypatch.setattr(r, "start", start)
+    dusk_run(w, folder, "pbe", "rho", "elf")
+    far.end(n, **{"m.owf.fchk": "of hf", "NoSpherA2.log": DUSK})
+    assert wait(lambda: job(w, hf)["note"].startswith("waits for a running job"), 5000)
+    wfn.write_text("of pbe")
+    over()
+    assert ended(w, hf) and read == [("rho", "of pbe"), ("elf", "of pbe")] and wfn.read_text() == "of hf"
+
+
+def crash(monkeypatch, r, after):
+    """The window dies when it puts the file number `after` of the job's results into the folder."""
+    replace, n = os.replace, []
 
     def dies(a, b):
         if ".cluster-" in str(a):
             n.append(b)
-            if len(n) == 3:
+            if len(n) == after:
                 cluster.leave([r])
                 raise OSError("dead")
         return replace(a, b)
     monkeypatch.setattr(cluster.os, "replace", dies)
-    assert wait(lambda: len(n) == 3, 8000)
+    assert wait(lambda: len(n) == after, 8000)
     monkeypatch.setattr(cluster.os, "replace", replace)
+
+
+def test_a_job_given_up_after_a_crash_leaves_the_folder_as_it_was(window, far, tables, monkeypatch):
+    w = window()
+    id = w._queue(tables, MERGE, "Merge")
+    before = {p.name: p.read_bytes() for p in tables.iterdir() if p.is_file()}
+    far.end(sent(w, far, id), "FAILED", **{"combined.tscb": "far", "y.cube": "y"})
+    crash(monkeypatch, w.queue.side[id], 3)
+    w.close()
+    far.fail["fetch"] = JobDeskError("its folder is gone")
+    w = window()
+    w._cluster_restore()
+    id = w.queue.jobs[-1]["id"]
+    assert ended(w, id) and job(w, id)["status"] == "failed"
+    assert {p.name: p.read_bytes() for p in tables.iterdir() if p.is_file()} == before
+
+
+def test_a_file_written_after_a_crash_is_kept(window, far, tables, monkeypatch):
+    w = window()
+    id = w._queue(tables, MERGE, "Merge")
+    n = sent(w, far, id)
+    (tables / "r.cube").write_text("mine")
+    far.end(n, **{"combined.tscb": "merged", "r.cube": "r", "y.cube": "y"})
+    crash(monkeypatch, w.queue.side[id], 4)
+    w.close()
+    (tables / "r.cube").write_text("mine, later")
+    w = window()
+    w._cluster_restore()
+    assert ended(w, w.queue.jobs[-1]["id"])
+    there = {p.read_text() for p in tables.glob("r*.cube")}
+    assert there == {"mine", "mine, later", "r"}
+
+
+@pytest.mark.parametrize("state", ["COMPLETED", "FAILED"])
+def test_a_crash_while_the_results_are_put_there(window, far, tables, monkeypatch, state):
+    """The window dies between two files: the next one finishes, and every earlier file is where it belongs."""
+    w = window()
+    id = w._queue(tables, MERGE, "Merge")
+    far.end(sent(w, far, id), state, **{"combined.tscb": "merged", "x.cube": "x", "y.cube": "y"})
+    crash(monkeypatch, w.queue.side[id], 3)
     w.close()
     w = window()
     w._cluster_restore()
@@ -835,9 +900,13 @@ def test_a_cancel_while_copying_outlives_the_program(window, far, folder):
     w.close()
     go.set()
     far.fetch = was
+    far.cancel = lambda n: None  # an ended job is left alone
+    far.fail["status"] = Unreachable("No connection to somewhere.")
     w = window()
     w._cluster_restore()
     id = w.queue.jobs[-1]["id"]
+    w.queue.cancel(id)  # once more
+    far.fail.clear()
     assert ended(w, id) and job(w, id)["status"] == "cancelled" and not (folder / "a.cube").exists()
 
 
@@ -894,6 +963,16 @@ def test_run_again_stays_where_the_job_belongs(window, far, folder, monkeypatch)
     assert where == [False, False, None]
 
 
+def test_run_again_takes_the_file_as_it_is_now(window, far, folder):
+    w, wfn = window(), folder / "epoxide.gbw"
+    id = w._queue(folder, ARGS, "Maps")
+    w.meta[id].update(workflow=None, inputs={}, then_beside=[{"title": "elf", "cwd": folder, "needs": wfn, "argv": ["-wfn", wfn.name], "was": [1, 1]}])
+    far.end(sent(w, far, id))
+    assert ended(w, id)
+    again = w._job_rerun(job(w, id))
+    assert w.meta[again]["then_beside"][0]["was"] == cluster.stamp(wfn)
+
+
 def test_run_again_here_counts_as_a_run_of_its_own(window, far, folder):
     w = window()
     id = w._queue(folder, ARGS, "Maps")
@@ -934,7 +1013,7 @@ def test_maps_leave_the_profile_of_another_molecule_alone(window, far, folder, m
     for profile, title in (("other", "One"), ("m", "Two")):
         shown[0] = str(folder / f"{profile}.scan.json")
         id = w._queue(folder, [*ARGS, "-out", f"{title}.log"], title)
-        w.meta[id].update(dusk=True, workflow=None, inputs={}, structure=str(folder / "m.owf.fchk"))
+        w.meta[id].update(dusk=True, workflow=None, inputs={}, structure=str(folder / "m.owf.fchk"), profile=str(folder / "m.scan.json"))
         far.end(sent(w, far, id), **{"m_rho.cube": "x"})
         assert ended(w, id)
         assert loaded == ([] if profile == "other" else [str(folder / "m.owf.fchk")])

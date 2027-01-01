@@ -5,6 +5,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui import theme
 from nosgui.project import STATUS_ICON, duration
+from nosgui.runner import stamp
 
 
 class LogPane:
@@ -234,7 +235,8 @@ class LogPane:
         id = self._queue(j["cwd"], argv, j["title"], where=False if meta.get("disorder") or meta.get("here") else None)
         if id:
             far = next(x for x in self.queue.jobs if x["id"] == id).get("where")
-            self.meta[id] = {**meta, "structure": self.meta[id]["structure"], "more": False, "told": None, "run": meta.get("run") if far else None}
+            then = [{**x, "was": stamp(x["needs"])} if x.get("needs") else x for x in meta.get("then_beside") or []]  # on the file as it is now
+            self.meta[id] = {**meta, "then_beside": then, "structure": self.meta[id]["structure"], "more": False, "told": None, "run": meta.get("run") if far else None}
         return id
 
     def _own_input(self, j, meta):

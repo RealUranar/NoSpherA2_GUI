@@ -363,7 +363,7 @@ class ClusterRunner(Runner):
         if self.halt.is_set() and self.wanted:
             return self.end(1, None)
         cwd, argv = self.job["cwd"], self.job["argv"]
-        if self.queue.busy_folder(cwd, argv):  # that run would take these files for its own
+        if self.queue.busy_folder(cwd, argv) or self.queue.step_waits(cwd, argv):  # that run would take these files for its own
             self.busy, self.held = True, (state, names)
             self.say("waits for a running job in the same folder")
             return self.retry.start()
@@ -374,11 +374,9 @@ class ClusterRunner(Runner):
         if self.ran is not None:  # without the wait for the folder
             self.job["started"] = now - self.ran
         try:
-            # a program that ended in the middle of this: what it had put here comes again, what it had set aside is known
-            for p in [p for p, was in self.rec.get("placing", {}).items() if stamp(p) == was]:
-                os.unlink(p)
-            self.kept.update({Path(p): Path(k) for p, k in self.rec.get("kept", {}).items() if Path(k).is_file()})
+            self._undo()
             self.kept.update(set_aside(cwd, argv))
+            self._note_kept()
             self.job["set_aside"] = dict(self.kept)
             self.log = self.job["log"]  # from here on there is something to collect; without a log of NoSpherA2's, what the job printed
             if LOG in names:
@@ -434,6 +432,15 @@ class ClusterRunner(Runner):
             held, self.held, self.busy = self.held, None, False
             self._install(*held)
 
+    def _undo(self):
+        """The folder as it was before a program that ended while it put the results there: they come again, or are given up."""
+        for p, was in self.rec.pop("placing", {}).items():
+            if stamp(p) == was:
+                os.unlink(p)
+        for p, k in self.rec.pop("kept", {}).items():
+            if os.path.isfile(k) and not os.path.exists(p):
+                os.rename(k, p)
+
     def _note_kept(self):
         """What was set aside, and what comes in its place, for a start after a crash."""
         self.rec["kept"] = {str(p): str(k) for p, k in self.kept.items()}
@@ -456,6 +463,9 @@ class ClusterRunner(Runner):
         self.job["cancelled"] = self.wanted and not reason
         self.job["note"] = ""
         self.job["started"] = self.job["started"] or time.time()
+        if self.log is None:
+            with contextlib.suppress(OSError):
+                self._undo()
         if self.job["cancelled"]:
             shutil.rmtree(self.stage, ignore_errors=True)
         self._finished(code, QtCore.QProcess.NormalExit)
@@ -494,7 +504,7 @@ class ClusterRunner(Runner):
         self.wanted = True
         if self.over:
             return
-        self.rec["drop"] = self.ending
+        self.rec["drop"] = self.rec.get("drop") or self.ending
         if self.ending and not self.busy:  # between two tries
             return self.end(1, None)
         with contextlib.suppress(OSError):
