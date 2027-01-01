@@ -488,6 +488,15 @@ def test_results_belong_to_the_molecule_handed_over(built, monkeypatch):
     assert b.source == empty  # nothing was built under it
 
 
+def test_the_window_follows_every_edit(built, monkeypatch):
+    w, b = built
+    seen = []
+    monkeypatch.setattr(w, "_view_changed", lambda: seen.append(len(w.file_labels)))
+    b.click(-1, (0, 0, 0))
+    b.click(1)
+    assert seen == [5, 8]  # methane, ethane; an error in the slot would only be printed
+
+
 def test_an_unsaved_molecule_is_not_replaced_without_a_question(built):
     from nosgui.builder import ZMATRIX
     w, b = built
