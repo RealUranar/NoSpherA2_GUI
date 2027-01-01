@@ -179,6 +179,7 @@ def test_parse_scf_log():
     assert [x["hartree"] for x in c["states"]] == [-76.0273190219, -75.676221448] and c["states"][0]["density"]
     assert c["occupations"].startswith("Active natural occupations: 1.999780")
     f = dusk.parse_scf_log(log("failed"))
+    assert dusk.parse_scf_log(log("failed").replace("-occ: ", "-dusk: "))["error"] == f["error"]  # the option's new name
     assert f["error"].startswith('method = "df-ccsd" needs density-fitted correlation') and not f["iterations"]
 
 
