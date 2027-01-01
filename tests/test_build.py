@@ -442,8 +442,20 @@ def test_a_second_molecule_keeps_the_files_of_the_first(built):
     d = w.show_workflow("dusk")
     w.dusk_use.click()
     d.jobs()
-    assert d.xyz.name == "molecule_dusk_2.xyz" and d.toml_path().name == "molecule_dusk_2.toml" and len(d.structure().z) == 3
+    second = d.xyz
+    assert second.name == "molecule_2_dusk.xyz" and d.toml_path().name == "molecule_2_dusk.toml" and len(d.structure().z) == 3
     assert first.name == "molecule_dusk.xyz" and first.read_text() == text
+    was = w.shown_structure()
+    w.show_workflow("build")
+    b.choose("C")
+    b.click(1)  # another molecule out of it: its maps are not those of water, and the other way round
+    assert w.shown_structure() != was and b.source.name == "molecule_3"
+    b.click(3)
+    assert b.source.name == "molecule_3"  # nothing computed for the one before
+    w.show_workflow("dusk")
+    w.dusk_use.click()
+    d.jobs()
+    assert d.xyz.name == "molecule_3_dusk.xyz" and len(read_structure(second).z) == 3
 
 
 def test_an_unsaved_molecule_is_not_replaced_without_a_question(built):

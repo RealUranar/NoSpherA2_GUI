@@ -712,6 +712,10 @@ class SceneGlue:
             self._clear_view()
             self.centre.setCurrentIndex(0)
 
+    def _hand_built(self):
+        if self.builder is not None and self.builder.active():
+            self.builder.handed = self.builder.mol
+
     def _use_built(self, path):
         q = self.builder.mol.charge
         self.open_path(path)
@@ -779,6 +783,7 @@ class SceneGlue:
         if self.scene.structure is None:
             return
         s, note = self._view_molecule()
+        self._hand_built()
         src, text = Path(s.source), xyz_text(s)
         if src.suffix.lower() == ".xyz" and not self.scene.selected_atoms():
             return p.set_input("xyz", str(src), f"From the 3D view: {note}.")
@@ -817,6 +822,7 @@ class SceneGlue:
     def _dusk_use_view(self):
         try:
             self._handing = True
+            self._hand_built()
             self.dusk.set_structure(*self._view_molecule(), whole=not self.scene.selected_atoms(),
                                     fresh=self.builder is not None and self.builder.active())
             if self.builder is not None and self.builder.active() and not self.scene.selected_atoms():

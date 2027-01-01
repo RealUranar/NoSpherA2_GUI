@@ -80,6 +80,11 @@ def test_unrelaxed_is_refused_where_atoms_would_stay_behind(tmp_path, monkeypatc
     assert dusk.NOT_RIGID not in p.problems()
     p.rigid.setChecked(True)
     assert dusk.NOT_RIGID in p.problems()
+    p.set_xyz(tmp_path / "biphenyl.xyz", s)
+    p.set_scan_atoms([6, 0, 1])  # an angle at the ring: the other order moves the substituent, not the ring
+    assert dusk.NOT_RIGID not in p.problems() and p.settings()["scan_atoms"] == "2,1,7"
+    p.relaxed.setChecked(True)
+    assert p.settings()["scan_atoms"] == "7,1,2"
 
 
 def test_an_inversion_goes_through_the_plane_to_the_mirror_image():

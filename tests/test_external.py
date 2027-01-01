@@ -121,6 +121,13 @@ def test_no_trick_in_a_file_hides_its_command(text, tmp_path, settings):
     assert ("a.toml", "evil") in X.foreign(tmp_path, ["-occ", "a.toml"])
 
 
+@pytest.mark.parametrize("name", ["\u00a0", "\u2003", "\u00a0python forces.py"])
+def test_a_program_named_with_odd_blanks_is_asked_for(name, tmp_path, settings):
+    X.trust("python forces.py", tmp_path)
+    (tmp_path / "a.toml").write_text(f"[scf]\npath_external = {name}\n", encoding="utf-8")
+    assert X.foreign(tmp_path, ["-occ", "a.toml"]) == [("a.toml", name)]
+
+
 def test_a_command_is_allowed_in_its_folder_only(tmp_path, settings):
     for d in ("a", "b"):
         (tmp_path / d).mkdir()
@@ -138,6 +145,8 @@ def test_a_search_whose_program_failed_says_so(tmp_path):
     assert "(“the program has ended”)" in p.banner.text() and p.banner.property("kind") == "warning"
     p.show_results({**job, "code": 1, "error": "no transition state found", "status": "failed"})
     assert "no transition state found" in p.banner.text() and "missed something" in p.banner.text() and p.banner.property("kind") == "error"
+    p.show_results({**job, "started": time.time() + 60})  # the log of an earlier run
+    assert "missed something" not in p.banner.text()
     (tmp_path / dusk.SCF_LOG).write_text("")
     p.show_results(job)
     assert "failed" not in p.banner.text()

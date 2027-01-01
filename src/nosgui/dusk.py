@@ -1713,7 +1713,10 @@ class DuskPanel(QtWidgets.QWidget):
             if self.trivial.isChecked() or "ts_trivial" in self.extra:
                 s["ts_trivial"] = self.trivial.isChecked()
         if task == "scan":  # DUSK counts atoms from 1
-            s.update(scan_atoms=",".join(str(i + 1) for i in self.scan_atoms()[0]), scan_from=self._kept("scan_from", self.scan_from),
+            at = self.scan_atoms()[0]
+            if self.rigid.isChecked() and self.mol is not None and len(at) > 1:
+                at = scan.rigid_order(self.mol, at) or at
+            s.update(scan_atoms=",".join(str(i + 1) for i in at), scan_from=self._kept("scan_from", self.scan_from),
                      scan_to=self._kept("scan_to", self.scan_to), scan_points=self._kept("scan_points", self.points))
             if self.rigid.isChecked():
                 s["scan_relax"] = False
@@ -1730,7 +1733,7 @@ class DuskPanel(QtWidgets.QWidget):
             out.append(msg)
         if task == "scan" and (bad := self.scan_atoms()[1]):
             out.append(f"“{bad[0]}” is not an atom of this structure.")
-        elif task == "scan" and self.rigid.isChecked() and self.mol is not None and len(at := self.scan_atoms()[0]) > 1 and not scan.moves_whole(self.mol, at):
+        elif task == "scan" and self.rigid.isChecked() and self.mol is not None and len(at := self.scan_atoms()[0]) > 1 and not scan.rigid_order(self.mol, at):
             out.append(NOT_RIGID)
         if takes(task, "path_external"):
             out += [x for e in external.entries() if external.command(e) == self.search.currentData() and (x := external.problem(e))]
@@ -2097,6 +2100,7 @@ class DuskPanel(QtWidgets.QWidget):
             except OSError:
                 out = self.outlog
             scf = (cwd / SCF_LOG).read_text(errors="replace") if (cwd / SCF_LOG).is_file() else ""
+            now = scf if scf and (cwd / SCF_LOG).stat().st_mtime >= (job.get("started") or 0) - 1 else ""  # not an earlier run's
             found, doubt = self._found(job)
             r = self.parsed = parse_scf_log(scf + "\n" + out)
             self.plot.set_data(r["iterations"], r["converged"])
@@ -2119,7 +2123,7 @@ class DuskPanel(QtWidgets.QWidget):
                              + f"SCF converged in {len(r['iterations'])} iterations, {tot}"
                              + (f" · {imag} imaginary frequenc{'y' if imag == 1 else 'ies'}: not a minimum" if imag else "")
                              + (f" · {job['ended'] - job['started']:.1f} s" if job.get("ended") and job.get("started") else ""))
-            if job.get("status") != "cancelled" and (m := re.search(r"external forces: (.+)", scf + "\n" + out)):  # DUSK goes on as after an SCF without solution
+            if job.get("status") != "cancelled" and (m := re.search(r"external forces: (.+)", now + "\n" + out)):  # DUSK goes on as after an SCF without solution
                 self._banner("error" if failed and not found else "warning", f"{self.banner.text()}\nThe program that gives the forces of the search failed "
                              f"(“{m[1].strip()}”), so the search may have missed something. Repeat it, or search with DUSK.")
             wfn = next((o["path"] for o in job.get("outputs", []) if Path(o["path"]).name == f"{Path(argv[1]).stem}.owf.fchk"), None)

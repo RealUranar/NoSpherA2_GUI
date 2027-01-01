@@ -12,6 +12,7 @@ from nosgui.worker import environment
 SCRIPT = Path(__file__).parent / "tools" / "dusk_forces.py"
 SETTINGS = None  # the window's QSettings (main.Main); None: no installation is known
 KEY = "scf.path_external"
+BLANK = " \t\n\v\f\r"  # what NoSpherA2's trim takes off; strip() would take others that can name a program
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -95,14 +96,14 @@ def _commands(text):
             elif c == "#" and not quoted:
                 s = raw[:i]
                 break
-        s = s.strip()
-        if s.startswith("["):
-            table = s[1:].split("]")[0] + "."
+        s = s.strip(BLANK)
+        if s.strip().startswith("["):
+            table = s.strip()[1:].split("]")[0] + "."
         elif "=" in s and re.sub(r"[^!-~]", "", table + s.split("=")[0]) == KEY:  # which blanks NoSpherA2 drops depends on the system
-            v = s.split("=", 1)[1].strip()
+            v = s.split("=", 1)[1].strip(BLANK)
             for a, b in ("[]", '""'):
                 if len(v) > 1 and v[0] == a and v[-1] == b:
-                    v = v[1:-1] if a == '"' else v[1:-1].strip()
+                    v = v[1:-1] if a == '"' else v[1:-1].strip(BLANK)
             found.append(v)
             continue
         keep.append(raw)

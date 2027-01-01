@@ -133,9 +133,16 @@ def plan(s, kind, clicked) -> dict:
                     + (", so it is flat already and is bent to both sides." if now >= 170 else ".")}
 
 
+def rigid_order(s, atoms) -> list | None:
+    """The atoms in the order in which DUSK can scan them without relaxation: the side of the last one moves, which must not be
+    the ring in C–C–H at a ring. The value is the same both ways. None when neither will do."""
+    return next((a for a in (list(atoms), list(atoms)[::-1]) if moves_whole(s, a)), None)
+
+
 def moves_whole(s, atoms) -> bool:
     """A scan of these atoms without relaxation means something: DUSK (with_value in opt/internals.cpp) finds a part of the
-    molecule that moves as a whole, or the molecule has no other atoms, which would stay behind (the inversion of ammonia)."""
+    molecule that moves as a whole, or the molecule has no other atoms, which would stay behind (the inversion of ammonia).
+    shortcut: bonds as the view finds them, DUSK's reach up to 10 % further; take its radii if scans start from half-made bonds."""
     g, xyz, atoms = graph(s), np.asarray(s.xyz, float), list(atoms)
     while len(side := reach(g, 0)) < len(g):  # as DUSK does: molecules are joined where they are closest
         a, b = sorted(side), sorted(set(range(len(g))) - side)
