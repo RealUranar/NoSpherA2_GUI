@@ -217,6 +217,9 @@ DATA_PRESETS = {
     "ped": dict(pattern=r"_ped$", iso=0.3, title="V (Eh/bohr³)", layer=dict(pm=True)),  # <= 0; -0.3 wraps the bonds
     "ted": dict(pattern=r"_ted$", iso=0.1, title="H (Eh/bohr³)", layer=dict(pm=True)),  # H = -0.1: the covalent regions
     "lol": dict(pattern=r"_lol$", iso=0.55, title="LOL", layer={}),  # just above 0.5: where electrons are localised
+    "pio": dict(pattern=r"_pio_\d+_(?:(?:alpha|beta)_)?[ab]$", iso=0.05, title="ψ (bohr^-3/2)", layer=dict(pm=True)),
+    "nocv": dict(pattern=r"_nocv_(?:(?:alpha|beta)_)?\d+$", iso=0.003, title="Δρ (e/bohr³)", layer=dict(pm=True)),  # the contour of ETS-NOCV papers
+    "igmh": dict(pattern=r"_igmh_inter$", iso=0.005, title="δg (a.u.)", layer=dict(cmap="NCI", clim=[-0.05, 0.05])),  # weak contacts; bonds 0.05
     # Olex2's Fourier maps (told by the cube's title line): e/Å³. The isovalue only stands for 3 sigma (viewer.add_cube)
     "fourier": dict(iso=0.1, title="Δρ (e/Å³)", layer={}),
     "rho": dict(iso=0.05, layer={}),

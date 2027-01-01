@@ -30,7 +30,7 @@ Back to the [front page](../README.md). How to do each thing step by step: the [
 
 ## Tasks
 
-30 tasks, each with four steps: Inputs, Settings, Run, Results (the energy scan: Molecule, What moves, How, Result).
+32 tasks, each with four steps: Inputs, Settings, Run, Results (the energy scan: Molecule, What moves, How, Result).
 
 | Task | Group |
 |---|---|
@@ -45,6 +45,7 @@ Back to the [front page](../README.md). How to do each thing step by step: the [
 | Electrostatic potential on the molecular surface | Maps and surfaces |
 | Hirshfeld surface and fingerprint plot | Maps and surfaces |
 | Non-covalent interactions (NCI) | Maps and surfaces |
+| Contacts between two fragments (IGMH) | Maps and surfaces |
 | Fukui functions: where a molecule reacts | Maps and surfaces |
 | Difference between two densities | Maps and surfaces |
 | Hirshfeld atom densities and their deformation | Maps and surfaces |
@@ -54,6 +55,7 @@ Back to the [front page](../README.md). How to do each thing step by step: the [
 | Atomic charges and populations | Analysis |
 | Bond indices (Roby-Gould) | Analysis |
 | Intrinsic bond orbitals (IBO) | Analysis |
+| Principal interacting orbitals (PIO) | Analysis |
 | Where the electrons sit (probability density analysis) | Analysis |
 | Bond energy: covalent and electrostatic parts (EQC) | Analysis |
 | Interaction energies between molecules | Analysis |
@@ -76,5 +78,5 @@ Back to the [front page](../README.md). How to do each thing step by step: the [
 - **Density sources**: in most tasks step 1 starts with "Density from": *A wavefunction file*, *Calculate it now (DUSK)* (a molecule `.xyz` with method, basis set, charge and multiplicity; the window runs DUSK first and the task on its `<molecule>_<method>_<basis>.owf.fchk` as one run, and reuses that file while nothing changed) or *Predict it with a SALTED model* (molecule and model; choices that need orbitals are hidden). Which task offers which is `"sources"` and `"needs": "orbitals"` in `src/nosgui/workflows/*.json` ([docs/workflows-schema.md](workflows-schema.md), "Density sources"); the user-facing description is the help page "Where the density comes from" (`src/nosgui/help/sources.md`) and section 13 of the user guide. `salted_check` (`-SALTED_distance`) says per atom how far the molecule lies outside a model's training.
   ![Density from: Calculate it now (DUSK)](screenshots/24-source-dusk.png)
 - **3D viewer**: molecule or crystal with isosurfaces, slices, surfaces, critical points, selection and measurements, clipping, field probe, image/scene export. Crystal tools for a CIF: packing, ellipsoids, contacts, disorder parts. Proteins, RNA and DNA (.pdb, mmCIF) as cartoons under a see-through potential surface.
-- **Result views** in the Results tab: tsc summary, NBO/NPA, charges, bond indices, EQC, interaction energies, polarisabilities, dipoles, bond profiles, fingerprint plot, critical points and basins, fractal plot, SALTED novelty per atom. XCW has its own settings editor.
+- **Result views** in the Results tab: tsc summary, NBO/NPA, charges, bond indices, EQC with its orbital pairs (ETS-NOCV), principal interacting orbitals, contacts between fragments (IGMH), aromaticity of rings, potential and field gradient with quadrupole couplings, relaxed force constants, interaction energies, polarisabilities, dipoles, bond profiles, fingerprint plot, critical points and basins, fractal plot, SALTED novelty per atom. XCW has its own settings editor.
 - **Help**: F1 help for what you are doing, glossary popovers, failure messages mapped to troubleshooting, five tours. **All options** is the search-able expert form of every flag.

@@ -14,7 +14,7 @@ from nosgui.structure import Structure
 from nosgui.workflow import command_line
 
 VIEWABLE = {"salted_distance", "nbo", "fingerprint", "tsc", "table", "log", "charges", "bond_indices", "eqc", "interaction", "frequencies",
-            "polarizability", "disorder", "bond_profile", "fractal", "critical_points", "basins", "pda", "reaction", "scan"}
+            "polarizability", "disorder", "bond_profile", "fractal", "critical_points", "basins", "pda", "reaction", "scan", "pio", "igmh"}
 POINTS = ("log", "critical_points", "basins")  # outputs whose critical points the 3D view draws
 VECTORS = "Atomic dipole arrows"  # the scene key of the arrows a table asks for
 ELECTRONS = "Electrons"  # the scene key of the arrangement a PDA table asks for
