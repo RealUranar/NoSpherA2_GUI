@@ -8,15 +8,18 @@ from copy import deepcopy
 import numpy as np
 import pyvista as pv
 import vtk
+from vtkmodules.util.numpy_support import vtk_to_numpy
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from nosgui import looks, theme
+from nosgui import looks, scene_many, theme
 from nosgui.cube import ANGSTROM
+from nosgui.scene_many import MANY
 from nosgui.scene_style import ATOM, THEME
 from nosgui.scene_undo import step, tag, undoable
-from nosgui.structure import BY_Z, UNKNOWN, bonds
+from nosgui.structure import by_element
 
 ANNOT, SELECT = THEME["annotation"], THEME["select"]  # the defaults; a view draws from its own theme
+HEAVY_PICK = 100_000  # triangles: a mesh of more is not left to VTK's picker (_mesh_at)
 SURFACES = ("+", "-", "surf")  # the actors the clip plane cuts and the camera frames
 
 
@@ -26,7 +29,7 @@ def part_of(name):
     return p, int(i or 0)
 
 
-COLOURINGS = ("element", "fragment", "part")
+COLOURINGS = ("element", "fragment", "part", "chain")
 PALETTE = ["#4e79a7", "#f28e2b", "#59a14f", "#e15759", "#76b7b2", "#edc948", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac"]
 MODES = {"select": 0, "distance": 2, "angle": 3, "dihedral": 4, "probe": 0, "build": 0}  # atoms one measurement consumes
 STYLES = ("ball-stick", "sticks", "spacefill", "wireframe", "ellipsoids")
@@ -48,13 +51,43 @@ def segments(p, dash=None):
     return np.stack([p[:-1], p[1:]], 1)[keep]
 
 
-def polylines(poly):
-    """Point-id arrays of the line cells of a PolyData."""
-    a, i, out = poly.lines, 0, []
-    while i < len(a):
-        out.append(a[i + 1 : i + 1 + a[i]])
-        i += a[i] + 1
-    return out
+def level_lines(m, levels, dash):
+    """(k,2,3) segments where the triangles m reach the ascending `levels` of their "values"; a negative level is dotted,
+    every other `dash` of its arc length."""
+    t, p, val, levels = m.regular_faces, np.asarray(m.points, float), np.asarray(m["values"], float), np.asarray(levels, float)
+    v = val[t]
+    x, y, z = v.T  # quicker than min(1) and max(1) of half a million short rows
+    first = np.searchsorted(levels, np.minimum(np.minimum(x, y), z), "right")
+    n = np.searchsorted(levels, np.maximum(np.maximum(x, y), z), "right") - first
+    k = np.repeat(np.arange(len(t)), n)  # a triangle once for every level that crosses it
+    lev = np.arange(len(k)) - np.repeat(np.cumsum(n) - n, n) + first[k]
+    up = v[k] >= levels[lev, None]
+    one = np.where(up.sum(1) == 1, up.argmax(1), (~up).argmax(1))  # the corner on its own side: the line crosses its two edges
+    a, b = t[k, one], np.stack([t[k, (one + 1) % 3], t[k, (one + 2) % 3]], 1)
+    f = (levels[lev] - val[a])[:, None] / (val[b] - val[a, None])
+    seg = p[a, None] + f[..., None] * (p[b] - p[a, None])
+    neg = levels[lev] < 0
+    if not neg.any():
+        return seg
+    a, b, lev = np.broadcast_to(a[neg, None], b[neg].shape), b[neg], lev[neg, None]
+    key = (lev * len(p) + np.minimum(a, b)) * len(p) + np.maximum(a, b)  # the same point in the next triangle
+    _, at, ids = np.unique(key, return_index=True, return_inverse=True)
+    ids = ids.reshape(-1, 2)
+    c = pv.PolyData(seg[neg].reshape(-1, 3)[at], lines=np.column_stack([np.full(len(ids), 2), ids]).ravel()).strip(join=True)
+    ids, start = vtk_to_numpy(c.GetLines().GetConnectivityArray()), vtk_to_numpy(c.GetLines().GetOffsetsArray())
+    x = np.asarray(c.points, float)[ids]
+    d = np.linalg.norm(np.diff(x, axis=0), axis=1)
+    d[start[1:-1] - 1] = 0  # from one line to the next
+    s = np.r_[0, np.cumsum(d)]
+    s0 = s[:-1] - np.repeat(s[start[:-1]], np.diff(start))[:-1]
+    i = np.flatnonzero(d > 0)
+    q = (s0[i] // dash).astype(int)
+    n = ((s0[i] + d[i]) // dash).astype(int) - q + 1
+    j = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n) + np.repeat(q, n)
+    i = np.repeat(i, n)[j % 2 == 0]
+    j = j[j % 2 == 0]
+    ends = np.clip((np.stack([j, j + 1], 1) * dash - s0[i, None]) / d[i, None], 0, 1)
+    return np.concatenate([seg[~neg], x[i, None] + ends[..., None] * (x[i + 1] - x[i])[:, None]])
 
 
 def lines_mesh(seg):
@@ -143,20 +176,62 @@ class Tools:
             self.hover_contact(self._pick_contact(*self.pl.iren.get_event_position()))
 
     def _pick(self, x, y, atoms):
-        picker = vtk.vtkCellPicker()
+        if atoms and (many := self._many_at(x, y)) is not None:
+            return many[1]
+        a = getattr(self, "atoms_actor", None)
+        found = self._mesh_at(x, y, only=a) if atoms and a is not None else None if atoms else self._mesh_at(x, y, skip=a)
+        return found and found[1]
+
+    def _mesh_at(self, x, y, only=None, skip=None):
+        """(actor, world point, point id, cell id) of the first mesh under display point (x, y), else None. VTK's picker
+        tries every triangle, 0.3 s for each million of them: heavy ones are asked with _meet instead."""
+        r, heavy, off = self.pl.renderer, [], []
+        for n, a in self.pl.actors.items():
+            if not isinstance(a, vtk.vtkActor) or not (a.GetPickable() and a.GetVisibility()):
+                continue
+            if scene_many.drawn(a):
+                off.append(a)
+                continue
+            big = isinstance(d := a.GetMapper() and a.GetMapper().GetInput(), vtk.vtkPolyData) and d.GetNumberOfCells() > HEAVY_PICK
+            if a is skip or only not in (None, a) or big:
+                off.append(a)
+                if big and a is not skip and only in (None, a):
+                    heavy.append((n, a, d))
+        picker, best, at = vtk.vtkCellPicker(), None, np.inf
         picker.SetTolerance(0.0005)
-        if atoms:
-            if self.atoms_actor is None:
-                return None
-            picker.PickFromListOn()
-            picker.AddPickList(self.atoms_actor)
-        elif getattr(self, "atoms_actor", None) is not None:
-            self.atoms_actor.SetPickable(False)
+        for a in off:
+            a.SetPickable(False)
         try:
-            return picker.GetPickPosition() if picker.Pick(x, y, 0, self.pl.renderer) else None
+            if picker.Pick(x, y, 0, r):
+                best = picker.GetActor(), picker.GetPickPosition(), picker.GetPointId(), picker.GetCellId()
+                at = scene_many.depth(r, x, y, best[1])
         finally:
-            if not atoms and getattr(self, "atoms_actor", None) is not None:
-                self.atoms_actor.SetPickable(True)
+            for a in off:
+                a.SetPickable(True)
+        if heavy:
+            start, along = scene_many.ray(r, x, y)
+            near, far = r.GetActiveCamera().GetClippingRange()
+        for n, a, d in heavy:
+            t0, t1 = 0.0, min(at, 2 * (far - near))
+            for p in a.GetMapper().GetClippingPlanes() or ():
+                s, v = np.dot(p.GetNormal(), along), np.dot(p.GetNormal(), start - p.GetOrigin())
+                if abs(s) > 1e-12:
+                    t0, t1 = (max(t0, -v / s), t1) if s > 0 else (t0, min(t1, -v / s))
+                elif v < 0:
+                    t1 = t0
+            if t0 < t1 and (m := self._meet(n, d, start + t0 * along, start + t1 * along)):
+                at = t0 + m[0] * (t1 - t0)
+                best = a, tuple(start + at * along), m[1], m[2]
+        return best
+
+    def _many_at(self, x, y):
+        """(atom, world point, distance from the camera's near plane) under display point (x, y) when the atoms are drawn by
+        scene_many, which have no faces for a picker; None when they are not, or none is there."""
+        if getattr(self, "atoms_actor", None) is None or not scene_many.drawn(self.atoms_actor):
+            return None
+        start, d = scene_many.ray(self.pl.renderer, x, y)
+        k, t = scene_many.hit(self._many[1], self._many[2], start, d)
+        return None if k < 0 else (int(self._many[0][k]), start + t * d, t)
 
     def at_depth(self, x, y):
         """The point (bohr) under display point (x, y) at the depth of the view's centre."""
@@ -181,7 +256,7 @@ class Tools:
 
     def _bond_at(self, p):
         """The two displayed atoms of the bond at world point p, None when there is none."""
-        ab = bonds(self.structure)
+        ab = self._bonds
         if not len(ab):
             return None
         a, b = (np.asarray(self.structure.xyz, float)[ab[:, k]] for k in (0, 1))
@@ -229,7 +304,8 @@ class Tools:
 
     def select_atoms(self, indices, add=False):
         n = len(self.structure.z) if self.structure is not None else 0
-        new = [int(i) for i in indices if 0 <= int(i) < n]
+        new = np.array(indices if isinstance(indices, np.ndarray) else list(indices), int)
+        new = new[(new >= 0) & (new < n)].tolist()
         self.selected = list(dict.fromkeys((self.selected if add else []) + new))
         self._draw_selection()
         if self.label_mode == "selected":
@@ -239,7 +315,7 @@ class Tools:
 
     def select_element(self, symbol, add=False):
         vis = self.visible_mask()
-        self.select_atoms([i for i, s in enumerate(self._symbols()) if s == symbol and vis[i]], add)
+        self.select_atoms(np.flatnonzero(vis & by_element(self.structure.z, lambda e: e[0] == symbol)) if len(vis) else [], add)
 
     def select_all(self):
         self.select_atoms(np.flatnonzero(self.visible_mask()))
@@ -248,26 +324,24 @@ class Tools:
         self.select_atoms([])
 
     def invert_selection(self):
-        sel = set(self.selected)
-        self.select_atoms([i for i in np.flatnonzero(self.visible_mask()) if i not in sel])
+        vis = self.visible_mask()
+        vis[self.selected] = False
+        self.select_atoms(np.flatnonzero(vis))
 
-    def _symbols(self):
-        return self.structure.symbols if self.structure is not None else []
+    def _n(self):
+        return len(self.structure.z) if self.structure is not None else 0
 
     def fragments(self):
         """Molecule (bonded fragment) index of every atom."""
         if self._frag is None:
-            lab, b = np.arange(len(self._symbols())), self._bonds
-            while len(b):
-                new = lab.copy()
-                m = np.minimum(lab[b[:, 0]], lab[b[:, 1]])
-                np.minimum.at(new, b[:, 0], m)
-                np.minimum.at(new, b[:, 1], m)
-                new = new[new]  # pointer jumping: converges in a few passes even for long chains
-                if (new == lab).all():
-                    break
-                lab = new
-            self._frag = np.unique(lab, return_inverse=True)[1]
+            lab, (a, b) = np.arange(self._n()), self._bonds.T
+            while len(a):  # every atom points at a smaller one of its molecule: whole molecules join, not atom by atom
+                np.minimum.at(lab, np.maximum(a, b), np.minimum(a, b))
+                while ((up := lab[lab]) != lab).any():
+                    lab = up
+                a, b = lab[a], lab[b]
+                a, b = a[a != b], b[a != b]
+            self._frag = (np.cumsum(lab == np.arange(len(lab))) - 1)[lab]
         return self._frag
 
     def fragment_of(self, i):
@@ -275,12 +349,14 @@ class Tools:
 
     # ---- hide / show -----------------------------------------------------------------------------------------
     def visible_mask(self):
-        n = len(self._symbols())
+        n = len(self.structure.z) if self.structure is not None else 0
         m = np.ones(n, bool)
         m[list(self.hidden)] = False
         m[[i for i, v in self._over("hidden").items() if v]] = False
         if not self.hydrogens and n:
             m &= np.asarray(self.structure.z) != 1
+        if n and (chosen := self._chosen_atoms()) is not None:
+            m &= chosen
         return m
 
     def hide_atoms(self, indices=None):
@@ -302,7 +378,7 @@ class Tools:
         if not keep:
             return self.notice.emit("info", "Select the atoms to keep first, then choose Show only selected atoms (Shift+H) again.")
         with step(self, "showing only some atoms", self._atom_look, self._put_atom_look):
-            self.hidden = set(range(len(self._symbols()))) - keep
+            self.hidden = set(range(self._n())) - keep
             self._redraw_atoms()
         self._unselect_hidden()
 
@@ -310,7 +386,8 @@ class Tools:
         """Nothing unseen stays selected."""
         vis = self.visible_mask()
         if not vis[self.selected].all():
-            self.select_atoms([i for i in self.selected if vis[i]])
+            sel = np.array(self.selected)
+            self.select_atoms(sel[vis[sel]])
 
     @undoable("hydrogens", "hydrogens")
     def set_hydrogens(self, on):
@@ -331,15 +408,18 @@ class Tools:
 
     # ---- display ---------------------------------------------------------------------------------------------
     def atom_rgb(self):
-        s = self.structure
+        s, table = self.structure, lambda cols: np.array([pv.Color(c).int_rgb for c in cols], np.uint8).reshape(-1, 3)
         if self.colouring == "fragment":
-            cols = [PALETTE[f % len(PALETTE)] for f in self.fragments()]
+            rgb = table(PALETTE)[self.fragments() % len(PALETTE)]
         elif self.colouring == "part" and self.origin is not None and len(self.origin.atom) == len(s.z):
             col = self.part_colours()  # the ordered atoms in one quiet grey, so the parts stand out
-            cols = [col.get(int(p), "#b8bcc2") for p in self.crystal.part[self.origin.atom]]
+            parts, at = np.unique(self.crystal.part[self.origin.atom], return_inverse=True)
+            rgb = table([col.get(int(p), "#b8bcc2") for p in parts])[at]
+        elif self.colouring == "chain" and s.bio is not None:
+            from nosgui.biomol import residue_rgb
+            rgb = residue_rgb(s.bio, "chain")[s.bio.res]
         else:
-            cols = [self.elem_colours.get(sym, BY_Z.get(int(z), UNKNOWN)[1]) for sym, z in zip(s.symbols, s.z)]
-        rgb = np.array([pv.Color(c).int_rgb for c in cols], np.uint8).reshape(-1, 3)
+            rgb = by_element(s.z, lambda e: pv.Color(self.elem_colours.get(e[0], e[1])).int_rgb).astype(np.uint8)
         for i, c in self._over("colour").items():
             rgb[i] = pv.Color(c).int_rgb
         return rgb
@@ -347,7 +427,7 @@ class Tools:
     # ---- single atoms ----------------------------------------------------------------------------------------
     def _over(self, field):
         """{atom: value} of one thing set for single atoms, for the atoms there are."""
-        n = len(self._symbols())
+        n = self._n()
         return {i: d[field] for i, d in self.atom_over.items() if i < n and field in d}
 
     def set_atoms(self, indices, **kw):
@@ -383,10 +463,15 @@ class Tools:
     def _sites(self):
         """What each shown atom goes by when another part of a crystal is shown, where its number is another one: the
         atom of the file and the place; its number in a structure that is no crystal."""
-        n = len(self._symbols())
+        n = self._n()
         if self.origin is None or len(self.origin.atom) != n:
-            return list(range(n))
+            return range(n)
         return [(int(a), *p) for a, p in zip(self.origin.atom, np.round(np.asarray(self.structure.xyz, float), 3).tolist())]
+
+    def _at_site(self):
+        """{site: atom shown there}."""
+        s = self._sites()
+        return s if isinstance(s, range) else {k: i for i, k in enumerate(s)}  # a range is its own: s[k] == k
 
     def _atom_look(self):
         """The single atoms' own look and the hidden ones, by site: an undo step never means another atom."""
@@ -394,7 +479,7 @@ class Tools:
         return dict(over={at[i]: d for i, d in self.atom_over.items() if i < len(at)}, hidden={at[i] for i in self.hidden if i < len(at)})
 
     def _put_atom_look(self, s, draw=True):
-        at = {k: i for i, k in enumerate(self._sites())}
+        at = self._at_site()
         self.atom_over = {at[k]: d for k, d in s["over"].items() if k in at}
         self.hidden = {at[k] for k in s["hidden"] if k in at}
         if draw:
@@ -413,7 +498,7 @@ class Tools:
         """Selection, measurements, hidden atoms and own looks on the atoms that are still shown; says what went with
         the others."""
         self._put_atom_look(was["look"], draw=False)
-        now = {k: i for i, k in enumerate(self._sites())}
+        now = self._at_site()
         to = {i: now[k] for i, k in enumerate(was["sites"]) if k in now}
         self.selected = [to[i] for i in was["selected"] if i in to]
         self.meas = [{**m, "atoms": [to[i] for i in m["atoms"]]} for m in was["meas"] if all(i in to for i in m["atoms"])]
@@ -424,7 +509,7 @@ class Tools:
 
     @undoable("atom colouring", "colouring")
     def set_colouring(self, mode):
-        """'element', 'fragment' (one colour per molecule) or 'part' (one per disorder part); per-atom values go through colour_atoms."""
+        """'element', 'fragment' (one colour per molecule), 'part' (one per disorder part) or 'chain' (as the cartoon); per-atom values go through colour_atoms."""
         self.colouring = mode
         self._redraw_atoms()
 
@@ -474,17 +559,19 @@ class Tools:
             m &= np.asarray(s.z) != 1
         elif self.label_mode == "selected":
             m &= np.isin(np.arange(len(m)), self.selected)
-        lab = list(self.atom_labels())
-        for i, v in self._over("label").items():  # an atom's own: shown or not whatever the choice above, or its text
+        own = self._over("label")
+        for i, v in own.items():  # an atom's own: shown or not whatever the choice above, or its text
             m[i] = vis[i] and bool(v)
-            if isinstance(v, str):
-                lab[i] = v
         idx = np.flatnonzero(m)
         if not len(idx):
             return
+        if len(idx) > 10 * MANY:
+            return self.notice.emit("info", f"{len(idx):,} labels are too many to draw. Label the selected atoms only "
+                                            "(Display › Molecule › Labels).")
+        text = [own[i] if isinstance(own.get(i), str) else t for i, t in zip(idx.tolist(), self.atom_labels(idx))]
         # labels that would collide are left out by VTK's label placer; size follows the view height
         t = self.theme["label"]
-        a = self.pl.add_point_labels(np.asarray(s.xyz, float)[idx], [lab[i] for i in idx], name="labels",
+        a = self.pl.add_point_labels(np.asarray(s.xyz, float)[idx], text, name="labels",
                                  font_size=self._pt(int(np.clip(self.height() / 42, 11, 20)) * t["size"]), bold=t["bold"],
                                  text_color=t["colour"] or self._fg(), shape=None, show_points=False, always_visible=True,
                                  reset_camera=False, render=False, pickable=False, justification_horizontal="left",
@@ -525,13 +612,17 @@ class Tools:
         if s is None or not len(self.atom_r):
             return
         vis = self.visible_mask()
-        idx = [i for i in self.selected if vis[i]]
-        pend = [i for i in self.pending if vis[i]]
-        if not idx and not pend:
+        idx, pend = (np.array(v, int) for v in (self.selected, self.pending))
+        idx, pend = idx[vis[idx]], pend[vis[pend]]
+        at = np.r_[idx, pend]
+        if not len(at):
             return
-        h = pv.PolyData(np.asarray(s.xyz, float)[idx + pend])
-        h["r"] = self.atom_r[idx + pend] * 1.25 + 0.3
-        h["rgb"] = np.array([pv.Color(self.theme["select"]).int_rgb] * len(idx) + [pv.Color(self.theme["annotation"]).int_rgb] * len(pend), np.uint8)
+        h = pv.PolyData(np.asarray(s.xyz, float)[at])
+        h["r"] = self.atom_r[at] * 1.25 + 0.3
+        h["rgb"] = np.where(np.arange(len(at))[:, None] < len(idx), *(np.array(pv.Color(self.theme[c]).int_rgb, np.uint8) for c in ("select", "annotation")))
+        if len(at) > 2000:
+            a = self.pl.add_mesh(h, scalars="rgb", rgb=True, opacity=0.4, name="selection", pickable=False, reset_camera=False, render=False)
+            return scene_many.spheres(a, "rgb")
         g = h.glyph(scale="r", orient=False, geom=pv.Sphere(radius=1, theta_resolution=20, phi_resolution=20))
         self.pl.add_mesh(g, scalars="rgb", rgb=True, opacity=0.4, name="selection", pickable=False, smooth_shading=True,
                          reset_camera=False, render=False)
@@ -545,9 +636,9 @@ class Tools:
         atoms = [int(i) for i in indices]
         v = self.measure(atoms)
         kind = {2: "distance", 3: "angle", 4: "dihedral"}[len(atoms)]
-        lab = self.atom_labels()
+        lab = self.atom_labels(np.array(atoms))
         m = dict(atoms=atoms, kind=kind, value=v, text=f"{v:.3f} Å" if kind == "distance" else f"{v:.1f}°",
-                 label="–".join(lab[i] for i in atoms))
+                 label="–".join(lab))
         with step(self, "measurement", self._meas_at, self._put_meas):
             self.meas.append(m)
             self._show_meas()
@@ -572,7 +663,7 @@ class Tools:
         return [{**m, "atoms": [at[i] for i in m["atoms"]]} for m in self.meas]
 
     def _put_meas(self, s):
-        at = {k: i for i, k in enumerate(self._sites())}
+        at = self._at_site()
         self.meas = [{**m, "atoms": [at[k] for k in m["atoms"]]} for m in s if all(k in at for k in m["atoms"])]
         self._show_meas()
 
@@ -628,7 +719,12 @@ class Tools:
     def _scene_points(self):
         pts = []
         if self.structure is not None and len(self.atom_r):
-            pts.append(self._padded(self.visible_mask()))
+            seen = np.flatnonzero(self.visible_mask())
+            pts.append(self._padded(seen[:: max(1, len(seen) // 50_000)]))
+            if self._ribbon_key and (a := self.pl.actors.get("cartoon")) is not None:
+                a.mapper.Update()
+                x = np.asarray(a.mapper.dataset.points)[self._shown_residues()[self._ribbons[3]]]  # the mesh keeps hidden ones
+                pts.append(x[:: max(10, len(x) // 100_000)])
             if self.structure.cell is not None and self.cell_on:  # the cell box and its a, b, c labels (6 % beyond the axis ends)
                 cell = np.asarray(self.structure.cell, float)
                 pts += [np.array([i * cell[0] + j * cell[1] + k * cell[2] for i in (0, 1) for j in (0, 1) for k in (0, 1)]),
@@ -897,6 +993,8 @@ class Tools:
         self._reclip()
 
     def _reclip(self):
+        if self._held:
+            self._turning(False)
         for o in self.objs.values():
             for n in o["actors"]:
                 p, i = part_of(n)
@@ -1071,6 +1169,7 @@ class Tools:
     def _build_mol_controls(self):
         c = self.mol_controls = QtWidgets.QWidget()
         f = QtWidgets.QFormLayout(c)
+        self._build_bio_controls(f)
         self.m_style = QtWidgets.QComboBox()
         self.m_style.addItems(["Ball and stick", "Sticks", "Space filling", "Wireframe", "Displacement ellipsoids"])
         self.m_style.setItemData(4, "ADPs of a CIF; other structures are drawn as ball and stick", QtCore.Qt.ToolTipRole)
@@ -1079,7 +1178,7 @@ class Tools:
         self.m_labels = QtWidgets.QComboBox()
         self.m_labels.addItems(["Off", "All atoms", "Non-hydrogen", "Selected"])
         self.m_colour = QtWidgets.QComboBox()
-        self.m_colour.addItems(["Element", "Molecule", "Disorder part"])
+        self.m_colour.addItems(["Element", "Molecule", "Disorder part", "Chain"])
         self.m_h = QtWidgets.QCheckBox("Show hydrogens")
         self.m_bond_one = QtWidgets.QCheckBox("Bonds in one colour")
         self.m_bond_one.setToolTip("Grey bonds instead of each half in its atom's colour")
@@ -1160,9 +1259,11 @@ class Tools:
             return s is None
         if self.style == "ellipsoids":  # without ADPs they are balls
             return self._U is None or len(self._U) != len(s.z)
-        return bool(np.isin(self._atom_styles(), ("ball-stick", "spacefill")).any())
+        st = self._atom_styles() if self._over("style") else [self.style]
+        return bool(np.isin(st, ("ball-stick", "spacefill")).any())
 
     def _sync_mol(self):
+        self._sync_bio()
         ws = (self.m_style, self.m_atom, self.m_bond, self.m_labels, self.m_colour, self.m_h, self.m_bond_one,
               self.m_label_size, self.m_label_colour, self.m_label_bold, self.m_label_plate)
         for w in ws:

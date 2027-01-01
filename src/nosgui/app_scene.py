@@ -20,6 +20,9 @@ SCENES = 12  # structures whose scene (camera, objects, display) is remembered
 
 def read_with_crystal(path, dll):
     s = load_structure(path, dll)
+    if s.bio is not None:
+        from nosgui import biomol
+        biomol.cartoon(s)  # kept with it: the longest part of showing it, done here on the reading thread
     from nosgui.scene_crystal import read_cif_crystal  # pyvista: only once the 3D view is wanted
     return s, read_cif_crystal(s)
 
@@ -28,7 +31,8 @@ class SceneGlue:
     """Mixin of main.Main."""
 
     def _init_glue(self):
-        self.file_labels, self._made, self._meshes, self._contacts_tab = [], set(), {}, None
+        self.labelled, self._made, self._meshes, self._contacts_tab = None, set(), {}, None  # labelled: the crystal or structure of the file shown
+        self._potential = None  # the (density, potential) last offered to be drawn as one surface
         self._coloured = self._marked = None  # (table, its molecule's file, values, title, sequential) of the atom colours; (table, file, atoms) of the marks
         self._late = {}  # "marks", "arrows" -> what a table asked for while its molecule's file was being read
         self._calls, self._handing, self._reads = [], False, {}  # _reads: file -> the output it is being read for
@@ -37,6 +41,11 @@ class SceneGlue:
         self._own = {}  # _own_key of a structure file -> its atoms, the error, or None while it is read
         self.owner = {}  # scene key -> the structure file its output belongs to
         self.reading, self._pending = None, []  # the structure file being read; outputs of it waiting to be drawn
+
+    @property
+    def file_labels(self):
+        """The labels of the atoms of the file shown. Put together when asked for: a virus has millions."""
+        return self.labelled.labels if self.labelled is not None else []
 
     def _glue_scene(self):
         sc = self.scene
@@ -76,6 +85,11 @@ class SceneGlue:
             return
         self.reading, pending, self._pending = None, self._pending, []
         self._own[self._own_key(path)] = r[0] if e is None else e
+        if e is not None or not len(r[0].z):  # what was opened with it belongs to the structure that stays
+            for o in pending:
+                if o.pop("opened", False):
+                    o["structure"] = self.shown_structure()
+                self.display(o)  # first: why the structure is missing stays in the banner
         if e is not None:
             self._task_hints()
             say = f"Could not read {path.name}: {e}"
@@ -83,17 +97,19 @@ class SceneGlue:
                 self.statusBar().showMessage(say, 20000)
             else:
                 self.banner.say(say, "error", tag="file")
-            return [self.display(o) for o in pending]
+            return
         s, crystal = r
         if not len(s.z):
             return self.banner.say(f"{path.name} holds no atoms, so the 3D view keeps what it shows.", "warning", tag="file")
         self.banner.clear("scene")  # both spoke of the structure shown until now
         self.banner.clear("table")
+        self.banner.clear("potential")
+        self._potential = None
         self._stamp = stamp
         self.save_scene()
-        self.file_labels = crystal.labels if crystal is not None else s.labels
+        self.labelled = crystal if crystal is not None else s
         self.scene.set_structure(s, crystal)
-        self._drop_foreign()
+        hidden = self._drop_foreign()
         self._show_scene()
         self.tree.set_structure(path, len(s.z))
         self._reveal(self.project_dock)
@@ -103,6 +119,8 @@ class SceneGlue:
         self._view_changed()
         if crystal is not None and crystal.notes:
             self.statusBar().showMessage(f"{path.name}: {'. '.join(crystal.notes)}.", 20000)
+        if s.bio is not None and s.bio.notes:
+            self.statusBar().showMessage(f"{path.name}: {'. '.join(s.bio.notes)}. {hidden}", 20000)
         if self.picking:
             self._pick_prompt()
         elif crystal is not None and crystal.warnings:
@@ -110,6 +128,7 @@ class SceneGlue:
         self.restore_scene(path)
         for o in pending:
             self.display(o)
+        self._offer_potential()
         self.structureLoaded.emit(str(path))
 
     def _opened(self, path):
@@ -119,17 +138,44 @@ class SceneGlue:
 
     def _drop_foreign(self):
         """A new structure: results of other structures leave the view (unticked); its own saved scene comes back
-        with it (restore_scene), theirs with theirs."""
+        with it (restore_scene), theirs with theirs. Returns what the status bar says of it."""
         cur, paths = self.shown_structure(), {k: p.removesuffix("#cp") for p, k in self.keys.items()}
         gone = [k for k in self.scene.keys() if self.owner.get(k, cur) != cur]
+        if self.scene.bio is not None:  # a protein read after its density: the two belong together
+            stay = {k for k in gone if self.scene.objs[k]["kind"] == "cube" and self.scene.fits(k)
+                    and (self.scene.objs[k]["natoms"] or Path(self.owner[k]).suffix.lower() in (".cube", ".cubeb"))}
+            self.owner.update(dict.fromkeys(stay, cur))
+            gone = [k for k in gone if k not in stay]
         for k in gone:
             self.scene.remove(k)
             if k in paths:
                 self.tree.set_checked(paths[k], False)
         self.banner.clear("foreign")
-        if gone:
-            self.statusBar().showMessage(f"Results of another structure were hidden ({', '.join(gone)}); they come back "
-                                         "with their structure, or tick them in the Project tree.", 15000)
+        if not gone:
+            return ""
+        say = (f"Results of another structure were hidden ({', '.join(gone)}); they come back "
+               "with their structure, or tick them in the Project tree.")
+        self.statusBar().showMessage(say, 15000)
+        return say
+
+    def _offer_potential(self):
+        """A protein's density and potential are both shown: the banner offers the picture they are usually wanted for,
+        once for each pair."""
+        pair = self.scene.potential_pair()
+        if pair is None:
+            self.banner.clear("potential")
+        was, self._potential = self._potential, pair
+        if pair is None or pair == was:
+            return
+
+        def draw():
+            self.banner.clear("potential")
+            if self.scene.potential_pair() != pair:  # one of them went meanwhile
+                return
+            self.scene.potential_surface(*pair)
+            self._list_shown(pair[1], False)
+        self.banner.say("The density and the electrostatic potential of this structure are both shown.", "info",
+                        "Colour the surface by the potential", draw, "potential")
 
     def _view_changed(self):
         """Another structure, or another part or packing of the crystal, is shown."""
@@ -349,12 +395,15 @@ class SceneGlue:
                 v, title = face_values(o["path"])
                 o["values"], o["title"] = v, title or o["title"]
         st = {**st, "objects": objs, "structure": str(path)}
-        self._call_restore = Call(lambda: [self.scene.preload(p) for p in cubes], lambda r, e: self._restored(path, st), self)
+        self._call_restore = Call(lambda: [self.scene.preload(p) for p in cubes], lambda r, e: self._restored(path, st, cubes), self)
 
-    def _restored(self, path, st):
+    def _restored(self, path, st, cubes=()):
         if self.scene.structure is None or Path(self.scene.structure.source) != Path(path) or self.scene.keys():
+            self.scene.unread(cubes)
             return []  # another structure, or results, arrived meanwhile
         missing = self.scene.restore(st)
+        if self.scene.bio is None and self.scene.molecule_shown() and "atoms are not drawn" in self.statusBar().currentMessage():
+            self.statusBar().clearMessage()  # they are, in this scene
         for o in st["objects"]:
             self.owner[o["key"]] = self.shown_structure()
             if o.get("path") and o["key"] in self.scene.keys():  # cubes, surfaces, the log critical points came from
@@ -365,6 +414,7 @@ class SceneGlue:
                 if not self.tree.items_for(o["path"]):
                     self.tree.add_opened(out, True)
                 self.tree.set_checked(o["path"], o["visible"])
+        self._offer_potential()
         return missing
 
     def open_session_image(self, path=None):
@@ -539,7 +589,7 @@ class SceneGlue:
                     required(p.wf, i, st) or i["key"] in needed):
                 continue
             used = {Path(f).resolve() for f in [*p.files.values(), *got.values()] if f}
-            shown = self.shown_structure()
+            shown = self.shown_structure() if self.scene is None or self.scene.bio is None else None  # a protein is no crystal's CIF
             fits = [f for f in here if ext_ok(i["ext"], f) and f.resolve() not in used]
             if shown and ext_ok(i["ext"], shown) and Path(shown) not in used:
                 got[i["key"]] = shown
@@ -654,8 +704,8 @@ class SceneGlue:
             p.add_picked_atom(a, toggle)
         self._mark_picked()
         if lost:
-            lab = sc.atom_labels()
-            what = f"{lab[lost[0]]} was" if len(lost) == 1 else f"{len(lost)} atoms ({', '.join(lab[i] for i in lost[:3])}{', …' * (len(lost) > 3)}) were"
+            lab = sc.atom_labels(np.array(lost[:3]))
+            what = f"{lab[0]} was" if len(lost) == 1 else f"{len(lost)} atoms ({', '.join(lab)}{', …' * (len(lost) > 3)}) were"
             return self._pick_refused(f"{what} not taken: {name}, which this task uses, has no such atom at this place. The 3D view shows "
                                       "another molecule, or its atoms have moved.", (f"Show {name}", lambda: self.load_structure(path)))
         if isinstance(own, Exception):
@@ -765,7 +815,8 @@ class SceneGlue:
             k = len(set(o.mol.tolist()))
             return (Structure(m.z, m.xyz, None, s.source),
                     f"{len(m.z)} atoms from {name}, {'one molecule' if k == 1 else f'{k} molecules'}{self._part_text()}")
-        return s, f"{len(s.z)} atoms from {name}"
+        return s, f"{len(s.z)} atoms from {name}" + (
+            ". It has no hydrogen atoms: add them, or the density is not your molecule's" if s.bio is not None and 1 not in s.z else "")
 
     def _part_text(self):
         """', PART 1, 70%': the disorder part a molecule of the crystal shown is made with (crystal.molecule_part)."""
@@ -843,7 +894,7 @@ class SceneGlue:
             self._drop_foreign()
             self._show_scene()
             self.tree.set_structure(s.source, len(s.z))
-            self.file_labels = s.labels
+            self.labelled = s
             self._recolour(quiet=True)
         self.dusk.handed = self._view_choice()
         self._dusk_offer()

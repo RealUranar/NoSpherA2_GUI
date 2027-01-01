@@ -13,8 +13,8 @@ HELP = Path(__file__).with_name("help")
 GUIDE_DIR = Path(__file__).resolve().parent / "help"  # user-guide.md and its screenshots (user-guide/*.png)
 CHAPTERS = [  # (heading on the contents page, general pages under it)
     ("Start here", ["overview", "which-task", "user-guide"]),
-    ("Working with the program", ["files", "build", "sources", "presets", "queue", "results", "viewer", "looks", "measuring", "crystal", "figures",
-                                  "dusk", "scan", "potentials", "expert"]),
+    ("Working with the program", ["files", "build", "sources", "presets", "queue", "results", "viewer", "looks", "measuring", "crystal", "proteins",
+                                  "figures", "dusk", "scan", "potentials", "expert"]),
     ("When something goes wrong", ["problems", "glossary"])]
 GENERAL = [p for _, ps in CHAPTERS for p in ps]
 VIEWS = {  # result kind (results.classify, views.view_for) -> page on how to read its table or plot (help/views/)

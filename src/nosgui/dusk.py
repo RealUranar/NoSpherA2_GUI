@@ -1906,7 +1906,8 @@ class DuskPanel(QtWidgets.QWidget):
         path = Path(folder or src.parent) / f"{src.stem}_dusk.xyz"
         self.set_xyz(free_xyz(path, xyz_text(s)) if fresh else path, s, note)
         self.unsaved = s
-        if src.suffix.lower() == ".cif" and not self.cif.text().strip():
+        from nosgui.checks import file_doubt
+        if src.suffix.lower() == ".cif" and not self.cif.text().strip() and not file_doubt(src):
             self.auto_cif = str(src)
             self.cif.setText(self.auto_cif)
 

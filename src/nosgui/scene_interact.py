@@ -8,15 +8,15 @@ import itertools
 import json
 
 import numpy as np
-import vtk
 from PySide6 import QtCore, QtGui, QtWidgets
 from shiboken6 import isValid
 
+from nosgui import scene_many
 from nosgui.cube import ANGSTROM
 from nosgui.decimals import DecimalSpinBox, DecimalValidator
 from nosgui.scene_tools import STYLES, SURFACES, part_of
 from nosgui.scene_undo import step
-from nosgui.structure import ELEMENTS, UNKNOWN
+from nosgui.structure import BY_Z, ELEMENTS, UNKNOWN
 
 STYLE_NAMES = ("Ball and stick", "Sticks", "Space filling", "Wireframe")  # STYLES[:4]: what a single atom can have
 STRIP = (("hydrogens", "H"), ("labels", "Labels"), ("crystal_cell", "Cell"), ("axes", "Axes"), ("parallel", "Ortho"))
@@ -319,12 +319,12 @@ class Interact(QtCore.QObject):
         self.chip.setVisible(bool(sel))
         if not sel:
             return
-        sym = v.structure.symbols
-        els = list(dict.fromkeys(sym[i] for i in sel))
+        z, first = np.unique(np.asarray(v.structure.z)[sel], return_index=True)
+        els = list(dict.fromkeys(BY_Z.get(int(n), UNKNOWN)[0] for n in z[np.argsort(first)]))
         gone = int((~v.visible_mask()[sel]).sum())  # hydrogens switched off: still selected, so that DUSK gets a whole molecule
         self.c_text.setText(f"{len(sel)} atom{'s' if len(sel) > 1 else ''} selected ({', '.join(els[:5])}{', …' if len(els) > 5 else ''})"
                             + (f", {gone} of them hidden" if gone else ""))
-        over = [v.atom_over.get(i, {}) for i in sel]
+        over = [v.atom_over.get(i, {}) for i in sel] if v.atom_over else [{}]
 
         def own(k, default):  # what all of them have, else the default
             vals = [o.get(k, default) for o in over]
@@ -490,11 +490,12 @@ class Interact(QtCore.QObject):
         v = self.v
         if name := self.bar_at(x, y):
             return dict(kind="bar", bar=name)
-        picker = vtk.vtkCellPicker()
-        picker.SetTolerance(0.0005)
-        if not picker.Pick(x, y, 0, v.pl.renderer):
+        found, many = v._mesh_at(x, y), v._many_at(x, y)
+        actor, at, point, cell = found or (None,) * 4
+        if many is not None and (not found or many[2] < scene_many.depth(v.pl.renderer, x, y, at)):
+            return dict(kind="atom", atom=many[0])
+        if not found:
             return dict(kind="empty")
-        actor, at = picker.GetActor(), picker.GetPickPosition()
         if actor is not None and actor is getattr(v, "atoms_actor", None):
             i = v._atom_at(at)
             return dict(kind="atom", atom=i) if i >= 0 else dict(kind="empty")
@@ -503,8 +504,7 @@ class Interact(QtCore.QObject):
         if key in v.objs and "layers" in v.objs[key] and p in (*SURFACES, "slice"):
             if p == "slice":
                 i = v.objs[key].layer(field="axis")["id"]
-            return dict(kind="surface", key=key, layer=i, part=p, at=at, actor=name, point=picker.GetPointId(),
-                        cell=picker.GetCellId())
+            return dict(kind="surface", key=key, layer=i, part=p, at=at, actor=name, point=point, cell=cell)
         return dict(kind="empty")
 
     def _mapped(self, t):
@@ -521,6 +521,9 @@ class Interact(QtCore.QObject):
         """The value a mapped surface shows at target t (None: it has one colour, or no value there)."""
         if self._mapped(t) is None:
             return None
+        if t["point"] < 0:  # found in the cube, not on its mesh (_meet): so is the colour's value
+            o = self.v.objs[t["key"]]
+            return float(self.v.sampled(o["maps"][o.layer(t["layer"])["colour_by"]], [t["at"]])[0])
         a = self.v.pl.actors[t["actor"]]
         a.mapper.Update()
         d = a.mapper.dataset
