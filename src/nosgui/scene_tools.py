@@ -31,7 +31,7 @@ def part_of(name):
 
 COLOURINGS = ("element", "fragment", "part", "chain")
 PALETTE = ["#4e79a7", "#f28e2b", "#59a14f", "#e15759", "#76b7b2", "#edc948", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac"]
-MODES = {"select": 0, "distance": 2, "angle": 3, "dihedral": 4, "probe": 0, "build": 0}  # atoms one measurement consumes
+MODES = {"select": 0, "distance": 2, "angle": 3, "dihedral": 4, "probe": 0, "build": 0, "move": 0}  # atoms one measurement consumes
 STYLES = ("ball-stick", "sticks", "spacefill", "wireframe", "ellipsoids")
 LABEL_MODES = ("all", "heavy", "selected")
 AXES = {"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}
@@ -161,7 +161,7 @@ class Tools:
             self.bondPicked.emit(*b)
         elif self.mode == "select" and (k := self._pick_contact(x, y)) >= 0:
             self.pick_contact(k)
-        elif self.mode == "select" and not mods:
+        elif self.mode in ("select", "move") and not mods:
             self.select_atoms([])
             self.pick_point()  # the critical-point card goes too
 
@@ -252,6 +252,7 @@ class Tools:
         i = int(np.argmin(d))
         return i if d[i] <= 1.2 * self.atom_r[i] + 0.1 else -1
 
+    right_click = staticmethod(lambda q: False)  # takes a right-click at q of the widget, or leaves it to the menu (builder_hand)
     bond_wanted = staticmethod(lambda: False)  # whether a click on a bond is asked for now (SceneGlue)
 
     def _bond_at(self, p):
@@ -288,8 +289,8 @@ class Tools:
             self.select_atoms(new)
 
     def set_mode(self, mode):
-        """'select', 'distance', 'angle', 'dihedral' (clicks build measurements until Esc), 'probe' or 'build' (clicks go
-        to the molecule builder; Ctrl and Shift select as ever)."""
+        """'select', 'distance', 'angle', 'dihedral' (clicks build measurements until Esc), 'probe', 'build' or 'move'
+        (the molecule builder's: builder_hand.py; Ctrl and Shift select as ever)."""
         self.mode, self.pending = mode if mode in MODES else "select", []
         if self.mode != "probe":
             self.pl.remove_actor("probe", reset_camera=False, render=False)  # the text goes with its tool

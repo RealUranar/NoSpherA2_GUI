@@ -619,7 +619,7 @@ class Interact(QtCore.QObject):
         """A double-click at display point (x, y): a colour bar opens its range, an atom or a surface point becomes
         the view's centre. Returns the range editor when it opened one."""
         v, t = self.v, self.target(x, y)
-        if v.mode == "build":  # there it is two quick clicks: the view must not move away under the third
+        if v.mode in ("build", "move"):  # there it is two quick clicks: the view must not move away under the third
             return
         if t["kind"] == "bar" and self.bar_layer(t["bar"]):
             e = RangeEditor(self, t["bar"])
@@ -658,6 +658,8 @@ class Interact(QtCore.QObject):
         return False
 
     def _popup(self, q, at):
+        if self.v.right_click(q):
+            return
         m = self.menu(self.target(*self._display(q)))
         m.aboutToHide.connect(m.deleteLater)
         m.popup(at)

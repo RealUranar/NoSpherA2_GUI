@@ -28,17 +28,17 @@ Any structure, cube or surface file opens in the 3D view.
 
 ### Or build one
 
-**Build a molecule** (start page, or **File › Build a molecule**) puts a molecule together with clicks, or changes the
+**Build a molecule** (start page, or **File › Build a molecule**) puts a molecule together with the mouse, or changes the
 one shown (a copy of it: the file stays as it is).
 
 ![The builder with nothing built yet](user-guide/build-empty.png)
 
-1. Choose an element or a group in the panel.
-2. Click an empty spot of the 3D view to place it with its hydrogens, a hydrogen to put it there, or any other atom to
-   turn it into that element.
-3. **Ctrl + click** two atoms to set the bond between them, one to give it a charge. **Undo** takes back every step.
-4. **Clean up** optimises the geometry in the background.
-5. **Use this molecule…** saves it as an `.xyz` file and opens it, for DUSK and every task.
+1. Choose an element or a fragment in the panel and click an empty spot of the 3D view to place it with its hydrogens.
+2. Drag from an atom to draw the next one; drag from one atom to another to join them, for example into a ring.
+3. Click a bond to make it double or triple. With a ring chosen, the click fuses the ring to it.
+4. Right-click deletes. Drag beside the molecule to turn it. **Undo** takes back every step.
+5. **Clean up** optimises the geometry in the background.
+6. **Use this molecule…** saves it as an `.xyz` file and opens it, for DUSK and every task.
 
 ![A molecule after the clean-up, its C=O bond selected](user-guide/build.png)
 

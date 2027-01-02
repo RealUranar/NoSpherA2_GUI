@@ -336,7 +336,7 @@ def _build(g):
     m = g.m
     _build_empty(g)
     b, s = m.builder, m.scene
-    b.choose("Phenyl C₆H₅")
+    b.choose("Benzene")
     b.click(-1, (0, 0, 0))
     for at, group in ((0, "Carboxy COOH"), (3, "Nitro NO₂")):
         b.choose(group)
@@ -681,6 +681,7 @@ def main(argv=None):
     for j in m.queue.jobs:
         if j["status"] in ("queued", "running"):
             m.queue.cancel(j["id"])
+    m.confirm_unsaved = lambda: True  # the molecule built for a picture
     m.confirm_quit = lambda: True  # its jobs were just cancelled: no question on the real desktop
     m.close()
     app.processEvents()
