@@ -906,8 +906,8 @@ def test_spin_solver_lno_and_fresh_start_round_trip(app, tmp_path, monkeypatch):
     p.ci_orb.setValue(4)
     monkeypatch.setattr(dusk, "library_reads", lambda key: key == "ci_virtuals")
     assert p.settings()["ci_virtuals"] == "valence"
-    k_salt = Structure(np.array([19, 1]), np.array([[0, 0, 0], [0, 0, 4.0]]), None, Path("kh.xyz"))
-    assert any("MINAO, which has no K" in x for x in dusk.validate(p.settings(), k_salt)) and not any("MINAO" in x for x in p.problems())
+    k_salt = Structure(np.array([87, 1]), np.array([[0, 0, 0], [0, 0, 4.0]]), None, Path("frh.xyz"))
+    assert any("MINAO, which has no Fr" in x for x in dusk.validate(p.settings(), k_salt)) and not any("MINAO" in x for x in p.problems())
     monkeypatch.setattr(dusk, "library_reads", lambda key: False)
     assert "ci_virtuals" not in p.settings()  # an older library would stop at the key
     monkeypatch.undo()

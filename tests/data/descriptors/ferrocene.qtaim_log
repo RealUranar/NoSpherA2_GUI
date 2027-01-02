@@ -1,0 +1,819 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+
+================================================================================
+  QTAIM: critical points, atomic basins and delocalization indices
+================================================================================
+  Wavefunction : m.toml
+  Full run log : NoSpherA2.log (this file repeats the result sections of it)
+
+  References for this analysis:
+    [QTAIM] Bader, Atoms in Molecules: A Quantum Theory, Oxford University Press (1990), DOI 10.1093/oso/9780198551683.001.0001
+    [QTAIM] Bader, Chem. Rev. 91 (1991) 893, DOI 10.1021/cr00005a013
+    [LI/DI] Fradera, Austen & Bader, J. Phys. Chem. A 103 (1999) 304, DOI 10.1021/jp983362q
+
+--------------------------------------------------------------------------------
+  Critical points of the electron density
+--------------------------------------------------------------------------------
+Density critical points from the analytic field: NCP 21, BCP 30, RCP 10, CCP 0; Poincare-Hopf sum 1 against 1 (COMPLETE)
+Density Critical Points (61 found):
+
+  CP   1  [attractor   ]  converged   Fe0
+    Position  :         0.0018         0.0000        -0.0000
+    Rho       :     11581.7346
+    GradRho   :        -0.0000         0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -6.2581e+08    -6.2581e+08    -6.2581e+08
+    DelSqRho  :-1877425449.7260
+   V         :    -4.6971e+08   G         :    175687.7883   K         :     4.6953e+08   L         :     4.6936e+08
+
+  CP   2  [attractor   ]  converged   C14
+    Position  :        -1.8472        -1.3420        -3.1196
+    Rho       :       122.0701
+    GradRho   :         0.0000         0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -3.2275e+05    -3.2275e+05    -3.2275e+05
+    DelSqRho  :   -968249.1957
+   V         :    -2.4208e+05   G         :         8.6491   K         :     2.4207e+05   L         :     2.4206e+05
+
+  CP   3  [attractor   ]  converged   C4
+    Position  :        -1.8472        -1.3420         3.1196
+    Rho       :       122.0701
+    GradRho   :         0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -3.2275e+05    -3.2275e+05    -3.2275e+05
+    DelSqRho  :   -968249.1956
+   V         :    -2.4208e+05   G         :         8.6491   K         :     2.4207e+05   L         :     2.4206e+05
+
+  CP   4  [attractor   ]  converged   C13
+    Position  :        -1.8472         1.3420        -3.1196
+    Rho       :       122.0701
+    GradRho   :         0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -3.2275e+05    -3.2275e+05    -3.2275e+05
+    DelSqRho  :   -968249.1957
+   V         :    -2.4208e+05   G         :         8.6491   K         :     2.4207e+05   L         :     2.4206e+05
+
+  CP   5  [attractor   ]  converged   C3
+    Position  :        -1.8472         1.3420         3.1196
+    Rho       :       122.0701
+    GradRho   :         0.0000        -0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -3.2275e+05    -3.2275e+05    -3.2275e+05
+    DelSqRho  :   -968249.1958
+   V         :    -2.4208e+05   G         :         8.6491   K         :     2.4207e+05   L         :     2.4206e+05
+
+  CP   6  [attractor   ]  converged   C15
+    Position  :         0.7055        -2.1716        -3.1208
+    Rho       :       122.0699
+    GradRho   :        -0.0000         0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -3.2275e+05    -3.2275e+05    -3.2275e+05
+    DelSqRho  :   -968247.7476
+   V         :    -2.4208e+05   G         :         8.6491   K         :     2.4207e+05   L         :     2.4206e+05
+
+  CP   7  [attractor   ]  converged   C5
+    Position  :         0.7055        -2.1716         3.1208
+    Rho       :       122.0699
+    GradRho   :        -0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -3.2275e+05    -3.2275e+05    -3.2275e+05
+    DelSqRho  :   -968247.7477
+   V         :    -2.4208e+05   G         :         8.6491   K         :     2.4207e+05   L         :     2.4206e+05
+
+  CP   8  [attractor   ]  converged   C12
+    Position  :         0.7055         2.1716        -3.1208
+    Rho       :       122.0699
+    GradRho   :        -0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -3.2275e+05    -3.2275e+05    -3.2275e+05
+    DelSqRho  :   -968247.7477
+   V         :    -2.4208e+05   G         :         8.6491   K         :     2.4207e+05   L         :     2.4206e+05
+
+  CP   9  [attractor   ]  converged   C2
+    Position  :         0.7055         2.1716         3.1208
+    Rho       :       122.0699
+    GradRho   :        -0.0000        -0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -3.2275e+05    -3.2275e+05    -3.2275e+05
+    DelSqRho  :   -968247.7475
+   V         :    -2.4208e+05   G         :         8.6491   K         :     2.4207e+05   L         :     2.4206e+05
+
+  CP  10  [attractor   ]  converged   C11
+    Position  :         2.2829        -0.0000        -3.1213
+    Rho       :       122.0699
+    GradRho   :        -0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -3.2275e+05    -3.2275e+05    -3.2275e+05
+    DelSqRho  :   -968247.5076
+   V         :    -2.4208e+05   G         :         8.6494   K         :     2.4207e+05   L         :     2.4206e+05
+
+  CP  11  [attractor   ]  converged   C1
+    Position  :         2.2829        -0.0000         3.1213
+    Rho       :       122.0699
+    GradRho   :        -0.0000        -0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -3.2275e+05    -3.2275e+05    -3.2275e+05
+    DelSqRho  :   -968247.5077
+   V         :    -2.4208e+05   G         :         8.6494   K         :     2.4207e+05   L         :     2.4206e+05
+
+  CP  12  [attractor   ]  converged   H19
+    Position  :        -3.4732        -2.5234        -3.0726
+    Rho       :         0.4336
+    GradRho   :         0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.7964e+00    -8.7896e+00    -8.0393e+00
+    DelSqRho  :       -25.6252
+   V         :    -6.4209e+00   G         :         0.0073   K         :     6.4136e+00   L         :     6.4063e+00
+
+  CP  13  [attractor   ]  converged   H9
+    Position  :        -3.4732        -2.5234         3.0726
+    Rho       :         0.4336
+    GradRho   :         0.0000         0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.7964e+00    -8.7896e+00    -8.0393e+00
+    DelSqRho  :       -25.6252
+   V         :    -6.4209e+00   G         :         0.0073   K         :     6.4136e+00   L         :     6.4063e+00
+
+  CP  14  [attractor   ]  converged   H18
+    Position  :        -3.4732         2.5234        -3.0726
+    Rho       :         0.4336
+    GradRho   :         0.0000        -0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.7964e+00    -8.7896e+00    -8.0393e+00
+    DelSqRho  :       -25.6252
+   V         :    -6.4209e+00   G         :         0.0073   K         :     6.4136e+00   L         :     6.4063e+00
+
+  CP  15  [attractor   ]  converged   H8
+    Position  :        -3.4732         2.5234         3.0726
+    Rho       :         0.4336
+    GradRho   :         0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.7964e+00    -8.7896e+00    -8.0393e+00
+    DelSqRho  :       -25.6252
+   V         :    -6.4209e+00   G         :         0.0073   K         :     6.4136e+00   L         :     6.4063e+00
+
+  CP  16  [attractor   ]  converged   H16
+    Position  :         4.2929         0.0000        -3.0781
+    Rho       :         0.4335
+    GradRho   :        -0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.7962e+00    -8.7894e+00    -8.0392e+00
+    DelSqRho  :       -25.6248
+   V         :    -6.4208e+00   G         :         0.0073   K         :     6.4135e+00   L         :     6.4062e+00
+
+  CP  17  [attractor   ]  converged   H6
+    Position  :         4.2929        -0.0000         3.0781
+    Rho       :         0.4335
+    GradRho   :        -0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.7962e+00    -8.7894e+00    -8.0392e+00
+    DelSqRho  :       -25.6248
+   V         :    -6.4208e+00   G         :         0.0073   K         :     6.4135e+00   L         :     6.4062e+00
+
+  CP  18  [attractor   ]  converged   H20
+    Position  :         1.3266        -4.0832        -3.0779
+    Rho       :         0.4335
+    GradRho   :        -0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.7957e+00    -8.7888e+00    -8.0386e+00
+    DelSqRho  :       -25.6231
+   V         :    -6.4203e+00   G         :         0.0073   K         :     6.4131e+00   L         :     6.4058e+00
+
+  CP  19  [attractor   ]  converged   H10
+    Position  :         1.3266        -4.0832         3.0779
+    Rho       :         0.4335
+    GradRho   :        -0.0000         0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.7957e+00    -8.7888e+00    -8.0386e+00
+    DelSqRho  :       -25.6231
+   V         :    -6.4203e+00   G         :         0.0073   K         :     6.4131e+00   L         :     6.4058e+00
+
+  CP  20  [attractor   ]  converged   H17
+    Position  :         1.3266         4.0832        -3.0779
+    Rho       :         0.4335
+    GradRho   :        -0.0000        -0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.7957e+00    -8.7888e+00    -8.0386e+00
+    DelSqRho  :       -25.6231
+   V         :    -6.4203e+00   G         :         0.0073   K         :     6.4131e+00   L         :     6.4058e+00
+
+  CP  21  [attractor   ]  converged   H7
+    Position  :         1.3266         4.0832         3.0779
+    Rho       :         0.4335
+    GradRho   :        -0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.7957e+00    -8.7888e+00    -8.0386e+00
+    DelSqRho  :       -25.6231
+   V         :    -6.4203e+00   G         :         0.0073   K         :     6.4131e+00   L         :     6.4058e+00
+
+  CP  22  [bond        ]  converged   C14-C13 bond
+    Position  :        -1.8722        -0.0000        -3.1474
+    Rho       :         0.2960
+    GradRho   :         0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -6.1159e-01    -4.8981e-01     3.1449e-01
+    DelSqRho  :        -0.7869
+    Bond Ellipticity:         0.2486
+    Bond Path :   C13-C14   BPL :         2.6863   GPL :         2.6840   BPL-GPL :         0.0023 bohr
+   V         :    -4.0369e-01   G         :         0.1035   K         :     3.0021e-01   L         :     1.9673e-01
+
+  CP  23  [bond        ]  converged   C3-C4 bond
+    Position  :        -1.8722         0.0000         3.1474
+    Rho       :         0.2960
+    GradRho   :         0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -6.1159e-01    -4.8981e-01     3.1449e-01
+    DelSqRho  :        -0.7869
+    Bond Ellipticity:         0.2486
+    Bond Path :   C3-C4   BPL :         2.6863   GPL :         2.6840   BPL-GPL :         0.0023 bohr
+   V         :    -4.0369e-01   G         :         0.1035   K         :     3.0021e-01   L         :     1.9673e-01
+
+  CP  24  [bond        ]  converged   C11-C15 bond
+    Position  :         1.5144        -1.1004        -3.1490
+    Rho       :         0.2960
+    GradRho   :        -0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -6.1151e-01    -4.8977e-01     3.1453e-01
+    DelSqRho  :        -0.7868
+    Bond Ellipticity:         0.2486
+    Bond Path :   C11-C15   BPL :         2.6863   GPL :         2.6841   BPL-GPL :         0.0023 bohr
+   V         :    -4.0363e-01   G         :         0.1035   K         :     3.0016e-01   L         :     1.9669e-01
+
+  CP  25  [bond        ]  converged   C1-C5 bond
+    Position  :         1.5144        -1.1004         3.1490
+    Rho       :         0.2960
+    GradRho   :        -0.0000        -0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -6.1151e-01    -4.8977e-01     3.1453e-01
+    DelSqRho  :        -0.7868
+    Bond Ellipticity:         0.2486
+    Bond Path :   C1-C5   BPL :         2.6863   GPL :         2.6841   BPL-GPL :         0.0023 bohr
+   V         :    -4.0363e-01   G         :         0.1035   K         :     3.0016e-01   L         :     1.9669e-01
+
+  CP  26  [bond        ]  converged   C11-C12 bond
+    Position  :         1.5144         1.1004        -3.1490
+    Rho       :         0.2960
+    GradRho   :        -0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -6.1151e-01    -4.8977e-01     3.1453e-01
+    DelSqRho  :        -0.7868
+    Bond Ellipticity:         0.2486
+    Bond Path :   C11-C12   BPL :         2.6863   GPL :         2.6841   BPL-GPL :         0.0023 bohr
+   V         :    -4.0363e-01   G         :         0.1035   K         :     3.0016e-01   L         :     1.9669e-01
+
+  CP  27  [bond        ]  converged   C1-C2 bond
+    Position  :         1.5144         1.1004         3.1490
+    Rho       :         0.2960
+    GradRho   :        -0.0000        -0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -6.1151e-01    -4.8977e-01     3.1453e-01
+    DelSqRho  :        -0.7868
+    Bond Ellipticity:         0.2486
+    Bond Path :   C1-C2   BPL :         2.6863   GPL :         2.6841   BPL-GPL :         0.0023 bohr
+   V         :    -4.0363e-01   G         :         0.1035   K         :     3.0016e-01   L         :     1.9669e-01
+
+  CP  28  [bond        ]  converged   C15-C14 bond
+    Position  :        -0.5786        -1.7806        -3.1481
+    Rho       :         0.2960
+    GradRho   :         0.0000         0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -6.1151e-01    -4.8977e-01     3.1451e-01
+    DelSqRho  :        -0.7868
+    Bond Ellipticity:         0.2486
+    Bond Path :   C14-C15   BPL :         2.6864   GPL :         2.6841   BPL-GPL :         0.0023 bohr
+   V         :    -4.0363e-01   G         :         0.1035   K         :     3.0016e-01   L         :     1.9669e-01
+
+  CP  29  [bond        ]  converged   C5-C4 bond
+    Position  :        -0.5786        -1.7806         3.1481
+    Rho       :         0.2960
+    GradRho   :        -0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -6.1151e-01    -4.8977e-01     3.1451e-01
+    DelSqRho  :        -0.7868
+    Bond Ellipticity:         0.2486
+    Bond Path :   C4-C5   BPL :         2.6864   GPL :         2.6841   BPL-GPL :         0.0023 bohr
+   V         :    -4.0363e-01   G         :         0.1035   K         :     3.0016e-01   L         :     1.9669e-01
+
+  CP  30  [bond        ]  converged   C12-C13 bond
+    Position  :        -0.5786         1.7806        -3.1481
+    Rho       :         0.2960
+    GradRho   :         0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -6.1151e-01    -4.8977e-01     3.1451e-01
+    DelSqRho  :        -0.7868
+    Bond Ellipticity:         0.2486
+    Bond Path :   C12-C13   BPL :         2.6864   GPL :         2.6841   BPL-GPL :         0.0023 bohr
+   V         :    -4.0363e-01   G         :         0.1035   K         :     3.0016e-01   L         :     1.9669e-01
+
+  CP  31  [bond        ]  converged   C2-C3 bond
+    Position  :        -0.5786         1.7806         3.1481
+    Rho       :         0.2960
+    GradRho   :         0.0000        -0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -6.1151e-01    -4.8977e-01     3.1451e-01
+    DelSqRho  :        -0.7868
+    Bond Ellipticity:         0.2486
+    Bond Path :   C2-C3   BPL :         2.6864   GPL :         2.6841   BPL-GPL :         0.0023 bohr
+   V         :    -4.0363e-01   G         :         0.1035   K         :     3.0016e-01   L         :     1.9669e-01
+
+  CP  32  [bond        ]  converged   H19-C14 bond
+    Position  :        -2.9161        -2.1186        -3.0901
+    Rho       :         0.2866
+    GradRho   :        -0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.8468e-01    -7.6692e-01     5.2151e-01
+    DelSqRho  :        -1.0301
+    Bond Ellipticity:         0.0232
+    Bond Path :   C14-H19   BPL :         2.0409   GPL :         2.0397   BPL-GPL :         0.0012 bohr   end maxima off nuclei by 0.0000 / 0.0295
+   V         :    -3.3302e-01   G         :         0.0378   K         :     2.9527e-01   L         :     2.5752e-01
+
+  CP  33  [bond        ]  converged   H9-C4 bond
+    Position  :        -2.9161        -2.1186         3.0901
+    Rho       :         0.2866
+    GradRho   :        -0.0000        -0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.8468e-01    -7.6692e-01     5.2151e-01
+    DelSqRho  :        -1.0301
+    Bond Ellipticity:         0.0232
+    Bond Path :   C4-H9   BPL :         2.0409   GPL :         2.0397   BPL-GPL :         0.0012 bohr   end maxima off nuclei by 0.0000 / 0.0295
+   V         :    -3.3302e-01   G         :         0.0378   K         :     2.9527e-01   L         :     2.5752e-01
+
+  CP  34  [bond        ]  converged   H18-C13 bond
+    Position  :        -2.9161         2.1186        -3.0901
+    Rho       :         0.2866
+    GradRho   :        -0.0000         0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.8468e-01    -7.6692e-01     5.2151e-01
+    DelSqRho  :        -1.0301
+    Bond Ellipticity:         0.0232
+    Bond Path :   C13-H18   BPL :         2.0409   GPL :         2.0397   BPL-GPL :         0.0012 bohr   end maxima off nuclei by 0.0000 / 0.0295
+   V         :    -3.3302e-01   G         :         0.0378   K         :     2.9527e-01   L         :     2.5752e-01
+
+  CP  35  [bond        ]  converged   H8-C3 bond
+    Position  :        -2.9161         2.1186         3.0901
+    Rho       :         0.2866
+    GradRho   :        -0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.8468e-01    -7.6692e-01     5.2151e-01
+    DelSqRho  :        -1.0301
+    Bond Ellipticity:         0.0232
+    Bond Path :   C3-H8   BPL :         2.0409   GPL :         2.0397   BPL-GPL :         0.0012 bohr   end maxima off nuclei by 0.0000 / 0.0295
+   V         :    -3.3302e-01   G         :         0.0378   K         :     2.9527e-01   L         :     2.5752e-01
+
+  CP  36  [bond        ]  converged   H16-C11 bond
+    Position  :         3.6042        -0.0000        -3.0943
+    Rho       :         0.2866
+    GradRho   :         0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.8462e-01    -7.6684e-01     5.2149e-01
+    DelSqRho  :        -1.0300
+    Bond Ellipticity:         0.0232
+    Bond Path :   C11-H16   BPL :         2.0410   GPL :         2.0398   BPL-GPL :         0.0012 bohr   end maxima off nuclei by 0.0000 / 0.0295
+   V         :    -3.3299e-01   G         :         0.0378   K         :     2.9524e-01   L         :     2.5749e-01
+
+  CP  37  [bond        ]  converged   H6-C1 bond
+    Position  :         3.6042        -0.0000         3.0943
+    Rho       :         0.2866
+    GradRho   :         0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.8462e-01    -7.6684e-01     5.2149e-01
+    DelSqRho  :        -1.0300
+    Bond Ellipticity:         0.0232
+    Bond Path :   C1-H6   BPL :         2.0410   GPL :         2.0398   BPL-GPL :         0.0012 bohr   end maxima off nuclei by 0.0000 / 0.0295
+   V         :    -3.3299e-01   G         :         0.0378   K         :     2.9524e-01   L         :     2.5749e-01
+
+  CP  38  [bond        ]  converged   H20-C15 bond
+    Position  :         1.1138        -3.4282        -3.0940
+    Rho       :         0.2866
+    GradRho   :         0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.8458e-01    -7.6683e-01     5.2147e-01
+    DelSqRho  :        -1.0299
+    Bond Ellipticity:         0.0232
+    Bond Path :   C15-H20   BPL :         2.0410   GPL :         2.0398   BPL-GPL :         0.0012 bohr   end maxima off nuclei by 0.0000 / 0.0295
+   V         :    -3.3297e-01   G         :         0.0377   K         :     2.9523e-01   L         :     2.5748e-01
+
+  CP  39  [bond        ]  converged   H10-C5 bond
+    Position  :         1.1138        -3.4282         3.0940
+    Rho       :         0.2866
+    GradRho   :         0.0000        -0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.8458e-01    -7.6683e-01     5.2147e-01
+    DelSqRho  :        -1.0299
+    Bond Ellipticity:         0.0232
+    Bond Path :   C5-H10   BPL :         2.0410   GPL :         2.0398   BPL-GPL :         0.0012 bohr   end maxima off nuclei by 0.0000 / 0.0295
+   V         :    -3.3297e-01   G         :         0.0377   K         :     2.9523e-01   L         :     2.5748e-01
+
+  CP  40  [bond        ]  converged   H17-C12 bond
+    Position  :         1.1138         3.4282        -3.0940
+    Rho       :         0.2866
+    GradRho   :         0.0000         0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.8458e-01    -7.6683e-01     5.2147e-01
+    DelSqRho  :        -1.0299
+    Bond Ellipticity:         0.0232
+    Bond Path :   C12-H17   BPL :         2.0410   GPL :         2.0398   BPL-GPL :         0.0012 bohr   end maxima off nuclei by 0.0000 / 0.0295
+   V         :    -3.3297e-01   G         :         0.0377   K         :     2.9523e-01   L         :     2.5748e-01
+
+  CP  41  [bond        ]  converged   H7-C2 bond
+    Position  :         1.1138         3.4282         3.0940
+    Rho       :         0.2866
+    GradRho   :         0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.8458e-01    -7.6683e-01     5.2147e-01
+    DelSqRho  :        -1.0299
+    Bond Ellipticity:         0.0232
+    Bond Path :   C2-H7   BPL :         2.0410   GPL :         2.0398   BPL-GPL :         0.0012 bohr   end maxima off nuclei by 0.0000 / 0.0295
+   V         :    -3.3297e-01   G         :         0.0377   K         :     2.9523e-01   L         :     2.5748e-01
+
+  CP  42  [bond        ]  converged   Fe0-C11 bond
+    Position  :         1.0288         0.0000        -1.6244
+    Rho       :         0.0899
+    GradRho   :        -0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.7604e-02    -2.9303e-02     3.8728e-01
+    DelSqRho  :         0.2804
+    Bond Ellipticity:         1.6483
+    Bond Path :   Fe0-C11   BPL :         3.9091   GPL :         3.8661   BPL-GPL :         0.0430 bohr
+   V         :    -1.3046e-01   G         :         0.1003   K         :     3.0182e-02   L         :    -7.0092e-02
+
+  CP  43  [bond        ]  converged   Fe0-C1 bond
+    Position  :         1.0288         0.0000         1.6244
+    Rho       :         0.0899
+    GradRho   :        -0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.7604e-02    -2.9303e-02     3.8728e-01
+    DelSqRho  :         0.2804
+    Bond Ellipticity:         1.6483
+    Bond Path :   Fe0-C1   BPL :         3.9091   GPL :         3.8661   BPL-GPL :         0.0430 bohr
+   V         :    -1.3046e-01   G         :         0.1003   K         :     3.0182e-02   L         :    -7.0092e-02
+
+  CP  44  [bond        ]  converged   Fe0-C15 bond
+    Position  :         0.3192        -0.9773        -1.6241
+    Rho       :         0.0899
+    GradRho   :        -0.0000         0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.7502e-02    -2.9164e-02     3.8704e-01
+    DelSqRho  :         0.2804
+    Bond Ellipticity:         1.6574
+    Bond Path :   Fe0-C15   BPL :         3.9097   GPL :         3.8666   BPL-GPL :         0.0431 bohr
+   V         :    -1.3040e-01   G         :         0.1002   K         :     3.0155e-02   L         :    -7.0093e-02
+
+  CP  45  [bond        ]  converged   Fe0-C5 bond
+    Position  :         0.3192        -0.9773         1.6241
+    Rho       :         0.0899
+    GradRho   :        -0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.7502e-02    -2.9164e-02     3.8704e-01
+    DelSqRho  :         0.2804
+    Bond Ellipticity:         1.6574
+    Bond Path :   Fe0-C5   BPL :         3.9097   GPL :         3.8666   BPL-GPL :         0.0431 bohr
+   V         :    -1.3040e-01   G         :         0.1002   K         :     3.0155e-02   L         :    -7.0093e-02
+
+  CP  46  [bond        ]  converged   Fe0-C12 bond
+    Position  :         0.3192         0.9773        -1.6241
+    Rho       :         0.0899
+    GradRho   :        -0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.7502e-02    -2.9164e-02     3.8704e-01
+    DelSqRho  :         0.2804
+    Bond Ellipticity:         1.6574
+    Bond Path :   Fe0-C12   BPL :         3.9097   GPL :         3.8666   BPL-GPL :         0.0431 bohr
+   V         :    -1.3040e-01   G         :         0.1002   K         :     3.0155e-02   L         :    -7.0093e-02
+
+  CP  47  [bond        ]  converged   Fe0-C2 bond
+    Position  :         0.3192         0.9773         1.6241
+    Rho       :         0.0899
+    GradRho   :        -0.0000        -0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.7502e-02    -2.9164e-02     3.8704e-01
+    DelSqRho  :         0.2804
+    Bond Ellipticity:         1.6574
+    Bond Path :   Fe0-C2   BPL :         3.9097   GPL :         3.8666   BPL-GPL :         0.0431 bohr
+   V         :    -1.3040e-01   G         :         0.1002   K         :     3.0155e-02   L         :    -7.0093e-02
+
+  CP  48  [bond        ]  converged   Fe0-C14 bond
+    Position  :        -0.8306        -0.6041        -1.6234
+    Rho       :         0.0898
+    GradRho   :         0.0000         0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.7418e-02    -2.9149e-02     3.8688e-01
+    DelSqRho  :         0.2803
+    Bond Ellipticity:         1.6560
+    Bond Path :   Fe0-C14   BPL :         3.9098   GPL :         3.8667   BPL-GPL :         0.0431 bohr
+   V         :    -1.3035e-01   G         :         0.1002   K         :     3.0139e-02   L         :    -7.0077e-02
+
+  CP  49  [bond        ]  converged   Fe0-C4 bond
+    Position  :        -0.8306        -0.6041         1.6234
+    Rho       :         0.0898
+    GradRho   :         0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.7418e-02    -2.9149e-02     3.8688e-01
+    DelSqRho  :         0.2803
+    Bond Ellipticity:         1.6560
+    Bond Path :   Fe0-C4   BPL :         3.9098   GPL :         3.8667   BPL-GPL :         0.0431 bohr
+   V         :    -1.3035e-01   G         :         0.1002   K         :     3.0139e-02   L         :    -7.0077e-02
+
+  CP  50  [bond        ]  converged   Fe0-C13 bond
+    Position  :        -0.8306         0.6041        -1.6234
+    Rho       :         0.0898
+    GradRho   :         0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.7418e-02    -2.9149e-02     3.8688e-01
+    DelSqRho  :         0.2803
+    Bond Ellipticity:         1.6560
+    Bond Path :   Fe0-C13   BPL :         3.9098   GPL :         3.8667   BPL-GPL :         0.0431 bohr
+   V         :    -1.3035e-01   G         :         0.1002   K         :     3.0139e-02   L         :    -7.0077e-02
+
+  CP  51  [bond        ]  converged   Fe0-C3 bond
+    Position  :        -0.8306         0.6041         1.6234
+    Rho       :         0.0898
+    GradRho   :         0.0000        -0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -7.7418e-02    -2.9149e-02     3.8688e-01
+    DelSqRho  :         0.2803
+    Bond Ellipticity:         1.6560
+    Bond Path :   Fe0-C3   BPL :         3.9098   GPL :         3.8667   BPL-GPL :         0.0431 bohr
+   V         :    -1.3035e-01   G         :         0.1002   K         :     3.0139e-02   L         :    -7.0077e-02
+
+  CP  52  [ring        ]  converged
+    Position  :         0.7922        -0.5768        -1.6862
+    Rho       :         0.0876
+    GradRho   :         0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.6555e-02     2.7612e-02     3.5587e-01
+    DelSqRho  :         0.2969
+   V         :    -1.2522e-01   G         :         0.0997   K         :     2.5493e-02   L         :    -7.4233e-02
+
+  CP  53  [ring        ]  converged
+    Position  :         0.7922        -0.5768         1.6862
+    Rho       :         0.0876
+    GradRho   :         0.0000         0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.6555e-02     2.7612e-02     3.5587e-01
+    DelSqRho  :         0.2969
+   V         :    -1.2522e-01   G         :         0.0997   K         :     2.5493e-02   L         :    -7.4233e-02
+
+  CP  54  [ring        ]  converged
+    Position  :         0.7922         0.5768        -1.6862
+    Rho       :         0.0876
+    GradRho   :         0.0000        -0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.6555e-02     2.7612e-02     3.5587e-01
+    DelSqRho  :         0.2969
+   V         :    -1.2522e-01   G         :         0.0997   K         :     2.5493e-02   L         :    -7.4233e-02
+
+  CP  55  [ring        ]  converged
+    Position  :         0.7922         0.5768         1.6862
+    Rho       :         0.0876
+    GradRho   :         0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.6555e-02     2.7612e-02     3.5587e-01
+    DelSqRho  :         0.2969
+   V         :    -1.2522e-01   G         :         0.0997   K         :     2.5493e-02   L         :    -7.4233e-02
+
+  CP  56  [ring        ]  converged
+    Position  :        -0.3024        -0.9311        -1.6856
+    Rho       :         0.0876
+    GradRho   :         0.0000         0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.6434e-02     2.7613e-02     3.5567e-01
+    DelSqRho  :         0.2969
+   V         :    -1.2517e-01   G         :         0.0997   K         :     2.5477e-02   L         :    -7.4213e-02
+
+  CP  57  [ring        ]  converged
+    Position  :        -0.3024        -0.9311         1.6856
+    Rho       :         0.0876
+    GradRho   :         0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.6434e-02     2.7613e-02     3.5567e-01
+    DelSqRho  :         0.2969
+   V         :    -1.2517e-01   G         :         0.0997   K         :     2.5477e-02   L         :    -7.4213e-02
+
+  CP  58  [ring        ]  converged
+    Position  :        -0.3024         0.9311        -1.6856
+    Rho       :         0.0876
+    GradRho   :         0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.6434e-02     2.7613e-02     3.5567e-01
+    DelSqRho  :         0.2969
+   V         :    -1.2517e-01   G         :         0.0997   K         :     2.5477e-02   L         :    -7.4213e-02
+
+  CP  59  [ring        ]  converged
+    Position  :        -0.3024         0.9311         1.6856
+    Rho       :         0.0876
+    GradRho   :         0.0000        -0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.6434e-02     2.7613e-02     3.5567e-01
+    DelSqRho  :         0.2969
+   V         :    -1.2517e-01   G         :         0.0997   K         :     2.5477e-02   L         :    -7.4213e-02
+
+  CP  60  [ring        ]  converged
+    Position  :        -0.9783        -0.0000        -1.6851
+    Rho       :         0.0876
+    GradRho   :         0.0000         0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.6401e-02     2.7576e-02     3.5565e-01
+    DelSqRho  :         0.2968
+   V         :    -1.2515e-01   G         :         0.0997   K         :     2.5473e-02   L         :    -7.4207e-02
+
+  CP  61  [ring        ]  converged
+    Position  :        -0.9783         0.0000         1.6851
+    Rho       :         0.0876
+    GradRho   :         0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -8.6401e-02     2.7576e-02     3.5565e-01
+    DelSqRho  :         0.2968
+   V         :    -1.2515e-01   G         :         0.0997   K         :     2.5473e-02   L         :    -7.4207e-02
+
+
+Electrostatic potential V, field |E| and, at the nuclei, the largest principal value Vzz of the field gradient (e/bohr^3):
+[ESP] Bonaccorsi, Scrocco & Tomasi, J. Chem. Phys. 52 (1970) 5270, DOI 10.1063/1.1672775
+[EFG] Stone, At. Data Nucl. Data Tables 111-112 (2016) 1, DOI 10.1016/j.adt.2015.12.002
+  nucleus (without its own charge)
+                            V         |E|         Vzz     eta   C_Q / MHz
+  Fe0              -115.71835     0.00005     1.99794   0.001           -  57Fe splitting 3.231 mm/s
+  C1                -14.76240     0.00783     0.22941   0.106
+  C2                -14.76236     0.00787     0.22962   0.105
+  C3                -14.76235     0.00785     0.22979   0.105
+  C4                -14.76235     0.00785     0.22979   0.105
+  C5                -14.76236     0.00787     0.22962   0.105
+  H6                 -1.10149     0.01271     0.31787   0.055       0.214  2H
+  H7                 -1.10143     0.01269     0.31783   0.055       0.214  2H
+  H8                 -1.10143     0.01272     0.31790   0.055       0.214  2H
+  H9                 -1.10143     0.01272     0.31790   0.055       0.214  2H
+  H10                -1.10143     0.01269     0.31783   0.055       0.214  2H
+  C11               -14.76240     0.00783     0.22941   0.106
+  C12               -14.76236     0.00787     0.22962   0.105
+  C13               -14.76235     0.00785     0.22979   0.105
+  C14               -14.76235     0.00785     0.22979   0.105
+  C15               -14.76236     0.00787     0.22962   0.105
+  H16                -1.10149     0.01271     0.31787   0.055       0.214  2H
+  H17                -1.10143     0.01269     0.31783   0.055       0.214  2H
+  H18                -1.10143     0.01272     0.31790   0.055       0.214  2H
+  H19                -1.10143     0.01272     0.31790   0.055       0.214  2H
+  H20                -1.10143     0.01269     0.31783   0.055       0.214  2H
+  bond critical point
+  C13-C14             0.81619     0.11673
+  C3-C4               0.81619     0.11673
+  C11-C15             0.81609     0.11679
+  C1-C5               0.81609     0.11679
+  C11-C12             0.81609     0.11679
+  C1-C2               0.81609     0.11679
+  C14-C15             0.81608     0.11680
+  C4-C5               0.81608     0.11680
+  C12-C13             0.81608     0.11680
+  C2-C3               0.81608     0.11680
+  C14-H19             0.85809     0.21068
+  C4-H9               0.85809     0.21068
+  C13-H18             0.85809     0.21068
+  C3-H8               0.85809     0.21068
+  C11-H16             0.85798     0.21065
+  C1-H6               0.85798     0.21065
+  C15-H20             0.85800     0.21089
+  C5-H10              0.85800     0.21089
+  C12-H17             0.85800     0.21089
+  C2-H7               0.85800     0.21089
+  Fe0-C11             0.41582     0.35926
+  Fe0-C1              0.41582     0.35926
+  Fe0-C15             0.41571     0.35946
+  Fe0-C5              0.41571     0.35946
+  Fe0-C12             0.41571     0.35946
+  Fe0-C2              0.41571     0.35946
+  Fe0-C14             0.41571     0.35965
+  Fe0-C4              0.41571     0.35965
+  Fe0-C13             0.41571     0.35965
+  Fe0-C3              0.41571     0.35965
+
+
+--------------------------------------------------------------------------------
+  QTAIM basins: populations, charges, volumes and maxima
+--------------------------------------------------------------------------------
+
+QTAIM Analysis (atomic quadrature grids):
+  basin  label               electrons     charge      volume         maximum        x          y          z
+      1  Fe0                   25.1801     0.8199     76.6060      11581.7346      0.002     -0.000      0.000
+      2  C1                     6.1487    -0.1487    112.5306        122.0699      2.283      0.000      3.121
+      3  C2                     6.1466    -0.1466    114.1839        122.0699      0.705      2.172      3.121
+      4  C3                     6.1312    -0.1312    112.0513        122.0701     -1.847      1.342      3.120
+      5  C4                     6.1490    -0.1490    114.8311        122.0701     -1.847     -1.342      3.120
+      6  C5                     6.1308    -0.1308    111.5132        122.0699      0.705     -2.172      3.121
+      7  H6                     0.9368     0.0632    105.1359          0.4300      4.322      0.000      3.077
+      8  H7                     0.9367     0.0633    104.1906          0.4300      1.336      4.111      3.077
+      9  H8                     0.9365     0.0635    104.8701          0.4300     -3.497      2.541      3.072
+     10  H9                     0.9360     0.0640    104.2462          0.4300     -3.497     -2.541      3.072
+     11  H10                    0.9363     0.0637    104.6714          0.4300      1.336     -4.111      3.077
+     12  C11                    6.1399    -0.1399    113.2691        122.0699      2.283     -0.000     -3.121
+     13  C12                    6.1395    -0.1395    112.1737        122.0699      0.705      2.172     -3.121
+     14  C13                    6.1376    -0.1376    111.7607        122.0701     -1.847      1.342     -3.120
+     15  C14                    6.1493    -0.1493    114.6717        122.0701     -1.847     -1.342     -3.120
+     16  C15                    6.1425    -0.1425    111.7709        122.0699      0.705     -2.172     -3.121
+     17  H16                    0.9365     0.0635    104.5954          0.4300      4.322     -0.000     -3.077
+     18  H17                    0.9360     0.0640    105.9360          0.4300      1.336      4.111     -3.077
+     19  H18                    0.9363     0.0637    104.7276          0.4300     -3.497      2.541     -3.072
+     20  H19                    0.9361     0.0639    104.4517          0.4300     -3.497     -2.541     -3.072
+     21  H20                    0.9364     0.0636    105.3565          0.4300      1.336     -4.111     -3.077
+  total in basins: 95.9588   outside every basin: 0.0411
+
+--------------------------------------------------------------------------------
+  Localization and delocalization indices
+--------------------------------------------------------------------------------
+
+Delocalization indices (48 occupied orbitals):
+  sum over basins and outside of S^A - identity: 8.33e-06   (the quadrature's own error; AIMAll's integrations reach ~1e-3)
+
+  basin  label                 N(A)     lambda(A)   sum_B delta(A,B)/2   residual
+  B includes the region beyond rho = 1e-04 e/bohr^3.
+      1  Fe0                   25.1801     22.7488            2.4313      0.0000
+      2  C1                     6.1487      4.0364            2.1122     -0.0000
+      3  C2                     6.1466      4.0328            2.1138     -0.0000
+      4  C3                     6.1312      4.0216            2.1096     -0.0000
+      5  C4                     6.1490      4.0346            2.1144     -0.0000
+      6  C5                     6.1308      4.0212            2.1096     -0.0000
+      7  H6                     0.9368      0.3933            0.5436     -0.0000
+      8  H7                     0.9367      0.3932            0.5435     -0.0000
+      9  H8                     0.9365      0.3931            0.5434     -0.0000
+     10  H9                     0.9360      0.3928            0.5432     -0.0000
+     11  H10                    0.9363      0.3930            0.5433      0.0000
+     12  C11                    6.1399      4.0276            2.1123     -0.0000
+     13  C12                    6.1395      4.0291            2.1104     -0.0000
+     14  C13                    6.1376      4.0273            2.1103     -0.0000
+     15  C14                    6.1493      4.0336            2.1157     -0.0000
+     16  C15                    6.1425      4.0313            2.1112     -0.0000
+     17  H16                    0.9365      0.3930            0.5435     -0.0000
+     18  H17                    0.9360      0.3927            0.5433      0.0000
+     19  H18                    0.9363      0.3930            0.5433     -0.0000
+     20  H19                    0.9361      0.3928            0.5433     -0.0000
+     21  H20                    0.9364      0.3929            0.5435      0.0000
+
+  basin pair                                delta(A,B)
+  C13               C14                     1.2411
+  C3                C4                      1.2404
+  C14               C15                     1.2401
+  C4                C5                      1.2399
+  C2                C3                      1.2399
+  C1                C5                      1.2396
+  C11               C12                     1.2396
+  C11               C15                     1.2386
+  C12               C13                     1.2383
+  C1                C2                      1.2381
+  C14               H19                     0.9534
+  C1                H6                      0.9533
+  C3                H8                      0.9532
+  C2                H7                      0.9531
+  C15               H20                     0.9531
+  C4                H9                      0.9531
+  C11               H16                     0.9530
+  C13               H18                     0.9529
+  C12               H17                     0.9529
+  C5                H10                     0.9528
+  Fe0               C1                      0.4690
+  Fe0               C2                      0.4689
+  Fe0               C14                     0.4683
+  Fe0               C4                      0.4682
+  Fe0               C15                     0.4675
+  Fe0               C12                     0.4663
+  Fe0               C11                     0.4655
+  Fe0               C13                     0.4639
+  Fe0               C3                      0.4624
+  Fe0               C5                      0.4622
+  C11               C14                     0.0812
+  C2                C5                      0.0804
+  C2                C4                      0.0804
+  C11               C13                     0.0803
+  C1                C4                      0.0796
+  C12               C14                     0.0795
+  C3                C5                      0.0792
+  C12               C15                     0.0788
+  C1                C3                      0.0785
+  C13               C15                     0.0783
+  C14               H18                     0.0385
+  C13               H17                     0.0383
+  C2                H6                      0.0383
+  C1                H10                     0.0383
+  C4                H8                      0.0382
+  C14               H20                     0.0382
+  C12               H16                     0.0382
+  C3                H7                      0.0382
+  C4                H10                     0.0381
+  C11               H20                     0.0381
+  C15               H16                     0.0381
+  C2                H8                      0.0381
+  C5                H6                      0.0381
+  C15               H19                     0.0380
+  C11               H17                     0.0380
+  C1                H7                      0.0380
+  C5                H9                      0.0379
+  C3                H9                      0.0379
+  C12               H18                     0.0378
+  C13               H19                     0.0377
+  C4                C14                     0.0293
+  C2                C12                     0.0286
+  C1                C11                     0.0286
+  C3                C13                     0.0284
+  C5                C15                     0.0282
+  Fe0               H7                      0.0195
+  Fe0               H17                     0.0195
+  Fe0               H20                     0.0195
+  Fe0               H16                     0.0194
+  Fe0               H10                     0.0194
+  Fe0               H6                      0.0194
+  Fe0               H19                     0.0193
+  Fe0               H9                      0.0193
+  Fe0               H8                      0.0192
+  Fe0               H18                     0.0192
+  C4                H7                      0.0102
+  C14               H16                     0.0101
+  C4                H6                      0.0101
+  C11               H18                     0.0101
+  C2                H10                     0.0101
+  C11               H19                     0.0101
+  C2                H9                      0.0101
+  C14               H17                     0.0101
+  C5                H7                      0.0101
+  C13               H20                     0.0101
+  C1                H8                      0.0101
+  C13               H16                     0.0101
+  C5                H8                      0.0101
+  C1                H9                      0.0101
+  C12               H20                     0.0101
+  C12               H19                     0.0101
+  C15               H18                     0.0101
+  C15               H17                     0.0101
+  C3                H10                     0.0100
+  C3                H6                      0.0100
+  115 further pairs below 0.01
+
+Ring indices: PDI (six-membered rings), FLU (0 in benzene), HOMA (1 in benzene) and ICOBI(n), the bond index over all n atoms.
+A ring is closed by bond paths with delta(A,B) >= 0.25; '-': no reference value for one of its bonds, or the index does not exist.
+[PDI] Poater, Fradera, Duran & Sola, Chem. Eur. J. 9 (2003) 400, DOI 10.1002/chem.200390041
+[FLU] Matito, Duran & Sola, J. Chem. Phys. 122 (2005) 014109, DOI 10.1063/1.1824895
+[HOMA] Krygowski, J. Chem. Inf. Comput. Sci. 33 (1993) 70, DOI 10.1021/ci00011a011
+ICOBI(n) in the basis of IAOs
+[COBI] Mueller, Ertural, Hempelmann & Dronskowski, J. Phys. Chem. C 125 (2021) 7959, DOI 10.1021/acs.jpcc.1c00718
+[COBI] Hempelmann, Mueller, Ertural & Dronskowski, Angew. Chem. Int. Ed. 61 (2022) e202115778, DOI 10.1002/anie.202115778
+
+   n       PDI       FLU      HOMA  ICOBI(n)   ring
+   3         -         -         -    0.0216   Fe0-C5-C1
+   3         -         -         -    0.0216   Fe0-C2-C1
+   3         -         -         -    0.0216   Fe0-C3-C2
+   3         -         -         -    0.0216   Fe0-C4-C3
+   3         -         -         -    0.0216   Fe0-C5-C4
+   3         -         -         -    0.0216   Fe0-C15-C11
+   3         -         -         -    0.0216   Fe0-C12-C11
+   3         -         -         -    0.0216   Fe0-C13-C12
+   3         -         -         -    0.0216   Fe0-C14-C13
+   3         -         -         -    0.0216   Fe0-C15-C14
+   5         -    0.0123    0.7303    0.0418   C1-C5-C4-C3-C2
+   5         -    0.0123    0.7303    0.0418   C11-C15-C14-C13-C12
+
+================================================================================
+  End of qtaim results
+================================================================================

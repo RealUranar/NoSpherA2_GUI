@@ -652,6 +652,130 @@ def parse_ibo(log: str) -> dict:
     return d
 
 
+def _atom0(label, base=1):
+    """The atom (from 0) of a label that counts from `base`: "C2" of the QTAIM report is atom 2, of a PIO log atom 1."""
+    return _label_atom(label)[1] - base
+
+
+def _from_one(label):
+    """"C0-C5" of the QTAIM report, which counts from 0, as the 3D view numbers the atoms: "C1-C6"."""
+    return re.sub(r"\d+", lambda m: str(int(m[0]) + 1), label)
+
+
+def parse_rings(log: str) -> dict:
+    """The ring table of a QTAIM analysis (analysis/rings.cpp report_rings): {"basis": that of ICOBI ("" without), "rings":
+    [{n, pdi, flu, homa, icobi (nan where the report has "-"), ring "C1-C2-...", atoms 0-based}]}."""
+    lines = log.splitlines()
+    at = max((i for i, l in enumerate(lines) if l.split() == ["n", "PDI", "FLU", "HOMA", "ICOBI(n)", "ring"]), default=None)
+    d = {"basis": "", "rings": []}
+    if at is None:
+        return d
+    for l in lines[max(at - 12, 0):at]:
+        if m := re.match(r"ICOBI\(n\) in the basis of (\w+)", l):
+            d["basis"] = m[1]
+    for l in lines[at + 1:]:
+        if not (m := re.fullmatch(r"\s*(\d+)((?:\s+(?:-?\d+\.\d+|-)){4})\s+((?:[A-Z][a-z]?\d+-?){3,})", l)) or m[3].count("-") != int(m[1]) - 1 or m[3].endswith("-"):
+            break  # the end, or a row cut short (cancelled run)
+        pdi, flu, homa, icobi = map(_number, m[2].split())
+        d["rings"].append({"n": int(m[1]), "pdi": pdi, "flu": flu, "homa": homa, "icobi": icobi, "ring": _from_one(m[3]),
+                           "atoms": [_atom0(a, 0) for a in m[3].split("-")]})
+    return d
+
+
+def parse_fields(log: str) -> dict:
+    """Potential, field and field gradient (analysis/electrostatics.cpp report_electrostatics), atomic units: {"nuclei": [{label, V, E,
+    Vzz, eta, cq (MHz), isotope, splitting (57Fe, mm/s), atoms}], "bonds": [{label, V, E, atoms}]}, labels from 1, atoms from 0. An
+    atom with a core potential has no Vzz, eta and cq."""
+    lines, d = log.splitlines(), {"nuclei": [], "bonds": []}
+    at = max((i for i, l in enumerate(lines) if l.startswith("Electrostatic potential V, field |E|")), default=None)
+    part = None
+    for l in lines[at + 1:] if at is not None else ():
+        t = l.split()
+        if t[:1] == ["nucleus"]:
+            part = "nuclei"
+        elif l.strip() == "bond critical point":
+            part = "bonds"
+        elif part is None or t[:1] == ["V"]:
+            continue
+        elif m := re.match(r"  ((?:[A-Z][a-z]?\d+-?){1,2})\s*(-?\d+\.\d+)\s+(\d+\.\d+)(.*)$", l):
+            row = {"label": _from_one(m[1]), "V": float(m[2]), "E": float(m[3]), "atoms": [_atom0(a, 0) for a in m[1].split("-")]}
+            t = m[4].split()
+            if part == "nuclei":
+                if len(t) < 2:  # cut short
+                    break
+                row.update(Vzz=_number(t[0]), eta=_number(t[1]))
+                if f := re.search(r"(\w+) splitting (\S+) mm/s", m[4]):
+                    row.update(isotope=f[1], splitting=float(f[2]))
+                elif len(t) == 4:
+                    row.update(cq=float(t[2]), isotope=t[3])
+            d[part].append(row)
+        else:
+            break
+    return d
+
+
+def parse_force_constants(log: str) -> dict:
+    """The relaxed force constants a frequency run ends with (analysis/force_constants.cpp): {"bonds": [{bond, atoms 0-based,
+    d (A), k (mdyn/A), contact: a hydrogen bond}], "warning": why they mean little here, or ""}."""
+    lines, d = log.splitlines(), {"bonds": [], "warning": ""}
+    at = max((i for i, l in enumerate(lines) if l.startswith("Relaxed force constants of the bonds")), default=None)
+    for l in lines[at + 1:] if at is not None else ():
+        if "WARNING:" in l:
+            d["warning"] = l.split("WARNING:", 1)[1].strip()
+        elif m := re.fullmatch(r"  ([A-Z][a-z]?\d+)(-|\.\.\.)([A-Z][a-z]?\d+)\s*(\d+\.\d+)\s+(-?\d+\.\d+)\s*", l):
+            d["bonds"].append({"bond": f"{m[1]}{'···' if m[2] == '...' else '-'}{m[3]}", "atoms": [_atom0(m[1]), _atom0(m[3])],
+                               "contact": m[2] == "...", "d": float(m[4]), "k": float(m[5])})
+        elif d["bonds"]:
+            break
+    return d
+
+
+def _fragments(lines):
+    """{"A": [labels], "B": [labels]} of the "Fragment A: C1 H2 ..." lines of a PIO or IGMH log."""
+    return {m[1]: re.findall(r"[A-Z][a-z]?\d+", m[2].split("NPA")[0]) for l in lines if (m := re.match(r"\s+Fragment ([AB]):(.*)", l))}
+
+
+def _written(text):
+    """Names of the cube files a log says it wrote ("  wrote m_PIO_1_A.cube"): those of this run, not an earlier one's."""
+    return re.findall(r"^  wrote (\S.*\.cubeb?)\s*$", text, re.M)
+
+
+def parse_pio(text: str) -> dict:
+    """A .pio_log (nbo/pio.cpp): {"fragments": {A, B: labels}, "charge": {A, B}, "total", "pairs": [{spin ("" closed shell), nr,
+    index, percent, na, nb, a, b: compositions, _atoms 0-based}], "cubes": their names}."""
+    lines = text.splitlines()
+    d = {"fragments": _fragments(lines), "pairs": [], "cubes": _written(text), "charge": {m[1]: float(m[2]) for m in re.finditer(r"Fragment ([AB]):.*NPA charge (-?\d+\.\d+)", text)}}
+    total = re.search(r"Bond index between the fragments: (\S+)", text)
+    if not total or len(d["fragments"]) != 2:
+        raise ValueError("No principal interacting orbitals in this file.")
+    d["total"], spin = float(total[1]), ""
+    for l in lines:
+        if l.strip() in ("alpha", "beta"):
+            spin = l.strip()
+        elif m := re.fullmatch(r"\s*(\d+)\s+(\d\.\d+)\s+(\d+\.\d+)\s+(-?\d\.\d+)\s+(-?\d\.\d+)\s+([^|]*)\|(.*)", l):  # a side is empty when no share reaches 5 %
+            d["pairs"].append({"spin": spin, "nr": int(m[1]), "index": float(m[2]), "percent": float(m[3]), "na": float(m[4]), "nb": float(m[5]),
+                               "a": m[6].strip(), "b": m[7].strip(),
+                               "_atoms": sorted({_atom0(a) for a in re.findall(r"([A-Z][a-z]?\d+) [a-z]", f"{m[6]} {m[7]}")})})
+    return d
+
+
+def parse_igmh(text: str) -> dict:
+    """An .igmh_log (analysis/igmh.cpp): {"fragments", "inter": integral of delta g between them (a.u.), "total": over the pairs,
+    "pairs": [{pair, atoms 0-based, d (A), dg, percent, ibsiw}], "atoms": [{atom (from 1), label, dg, percent}], "cubes": their names}."""
+    lines = text.splitlines()
+    m = re.search(r"Integral of delta g between the fragments: (\S+) a\.u\., sum over the pairs of atoms (\S+) a\.u\.", text)
+    if not m:
+        raise ValueError("No IGMH analysis in this file.")
+    d = {"fragments": _fragments(lines), "inter": float(m[1]), "total": float(m[2]), "pairs": [], "atoms": [], "cubes": _written(text)}
+    for l in lines:
+        t = l.split()
+        if re.fullmatch(r"  ([A-Z][a-z]?\d+-[A-Z][a-z]?\d+)((?:\s+\d+\.\d+){4})", l):
+            d["pairs"].append({"pair": t[0], "atoms": [_atom0(a) for a in t[0].split("-")], **dict(zip(("d", "dg", "percent", "ibsiw"), _floats(t[1:])))})
+        elif re.fullmatch(r"  ([A-Z][a-z]?\d+)((?:\s+\d+\.\d+){2})", l):
+            d["atoms"].append({"atom": _label_atom(t[0])[1], "label": t[0], "dg": float(t[1]), "percent": float(t[2])})
+    return d
+
+
 def read_xyzq(path) -> dict:
     """<stem>.xyzq of -partition: {"scheme", "atoms": [{label, element, atom (1-based), xyz Å, charge, dipole [3] e bohr,
     quadrupole [xx yy zz xy xz yz] e bohr²}], "dipole": molecular [3] e bohr, "debye"}."""
@@ -747,10 +871,32 @@ _EQC_TERMS = {"Delta E": "dE", "Delta(nX-bar)": "dnX", "Delta(Vnn-Eee)": "dV", "
               "Q": "Q", "Delta|Eee/E| (%)": "dEeeE", "Covalency (%)": "covalency", "Ionicity (%)": "ionicity"}
 
 
+_NOCV_TERMS = {"Delta E(electrostatic)": "elstat", "Delta E(Pauli)": "pauli", "Delta E(orbital)": "orbital", "Delta E": "dE", "sum of all NOCV": "sum"}
+
+
+def parse_nocv(text: str) -> dict:
+    """The ETS-NOCV part an .eqc_log ends with (analysis/nocv.cpp): {"terms": {elstat, pauli, orbital, dE, sum: eV}, "pairs": [{spin ("" closed
+    shell), nr, v, E (eV), flow: electrons each fragment gains}], "cubes": their names}; empty when the log has none."""
+    d, spin = {"terms": {}, "pairs": [], "cubes": []}, ""
+    lines = text.splitlines()
+    at = next((i for i, l in enumerate(lines) if l.startswith("ETS-NOCV: fragments -> parent")), None)
+    if at is not None:
+        d["cubes"] = _written(text)
+    for l in lines[at + 1:] if at is not None else ():
+        if l.strip() in ("alpha", "beta"):
+            spin = l.strip()
+        elif (m := re.fullmatch(rf"  (\S.*?)\s+({_NUM})\s+({_NUM})", l)) and m[1] in _NOCV_TERMS:
+            d["terms"][_NOCV_TERMS[m[1]]] = float(m[2])
+        elif re.fullmatch(r"\s+\d+(?:\s+-?\d+\.\d+){5,}", l):
+            t = l.split()
+            d["pairs"].append({"spin": spin, "nr": int(t[0]), "v": float(t[1]), "E": float(t[2]), "flow": _floats(t[4:])})
+    return d
+
+
 def parse_eqc(text: str) -> dict:
     """EQC energy decomposition of a .eqc_log: {"wavefunctions": [{name, n, E, nX, Vnn, Eee (eV), iter, source}],
-    "terms": {key of _EQC_TERMS: value (eV, % or plain)}, "title"}; keyed on "Terms per wavefunction" and
-    "Fragments -> parent"."""
+    "terms": {key of _EQC_TERMS: value (eV, % or plain)}, "title", "nocv": parse_nocv}; keyed on "Terms per
+    wavefunction" and "Fragments -> parent"."""
     lines = text.splitlines()
     wfns = []
     f = r"\s+(-?\d+\.\d+)"  # energies have a decimal point, so "fragment 1" stays one name
@@ -768,7 +914,7 @@ def parse_eqc(text: str) -> dict:
     if "dE" not in terms or not wfns:
         raise ValueError("No EQC energy terms in this file.")
     title = next((l.strip() for l in lines if l.startswith("EQC analysis, ")), "")
-    return {"wavefunctions": wfns, "terms": terms, "title": title}
+    return {"wavefunctions": wfns, "terms": terms, "title": title, "nocv": parse_nocv(text)}
 
 
 def parse_scf(text: str) -> dict:
@@ -1008,6 +1154,9 @@ def read_fractal(path) -> dict:
 
 
 _CUBES = [  # stem suffix -> label, most specific first
+    (r"_PIO_(\d+)_([AB])", "PIO {}, fragment {}"), (r"_PIO_(\d+)_(alpha|beta)_([AB])", "PIO {} ({}), fragment {}"),
+    (r"_NOCV_(\d+)", "NOCV pair {}"), (r"_NOCV_(alpha|beta)_(\d+)", "NOCV pair {1} ({0})"),
+    (r"_IGMH_inter", "IGMH: δg between the fragments"), (r"_IGMH_signed_rho", "IGMH: sign(λ2)ρ"),
     (r"_rho_diff_RI", "Density difference (RI fit)"), (r"_(?:rho_RI|RI_rho)", "Electron density (RI fit)"),
     (r"_signed_rho", "sign(λ2)ρ"), (r"_s_rho", "Spin density"), (r"_rho(?:_WFN)?", "Electron density"),
     (r"_lap", "Laplacian"), (r"_ked", "Kinetic energy density G"), (r"_ped", "Potential energy density V"),
@@ -1035,6 +1184,7 @@ _NAMED = {  # extension or whole name -> (kind, label)
     ".xyzq": ("charges", "Atomic charges, dipoles and quadrupoles"),
     ".partition_log": ("charges", "Atomic charges of five partitions"),
     ".rgbi_log": ("bond_indices", "Bond indices (Roby-Gould)"), ".eqc_log": ("eqc", "Bond energy split (EQC)"),
+    ".pio_log": ("pio", "Principal interacting orbitals (PIO)"), ".igmh_log": ("igmh", "Contacts between two fragments (IGMH)"),
     ".cube_fractal_plot": ("fractal", "Fractal dimension plot"),
     "interaction_energies.txt": ("interaction", "Interaction energies of the crystal's pairs"),
     "interaction_energies.json": ("interaction", "Interaction energies of the crystal's pairs, with the molecules' centres"),
@@ -1061,7 +1211,7 @@ def _label(stem, patterns):
 def classify(path) -> dict | None:
     """{"kind", "path", "label"} of one file as classify_outputs describes it; None for a kind it does not know.
     Kinds with a result view besides the design's: charges, bond_indices, eqc, interaction, polarizability,
-    bond_profile, fractal, critical_points (<stem>.topology.json), basins (<stem>.basins.json)."""
+    bond_profile, fractal, pio, igmh, critical_points (<stem>.topology.json), basins (<stem>.basins.json)."""
     p = Path(path)
     kind, label = _classify(p)
     return None if kind == "other" else {"kind": kind, "path": p, "label": label}

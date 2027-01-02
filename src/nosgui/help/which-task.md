@@ -35,6 +35,7 @@ Find your goal, then click the task. Each link opens the task; its help page (F1
 
 - All contacts of one molecule, with a fingerprint plot: [Hirshfeld surface](task:hirshfeld_surface).
 - Hydrogen bonds and van der Waals contacts as patches: [non-covalent interactions (NCI)](task:nci).
+- Where two molecules or fragments of one calculation touch: [contacts between two fragments (IGMH)](task:igmh).
 - Which pairs hold the crystal together, and the lattice energy: [interaction energies](task:interaction_energy).
 - Just look at packing, contacts and ellipsoids: no task needed, open the CIF ([crystal tools](help:crystal)).
 
@@ -51,6 +52,8 @@ Find your goal, then click the task. Each link opens the task; its help page (F1
 - A Lewis structure, donations (E2), resonance weights: [natural bond orbitals](task:nbo).
 - How covalent or ionic each bond is: [bond indices (Roby-Gould)](task:rgbi).
 - Covalent and electrostatic parts of a bond energy: [bond energy (EQC)](task:eqc).
+- Which orbitals bind a ligand, a metal or any two fragments: [principal interacting orbitals](task:pio).
+- Is my ring aromatic? [critical points and basins](task:basins), then the [Rings](help:view-rings) table.
 - Localised orbitals without a Lewis structure: [intrinsic bond orbitals](task:ibo).
 - Where the electrons themselves sit, and how often a bond is covalent or ionic: [probability density analysis](task:pda).
 - The Laplacian along each bond: [more analyses](task:properties).

@@ -3,7 +3,7 @@
 Critical points in 3D and one entry per table under **Results**: QTAIM and ELI-D basins, natural bond orbitals,
 bond indices, the charges of five partitions, the Laplacian along each bond. How to read them:
 [basins](help:view-basins), [critical points](help:view-critical-points), [NBO](help:view-nbo),
-[bond indices](help:view-bond-indices), [charges](help:view-charges), [Laplacian along bonds](help:view-bond-profile).
+[bond indices](help:view-bond-indices), [rings](help:view-rings), [potential and field](help:view-fields), [charges](help:view-charges), [Laplacian along bonds](help:view-bond-profile).
 
 ## Common problems
 

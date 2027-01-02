@@ -292,6 +292,8 @@ from nosgui.viewer import MAPPED_ISO, NCI_CUT, NCI_LOW, SURFACE_OPACITY, default
     ("overlap_dimer_rho.cube", "rho", 0.05), ("overlap_dimer_esp.cube", "esp", 0.05), ("def2_rho_WFN.cube", "rho", 0.05),
     ("helicene_s_rho.cube", "spin", 0.002), ("norbornene_signed_rho.cube", "signed", 0.02), ("helicene_IBO_3.cube", "other", 0.05),
     ("nci_dimer_IBO_3.cube", "other", 0.05), ("def2_hirsh.cube", "other", 0.05),
+    ("w_PIO_1_A.cube", "pio", 0.05), ("w_PIO_2_beta_B.cube", "pio", 0.05), ("w_NOCV_1.cube", "nocv", 0.003), ("w_NOCV_alpha_2.cube", "nocv", 0.003),
+    ("w_IGMH_inter.cube", "igmh", 0.005), ("w_IGMH_signed_rho.cube", "signed", 0.02),
     ("orb_rho_diff_RI.cube", "def", 0.0074), ("helicene density.cube", "rho", 0.05), ("my deformation_density.cube", "def", 0.0074)])
 def test_presets_from_file_names(name, kind, iso):
     assert preset(name)[:2] == (kind, iso)
@@ -329,6 +331,17 @@ def write_grid_cube(path, values, h=0.4, z=(8,), xyz=((0.0, 0.0, 0.0),)):
     lines += [" ".join(f"{v:.6e}" for v in values.ravel())]
     path.write_text("\n".join(lines) + "\n")
     return path
+
+
+def test_contact_surface_takes_the_colours_of_its_run(w, tmp_path):
+    inter = write_grid_cube(tmp_path / "m_IGMH_inter.cube", 0.05 * gauss())
+    write_grid_cube(tmp_path / "m_IGMH_signed_rho.cube", np.linspace(-0.04, 0.04, 24)[:, None, None] * np.ones((1, 24, 24)))
+    w.add_cube("contact", inter)
+    o, m = w.objs["contact"], ds(w, "contact:+")["mapped"]
+    assert o["colour_by"].endswith("m_IGMH_signed_rho.cube") and o["iso"] == 0.005 and not o["pm"] and m.min() < 0 < m.max()
+    w.add_cube("pair", write_grid_cube(tmp_path / "m_PIO_1_A.cube", gauss(centre=(-1, 0, 0)) - gauss(centre=(1, 0, 0))))
+    w.add_cube("flow", write_grid_cube(tmp_path / "m_NOCV_1.cube", 0.01 * (gauss(centre=(-1, 0, 0)) - gauss(centre=(1, 0, 0)))))
+    assert {"pair:+", "pair:-", "flow:+", "flow:-"} <= set(names(w))  # both signs, like the orbitals
 
 
 def test_mapped_density_and_nci_defaults(w, tmp_path):
