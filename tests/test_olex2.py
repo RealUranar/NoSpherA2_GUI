@@ -1,6 +1,6 @@
 """Olex2 beside the app: finding and checking installations, the chain of a refinement, and (where an Olex2 is found, or
 NOSGUI_TEST_OLEX2 names its folder) real runs through the window."""
-import json, os, shutil, subprocess, sys, time
+import json, os, re, shutil, subprocess, sys, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from pathlib import Path
 import pytest
@@ -184,6 +184,12 @@ def test_a_salted_density_needs_no_scf(tmp_path):
     assert len(titles) == 3 and commands[1][1] == "har.xyz"
 
 
+def test_the_solvent_reaches_the_wavefunction_and_the_methods_sentence():
+    rec = {"argv": [], "olex2": "1.5-dev r8020", "task": {"id": "har", "options": {"source": "dusk", "dusk_method": "r2scan", "dusk_basis": "def2-svp",
+           "dusk_solvent": "water", "partition": "hirshfeld", "acc": "2", "h_pos": "riding"}}}
+    assert "wavefunctions computed with DUSK in implicit water (C-PCM), Hirshfeld partition" in methods_sentence(rec)
+
+
 def test_the_methods_sentence_names_both_programs():
     rec = {"argv": ["script"], "title": "", "olex2": "1.5-dev r8020", "task": {"id": "har", "options": {
         "source": "dusk", "dusk_method": "r2scan", "dusk_basis": "def2-svp", "partition": "hirshfeld", "acc": "2", "h_pos": "riding"}}}
@@ -312,8 +318,10 @@ def test_a_real_run_through_the_window(wid, window, real, tmp_path):
     assert names >= {".cif", ".res", ".hkl"} and len({t for t in titles if "Olex2" in t}) >= (2 if wid == "har" else 1)
     if wid == "har":
         assert s["note"].startswith("Converged after"), s["note"]
-        log = next(Path(o["path"]) for o in s["outputs"] if o["path"].suffix == ".log").read_text().splitlines()
-        first, last = float(log[1].split()[1]), float(log[-2].split()[1])
+        log = next(Path(o["path"]) for o in s["outputs"] if o["path"].suffix == ".log").read_text(encoding="utf-8")
+        r1 = [float(x) for x in re.findall(r"^ +\d+ +([\d.]+) %", log, re.M)]
+        first, last = r1[0], r1[-1]
+        assert "X–H against neutron data: -0.116 Å, 4 of 4 off → " in log and "0 of 4 off (usual: within 0.03 Å)" in log
         assert last < 3.2 and last <= first + 0.2  # spherical atoms: 3.55 %
         cif_out = next(o["path"] for o in s["outputs"] if o["path"].suffix == ".cif").read_text(errors="replace")
         assert "_shelx_res_file" in cif_out or "_iucr_refine_instructions_details" in cif_out

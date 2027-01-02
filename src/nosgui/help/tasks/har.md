@@ -12,6 +12,12 @@ the atoms stay where they are, usually after 4 to 8. Every step is a job of its 
   read; everything is written to a new folder beside it, `<name>_har`.
 - X-ray data of one ordered molecule or several. Disorder, twins and data on F need Olex2 itself.
 
+## The molecule's surroundings
+
+**Surroundings** in step 1 puts the molecule into a solvent (C-PCM), which polarises it roughly as the crystal does. A
+published benchmark found this better than vacuum for almost all of its small polar molecules; see
+[Where the density comes from](help:sources). Compare both on your structure.
+
 ## Hydrogen atoms
 
 **Positions.** *Riding* first moves hydrogen atoms that ride in the CIF to the distances neutron diffraction finds,
@@ -34,6 +40,12 @@ as Olex2 does by default. So wR2 is not comparable with the CIF's number for num
 
 The R1 it starts from is that of the CIF's model with ordinary, spherical atoms. A HAR usually lowers it and
 flattens the residual density at the bonds.
+
+## Is the refinement sound?
+
+**What to look at** opens by itself under **Results** when the run ends (later: **Show** beside `<name>_har.log`). It sets
+the refined model beside the one you started from, with the atoms that stand out:
+[Is a refinement sound?](help:view-refinement) explains every line.
 
 ## Common problems
 

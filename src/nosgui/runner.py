@@ -186,10 +186,11 @@ def methods_sentence(rec):
     lib = [x for x in (rec.get("library_build"), rec.get("library_sha256") and f"library SHA-256 {rec['library_sha256'][:16]}") if x]
     nos = f"NoSpherA2 ({', '.join(lib)})" if lib else "NoSpherA2"
     from nosgui.dusk import fitting_text, method_name
+    solvent = f" in implicit {opts['dusk_solvent']} (C-PCM)" if opts.get("dusk_solvent", "none") != "none" else ""
     if rec.get("olex2"):
         if task.get("id") == "flint":
             return f"The structure was solved with FLINT in Olex2 ({rec['olex2']})."
-        density = f"{method_name(opts['dusk_method'])}/{opts['dusk_basis']} wavefunctions computed with DUSK" \
+        density = f"{method_name(opts['dusk_method'])}/{opts['dusk_basis']} wavefunctions computed with DUSK{solvent}" \
             if opts.get("source") == "dusk" else "densities predicted by a SALTED model"
         h = {"riding": "riding at neutron distances", "distance": "riding with refined distances", "free": "refined freely"}
         return (f"A Hirshfeld atom refinement was carried out with Olex2 ({rec['olex2']}) on form factors computed with NoSpherA2 from "
@@ -212,7 +213,7 @@ def methods_sentence(rec):
                      + (f" for {Path(w).name}" if (w := arg("-wfn")) else ""))
     elif opts.get("source") == "dusk" and opts.get("dusk_method") and opts.get("dusk_basis"):
         cosx = "COSX exchange, " if 'jk = "cosx"' in (task.get("dusk_toml") or "") else ""
-        parts.append(f"from a {method_name(opts['dusk_method'])}/{opts['dusk_basis']} wavefunction computed with DUSK ({cosx}density fitting)")
+        parts.append(f"from a {method_name(opts['dusk_method'])}/{opts['dusk_basis']} wavefunction computed with DUSK{solvent} ({cosx}density fitting)")
     elif w := arg("-wfn"):
         parts.append(f"from the wavefunction {Path(w).name}")
     predicted = table and model  # its table holds the model's own atoms: partition and grid accuracy do not enter

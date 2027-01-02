@@ -49,7 +49,7 @@ def test_sources_and_markers_are_checked(change, message):
 def test_expansion_adds_the_sources_once():
     d = W.validate(raw("maps"), "maps.json")
     assert [i["key"] for i in d["inputs"]] == ["xyz", "salted_model", "wfn", "cif"]
-    assert [o["key"] for o in d["options"][:5]] == ["source", "dusk_method", "dusk_basis", "dusk_charge", "dusk_mult"]
+    assert [o["key"] for o in d["options"][:6]] == ["source", "dusk_method", "dusk_basis", "dusk_charge", "dusk_mult", "dusk_solvent"]
     assert [c["value"] for c in d["options"][0]["choices"]] == ["file", "dusk", "salted"]
     assert W.validate(copy.deepcopy(d), "maps.json") == d
     only = raw("charges")
