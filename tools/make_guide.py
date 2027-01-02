@@ -35,6 +35,7 @@ The screenshots, as the guide uses them (docs/user-guide/<name>.png), in the gui
 | export | The Export image window: preview on the left, a journal's column width, the Publication look |
 | dusk | DUSK after a quick-look run: convergence plot, energies, orbital levels, What next? |
 | har | A refinement of the epoxide example (HAR) after its last round: R1 before and after, the refined structure |
+| har-check | What to look at in the refined epoxide, before and after, one line explained |
 | installations | The window that lists the NoSpherA2 and Olex2 installations found |
 | scan | Energy scan of biphenyl: the turn about its central bond chosen, the four atoms lit in the 3D view |
 | scan-result | The inversion of ammonia after its run: the barrier in words, the curve, its top in the 3D view |
@@ -584,7 +585,21 @@ def _har(g):
         g.wait_for(lambda: not m.looking, "the search for Olex2", 600)
     g.run_example("har", {"acc": "1"}, secs=1500)
     g.structure_ready()
-    m.show_bottom(0)
+    m.show_bottom(2)
+
+
+def _har_check(g):
+    _har(g)
+    from nosgui.views import view_for
+    shown = g.m.results.list.currentItem()
+    if shown is None:  # the test's window runs nothing
+        return None
+    g.check = w = view_for({"kind": "log", "path": shown.toolTip()})  # the same view with room for all of it
+    w.resize(840, 390)
+    w.show()
+    w.table.select_row([r["what"] for r in w.table.visible_rows()].index("X–H against neutron data"))
+    g.settle()
+    return {"widget": w}
 
 
 def _installations(g):
@@ -659,7 +674,8 @@ PREPARE = {
     "look": _look,
     "ellipsoids": lambda g: _crystal(g, "ellipsoids", "cut"),
     "export": _export,
-    "dusk": _dusk, "scan": _scan, "scan-result": _scan_result, "search-with": _search_with, "potentials": _potentials, "har": _har, "installations": _installations, "queue": _queue, "assistant": _assistant, "failure": _failure, "xcw": _xcw}
+    "dusk": _dusk, "scan": _scan, "scan-result": _scan_result, "search-with": _search_with, "potentials": _potentials, "har": _har, "installations": _installations, "queue": _queue, "assistant": _assistant, "failure": _failure, "xcw": _xcw,
+    "har-check": _har_check}
 
 
 def main(argv=None):
