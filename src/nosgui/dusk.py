@@ -648,7 +648,7 @@ def parse_scf_log(text: str) -> dict:
                 r["correlation"][m[1]] = float(m[2])
         if m := re.search(r"((?:active )?natural occupations.*)$", s):
             r["occupations"] = m[1][0].upper() + m[1][1:]
-        if m := re.search(r"(?:^|\s)-occ: (.+)$", s):
+        if m := re.search(r"(?:^|\s)-(?:occ|dusk): (.+)$", s):
             r["error"] = m[1].strip()
     r["error"] = r["error"] or error_summary(text)
     return r
