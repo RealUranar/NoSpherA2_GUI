@@ -805,7 +805,7 @@ class RingsView(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(6, 6, 6, 6)
         lay.addWidget(_note("How aromatic each ring is, by four indices. Compare rings of the same size, and trust none of them alone: HOMA sees only "
-                            "bond lengths. An empty cell: the index does not exist for this ring."))
+                            "bond lengths. An empty cell: the index does not exist for this ring, or ICOBI lacks the basis set (.wfn, .wfx)."))
         lay.addWidget(self.table, 1)
 
 

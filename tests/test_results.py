@@ -694,6 +694,8 @@ def test_rings_of_borazine_and_ferrocene():
     assert [x["n"] for x in rings] == 10 * [3] + 2 * [5] and math.isnan(rings[-1]["pdi"]) and math.isnan(rings[0]["flu"])
     assert rings[-1]["ring"] == "C12-C16-C15-C14-C13" and rings[-1]["atoms"] == [11, 15, 14, 13, 12]
     assert parse_rings(text("eli_analysis.log"))["rings"] == []
+    log = text("descriptors/borazine.qtaim_log")
+    assert parse_rings(re.sub(r"(-[A-Z][a-z]?\d+)\s*$", "-", log, flags=re.M))["rings"] == []  # cut short
 
 
 def test_fields_at_nuclei_and_bond_points():
@@ -726,6 +728,10 @@ def test_pio_closed_and_open_shell():
     assert d["total"] == 1.3843 and sum(p["index"] for p in d["pairs"]) == pytest.approx(d["total"], abs=0.02)
     assert back["b"] == "Pt1 d 85% Cl10 p 11%" and back["_atoms"] == [0, 1, 2, 9]
     assert d["cubes"] == ["m_PIO_1_A.cube", "m_PIO_1_B.cube", "m_PIO_2_A.cube", "m_PIO_2_B.cube"]
+    log = text("descriptors/zeise.pio_log")
+    row = next(l for l in log.splitlines() if l.split()[:1] == ["1"] and "|" in l)
+    spread = re.sub(r"[A-Z][a-z]?\d+ [a-z] .*?\|", " |", row, count=1)  # no share of 5 % in A: the pair stays
+    assert spread != row and [(p["nr"], p["a"]) for p in parse_pio(log.replace(row, spread))["pairs"][:2]] == [(1, ""), (2, don["a"])]
     o = parse_pio(text("descriptors/ethoxy.pio_log"))
     assert [(p["spin"], p["nr"]) for p in o["pairs"]] == [(s, n) for s in ("alpha", "beta") for n in (1, 2, 3, 4)] and o["cubes"] == []
     with pytest.raises(ValueError, match="No principal interacting orbitals"):

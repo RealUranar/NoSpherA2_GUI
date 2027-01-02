@@ -468,9 +468,9 @@
   "sets_grid": false
  },
  {
-  "flag": "-dusk",
+  "flag": "-occ",
   "aliases": [
-   "-occ"
+   "-dusk"
   ],
   "syntax": "<file>",
   "nargs": "1",

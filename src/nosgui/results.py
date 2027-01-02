@@ -674,7 +674,7 @@ def parse_rings(log: str) -> dict:
         if m := re.match(r"ICOBI\(n\) in the basis of (\w+)", l):
             d["basis"] = m[1]
     for l in lines[at + 1:]:
-        if not (m := re.fullmatch(r"\s*(\d+)((?:\s+(?:-?\d+\.\d+|-)){4})\s+((?:[A-Z][a-z]?\d+-?){3,})", l)) or m[3].count("-") != int(m[1]) - 1:
+        if not (m := re.fullmatch(r"\s*(\d+)((?:\s+(?:-?\d+\.\d+|-)){4})\s+((?:[A-Z][a-z]?\d+-?){3,})", l)) or m[3].count("-") != int(m[1]) - 1 or m[3].endswith("-"):
             break  # the end, or a row cut short (cancelled run)
         pdi, flu, homa, icobi = map(_number, m[2].split())
         d["rings"].append({"n": int(m[1]), "pdi": pdi, "flu": flu, "homa": homa, "icobi": icobi, "ring": _from_one(m[3]),
@@ -752,7 +752,7 @@ def parse_pio(text: str) -> dict:
     for l in lines:
         if l.strip() in ("alpha", "beta"):
             spin = l.strip()
-        elif m := re.fullmatch(r"\s*(\d+)\s+(\d\.\d+)\s+(\d+\.\d+)\s+(-?\d\.\d+)\s+(-?\d\.\d+)\s+(\S.*?) \|(.*)", l):
+        elif m := re.fullmatch(r"\s*(\d+)\s+(\d\.\d+)\s+(\d+\.\d+)\s+(-?\d\.\d+)\s+(-?\d\.\d+)\s+([^|]*)\|(.*)", l):  # a side is empty when no share reaches 5 %
             d["pairs"].append({"spin": spin, "nr": int(m[1]), "index": float(m[2]), "percent": float(m[3]), "na": float(m[4]), "nb": float(m[5]),
                                "a": m[6].strip(), "b": m[7].strip(),
                                "_atoms": sorted({_atom0(a) for a in re.findall(r"([A-Z][a-z]?\d+) [a-z]", f"{m[6]} {m[7]}")})})

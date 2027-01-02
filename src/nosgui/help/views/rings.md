@@ -12,6 +12,7 @@ atoms; a ring that a metal is bound to is listed as well as the small rings thro
 - **ICOBI**: the bond index over all atoms of the ring at once. 0.050 in benzene, 0.0002 in cyclohexane.
 
 An empty cell means the index does not exist for this ring (wrong size, or no reference for one of its bonds).
+ICOBI also needs the basis set, which `.wfn` and `.wfx` files do not hold, and is calculated for rings of up to nine atoms.
 
 ## Where they mislead
 
