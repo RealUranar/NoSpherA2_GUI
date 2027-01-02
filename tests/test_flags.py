@@ -19,6 +19,11 @@ def test_committed_schema_is_current():
     assert gen_flags.build() == SCHEMA, "rerun tools/gen_flags.py"
 
 
+def test_dusk_goes_by_the_name_every_library_and_the_program_know():
+    f = next(f for f in SCHEMA if "-dusk" in (f["flag"], *f["aliases"]))
+    assert f["flag"] == "-occ"
+
+
 def test_flags_are_unique():
     names = [f["flag"] for f in SCHEMA]
     assert len(names) == len(set(names))

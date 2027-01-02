@@ -1,0 +1,48 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+Calculating WFN from input file:                                       m.toml
+Geometry optimisation (normal criteria, partly in Cartesian coordinates): internal coordinates do not span the molecule: Cartesian coordinates; converged after 24 energy and gradient evaluations, E = -152.5660183469
+  final geometry in m.opt.xyz, every step in m.opt_traj.xyz
+
+Harmonic frequencies (analytic Hessian, 12 modes), cm^-1 and reduced mass (amu):
+  mode   1      -21.31    1.0174  imaginary
+  mode   2      135.64    1.1714
+  mode   3      177.65    1.0726
+  mode   4      219.97    4.8185
+  mode   5      429.95    1.0778
+  mode   6      693.45    1.0406
+  mode   7     1636.71    1.0810
+  mode   8     1673.47    1.0759
+  mode   9     3734.93    1.0566
+  mode  10     3853.04    1.0463
+  mode  11     3932.56    1.0711
+  mode  12     3949.89    1.0811
+  the fixed DFT grid held the atoms by up to 0.00029 hartree/bohr^2: taken out, so that a shift of the molecule costs nothing
+  1 imaginary frequency: not a minimum; left out of the thermochemistry
+Thermochemistry (RRHO, ideal gas, 298.15 K, 101.33 kPa, symmetry number 1), hartree:
+  zero-point energy 0.0465594869
+  E0 + ZPE -152.5194588600
+  U -152.5144291489
+  H -152.5134849641
+  T*S 0.0314119211
+  G -152.5448968851
+
+Relaxed force constants of the bonds (inverse compliance constants), mdyn/A = 100 N/m:
+[Compliance] Brandhorst & Grunenberg, Chem. Soc. Rev. 37 (2008) 1558, DOI 10.1039/b717781j
+[Compliance] Brandhorst & Grunenberg, J. Chem. Phys. 132 (2010) 184101, DOI 10.1063/1.3413528
+  bond                 d / A         k
+  O1-H2               0.9619     8.502
+  O1-H3               0.9714     7.788
+  H3...O4             1.8908     0.218
+  O4-H5               0.9644     8.475
+  O4-H6               0.9644     8.475
+  normal modes in m.freq.molden
+ done!
+Number of atoms in Wavefunction file: 6 Number of MOs: 48

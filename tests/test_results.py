@@ -3,8 +3,9 @@ from pathlib import Path
 import pytest
 from test_worker import DLL, REPO, run_worker
 from nosgui.results import (_tables, basins_for, bond_elements, classify, classify_outputs, critical_points_for, error_summary,
-                            json_labels, parse_basins, parse_critical_points, parse_dipoles, parse_eqc, parse_ibo, parse_npa,
-                            parse_pair_energy, parse_progress, parse_rgbi, read_basins_json, read_bond_profile,
+                            json_labels, parse_basins, parse_critical_points, parse_dipoles, parse_eqc, parse_fields,
+                            parse_force_constants, parse_ibo, parse_igmh, parse_npa, parse_pair_energy, parse_pio, parse_progress,
+                            parse_rgbi, parse_rings, read_basins_json, read_bond_profile,
                             read_face_values, read_fingerprint, read_fractal, read_interaction_energies, read_nbo,
                             read_partition_log, read_polarizabilities, read_topology_json, read_xyzq, tensor, tsc_summary)
 
@@ -196,6 +197,10 @@ def test_classify_outputs(tmp_path):
         "epoxide.xyzq": ("charges", "Atomic charges, dipoles and quadrupoles"),
         "epoxide.partition_log": ("charges", "Atomic charges of five partitions"),
         "nh3bh3.rgbi_log": ("bond_indices", "Bond indices (Roby-Gould)"), "ethane.eqc_log": ("eqc", "Bond energy split (EQC)"),
+        "epoxide.pio_log": ("pio", "Principal interacting orbitals (PIO)"), "epoxide.igmh_log": ("igmh", "Contacts between two fragments (IGMH)"),
+        "epoxide_PIO_2_A.cube": ("cube", "PIO 2, fragment A"), "epoxide_PIO_1_beta_B.cube": ("cube", "PIO 1 (beta), fragment B"),
+        "epoxide_NOCV_3.cube": ("cube", "NOCV pair 3"), "epoxide_NOCV_alpha_1.cube": ("cube", "NOCV pair 1 (alpha)"),
+        "epoxide_IGMH_inter.cube": ("cube", "IGMH: δg between the fragments"), "epoxide_IGMH_signed_rho.cube": ("cube", "IGMH: sign(λ2)ρ"),
         "interaction_energies.txt": ("interaction", "Interaction energies of the crystal's pairs"),
         "polarizabilities.dat": ("polarizability", "Atomic polarisabilities"),
         "sucrose_diff.cube_fractal_plot": ("fractal", "Fractal dimension plot"),
@@ -676,3 +681,80 @@ def test_an_unhandled_error_starts_with_its_reason():
     assert for_error(error_summary(out)) == "problems#dusk-refuses-the-input"
     assert for_error(error_summary(out.replace("charge and multiplicity do not fit the number of electrons", "stoi"))) == \
         "problems#an-input-file-cannot-be-read"
+
+
+# ---- the descriptors: logs in data/descriptors, written by NoSpherA2 from PBE0 calculations of its own ------------------------
+
+def test_rings_of_borazine_and_ferrocene():
+    d = parse_rings(text("descriptors/borazine.qtaim_log"))
+    (r,) = d["rings"]
+    assert d["basis"] == "IAOs" and r["n"] == 6 and r["ring"] == "B1-N6-B5-N4-B3-N2" and r["atoms"] == [0, 5, 4, 3, 2, 1]  # log: from 0
+    assert r["homa"] > 0.95 and r["pdi"] == pytest.approx(0.0162, abs=2e-4) and r["icobi"] == pytest.approx(0.0169, abs=2e-4)
+    rings = parse_rings(text("descriptors/ferrocene.qtaim_log"))["rings"]
+    assert [x["n"] for x in rings] == 10 * [3] + 2 * [5] and math.isnan(rings[-1]["pdi"]) and math.isnan(rings[0]["flu"])
+    assert rings[-1]["ring"] == "C12-C16-C15-C14-C13" and rings[-1]["atoms"] == [11, 15, 14, 13, 12]
+    assert parse_rings(text("eli_analysis.log"))["rings"] == []
+    log = text("descriptors/borazine.qtaim_log")
+    assert parse_rings(re.sub(r"(-[A-Z][a-z]?\d+)\s*$", "-", log, flags=re.M))["rings"] == []  # cut short
+
+
+def test_fields_at_nuclei_and_bond_points():
+    d = parse_fields(text("descriptors/ferrocene.qtaim_log"))
+    fe, c, h = d["nuclei"][0], d["nuclei"][1], d["nuclei"][6]
+    assert len(d["nuclei"]) == 21 and fe["label"] == "Fe1" and fe["isotope"] == "57Fe" and fe["splitting"] == pytest.approx(3.23, abs=0.01)
+    assert "cq" not in fe and "cq" not in c and c["Vzz"] == pytest.approx(0.2294, abs=1e-3)  # 12C has no quadrupole moment
+    assert h["isotope"] == "2H" and h["cq"] == pytest.approx(0.214, abs=2e-3) and h["atoms"] == [6]
+    assert len(d["bonds"]) == 30 and all(len(b["atoms"]) == 2 and b["E"] >= 0 for b in d["bonds"])
+    b = parse_fields(text("descriptors/borazine.qtaim_log"))["nuclei"][0]
+    assert b["label"] == "B1" and b["isotope"] == "11B" and b["V"] == pytest.approx(-11.4603, abs=1e-3)
+    assert parse_fields(text("topology.log")) == {"nuclei": [], "bonds": []}
+
+
+def test_force_constants_of_a_frequency_run():
+    b = parse_force_constants(text("descriptors/methylenecyclopropane_freq.log"))["bonds"]
+    assert len(b) == 10 and b[2] == {"bond": "C1-C4", "atoms": [0, 3], "contact": False, "d": 1.3233, "k": 10.301}
+    w = parse_force_constants(text("descriptors/water_dimer_freq.log"))
+    assert [(x["bond"], x["k"]) for x in w["bonds"] if x["contact"]] == [("H3···O4", 0.218)] and w["warning"] == ""
+    cut = text("descriptors/water_dimer_freq.log").replace("  bond                 d / A", "  WARNING: not a stationary point\n  bond                 d / A")
+    assert parse_force_constants(cut)["warning"] == "not a stationary point"
+    assert parse_force_constants(text("dusk_mp2.log"))["bonds"] == []
+
+
+def test_pio_closed_and_open_shell():
+    d = parse_pio(text("descriptors/zeise.pio_log"))
+    back, don = d["pairs"][:2]
+    assert d["fragments"]["A"] == ["C2", "C3", "H4", "H5", "H6", "H7"] and d["charge"] == {"A": -0.0836, "B": -0.9164} and len(d["pairs"]) == 9
+    assert don["na"] > 1.6 > 0.4 > don["nb"] and back["nb"] > 1.6 and back["spin"] == ""  # ethylene donates, platinum gives back
+    assert d["total"] == 1.3843 and sum(p["index"] for p in d["pairs"]) == pytest.approx(d["total"], abs=0.02)
+    assert back["b"] == "Pt1 d 85% Cl10 p 11%" and back["_atoms"] == [0, 1, 2, 9]
+    assert d["cubes"] == ["m_PIO_1_A.cube", "m_PIO_1_B.cube", "m_PIO_2_A.cube", "m_PIO_2_B.cube"]
+    log = text("descriptors/zeise.pio_log")
+    row = next(l for l in log.splitlines() if l.split()[:1] == ["1"] and "|" in l)
+    spread = re.sub(r"[A-Z][a-z]?\d+ [a-z] .*?\|", " |", row, count=1)  # no share of 5 % in A: the pair stays
+    assert spread != row and [(p["nr"], p["a"]) for p in parse_pio(log.replace(row, spread))["pairs"][:2]] == [(1, ""), (2, don["a"])]
+    o = parse_pio(text("descriptors/ethoxy.pio_log"))
+    assert [(p["spin"], p["nr"]) for p in o["pairs"]] == [(s, n) for s in ("alpha", "beta") for n in (1, 2, 3, 4)] and o["cubes"] == []
+    with pytest.raises(ValueError, match="No principal interacting orbitals"):
+        parse_pio(text("npa.log"))
+
+
+def test_igmh_pairs_and_atoms():
+    d = parse_igmh(text("descriptors/water_dimer.igmh_log"))
+    assert d["inter"] == 0.0737 and d["total"] == 0.1312 and len(d["pairs"]) == 9 and len(d["atoms"]) == 6
+    assert d["pairs"][0] == {"pair": "H3-O4", "atoms": [2, 3], "d": 2.093, "dg": 0.0624, "percent": 47.59, "ibsiw": 1.4252}
+    for f in "AB":  # the atoms of each fragment share its whole contact
+        assert sum(a["percent"] for a in d["atoms"] if a["label"] in d["fragments"][f]) == pytest.approx(100, abs=0.02)
+    assert d["cubes"] == ["m_IGMH_inter.cube", "m_IGMH_signed_rho.cube"]
+    with pytest.raises(ValueError, match="No IGMH"):
+        parse_igmh(text("npa.log"))
+
+
+def test_nocv_part_of_an_eqc_log():
+    d = parse_eqc(text("descriptors/ethane_nocv.eqc_log"))
+    n, t = d["nocv"], d["nocv"]["terms"]
+    assert t["elstat"] + t["pauli"] + t["orbital"] == pytest.approx(d["terms"]["dE"], abs=2e-4) and t["dE"] == -5.0179
+    a, b = n["pairs"][0], n["pairs"][6]
+    assert len(n["pairs"]) == 12 and (a["spin"], b["spin"], b["nr"]) == ("alpha", "beta", 1) and a["E"] == -3.0870
+    assert a["flow"] == [-0.3087, 0.3087] and b["flow"] == [0.3087, -0.3087]  # a shared bond: no net transfer
+    assert n["cubes"] == ["m_NOCV_alpha_1.cube", "m_NOCV_beta_1.cube"]
+    assert parse_eqc(text("ethane.eqc_log"))["nocv"]["pairs"] == []  # a log from before ETS-NOCV

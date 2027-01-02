@@ -70,7 +70,7 @@ leave the box unticked for a picture you pass on.
 - **Rock**: 20° to each side and back.
 - **Vibration**: the atoms move along the selected mode (the largest step is 0.3 Å; the structure itself is not
   changed).
-- **Reaction path** or **Relaxed scan**: through the structures and back; bonds are drawn as they form and break.
+- **Reaction path** or **Energy scan**: through the structures and back; bonds are drawn as they form and break.
 
 Set the number of frames, how long one loop takes and the width, **Play** it in the window, then **Save…** as
 **GIF**, **animated PNG** (`.apng`, keeps transparency) or **WebP**. **MP4** video is offered when the program

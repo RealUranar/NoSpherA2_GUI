@@ -32,13 +32,19 @@
     {"key": "basis", "label": "Basis set name", "type": "text", "flag": "-eqc_basis", "advanced": true,
      "match": "[A-Za-z0-9_+*()-]+", "placeholder": "read from the file",
      "help": "Only needed when the calculation used effective core potentials (heavy atoms with def2 basis sets): give the basis set's name, e.g. def2-svp."},
+    {"key": "nocv", "label": "Orbital pairs to draw in 3D", "type": "int", "flag": "-eqc_nocv_cube", "default": 0, "min": 0, "max": 20,
+     "help": "The report also splits the bond energy into electrostatic, Pauli and orbital parts (ETS-NOCV), and the last one into pairs of orbitals. This many pairs, strongest first, are written as pictures of where the electrons go; 0 writes none."},
+    {"key": "res", "label": "Grid spacing of the pictures", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.02, "max": 1.0, "step": 0.05, "unit": "Å", "show_if": {"nocv": true},
+     "help": "0.1 Å gives smooth surfaces; 0.3 Å is enough for a quick look and much faster."},
     {"key": "cold", "label": "Also start each fragment from scratch", "type": "bool", "flag": "-eqc_cold", "advanced": true,
      "help": "Each fragment normally starts from its part of the molecule's density, which leads to the state connected to the bond. Tick this to also converge each from a standard guess; if that needs a very different number of steps, check the fragment's state."}
   ],
   "outputs": [
-    {"key": "eqc", "pattern": "{wfn.stem}.eqc_log", "kind": "table", "label": "Bond energy, its two parts and the covalency"}
+    {"key": "eqc", "pattern": "{wfn.stem}.eqc_log", "kind": "table", "label": "Bond energy, its parts and the covalency"},
+    {"key": "pictures", "pattern": "{wfn.stem}_NOCV_*.cube", "kind": "cube", "label": "Flow of electrons by each orbital pair", "show_if": {"nocv": true}}
   ],
   "display": [
+    {"output": "pictures", "as": "isosurface", "both_signs": true, "primary": true},
     {"output": "eqc", "as": "table", "view": "eqc"}
   ],
   "next": [

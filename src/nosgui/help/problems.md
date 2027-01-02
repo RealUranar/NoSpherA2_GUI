@@ -193,6 +193,15 @@ environment variable `DUSK_BASIS_DIR`.
 pick a basis set that covers every element; a loaded input file loses the lines DUSK does not read (the panel says
 which). Density-fitted correlation (df-mp2, df-ccsd) and ROHF are not in DUSK yet: use mp2, ccsd or UHF.
 
+## The machine-learned potential does not work
+
+**You see** "external forces: …" in the log of a search for a reaction path or transition states.
+
+**Do:** DUSK could not start the program that was chosen under **Search with**, or it ended; the rest of the line is what that program
+said. Open *File › Machine-learned potentials…* and press **Test with water**. "torch.cuda.is_available() is False" means that this
+Python has no PyTorch for the GPU: set **Runs on** to the processor. An element or a charge the model does not know needs another
+model, or *DUSK* under **Search with**. See [Machine-learned potentials](help:potentials).
+
 ## The working folder is missing
 
 **You see:** "The working folder does not exist: …".
@@ -226,6 +235,15 @@ versions, whether a Qt window can start, the library with its size and SHA-256 a
 folder beside it, whether the library knows `-occ task`, and where the settings and `crash.log` are. A failed
 check is written in capitals, and the command then ends with exit code 1. On Linux it also names the libraries
 Qt's X11 plugin cannot find and gives the `sudo dnf install` line for them.
+
+## The 3D view cannot start
+
+**What it means:** the computer offers only an old version of OpenGL, the graphics interface the 3D view draws with.
+It needs OpenGL 3.2 or newer. This happens in some remote desktops and virtual machines, and without a current
+graphics driver.
+
+**Do:** install the driver of the graphics card's maker, or start the program while you sit at the computer. Tasks,
+tables and plots work without the 3D view.
 
 ## The processor is too old for this build
 

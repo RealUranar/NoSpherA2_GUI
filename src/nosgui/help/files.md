@@ -32,6 +32,14 @@ another program prefer a .gbw or .fchk, which cannot be misread.
 **.cif**: written by the refinement program (Olex2, SHELXL) for your current model. For form factors it must
 belong to the same molecule, at the same geometry, as the wavefunction.
 
+A `.cif` from the Protein Data Bank (mmCIF) is another format: it opens as a protein, see
+[Proteins, RNA and DNA](help:proteins).
+
+## .pdb .ent
+
+**.pdb**: a protein, RNA or DNA from the Protein Data Bank, or from any program for macromolecules. It opens as
+[ribbons](help:proteins).
+
 ## .hkl
 
 **.hkl**: the reflection file your refinement reads, from the data reduction of your measurement.

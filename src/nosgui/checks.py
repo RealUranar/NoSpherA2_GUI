@@ -105,6 +105,9 @@ def file_doubt(path):
         return f"{p.name} is empty."
     if p.suffix.lower() == ".cif" and not re.search(rb"_cell[._]length_a\b", p.read_bytes(), re.I):
         return f"{p.name} has no unit cell, so it is not the CIF of a crystal structure."
+    from nosgui.biomol import is_mmcif
+    if p.suffix.lower() == ".cif" and is_mmcif(p.read_bytes()):
+        return f"{p.name} is a macromolecule's mmCIF without fractional coordinates, not the CIF of a crystal structure."
 
 
 @_once
