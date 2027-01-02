@@ -124,15 +124,16 @@ def needs_gpu(theme):
     return bool(theme["render"]["ao"] or theme["material"].get("pbr"))
 
 
-def ao_radius(bounds):
+def ao_radius(bounds, ribbons=False):
     """Ambient-occlusion radius (bohr) for a scene with these bounds: about an atom for a molecule, wider for a
-    packing, where the shadows should separate molecules."""
+    packing, where the shadows should separate molecules; ribbons: a macromolecule's cartoon, where they show what lies
+    deep inside."""
     b = [float(x) for x in bounds]
     diag = math.dist(b[0::2], b[1::2]) if b[0] <= b[1] else 0.0  # VTK's bounds of nothing: (1, -1, ...)
-    return min(max(0.06 * diag, 0.95), 3.8)  # 0.5 to 2 Å
+    return min(max(0.06 * diag, 0.95), 30.0 if ribbons else 3.8)  # 0.5 to 2 Å (16 Å)
 
 
-def apply_render(p, theme, export=False, software=False):
+def apply_render(p, theme, export=False, software=False, ribbons=False):
     """The renderer state of a look on plotter p: the one place for it, used by the live view and by every
     off-screen copy. Lights, depth peeling (8 layers, twice that for an export), ambient occlusion with a radius from
     the scene's size, anti-aliasing. Software OpenGL gets no ambient occlusion and four peels. Never shadows: they
@@ -149,7 +150,7 @@ def apply_render(p, theme, export=False, software=False):
     p.renderer.SetAutomaticLightCreation(lights != "none")
     try:
         if r["ao"] and not software:
-            radius = ao_radius(p.renderer.ComputeVisiblePropBounds())
+            radius = ao_radius(p.renderer.ComputeVisiblePropBounds(), ribbons)
             p.enable_ssao(radius=radius, bias=0.01 * radius, kernel_size=128 if export else 64)
         else:
             p.disable_ssao()
@@ -216,6 +217,9 @@ DATA_PRESETS = {
     "ped": dict(pattern=r"_ped$", iso=0.3, title="V (Eh/bohr³)", layer=dict(pm=True)),  # <= 0; -0.3 wraps the bonds
     "ted": dict(pattern=r"_ted$", iso=0.1, title="H (Eh/bohr³)", layer=dict(pm=True)),  # H = -0.1: the covalent regions
     "lol": dict(pattern=r"_lol$", iso=0.55, title="LOL", layer={}),  # just above 0.5: where electrons are localised
+    "pio": dict(pattern=r"_pio_\d+_(?:(?:alpha|beta)_)?[ab]$", iso=0.05, title="ψ (bohr^-3/2)", layer=dict(pm=True)),
+    "nocv": dict(pattern=r"_nocv_(?:(?:alpha|beta)_)?\d+$", iso=0.003, title="Δρ (e/bohr³)", layer=dict(pm=True)),  # the contour of ETS-NOCV papers
+    "igmh": dict(pattern=r"_igmh_inter$", iso=0.005, title="δg (a.u.)", layer=dict(cmap="NCI", clim=[-0.05, 0.05])),  # weak contacts; bonds 0.05
     # Olex2's Fourier maps (told by the cube's title line): e/Å³. The isovalue only stands for 3 sigma (viewer.add_cube)
     "fourier": dict(iso=0.1, title="Δρ (e/Å³)", layer={}),
     "rho": dict(iso=0.05, layer={}),

@@ -18,6 +18,7 @@ from nosgui.viewer import HI, LO, default_iso
 Qt = QtCore.Qt
 # a layer's material and outline (scene_style.LAYER); None: as the look has it
 MATERIALS = [("As the look has it", None), *((text, name) for name, text in looks.MATERIAL_NAMES.items())]
+LAYERS_SEEN = [("Front only over a cartoon", None), ("Front only", True), ("Front and back", False)]
 OUTLINES = [("As the look has it", None), ("Dark outline", True), ("No outline", False)]
 
 
@@ -67,7 +68,7 @@ def defaults(o, l):
     if l["type"] == "slice":
         return dict(cmap=None, reversed=False, slim=None)
     d = dict(opacity=None, style="solid", colours={"+": None, "-": None}, cmap=None, reversed=False, clim=None,
-             symmetric=True, clip=True, material=None, outline=None) | deepcopy(born(o, l))
+             symmetric=True, clip=True, material=None, outline=None, front=None) | deepcopy(born(o, l))
     return d | {"iso": default_iso(o, l)} if l["type"] == "iso" else d
 
 
@@ -334,6 +335,12 @@ class Inspector(QtWidgets.QWidget):
         self.outline.currentIndexChanged.connect(lambda i: self.set(outline=self.outline.itemData(i)))
         self.r_material = self.row(s, "Material", self.material, {"material": None})
         self.r_outline = self.row(s, "Outline", self.outline, {"outline": None})
+        self.front = QtWidgets.QComboBox(accessibleName="What a see-through surface shows", toolTip="Front only: the nearest layer "
+                                         "of the surface alone, so that what lies inside a folded one stays clear")
+        for text, data in LAYERS_SEEN:
+            self.front.addItem(text, data)
+        self.front.currentIndexChanged.connect(lambda i: self.set(front=self.front.itemData(i)))
+        self.r_front = self.row(s, "See-through", self.front, {"front": None})
         self.clip = QtWidgets.QCheckBox("Cut by the clip plane", toolTip="Off: this layer stays whole while Clip surfaces is on")
         self.clip.toggled.connect(lambda on: self.set(clip=on))
         self.r_clip = self.row(s, None, self.clip, {"clip": True}, "clipping")
@@ -469,12 +476,12 @@ class Inspector(QtWidgets.QWidget):
                                          o is not None and o["kind"] == "points")):
             s.setVisible(on)
         ws = (self.one, self.by, self.cmap, self.rev, self.mode, self.lo, self.hi, self.style, self.op_box, self.material,
-              self.outline, self.clip)
+              self.outline, self.front, self.clip)
         blocks = [QtCore.QSignalBlocker(w) for w in ws]
         self.hist.show_object(key if t == "iso" else "")
         self.unit.setVisible(dens or fourier)
         self.op_box.setValue(self.view.c_opacity.value())
-        for r in (self.r_style, self.r_material, self.r_outline, self.r_clip):
+        for r in (self.r_style, self.r_material, self.r_outline, self.r_front, self.r_clip):
             self.s_style.form.setRowVisible(r, t in ("iso", "surf"))
         if l is not None:
             scale = mapped(o, l)
@@ -507,6 +514,7 @@ class Inspector(QtWidgets.QWidget):
             self.style.setCurrentIndex(max(self.style.findData(l.get("style")), 0))
             self.material.setCurrentIndex(max(self.material.findData(l.get("material")), 0))
             self.outline.setCurrentIndex([None, True, False].index(l.get("outline")))
+            self.front.setCurrentIndex([None, True, False].index(l.get("front")))
             self.clip.setChecked(l.get("clip", True))
         for b, default in self._resets:
             d = (default(o, l) if callable(default) else default) if l is not None else {}
@@ -642,7 +650,7 @@ class LayerList(QtWidgets.QWidget):
         for it in self.items():
             d = self.id(it)
             if d[0] == "mol":
-                name, on = "Molecule", v.structure is not None and bool(v.visible_mask().any())
+                name, on = "Molecule", v.structure is not None and v.molecule_shown()
             else:
                 o, l = self.layer(d)
                 if l:

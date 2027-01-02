@@ -6,7 +6,8 @@ ethane's C–C bond gives two methyl radicals, each multiplicity 2.
 
 ## Using the results
 
-The bond energy and its covalent and electrostatic parts open under **Results** ([how to read it](help:view-eqc)).
+The bond energy and its covalent and electrostatic parts open under **Results** ([how to read it](help:view-eqc)). Its
+last tab splits the energy into pairs of orbitals ([how to read them](help:view-nocv)); set **Orbital pairs to draw in 3D** to see them.
 
 ## Common problems
 

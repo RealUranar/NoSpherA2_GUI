@@ -96,7 +96,7 @@ def test_cubeb_roundtrip(tmp_path):
 def test_text_cube_is_read_in_bounded_memory(tmp_path, monkeypatch):
     import tracemalloc
     import nosgui.cube
-    monkeypatch.setattr(nosgui.cube, "CHUNK", 1 << 16)  # many chunks: numbers cut at a boundary would show
+    monkeypatch.setattr(nosgui.cube, "PIECE", 1 << 14)  # many pieces: numbers cut at a boundary would show
     n = (50, 60, 70)
     vals = np.random.default_rng(2).normal(size=np.prod(n)) * 1e-3
     write_text(tmp_path / "big.cube", 1, n, vals)
@@ -106,21 +106,36 @@ def test_text_cube_is_read_in_bounded_memory(tmp_path, monkeypatch):
     tracemalloc.stop()
     np.testing.assert_allclose(c.values.ravel(), vals, rtol=1e-5)
     # the file's bytes (read at once: a rerun must be able to replace it, Windows refuses while it is open), the array
-    # and a few chunks; the old reader held ~100 bytes per value
-    assert peak < (tmp_path / "big.cube").stat().st_size + 1.25 * c.values.nbytes
+    # and the pieces at work on the threads; an earlier reader held ~100 bytes per value
+    assert peak < (tmp_path / "big.cube").stat().st_size + 2.5 * c.values.nbytes
+
+
+def test_values_are_those_of_numpys_parser_to_the_last_bit():
+    from nosgui.cube import _values
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=3000) * 10.0 ** rng.integers(-60, 40, 3000)
+    x[::7] = 0
+    texts = [sep.join(f % v for v in x) + "\n" for f, sep in (("%.5E", " "), ("% .5e", "\r\n"), ("  %.12E", "\n"), ("%g", " "), ("%.3f", " "))]
+    texts += ["1.0E+01 12.0E+01\n", "1.0E+01 +2.0E+01\n", "1.0E+01 2.0E+01", "1.0E+100 1.0E+01\n", "-1.0E-05 .5E+01\n", "1.0E+01 2.0\n", "3 4\n", "\n", ""]
+    for t in texts:
+        want = np.array(t.split(), float)
+        assert _values(np.frombuffer(t.encode(), np.uint8)).tobytes() == want.tobytes(), t[:40]
+    for t in ("1.0E+01 x\n", "1.0E+0: 1.0E+01\n", "1.0E+01-2.0E+01\n"):  # no numbers: numpy says so
+        with pytest.raises(ValueError):
+            _values(np.frombuffer(t.encode(), np.uint8))
 
 
 def test_text_cube_file_is_closed_while_its_values_are_parsed(tmp_path, monkeypatch):
     import nosgui.cube
     write_text(tmp_path / "a.cube", 1, (4, 4, 4), np.arange(64.0))
-    parse, moved = nosgui.cube.np.fromstring, []
+    parse, moved = nosgui.cube._values, []
 
-    def fromstring(*a, **k):  # a rerun replacing the file mid-parse
+    def values(a):  # a rerun replacing the file mid-parse
         if not moved:
             (tmp_path / "a.cube").replace(tmp_path / "b.cube")
             moved.append(1)
-        return parse(*a, **k)
-    monkeypatch.setattr(nosgui.cube.np, "fromstring", fromstring)
+        return parse(a)
+    monkeypatch.setattr(nosgui.cube, "_values", values)
     np.testing.assert_allclose(read_cube(tmp_path / "a.cube").values.ravel(), np.arange(64.0))
     assert moved
 

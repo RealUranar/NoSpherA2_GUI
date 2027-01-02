@@ -69,14 +69,14 @@ SPEC = {
     "column": ({"key", "label"}, {"type", "flag", "ext", "help", "default", "base", "sep", "ranges", "choices", "minus",
                                   "once", "every"}),
     "output": ({"pattern", "kind", "label"}, {"show_if", "key", "needs", "if_taken"}),
-    "next": ({"text", "workflow"}, {"carry", "options", "show_if", "needs"}),
+    "next": ({"text", "workflow"}, {"carry", "options", "same", "show_if", "needs"}),
     "example": ({"folder", "inputs"}, {"options", "test", "differs", "verified"}),
     "requires": ({"any", "message"}, set()),
     "display": ({"output", "as"}, {"colour_by", "iso", "values", "primary", "pick", "range", "cmap", "centre", "both_signs", "view",
                                     "opacity", "style", "colours", "layers"}),
 }
 FIELD = {"order": NUM, "min": NUM, "max": NUM, "step": NUM, "decimals": int, "base": int,
-         "required": (bool, dict), "spherical": (bool, dict), "keywords": list, "same_atoms": list, "once": bool, "every": bool, "structure": bool, "advanced": bool, "emit_default": bool, "ranges": bool,
+         "required": (bool, dict), "spherical": (bool, dict), "keywords": list, "same_atoms": list, "same": list, "once": bool, "every": bool, "structure": bool, "advanced": bool, "emit_default": bool, "ranges": bool,
          "inputs": list, "options": list, "outputs": list, "next": list, "requires": list, "ext": list,
          "choices": list, "items": list, "columns": list, "any": list, "display": list, "range": list,
          "iso": NUM, "centre": NUM, "primary": bool, "both_signs": bool, "sources": list, "made": bool,
@@ -500,6 +500,9 @@ def carry_problems(d, x, target):
             out.append(f"sets unknown option '{k}'")
         elif topt[k]["type"] == "choice" and v not in [c["value"] for c in topt[k]["choices"]]:
             out.append(f"option '{k}' has no choice {json.dumps(v)}")
+    types = {o["key"]: o["type"] for o in d.get("options", [])}
+    out += [f"'same' names '{k}', which is not an option of one type in both tasks" for k in x.get("same", ())
+            if k not in topt or topt[k]["type"] != types.get(k)]
     if not out:  # with its defaults and the options set here, the target must show every input carried into it
         st = {**{o["key"]: default(o) for o in target.get("options", [])}, **x.get("options", {}),
               **{k: "carried" + (tin[k].get("ext") or [""])[0] for k in x.get("carry", {})}}
@@ -699,9 +702,15 @@ def _other_atom_check(value, d, state):
         return "“First atom” and “Second atom” are the same atom: choose two different ones."
 
 
+def _other_fragment_check(value, d, state):
+    if both := set(value or ()) & set(state.get("a") or ()):
+        n = len(both)
+        return f"“Fragment A” and “Fragment B” share {n} atom{'s' * (n > 1)}: an atom can be in one of them only."
+
+
 # option "check": why the chosen value cannot run with the other inputs, or None
 CHECKS = {"xcw_fit": _xcw_fit_check, "index_range": _index_range_check, "cif_parts": _cif_parts_check, "orbital_numbers": _orbital_check,
-          "nbo_labels": _nbo_label_check, "other_atom": _other_atom_check}
+          "nbo_labels": _nbo_label_check, "other_atom": _other_atom_check, "other_fragment": _other_fragment_check}
 
 
 def stage_files(d, state, cwd):
@@ -1034,7 +1043,7 @@ def output_label(decl, o, state=None, atoms=()):
     if m and f"}}_{m[1]}_*." in decl["pattern"]:  # HDEF and MO files count from 0
         n = int(m[2])
         return f"{MANY[m[1]]} {n + (m[1] == 'MO')}" if m[1] in MANY else f"Deformation of {atoms[n] if n < len(atoms) else f'atom {n + 1}'}"
-    return o["label"] if "}_eli_*" in decl["pattern"] or o.get("kind") == "bond_profile" else decl["label"]
+    return o["label"] if re.search(r"\}_(eli|PIO|NOCV)_\*", decl["pattern"]) or o.get("kind") == "bond_profile" else decl["label"]
 
 
 def display_plan_for(d, state, outputs):
@@ -2815,6 +2824,7 @@ class WorkflowPanel(QtWidgets.QWidget):
                 p = st.get(src, "") if src in mine and visible(self.wf, mine[src], st) else ""
             if p and (k not in tin or tin[k].get("kind") == "folder" or ext_ok(tin[k]["ext"], p)):
                 inputs[k] = str(p)
+        options.update({k: copy.deepcopy(st[k]) for k in x.get("same", ()) if st.get(k)})
         return {"target": x["workflow"], "inputs": inputs, "options": options}
 
     # -- reactions
