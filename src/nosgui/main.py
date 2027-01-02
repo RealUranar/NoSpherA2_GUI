@@ -160,7 +160,7 @@ class Row(QtWidgets.QWidget):
 
 
 def needs_scene(f):
-    """An entry point that can be reached before the 3D view exists (run() builds it after the first paint): it waits
+    """An entry point that can be reached before the 3D view exists (run() builds it after the window): it waits
     for the scene through Main.when_scene, and runs at once (returning its result) when the scene is there."""
     @functools.wraps(f)
     def g(self, *a, **k):
@@ -216,7 +216,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             self.install_scene()
         self.when_scene(self._session_start)
 
-    # ---- the 3D view, which may arrive after the first paint ---------------------------------------------
+    # ---- the 3D view, which may arrive later than the window ---------------------------------------------
     def when_scene(self, fn):
         """Runs fn now if the 3D view exists (returning its result), else once it is installed."""
         if self.scene is not None:
@@ -1588,6 +1588,29 @@ def _html(s):
 
 
 
+def starting():
+    """The picture shown until the window is ready, some seconds."""
+    t, size = theme.tokens(), QtCore.QSize(360, 150)
+    ratio = QtWidgets.QApplication.primaryScreen().devicePixelRatio()
+    pix = QtGui.QPixmap(size * ratio)
+    pix.setDevicePixelRatio(ratio)
+    pix.fill(t["surface"])
+    p = QtGui.QPainter(pix)
+    p.setPen(t["field_border"])
+    p.drawRect(0, 0, size.width() - 1, size.height() - 1)
+    p.drawPixmap(28, 43, theme.icon("molecule", "accent", 64).pixmap(QtCore.QSize(64, 64), ratio))
+    f = p.font()
+    for text, points, colour, y in (("NoSpherA2", 20, "text", 42), ("Starting…", 10, "text_muted", 80)):
+        f.setPointSizeF(points)
+        p.setFont(f)
+        p.setPen(t[colour])
+        p.drawText(QtCore.QRect(116, y, 230, 36), QtCore.Qt.AlignVCenter, text)
+    p.end()
+    splash = QtWidgets.QSplashScreen(pix)
+    splash.setWindowTitle("NoSpherA2")
+    return splash
+
+
 def run():
     app = QtWidgets.QApplication(sys.argv)
     app.setOrganizationName("AKL")
@@ -1596,22 +1619,26 @@ def run():
     from nosgui import debug
     debug.install(debug.data_folder())
     theme.apply(app, settings.value("theme", "auto"))
+    timing = os.environ.get("NOSGUI_STARTUP_TIMING")  # measurement only: print when something and when the window shows, then quit
+    tell = lambda what: timing and print(f"{what} {time.time():.3f}", flush=True)
+    splash = starting()
+    splash.show()
+    app.processEvents()
+    tell("first paint")
     w = Main(settings, data_dir, defer_scene=True)
+    app.processEvents()  # or Windows calls the program not responding
+    try:  # before the window shows: a 3D view added to a window on the screen makes Qt close and open that again
+        w.install_scene()
+    except Exception:  # the window works without it
+        sys.excepthook(*sys.exc_info())
     w.show()
+    splash.finish(w)
     if settings.value("mcp", False, bool):
         w.set_mcp(True, quiet=True)
     for a in sys.argv[1:]:
-        w.open_path(a)  # waits for the 3D view
-    timing = os.environ.get("NOSGUI_STARTUP_TIMING")  # measurement only: print first paint and scene ready, then quit
+        w.open_path(a)
     if timing:
         app.processEvents()
-        print(f"first paint {time.time():.3f}", flush=True)
-
-    def scene():
-        w.install_scene()
-        if timing:
-            app.processEvents()
-            print(f"scene ready {time.time():.3f}", flush=True)
-            QtCore.QTimer.singleShot(0, app.quit)
-    QtCore.QTimer.singleShot(50, scene)  # after the window has painted; input meanwhile is queued
+        tell("window ready")
+        QtCore.QTimer.singleShot(0, app.quit)
     sys.exit(app.exec())

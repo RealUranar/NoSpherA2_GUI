@@ -1,5 +1,5 @@
-"""run() shows the window before the 3D view exists (pyvista/VTK take ~2.7 s to import) and installs it afterwards;
-what needs the view in the gap waits for it (Main.when_scene)."""
+"""run() shows a start picture, then the finished window; the 3D view (pyvista/VTK take ~2.7 s to import) comes after the
+rest of the window, and what needs it in the gap waits for it (Main.when_scene)."""
 import os, subprocess, sys
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
@@ -14,6 +14,25 @@ def test_importing_the_window_does_not_import_the_viewer():
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == "[]"
+
+
+def test_the_start_shows_one_picture_and_then_the_finished_window_once(tmp_path):
+    code = """
+from PySide6 import QtCore, QtWidgets
+import nosgui.main as M
+class Shown(QtCore.QObject):
+    def eventFilter(self, o, e):
+        if e.type() == QtCore.QEvent.Show and isinstance(o, QtWidgets.QWidget) and o.isWindow():
+            print("shown", type(o).__name__, getattr(o, "scene", None) is not None, flush=True)
+        return False
+shown, apply = Shown(), M.theme.apply
+M.theme.apply = lambda app, mode: (app.installEventFilter(shown), apply(app, mode))
+M.run()
+"""
+    env = {**os.environ, "NOSGUI_SETTINGS": str(tmp_path), "NOSGUI_STARTUP_TIMING": "1"}
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, env=env)
+    assert [x for x in r.stdout.splitlines() if x.startswith("shown")] == ["shown QSplashScreen False", "shown Main True"], r.stdout + r.stderr
+    assert "window ready" in r.stdout
 
 
 @pytest.fixture
