@@ -152,7 +152,7 @@ This box holds four options, each shown only for the methods that take it:
   Hartree-Fock miss, with the published parameters of the method. It matters for **geometry optimisations** and for
   **weak interactions** (stacking, hydrogen-bonded or packing contacts); it does not change the density, so form
   factors and maps are the same with or without it. The results show it as its own row and **SCF + dispersion**.
-  HF, DFT and double hybrids only. D4 has no gradient here: an optimisation or frequencies need D3. A functional
+  HF, DFT and double hybrids only. All three also work in optimisations, reaction paths and frequencies. A functional
   without published parameters stops the run with "no D3(BJ) parameters for functional ...". revDSD-PBEP86-D4 has its
   D4 built in, so it takes none.
 - **Solvent** (implicit, a polarisable continuum: C-PCM, IEF-PCM or COSMO): mostly for a **molecule or ion that is

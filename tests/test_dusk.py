@@ -79,8 +79,8 @@ def test_methods_and_basis_sets_are_grouped():
     assert [m["key"] for m in groups["Recommended DFT"]] == ["r2scan", "pbe0", "b3lyp", "wb97x", "pbe"]
     fam = {m["key"]: m["family"] for g in groups.values() for m in g}
     assert fam["r2scan"] == "meta-GGA" and fam["pbe0"] == "hybrid GGA" and fam["wb97x"] == "range-separated hybrid"
-    assert fam["lda"] == "LDA" and fam["blyp"] == "GGA" and fam["wb97m-v"] == "range-separated hybrid"
-    assert fam["b97m-v"] == "meta-GGA" and "pbeh" not in fam and "svwn" not in fam  # aliases of pbe0 and lda
+    assert fam["lda"] == "LDA" and fam["blyp"] == "GGA" and fam["wb97mv"] == fam["hse06"] == fam["m11"] == "range-separated hybrid"
+    assert fam["b97mv"] == fam["m11l"] == "meta-GGA" and "pbeh" not in fam and "svwn" not in fam  # aliases of pbe0 and lda
     assert {"mp2", "ccsd(t)", "casci", "tddft", "hf"} <= set(fam)
     b = dict(dusk.basis_sets())
     assert "6-31g(d,p)" in b["Pople"] and b[dusk.X2C] == ["x2c-svpall", "x2c-tzvpall", "x2c-tzvppall"]
@@ -88,6 +88,20 @@ def test_methods_and_basis_sets_are_grouped():
     every = sum(b.values(), [])
     assert not any(n in every for n in ("ptb-vdzp", "jorge-dzp-dkh", "minao", "admm-1", "cc-pvdz-f12-optri"))
     assert [dusk.kind(m) for m in ("uhf", "df-ccsd", "pbe", "cis", "fci")] == ["hf", "correlated", "dft", "td", "ci"]
+
+
+def test_dashes_in_a_functional_name_do_not_matter():
+    for m in ("wb97m-v", "wb97mv", "m06-2x", "cam-b3lyp", "gga_x_pbe,gga_c_pbe"):
+        assert dusk.known_functional(m), m
+    assert not dusk.known_functional("m06-3x")
+    assert dusk.exact_exchange("M06-2X") and not dusk.exact_exchange("b97m-v")
+    label = {m["key"]: m["label"] for _, g in dusk.methods() for m in g}
+    assert label["m062x"].startswith("M06-2X") and label["wb97mv"].startswith("ωB97M-V")
+
+
+@pytest.mark.parametrize("task", ["opt", "freq", "opt+freq"])
+def test_d4_has_a_gradient(task):
+    assert not any("D4" in p for p in dusk.validate({"method": "pbe", "basis": "def2-svp", "spherical": True, "dispersion": "d4", "task": task}, water()))
 
 
 def test_validate_in_plain_words():
@@ -1006,7 +1020,6 @@ def reads_all(monkeypatch):
     ({"method": "tda", "dispersion": "d3bj"}, "A dispersion correction is for HF, DFT and double hybrids; TDA takes none."),
     ({"method": "revdsdpbep86d4", "dispersion": "d3bj"}, "revDSD-PBEP86-D4 includes its D4 dispersion already: set the dispersion to none."),
     ({"method": "dsdpbep86", "dispersion": "d4"}, "DUSK's D4 parameters for DSD-PBEP86 may belong to another parametrisation: use revDSD-PBEP86-D4, or D3(BJ)."),
-    ({"dispersion": "d4", "task": "opt"}, "D4 has no gradient in DUSK: an optimisation or frequencies need D3(BJ) or D3 (zero damping)."),
     ({"solvent_model": "cpcm"}, "A solvent model needs a solvent: a name or a dielectric constant."),
     ({"solvent": "water", "solvent_model": "smd"}, "DUSK knows solvent_model = cpcm, iefpcm or cosmo."),
     ({"method": "ccsd", "basis": "cc-pvdz", "solvent": "water"}, "An implicit solvent is for HF, DFT and excited states: the CCSD density does not carry the reaction field."),
