@@ -117,6 +117,10 @@ RECOMMENDED = {"r2scan": "r²SCAN", "pbe0": "PBE0", "b3lyp": "B3LYP", "wb97x": "
 CORRELATED = [("mp2", "MP2 (relaxed density)"), ("ri-mp2", "RI-MP2 (relaxed density, fitted integrals)"), ("mp3", "MP3"),
               ("mp4(sdq)", "MP4(SDQ)"), ("mp4", "MP4"), ("ccsd", "CCSD"), ("df-ccsd", "DF-CCSD (fitted integrals)"),
               ("ccsd(t)", "CCSD(T)")]
+DFT_NAMES = {"b97mv": "B97M-V", "wb97xv": "ωB97X-V", "wb97mv": "ωB97M-V", "wb97": "ωB97", "lcvv10": "LC-VV10", "camb3lyp": "CAM-B3LYP", "m06l": "M06-L",
+             "m062x": "M06-2X", "m06hf": "M06-HF", "m052x": "M05-2X", "m11l": "M11-L", "mn15l": "MN15-L", "r2scanl": "r²SCAN-L", "scanl": "SCAN-L",
+             "r2scan0": "r²SCAN0", "r2scanh": "r²SCANh", "r2scan50": "r²SCAN50", "b971": "B97-1", "b972": "B97-2", "b973": "B97-3", "tpssh": "TPSSh",
+             "pbesol": "PBEsol", "revpbe": "revPBE", "revtpss": "revTPSS", "bhandhlyp": "BHandHLYP"}
 DH_NAMES = {"b2plyp": "B2PLYP", "b2gpplyp": "B2GP-PLYP", "mpw2plyp": "mPW2PLYP", "dsdpbep86": "DSD-PBEP86",
             "revdsdpbep86d4": "revDSD-PBEP86-D4", "pwpb95": "PWPB95", "pbe0dh": "PBE0-DH", "pbeqidh": "PBE-QIDH"}
 TASKS = [("energy", "Density at this geometry"), ("opt", "Optimise the geometry first"),
@@ -151,7 +155,7 @@ def kind(method) -> str:
 
 ENV = ("dispersion", "solvent", "solvent_model", "relativistic", "jk", "cosx_grid")
 ENV_DEFAULT = {"dispersion": "none", "solvent_model": "cpcm", "relativistic": "none", "jk": "auto", "nosym": "false"}
-DISPERSION = [("none", "None"), ("d3bj", "D3(BJ)"), ("d3zero", "D3 (zero damping)"), ("d4", "D4 (energy only)")]
+DISPERSION = [("none", "None"), ("d3bj", "D3(BJ)"), ("d3zero", "D3 (zero damping)"), ("d4", "D4")]
 SOLVENT_MODELS = [("cpcm", "C-PCM"), ("iefpcm", "IEF-PCM"), ("cosmo", "COSMO")]
 # common names of DUSK's solvent table (dusk::solvent_names) with their dielectric constants, most polar first
 SOLVENTS = [("water", 78.355), ("dimethylsulfoxide", 46.826), ("n,n-dimethylformamide", 37.219), ("acetonitrile", 35.688),
@@ -188,7 +192,7 @@ def fit_used(method) -> bool:
 def exact_exchange(method) -> bool:
     """HF or a hybrid functional: other functionals have no exchange integrals, so COSX changes nothing for them."""
     m = bare(method)
-    return kind(m) == "hf" or kind(m) == "dft" and "hybrid" in _family(data()["functionals"].get(m, m).split(","))
+    return kind(m) == "hf" or kind(m) == "dft" and "hybrid" in _family(libxc_ids(m).split(","))
 
 
 def exchange(settings, new=None) -> str:
@@ -212,9 +216,14 @@ def fitting_text(settings, new=None) -> list[str]:
     return [f"density fitting ({df})"] if df and used else []
 
 
+def libxc_ids(m) -> str:
+    """The libxc functionals of a DUSK name; '-' and '_' do not matter in it (m06-2x). A libxc list stays as it is."""
+    return data()["functionals"].get(re.sub(r"[-_]", "", m), m)
+
+
 def _family(ids):
     meta = any("mgga" in i for i in ids)
-    if any(k in i for i in ids for k in ("cam_", "wb97", "_lc_")):
+    if any(k in i for i in ids for k in ("cam_", "wb97", "_lc_", "_hse", "hyb_mgga_x_m11")):
         return "range-separated hybrid"
     if any(i.startswith("hyb_") for i in ids):
         return "hybrid meta-GGA" if meta else "hybrid GGA"
@@ -233,7 +242,7 @@ def functionals() -> dict:
 
 
 def known_functional(m) -> bool:
-    return m in data()["functionals"] or bool(LIBXC.fullmatch(m))
+    return bool(LIBXC.fullmatch(libxc_ids(m)))
 
 
 FAMILY_ORDER = ["LDA", "GGA", "meta-GGA", "hybrid GGA", "hybrid meta-GGA", "range-separated hybrid"]
@@ -244,7 +253,7 @@ def methods() -> list[tuple[str, list[dict]]]:
     f = functionals()
 
     def dft(k):
-        name = RECOMMENDED.get(k, k.upper())
+        name = RECOMMENDED.get(k) or DFT_NAMES.get(k, k.upper())
         also = f" (= {', '.join(f[k]['aliases'])})" if f[k]["aliases"] else ""
         return {"key": k, "label": f"{name}{also} · {f[k]['family']}", "family": f[k]["family"], "kind": "dft"}
     groups = [("Hartree-Fock", [{"key": "hf", "label": "Hartree-Fock (HF)", "family": "", "kind": "hf"}]),
@@ -499,8 +508,6 @@ def _validate_env(settings, m, k, task, basis, zs) -> list[str]:
         elif disp == "d4" and flat == "dsdpbep86":
             out.append("DUSK's D4 parameters for DSD-PBEP86 may belong to another parametrisation: use revDSD-PBEP86-D4, "
                        "or D3(BJ).")
-        if disp == "d4" and task != "energy":
-            out.append("D4 has no gradient in DUSK: an optimisation or frequencies need D3(BJ) or D3 (zero damping).")
     solvent, model = settings.get("solvent"), settings.get("solvent_model")
     if model is not None and not solvent:
         out.append("A solvent model needs a solvent: a name or a dielectric constant.")
@@ -1458,7 +1465,7 @@ class DuskPanel(QtWidgets.QWidget):
         self._section(v, "env", "Environment and corrections", [
             ("Dispersion", self.disp, "Grimme's dispersion correction with the published parameters of the method: for "
              "geometry optimisations and weak interactions (stacking, packing contacts). Reported as its own energy; it "
-             "does not change the density. D4: energies only."),
+             "does not change the density."),
             ("Solvent", self.solvent, "Implicit solvent (polarisable continuum): for a molecule or ion that is in solution, "
              "or to mimic a polar surrounding. Changes the density; its reaction-field energy is part of the SCF energy."),
             ("Dielectric constant", self.eps, "ε of the solvent: 1 is vacuum, 78.4 water."),
