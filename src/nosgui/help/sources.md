@@ -28,8 +28,9 @@ the CIF puts it, hydrogens included.
 **Surroundings.** A molecule in a crystal is polarised by its neighbours; a calculation in vacuum knows nothing of them.
 A solvent here is not made of molecules: it is a medium around the molecule (C-PCM) that answers to its charges, *Water*
 the most, *Toluene* hardly. In a benchmark of Hirshfeld atom refinement on amino acids, 2,496 refinements each, a solvent
-model improved almost all structures (Brüx, Meurer & Kleemiss, *Struct. Dyn.* **12** (2025) 054101). Try it for polar
-molecules and zwitterions; it takes about half as long again.
+model improved almost all structures (Brüx, Meurer & Kleemiss, *Struct. Dyn.* **12** (2025) 054101). *Water* is therefore
+the default in the refinement tasks; it takes about half as long again as *Vacuum (none)*. The tasks that look at the
+molecule itself (maps, charges, bonds) start in vacuum.
 
 The **Molecule** slot has a **From 3D view** button while the 3D view shows a structure. It takes the molecule in the
 view: an `.xyz` file shown whole is used as it is; otherwise (selected atoms, or a crystal, whose whole molecule is

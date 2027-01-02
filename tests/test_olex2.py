@@ -148,7 +148,7 @@ def R(shift, r1=0.03):
 def test_a_refinement_repeats_until_the_atoms_stay(tmp_path):
     titles, note, commands = play(tmp_path, [R(5), R(0.3), R(-0.004)])
     assert len(titles) == 1 + 3 * 3 and note.startswith("Converged after 3 cycles: R1 4.00 % → 3.00 %")
-    assert commands[2] == ["table", "har_r2scan_def2-svp.owf.fchk", "har_model.cif", "['-dmin', '0.8']"]
+    assert commands[2] == ["table", "har_r2scan_def2-svp_water.owf.fchk", "har_model.cif", "['-dmin', '0.8']"]
     assert {p.name for p in tmp_path.glob("epoxide_har.*")} == {f"epoxide_har.{e}" for e in ("cif", "res", "hkl", "log", "tscb")}
     assert len((tmp_path / "epoxide_har.log").read_text().splitlines()) == 5
 
@@ -193,11 +193,11 @@ def test_a_comparison_changes_one_setting_at_a_time(tmp_path, monkeypatch):
     monkeypatch.setattr(O, "write_step", lambda *a, _w=O.write_step, **k: (asked.append(k), _w(*a, **k))[1])
     titles, note, commands = play(tmp_path, [R(5), R(0.001), R(0.001, r1=0.02), R(0.001), R(0.001)], "har_compare",
                                   bases=["def2-svp"], partitions=["mbis"])  # def2-SVP is the first one's: not repeated
-    assert compared(tmp_path) == [("r2SCAN/def2-SVP, Vacuum, Hirshfeld", ""), ("Hartree-Fock", ""), ("Water", ""), ("MBIS", "")]
+    assert compared(tmp_path) == [("r2SCAN/def2-SVP, Water, EMBIS", ""), ("Hartree-Fock", ""), ("Vacuum", ""), ("MBIS", "")]
     assert note == "4 refinements of the same data, all converged." and titles[-1] == "4 of 4, MBIS: Cycle 1: Olex2 refines…"
     # the first settles its weights, all others keep them from their first round on
     assert [k["weight"] for k in asked if k["do"] == "refine"] == [[], *[["0.02", "0.1"]] * 4]
-    assert [c[4:] for c in commands if c[0] == "table"] == [[], [], ["hf"], ["water"], ["mbis"]]
+    assert [c[4:] for c in commands if c[0] == "table"] == [[], [], ["hf"], ["none"], ["mbis"]]
     assert (tmp_path / "epoxide_compare_02_Hartree-Fock_har.res").read_text() == "0.02"
     assert not list(tmp_path.glob("epoxide_har.*")) and len(list(tmp_path.glob("epoxide_compare_*_har.cif"))) == 4
 
@@ -238,8 +238,8 @@ def test_the_comparison_offers_what_the_refinement_does():
 def test_spin_states_are_compared(tmp_path, monkeypatch):
     monkeypatch.setattr("nosgui.refcheck.figures", lambda cif: {})
     play(tmp_path, [R(0.001)] * 3, "har_compare", methods=[], bases=[], solvents=[], dusk_mult=3, mults=["1", "3", "5"])
-    assert [s for s, _ in compared(tmp_path)] == ["r2SCAN/def2-SVP, Vacuum, Hirshfeld, multiplicity 3", "Multiplicity 1", "Multiplicity 5"]
-    assert "multiplicity = 5" in next(tmp_path.glob("har_*_m5.toml")).read_text()
+    assert [s for s, _ in compared(tmp_path)] == ["r2SCAN/def2-SVP, Water, EMBIS, multiplicity 3", "Multiplicity 1", "Multiplicity 5"]
+    assert "multiplicity = 5" in next(tmp_path.glob("har_*_m5_water.toml")).read_text()
 
 
 def test_a_failed_job_of_a_chain_says_what_it_said_before(tmp_path):

@@ -14,9 +14,14 @@ the atoms stay where they are, usually after 4 to 8. Every step is a job of its 
 
 ## The molecule's surroundings
 
-**Surroundings** in step 1 puts the molecule into a solvent (C-PCM), which polarises it roughly as the crystal does. A
-published benchmark found this better than vacuum for almost all of its small polar molecules; see
-[Where the density comes from](help:sources). Compare both on your structure.
+The molecule is calculated in water (C-PCM), which polarises it roughly as the crystal does. A published benchmark found a
+solvent better than vacuum for almost all of its small polar molecules; see [Where the density comes from](help:sources).
+Change it under **Surroundings** in step 1; *Vacuum (none)* is faster.
+
+## The partitioning
+
+**Partitioning** (advanced) shares the molecule's density out among the atoms. *EMBIS* is the default, as in Olex2;
+*Hirshfeld* gives the method its name. Do not mix schemes when you compare structures.
 
 ## Hydrogen atoms
 
