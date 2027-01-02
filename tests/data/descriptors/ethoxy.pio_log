@@ -1,0 +1,43 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+
+================================================================================
+  Principal interacting orbitals (PIO)
+================================================================================
+  Wavefunction : m.toml
+  Full run log : NoSpherA2.log (this file repeats the result sections of it)
+
+  References for this analysis:
+    [PIO] Zhang, Sheong & Lin, Chem. Eur. J. 24 (2018) 9639, DOI 10.1002/chem.201801220
+    [NAO/NPA] Reed, Weinstock & Weinhold, J. Chem. Phys. 83 (1985) 735, DOI 10.1063/1.449486
+
+Principal interacting orbitals (PIO)
+  Fragment A: C1   NPA charge -0.6720
+  Fragment B: C2 O3 H4 H5 H6 H7 H8   NPA charge 0.6720
+  Bond index between the fragments: 3.8656
+
+alpha
+  PIO     index       %      n(A)      n(B)   composition: A | B (the largest shares, >= 5 %)
+    1    0.4999   12.93    0.5067    0.4933   C1 p 57% C1 s 43% | C2 p 68% C2 s 27%
+    2    0.4813   12.45    0.5966    0.4034   C1 s 56% C1 p 44% | H6 s 49% H7 s 24% H8 s 24%
+    3    0.4742   12.27    0.6136    0.3864   C1 p 98% | H6 s 48% H7 s 24% H8 s 24%
+    4    0.4728   12.23    0.6167    0.3833   C1 p 100% | H7 s 49% H8 s 49%
+
+beta
+  PIO     index       %      n(A)      n(B)   composition: A | B (the largest shares, >= 5 %)
+    1    0.4999   12.93    0.5075    0.4925   C1 p 58% C1 s 42% | C2 p 68% C2 s 27%
+    2    0.4814   12.45    0.5964    0.4036   C1 s 56% C1 p 44% | H6 s 50% H7 s 24% H8 s 24%
+    3    0.4743   12.27    0.6133    0.3867   C1 p 98% | H6 s 47% H7 s 25% H8 s 25%
+    4    0.4727   12.23    0.6169    0.3831   C1 p 100% | H7 s 49% H8 s 49%
+
+
+================================================================================
+  End of pio results
+================================================================================

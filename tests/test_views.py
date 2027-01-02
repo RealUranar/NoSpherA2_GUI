@@ -722,3 +722,77 @@ def test_labels_without_an_element_are_not_called_hashed(tmp_path):
     v = views.TscView(tmp_path / "x.tsc")
     said = " ".join(l.text() for l in v.findChildren(QLabel))
     assert "Elements: C 2, H 4, not known 1" in said and "hashed" not in said
+
+
+# ---- the descriptors ---------------------------------------------------------------------------------------------
+
+def test_rings_and_fields_open_with_the_qtaim_report():
+    w = view("descriptors/borazine.qtaim_log")
+    tabs = {w.tabText(i): w.widget(i) for i in range(w.count())}
+    assert list(tabs)[-2:] == ["Rings", "Potential and field"]
+    (r,) = tabs["Rings"].table.visible_rows()
+    assert r["hint"] == "HOMA and PDI disagree"  # equal bonds, but the electrons stay on nitrogen
+    atoms = spy(w.atomsSelected)
+    tabs["Rings"].table.select_row(0)
+    assert atoms[-1] == [0, 1, 2, 3, 4, 5]
+    assert "Mössbauer" not in " ".join(headings(tabs["Potential and field"].nuclei))  # no iron, no such column
+    f = view("descriptors/ferrocene.qtaim_log")
+    rings, fields = (f.widget(i) for i in range(f.count()) if f.tabText(i) in ("Rings", "Potential and field"))
+    assert "hint" not in headings(rings.table)
+    atoms = spy(f.atomsSelected)
+    fields.nuclei.select_row(0)
+    fields.bonds.select_row(0)
+    assert atoms[0] == [0] and len(atoms[1]) == 2
+
+
+def test_force_constants_mark_small_rings_and_hydrogen_bonds():
+    v = view("descriptors/methylenecyclopropane_freq.log").widget(0)
+    note = {r["bond"]: r["hint"] for r in v.table.visible_rows()}
+    assert {b for b, n in note.items() if "ring of 3" in n} == {"C1-C2", "C1-C3", "C2-C3"} and note["C1-C4"] == ""
+    w = view("descriptors/water_dimer_freq.log").widget(0)
+    assert [r["bond"] for r in w.table.visible_rows() if r["hint"] == "hydrogen bond"] == ["H3···O4"]
+    square = [(0, 1), (1, 2), (2, 3), (3, 0), (0, 4)]
+    assert [views.small_ring(b, square) for b in square] == [4, 4, 4, 4, 0] and views.small_ring((0, 1), square, 3) == 0
+
+
+def test_pio_view_draws_both_orbitals_of_a_pair(tmp_path):
+    for n in ("m.pio_log", "m_PIO_1_A.cube", "m_PIO_1_B.cube", "m_PIO_3_A.cube"):  # 3: an earlier run's, this log does not name it
+        (tmp_path / n).write_text((DATA / "descriptors/zeise.pio_log").read_text() if n.endswith("log") else "")
+    v = views.view_for({"kind": "pio", "path": tmp_path / "m.pio_log"})
+    atoms, shown = spy(v.atomsSelected), spy(v.outputRequested)
+    assert column(v.table, "cube") == ["yes"] + 8 * [""]
+    v.table.select_row(2)
+    assert not v.show_cube.isEnabled()
+    v.table.select_row(0)
+    v.show_cube.click()
+    assert atoms[-1] == [0, 1, 2, 9] and [o["path"].name for o in shown] == ["m_PIO_1_A.cube", "m_PIO_1_B.cube"] and shown[0]["kind"] == "cube"
+    assert "cube" not in headings(view("descriptors/zeise.pio_log").table) and "spin" in headings(view("descriptors/ethoxy.pio_log").table)
+
+
+def test_igmh_view_colours_atoms_and_shows_the_surface(tmp_path):
+    for n in ("m.igmh_log", "m_IGMH_inter.cube"):
+        (tmp_path / n).write_text((DATA / "descriptors/water_dimer.igmh_log").read_text() if n.endswith("log") else "")
+    v = views.view_for({"kind": "igmh", "path": tmp_path / "m.igmh_log"})
+    atoms, shown, colours = spy(v.atomsSelected), spy(v.outputRequested), spy(v.colourAtomsRequested)
+    v.pairs.select_row(0)
+    v.atoms.select_row(3)
+    v.show_cube.click()
+    v.colour.setChecked(True)
+    assert atoms == [[2, 3], [3]] and shown[0]["path"].name == "m_IGMH_inter.cube"
+    assert colours[0][0] == [23.76, 5.92, 70.33, 66.80, 16.60, 16.60] and colours[0][2] is True
+    assert view("descriptors/water_dimer.igmh_log").show_cube.isHidden()
+
+
+def test_eqc_view_lists_the_nocv_in_the_chosen_unit(tmp_path):
+    for n in ("m.eqc_log", "m_NOCV_beta_1.cube"):
+        (tmp_path / n).write_text((DATA / "descriptors/ethane_nocv.eqc_log").read_text() if n.endswith("log") else "")
+    v = views.view_for({"kind": "eqc", "path": tmp_path / "m.eqc_log"})
+    shown = spy(v.outputRequested)
+    assert column(v.nocv.table, "E")[0] == pytest.approx(-3.0870 * 96.4853, abs=0.01) and column(v.nocv.table, "flow1")[0] == 0.3087
+    v.unit.setCurrentText("eV")
+    assert column(v.nocv.table, "E")[0] == -3.0870
+    v.nocv.table.select_row(0)
+    assert not v.nocv.show_cube.isEnabled()  # the alpha picture is gone
+    v.nocv.table.select_row(6)
+    v.nocv.show_cube.click()
+    assert shown[0]["path"].name == "m_NOCV_beta_1.cube"

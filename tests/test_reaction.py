@@ -90,10 +90,10 @@ def test_a_search_that_ended_early_says_so_and_knows_no_more_than_it_found():
 
 def test_scan():
     d = R.read_scan(DATA / "formamide.scan.json")
-    assert R.scan_summary(d) == "O1–C2–N3–H5 from 0 to 180°: highest at 120°, 18.7 kcal/mol above the lowest"
+    assert R.scan_summary(d).startswith("O1–C2–N3–H5 from 0 to 180°. The highest point is 18.7 kcal/mol (78.3 kJ/mol) above the lowest, at 120°. ")
     assert len(d["xyz"]) == 13 and all(x.shape == (6, 3) for x in d["xyz"])
     d["converged"][3] = False
-    assert R.scan_summary(d).endswith("1 point not converged")
+    assert R.scan_summary(d).endswith("1 point not converged.")
 
 
 @pytest.mark.parametrize("edit, says", [(lambda d: d.update(format="dusk-path-2"), "dusk-path-2"), (lambda d: d["atoms"].pop(), "does not have 6 atoms"),

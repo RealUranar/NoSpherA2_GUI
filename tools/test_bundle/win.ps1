@@ -29,7 +29,7 @@ Remove-Item env:QT_QPA_PLATFORM
 
 # launcher detached, no redirection (a GUI that inherits a pipe hangs the caller)
 $before = @(Get-Process pythonw -ErrorAction SilentlyContinue | ForEach-Object Id)
-Start-Process "$B\NoSpherA2-GUI.cmd" -WindowStyle Minimized
+Start-Process "$B\NoSpherA2-GUI.cmd" -ArgumentList "`"$Gbw`""  # not minimised: the 3D view starts only in a window that is painted
 $win = $null
 for ($i = 0; $i -lt 60 -and -not $win; $i++) {
     Start-Sleep 1
@@ -37,10 +37,10 @@ for ($i = 0; $i -lt 60 -and -not $win; $i++) {
         Where-Object { $before -notcontains $_.Id -and $_.MainWindowTitle -like "NoSpherA2*" } | Select-Object -First 1
 }
 if ($win) {
-    Start-Sleep 5
+    Start-Sleep 15  # a crash in the 3D view's start came 7 s after the window
     $win.Refresh()
-    if ($win.HasExited) { Write-Host "WINDOW DIED within 5 s"; $fail = $true }
-    else { Write-Host "window '$($win.MainWindowTitle)' alive after 5 s"; Stop-Process $win -Force }
+    if ($win.HasExited) { Write-Host "WINDOW DIED within 15 s"; $fail = $true }
+    else { Write-Host "window '$($win.MainWindowTitle)' alive after 15 s"; Stop-Process $win -Force }
 } else {
     Write-Host "NO WINDOW within 60 s"; $fail = $true
     Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id } | Stop-Process -Force

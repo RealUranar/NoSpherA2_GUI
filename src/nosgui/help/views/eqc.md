@@ -20,3 +20,5 @@ The line above: **covalency** and **ionicity** in % of the bond energy (they add
 **Molecule and fragments**: the energy terms of each wavefunction, its electron count and SCF steps. Check that every
 fragment converged before you quote a number. Opened from its run, the table also names each fragment's atoms, and selecting
 a row lights them up. The fragments are not relaxed: this is a bond energy at fixed nuclei.
+**Orbital pairs (ETS-NOCV)**: a second split of the same bond energy, with the orbitals behind it; see
+[the orbital pairs of a bond](help:view-nocv).

@@ -26,6 +26,22 @@ Any structure, cube or surface file opens in the 3D view.
 
 ![A CIF just opened](user-guide/open.png)
 
+### Or build one
+
+**Build a molecule** (start page, or **File › Build a molecule**) puts a molecule together with clicks, or changes the
+one shown (a copy of it: the file stays as it is).
+
+![The builder with nothing built yet](user-guide/build-empty.png)
+
+1. Choose an element or a group in the panel.
+2. Click an empty spot of the 3D view to place it with its hydrogens, a hydrogen to put it there, or any other atom to
+   turn it into that element.
+3. **Ctrl + click** two atoms to set the bond between them, one to give it a charge. **Undo** takes back every step.
+4. **Clean up** optimises the geometry in the background.
+5. **Use this molecule…** saves it as an `.xyz` file and opens it, for DUSK and every task.
+
+![A molecule after the clean-up, its C=O bond selected](user-guide/build.png)
+
 ## 3 Run your first task
 
 Make the form-factor table for a refinement with non-spherical atoms (HAR) from the built-in example.
@@ -179,6 +195,34 @@ DUSK calculates a wavefunction from an `.xyz` file; no ORCA or Gaussian is neede
 ![The results of a quick look](user-guide/dusk.png)
 
 Faster: in most tasks choose **Calculate it now (DUSK)** under **Density from**, and the task runs DUSK first.
+
+### How high is the barrier: energy scan
+
+1. **Home**, then the card **Energy scan: turn, stretch, bend**, and choose a molecule.
+2. Say what moves, for example **Turn about a bond**, and click the bond in the 3D view. **Show the motion** plays it.
+3. Keep **Relaxed**, choose a method and click **Run**.
+
+![The turn about the central bond of biphenyl, chosen with one click](user-guide/scan.png)
+
+4. The page says how high the barrier is, the curve opens under **Results**; click a point to see that structure.
+
+![The inversion of ammonia and its barrier](user-guide/scan-result.png)
+
+### Transition states, faster: a machine-learned potential searches
+
+The DUSK page also looks for reaction paths and transition states (**Calculation**, under the method). With an expensive functional
+a model such as MACE can do the searching; DUSK then calculates the transition states found and their barriers with your method.
+
+1. *File › Machine-learned potentials…*, then **Install one…**. Read the licences, tick those you accept and click **Install**.
+   MACE-OMOL-0 is for academic, non-commercial use only.
+
+![The installation: nothing is downloaded before the licences are ticked](user-guide/potentials.png)
+
+2. On the DUSK page choose **Transition states out of this minimum**, and the model under **Search with**.
+
+![DUSK looks for transition states with MACE](user-guide/search-with.png)
+
+3. Click **Run**. Check ions and radicals with a search by DUSK itself: models are often wrong there.
 
 ## 8 Fit a wavefunction to X-ray data (XCW)
 

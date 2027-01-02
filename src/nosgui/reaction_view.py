@@ -1,4 +1,4 @@
-"""Results of a reaction path, a search for transition states or a relaxed scan (reaction.read_path, read_scan): energy
+"""Results of a reaction path, a search for transition states or an energy scan (reaction.read_path, read_scan): energy
 profile, routes, table of transition states. What is chosen appears in the 3D view, through the signals only."""
 from pathlib import Path
 
@@ -324,7 +324,7 @@ class ScanView(_ReactionView):
     def __init__(self, path, parent=None):
         super().__init__(parent)
         self.d = d = R.read_scan(path)
-        self.at = None
+        self.at, self.turns = None, sum(R.turning_points(d), [])  # the tops of the barriers and the minima are always marked
         self.unit = _unit_box(UNITS, UNITS[0], self._fill)
         what = {2: "Distance", 3: "Angle", 4: "Dihedral"}[len(d["scan_atoms"])]
         self.plot = Plot(f"{what} {R.names(d, d['scan_atoms'])} / {'Å' if d['unit'] == 'angstrom' else '°'}")
@@ -336,7 +336,7 @@ class ScanView(_ReactionView):
         row = _row("Unit", self.unit, play)
         row.setContentsMargins(6, 0, 6, 0)
         lay.addLayout(row)
-        lay.addWidget(_plot_panel(self.plot, _note(f"{R.scan_summary(d)}. Click a point to see its structure."), "scan"), 1)
+        lay.addWidget(_plot_panel(self.plot, _note(f"{R.scan_summary(d)} Click a point to see its structure."), "scan"), 1)
         self._fill()
 
     def _fill(self, *_):
@@ -344,11 +344,14 @@ class ScanView(_ReactionView):
         low = min(d["energies"])
         y = [(e - low) * f for e in d["energies"]]
         p.clear()
-        p.ylabel = f"ΔE / {unit}"
+        p.ylabel, p.ylim = f"ΔE / {unit}", (-0.5 * max(y), 1.5 * max(y))  # room for the numbers at the tops and the minima
         p.line(d["values"], y, dots=True, tips=[f"{p.xlabel.split(' / ')[0]} {v:.4g}\n{number(e)} {unit}" + ("" if ok else "\nnot converged")
                                                 for v, e, ok in zip(d["values"], y, d["converged"])])
         if self.at is not None:
             p.mark(d["values"][self.at], y[self.at], number(y[self.at]))
+        for i in self.turns:
+            if i != self.at:
+                p.mark(d["values"][i], y[i], number(y[i]))
 
     def start(self):
         self.show_point(0)
@@ -360,4 +363,4 @@ class ScanView(_ReactionView):
 
     def _play(self):
         self.geometryRequested.emit(self.d["z"], self.d["xyz"][0], "Start of the scan")
-        self.pathRequested.emit(self.d["xyz"], "Relaxed scan")
+        self.pathRequested.emit(self.d["xyz"], "Energy scan")

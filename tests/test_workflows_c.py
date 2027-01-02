@@ -43,6 +43,19 @@ def test_sub_options_follow_their_parent_and_groups_are_one_flag():
     assert "Fill in “Fragments”." in e.problems()
 
 
+def test_fragments_count_from_one_and_share_no_atom():
+    p = panel("pio", W.EXAMPLES, {"a": [1, 2, 3, 6], "b": [0]})
+    assert p.argv()[p.argv().index("-pio"):][:3] == ["-pio", "2-4,7", "1"] and p.problems() == []
+    p.set_option("b", [0, 3])
+    assert any("share 1 atom" in x for x in p.problems())
+    x = next(x for x in DEFS["pio"]["next"] if x["workflow"] == "igmh")
+    p.set_option("b", [0])
+    assert p.carry(x)["options"] == {"a": [1, 2, 3, 6], "b": [0]}  # the same fragments go on into the other analysis
+    assert "'same' names 'cubes'" in W.carry_problems(DEFS["pio"], {**x, "same": ["cubes"]}, DEFS["igmh"])[0]
+    q = panel("igmh", W.EXAMPLES, {"a": [0]})  # B left out: all other atoms
+    assert q.argv()[q.argv().index("-igmh") + 1] == "1" and (len(q.argv()) == q.argv().index("-igmh") + 2 or q.argv()[q.argv().index("-igmh") + 2].startswith("-"))
+
+
 def test_cubes_and_analyses_are_separate_runs():
     # -nbo and -ibo end the run before any cube is made, so the cube choices must not write them
     c = panel("nbo", W.EXAMPLES, {"what": "cubes", "orbitals": "lewis"})
@@ -93,6 +106,9 @@ COMBOS = [
     ("ibo", {"what": "cubes", "orbitals": "all", "res": 0.5}),
     ("fba", {"acc": "1", "no_spin_eli": False}),
     ("eqc", {"cold": True}),
+    ("eqc", {"nocv": 2, "res": 0.5}),
+    ("pio", {"a": [1, 5, 6], "b": [2, 3, 4], "cubes": 2, "res": 0.5}),
+    ("igmh", {"a": [1, 5, 6], "b": [2, 3, 4], "res": 0.5, "radius": 1.5}),
     ("eqc", {"frags": [{"atoms": [0, 2, 3, 4], "charge": "1", "mult": "1"}, {"atoms": [1, 5, 6, 7], "charge": "-1", "mult": "1"}]}),
 ]
 

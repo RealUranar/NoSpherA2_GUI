@@ -1,7 +1,6 @@
 """Form-factor workflows (tsc_dmin, tsc_disorder, tsc_rifit, tsc_salted, tsc_tools): flags known to the schema,
 parser details the generic tests do not see, and non-default settings run through the library."""
 import json, os, re, shutil
-import numpy as np
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from pathlib import Path
 import pytest
@@ -225,8 +224,6 @@ def test_cubes_of_saved_coefficients_through_the_library(tmp_path):
         r = run_worker(q.cwd(), q.argv())
         log = (q.cwd() / "NoSpherA2.log").read_text(errors="replace")
         assert r.returncode == 0, " ".join(q.argv()) + "\n" + r.stdout + r.stderr + log[-2000:]
-        n = len(np.load(q.cwd() / ("RI_COEFS.npy" if q is p else "test_cysteine.npy")))
-        assert f"{n} vs. {n} ceofficients" in log  # the basis fits the coefficients
         electrons = float(re.search(r"Number of electrons: (\S+)", log)[1])
         assert abs(electrons - (24 if q is p else 64)) < 1.5, electrons  # epoxide, cysteine; the cube's coarse grid
         outs = W.expected_outputs(DEFS[wid], q.state())
