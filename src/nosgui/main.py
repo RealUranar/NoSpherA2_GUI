@@ -2,13 +2,15 @@
 the project tree on the left, log / jobs / result tables at the bottom.
 
 The bottom dock is app_log.LogPane, showing results app_results.ResultsHost, the glue around the 3D scene
-app_scene.SceneGlue, the project folder app_project.ProjectFolder; all four are mixins of Main."""
+app_scene.SceneGlue, the project folder app_project.ProjectFolder, the choice of NoSpherA2 and Olex2
+app_programs.Programs; all are mixins of Main."""
 import functools, json, os, re, sys, time
 from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from nosgui import external, theme, tour
 from nosgui.app_log import LogPane
+from nosgui.app_programs import Programs
 from nosgui.app_project import ProjectFolder, menu_name
 from nosgui.app_results import VIEWABLE, ResultsHost, eqc_fragments, job_wavefunction
 from nosgui.app_scene import SceneGlue
@@ -168,7 +170,7 @@ def needs_scene(f):
     return g
 
 
-class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow):
+class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, Programs, QtWidgets.QMainWindow):
     dusk_job = None  # the DUSK page's own job (its Run is Cancel while that waits or runs)
     structureLoaded = QtCore.Signal(str)
 
@@ -440,6 +442,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.a_build = A("Build a molecule", lambda: self.show_workflow("build"), "molecule", tip="Build a molecule in the 3D view, or change the one shown")
         self.a_expert = A("All options (expert)", self.show_expert, "settings", "Ctrl+E")
         self.a_lib = A("Locate NoSpherA2 library…", self._pick_library)
+        self.a_programs = A("NoSpherA2 and Olex2 installations…", self.show_programs)
         self.a_potentials = A("Machine-learned potentials…", self.show_potentials, tip="Models such as MACE for DUSK's searches of reaction paths")
         self.a_bg = A("Dark 3D background", lambda on: self.when_scene(lambda: self.scene.dark_background(on)), checkable=True)
         self.a_dark = A("Dark mode", self._set_dark, "background", tip="Dark mode for the whole window", checkable=True)
@@ -463,7 +466,12 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                                 "Click to switch it on or off.")
         self.mcp_btn.setAccessibleName("Let an AI assistant run jobs (MCP)")
         self.mcp_btn.clicked.connect(self.set_mcp)
+        self.olex2_btn = QtWidgets.QToolButton(objectName="olex2Button")
+        self.olex2_btn.setAccessibleName("The Olex2 that refines and solves")
+        self.olex2_btn.clicked.connect(self.show_programs)
+        self.statusBar().addPermanentWidget(self.olex2_btn)
         self.statusBar().addPermanentWidget(self.mcp_btn)
+        self._show_olex2()
         self._tray = None
         for key, fn in (("Ctrl+Return", self.run_current), ("Ctrl+Enter", self.run_current),
                         ("Ctrl+1", lambda: self._side(0)), ("Ctrl+2", lambda: self._side(1)),
@@ -509,6 +517,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         m.addAction(self.a_build)
         m.addSeparator()
         m.addAction(self.a_lib)
+        m.addAction(self.a_programs)
         m.addAction(self.a_potentials)
         m.addSeparator()
         m.addAction("&Quit", self.close, QtGui.QKeySequence.Quit)
@@ -854,12 +863,19 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             self._block(p)
         self._update_expert()
 
+    def cannot_run(self, wf):
+        """Why a task cannot run on this computer now, or None."""
+        if why := self.olex2_problem(wf.get("olex2")):
+            return why
+        if not self.dll and wf.get("olex2") != "flint":  # Olex2 solves alone
+            return "Run needs the NoSpherA2 library: use “Locate NoSpherA2 library…” in the File menu."
+
     def _block(self, p):
-        p.set_blocked(None if self.dll else "Run needs the NoSpherA2 library: use “Locate NoSpherA2 library…” in the File menu.")
+        p.set_blocked(self.cannot_run(p.wf))
 
     def _pick_library(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "NoSpherA2 library", str(self.dll or REPO),
-                                                        "Library (*.dll *.so *.dylib)")
+                                                        "NoSpherA2 (*.dll *.so *.dylib *.exe);;All files (*)")
         if path:
             self.set_library(path)
 
@@ -1201,8 +1217,9 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             self.dusk.update_from_log()  # the panel reads NoSpherA2_OCC.log of its own run, from where it stopped
 
     # ---- running -----------------------------------------------------------------------------------------
-    def _queue(self, cwd, argv, title, first=False, now=False, stage=()):
-        if not self.dll:
+    def _queue(self, cwd, argv, title, first=False, now=False, stage=(), program=None):
+        """program: the Olex2 that does this job; None: NoSpherA2."""
+        if not (program or self.dll):
             self.banner.say("Run needs the NoSpherA2 library.", "warning", "Locate NoSpherA2 library…", self._pick_library, "library")
             return None
         for name, command in external.foreign(cwd, argv):  # an input file not written by the DUSK page (All options)
@@ -1212,7 +1229,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                 return None
             external.trust(command, cwd)
         try:
-            id = self.queue.add(self.dll, cwd, argv, title, first, now, stage)
+            id = self.queue.add(program or self.dll, cwd, argv, title, first, now, stage)
             self.meta[id] = {"structure": self.shown_structure(), "project": self.project}  # what its results belong to (see display)
             if now and next(j for j in self.queue.jobs if j["id"] == id)["status"] == "queued" and self.queue.busy_folder(cwd, argv):
                 self.banner.say(f"{title} waits in the queue instead of starting now: a running job works in the same folder "
@@ -1223,7 +1240,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
 
     def _run_panel(self, p, job):
         """A task's job; one with "before" (DUSK's SCF) runs that first and the task once it ended well (_job_finished),
-        next, ahead of whatever else waits (a later Run must not come between them), recorded as the panel was at Run."""
+        next, ahead of whatever else waits (a later Run must not come between them), recorded as the panel was at Run.
+        A task Olex2 does steps of is a chain of jobs (olex2_job): "next" is the one to queue now."""
         shown = self.panels.get(p.wf["id"]) is p  # not put aside with another folder (app_project)
         if shown:
             self.panel_jobs.pop(p.wf["id"], None)  # its earlier job no longer speaks for the panel (_sync_panels)
@@ -1233,9 +1251,15 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             src = p.structure()
             snap = {"inputs": p.used_files(), "values": p.values(), "project": self.project, "atoms": p.labels if p.labels_of else [],
                     "structure": str(Path(src).resolve()) if src and src not in self._made else self.shown_structure()}
-        first, *later = job.get("before") or [None]
+        if "olex2" in p.wf and "steps" not in job:
+            try:
+                job = self.olex2_job(p, job)
+            except (OSError, ValueError) as e:
+                return p.show_results([], False, f"The run could not be prepared: {e}")
+        first, *later = [job["next"]] if "steps" in job else job.get("before") or [None]
         if first:
-            id = self._queue(job["cwd"], first["argv"], f"{first['title'].rstrip('…')} for “{job['title']}”", "snap" in job, job.get("now", False))
+            id = self._queue(job["cwd"], first["argv"], f"{first['title'].rstrip('…')} for “{job['title']}”", "snap" in job, job.get("now", False),
+                             program=first.get("program"))
         else:
             id = self._queue(job["cwd"], job["argv"], job["title"], "snap" in job, job.get("now", False), job.get("stage", ()))
         if not id:
@@ -1245,11 +1269,13 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         if p.cif_mode() or self.scene.structure is None and not self.reading:  # the CIF's molecule exists only from this Run on
             self._panel_structure(p, p.structure())
         self.meta[id].update({"panel": p, "workflow": p.wf["id"], **snap})
-        if not first:  # the run record names the task; DUSK's SCF before it is described by its own .toml
+        if not first or "steps" in job:  # the run record names the task; DUSK's SCF before it is described by its own .toml
             next(j for j in self.queue.jobs if j["id"] == id)["task"] = {
                 "id": p.wf["id"], "title": p.wf["title"], "inputs": snap["inputs"], "options": snap["values"],
                 **({"dusk_toml": job["dusk_toml"]} if job.get("dusk_toml") else {})}
-        if first:
+        if "steps" in job:
+            self.meta[id].update({"step": first["title"], "chain": {**job, "snap": snap}})
+        elif first:
             self.meta[id].update({"step": first["title"], "makes": first.get("makes"), "keep": first.get("keep"),
                                   "then_task": {**job, "before": later, "snap": snap}})
         else:
@@ -1348,6 +1374,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         made = task and meta.get("makes") and Path(meta["makes"])
         if ok and made and not (made.is_file() and made.stat().st_mtime >= j["started"] - 1):  # 1 s: coarse clocks
             ok, j["error"] = False, f"DUSK finished but wrote no new {made.name}, so the task did not run."
+        if chain := meta.get("chain"):
+            task, ok = self.olex2_step(j, chain, ok)
         if not task and meta.get("carried"):
             outs[:0] = [o for o in meta["carried"] if all(str(o["path"]) != str(x["path"]) for x in outs)]
         if ok and meta.get("dusk") and (opt := next((o for o in outs if o["kind"] == "structure"), None)):
@@ -1376,13 +1404,19 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
         self.xcw_groups(j, outs)
         if here:
             self.tree.set_outputs(j, outs, self.can_show)
+            if chain and task and ok:  # a step in the middle: only the last one's node stays, under the task's name (the Jobs tab has all)
+                self.tree.remove_node(self.tree.jobs[j["id"]])
+            elif chain:
+                self.tree.jobs[j["id"]].setText(0, chain["title"])
             self.refresh_folder(True)  # files listed while it ran are now under the job
+        if chain and task and ok:
+            j["step_done"] = True
         self.tree.mark_overwritten()
         beside = j.get("beside")  # the Log tab's label belongs to the queue's job; this one's log is its own file
         say = (lambda t: self.statusBar().showMessage(t, 15000)) if beside else self.step.setText
         if ok:
             msg = f"Took {duration(secs)}." + (f" Made {len(outs)} file{'s' * (len(outs) != 1)}." if outs else "")
-            msg = f"{j['stopped']} {msg}" if j.get("stopped") else msg
+            msg = f"{j['stopped']} {msg}" if j.get("stopped") else f"{j['note']} {msg}" if j.get("note") else msg
             say(f"{'Stopped' if j.get('stopped') else 'Finished'}: {j['title']}")
         elif j["status"] == "cancelled":
             msg = "Cancelled."
@@ -1404,7 +1438,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
             self.dusk.show_results({**j, "method": meta.get("method")})  # not a run the panel has since been started again over
         if p is not None and not (task and ok):
             p.record = j.get("record")
-            p.show_results(outs, ok, msg if not task or msg == "Cancelled." else f"{meta['step'].rstrip('…')} failed: {msg}")
+            p.show_results(outs, ok, msg if ok or not (task or chain) or msg == "Cancelled." else f"{meta['step'].rstrip('…')} failed: {msg}")
         if ok:
             self.replace_earlier(j, outs)
             if not task and here:
@@ -1412,6 +1446,8 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
                         and str(self.shown_structure()).endswith((".path.json", ".scan.json")):
                     self.load_structure(meta["structure"])  # maps after a search: over their own atoms, not those of the profile's structure
                 self.show_plan(p.display_plan(outs), meta) if p is not None else None if meta.get("disorder") else self.auto_show(outs)
+                if chain and self.shown_structure() == meta.get("structure") and (o := next((o for o in outs if o["kind"] == "structure"), None)):
+                    self.load_structure(o["path"])  # the view still shows what the run started from
         if task and ok and p is not None:
             if meta.get("keep"):
                 task = {**task, "carried": [*task.get("carried", []), *outs]}
@@ -1633,6 +1669,7 @@ def run():
         sys.excepthook(*sys.exc_info())
     w.show()
     splash.finish(w)
+    w.find_olex2()
     if settings.value("mcp", False, bool):
         w.set_mcp(True, quiet=True)
     for a in sys.argv[1:]:

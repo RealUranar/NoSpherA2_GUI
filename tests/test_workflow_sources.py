@@ -11,7 +11,8 @@ from nosgui.results import classify_outputs, read_log
 
 DEFS = {d["id"]: d for d in W.load_workflows()}
 MODEL = SRC.example_model()
-CASES = sorted((w, s) for w, d in DEFS.items() if (slot := W.source_slot(d)) for s in slot["sources"])
+CASES = sorted((w, s) for w, d in DEFS.items() if (slot := W.source_slot(d)) for s in slot["sources"]
+               if "olex2" not in d)  # those run in test_olex2.py
 
 
 @pytest.fixture(scope="module", autouse=True)

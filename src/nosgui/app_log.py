@@ -129,7 +129,8 @@ class LogPane:
         sel = self._selected_job()
         self.jobs.clear()
         for j in self.queue.jobs:
-            if j["status"] in ("queued", "running") or self._here(self.meta.get(j["id"], {})):  # not an ended one of another folder
+            # not a finished step of a chain (_job_finished), and not an ended job of another folder
+            if not j.get("step_done") and (j["status"] in ("queued", "running") or self._here(self.meta.get(j["id"], {}))):
                 self.tree.update_job(j)
             started = time.strftime("%H:%M:%S", time.localtime(j["started"])) if j.get("started") else ""
             word = "Stopped early" if j["status"] == "stopped" else j["status"].capitalize()

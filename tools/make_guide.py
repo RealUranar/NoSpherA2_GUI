@@ -34,6 +34,8 @@ The screenshots, as the guide uses them (docs/user-guide/<name>.png), in the gui
 | ellipsoids | The same crystal as 50 % displacement ellipsoids with an octant cut out |
 | export | The Export image window: preview on the left, a journal's column width, the Publication look |
 | dusk | DUSK after a quick-look run: convergence plot, energies, orbital levels, What next? |
+| har | A refinement of the epoxide example (HAR) after its last round: R1 before and after, the refined structure |
+| installations | The window that lists the NoSpherA2 and Olex2 installations found |
 | scan | Energy scan of biphenyl: the turn about its central bond chosen, the four atoms lit in the 3D view |
 | scan-result | The inversion of ammonia after its run: the barrier in words, the curve, its top in the 3D view |
 | search-with | DUSK set up for transition states, the search with a machine-learned potential |
@@ -167,7 +169,7 @@ class Guide:
         self.m.scene.reset_view()  # another molecule was framed before
         self.settle(0.5)
 
-    def run_example(self, wid, options=None):
+    def run_example(self, wid, options=None, secs=JOB_TIMEOUT):
         """The task with its example (and options) run once; later calls show the panel again."""
         m = self.m
         if wid in self.ran:
@@ -178,7 +180,7 @@ class Guide:
             p.set_option(k, v)
         self.settle()
         p.run_btn.click()
-        self.wait_jobs(f"the {wid} example")
+        self.wait_jobs(f"the {wid} example", secs)
         self.ran[wid] = p
         return p
 
@@ -575,6 +577,26 @@ def _dusk(g):
     m.show_bottom(0)
 
 
+def _har(g):
+    m = g.m
+    if not m.olex2:
+        m.find_olex2()
+        g.wait_for(lambda: not m.looking, "the search for Olex2", 600)
+    g.run_example("har", {"acc": "1"}, secs=1500)
+    g.structure_ready()
+    m.show_bottom(0)
+
+
+def _installations(g):
+    m = g.m
+    m.show_programs()
+    g.wait_for(lambda: not m.looking, "the search for Olex2", 600)
+    for t in m._programs.lists.values():  # the guide is public: no other folders of this computer
+        for it in map(t.topLevelItem, range(t.topLevelItemCount())):
+            it.setHidden(not (it.text(1).startswith("in use") or "Program Files" in it.text(2)))
+    return {"widget": m._programs}
+
+
 def _queue(g):
     m = g.m
     g.hide_results()
@@ -637,7 +659,7 @@ PREPARE = {
     "look": _look,
     "ellipsoids": lambda g: _crystal(g, "ellipsoids", "cut"),
     "export": _export,
-    "dusk": _dusk, "scan": _scan, "scan-result": _scan_result, "search-with": _search_with, "potentials": _potentials, "queue": _queue, "assistant": _assistant, "failure": _failure, "xcw": _xcw}
+    "dusk": _dusk, "scan": _scan, "scan-result": _scan_result, "search-with": _search_with, "potentials": _potentials, "har": _har, "installations": _installations, "queue": _queue, "assistant": _assistant, "failure": _failure, "xcw": _xcw}
 
 
 def main(argv=None):
