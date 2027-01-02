@@ -21,6 +21,8 @@ The screenshots, as the guide uses them (docs/user-guide/<name>.png), in the gui
 | --- | --- |
 | start | Start page on a first start: the task cards, the tour offer above them |
 | open | A CIF (the copper complex of the first task's example) as it opens: complete molecules in the cell |
+| build-empty | The molecule builder with nothing built yet: the panel, the empty 3D view |
+| build | A molecule put together with it and cleaned up, two atoms selected: their bond in the panel |
 | first-task | Form factors for a refinement after Try example and Run, with numbered marks on the parts of the window |
 | results | Atomic charges of the example: the table under Results, atoms coloured by charge, dipole arrows |
 | critical-points | Critical points and bond paths of the epoxide, one bond point clicked: its card in the view, the table below |
@@ -35,6 +37,10 @@ The screenshots, as the guide uses them (docs/user-guide/<name>.png), in the gui
 | har | A refinement of the epoxide example (HAR) after its last round: R1 before and after, the refined structure |
 | har-check | What to look at in the refined epoxide, before and after, one line explained |
 | installations | The window that lists the NoSpherA2 and Olex2 installations found |
+| scan | Energy scan of biphenyl: the turn about its central bond chosen, the four atoms lit in the 3D view |
+| scan-result | The inversion of ammonia after its run: the barrier in words, the curve, its top in the 3D view |
+| search-with | DUSK set up for transition states, the search with a machine-learned potential |
+| potentials | The installation of a machine-learned potential: models, folder, licences not yet ticked |
 | queue | Jobs tab with one job running and two queued; the toolbar counts them |
 | assistant | MCP switched on: the command for the assistant above the view, a job it started, the button at the bottom right |
 | failure | A failed job: the red banner with Show details and What does this mean? |
@@ -102,6 +108,7 @@ def alive(pid):
 class Guide:
     """Brings the window into the state of each screenshot (PREPARE) and takes it (shot). Jobs of the examples run
     once and are reused by later screenshots."""
+    potentials = None  # the window of the installation, once it was shown
     low = 270  # the bottom panel's height in every picture that does not ask for more (else it depends on the one before)
 
     def __init__(self, app, m, out):
@@ -212,6 +219,8 @@ class Guide:
         m.scene.colour_atoms()  # atoms coloured by a table's values
         m.scene.set_style("ball-stick")
         m.scene.apply_look("Default")
+        if self.potentials is not None:
+            self.potentials.close()
         if (d := getattr(m.scene, "_export_dlg", None)) is not None:
             d.close()
         m.show_bottom(0)  # not the Results page of the picture before
@@ -316,6 +325,33 @@ def _crystal(g, style="ball-stick", ellipsoids="rings"):
         s.zoom(1.35)  # near enough to see the octants
     m.side.setCurrentIndex(1)
     g.settle(2)
+
+
+def _build_empty(g):
+    g.hide_results()
+    g.m.show_workflow("build")
+    g.m.start_building()
+
+
+def _build(g):
+    """4-Nitrobenzoic acid from clicks: benzene, then two groups on opposite hydrogens; cleaned up by the library."""
+    import numpy as np
+    m = g.m
+    _build_empty(g)
+    b, s = m.builder, m.scene
+    b.choose("Phenyl C₆H₅")
+    b.click(-1, (0, 0, 0))
+    for at, group in ((0, "Carboxy COOH"), (3, "Nitro NO₂")):
+        b.choose(group)
+        carbon = [i for i, z in enumerate(b.mol.z) if z == 6][at]
+        b.click(next(i for i in b.mol.around(carbon) if b.mol.z[i] == 1))
+    b.clean_up()
+    g.wait_for(lambda: b.run is None, "the clean-up", JOB_TIMEOUT)
+    x = np.array(b.mol.xyz)
+    s.view_along(np.linalg.svd(x - x.mean(0))[2][2])  # onto the ring's plane
+    s.rotate(12, 18)
+    c, o = next((i, j) for i, j, order in b.mol.bonds if order == 2)
+    s.select_atoms([c, o])
 
 
 def _first_task(g):
@@ -455,6 +491,69 @@ def _export(g):
     return {"widget": d}
 
 
+def _scan(g):
+    m = g.m
+    m.show_workflow("scan").exampleRequested.emit("biphenyl.xyz")
+    g.structure_ready()
+    m.dusk.guide.choose("turn", (0, 6), pick=True)
+    m.scene.view_along("y")
+    m.scene.rotate(0, 25)
+    _scroll(g, m.dusk.guide.head)
+
+
+def _scan_result(g):
+    m = g.m
+    p = m.show_workflow("scan", example=True)
+    g.structure_ready()
+    p.run_btn.click()
+    g.wait_jobs("the scan of ammonia")
+    m.show_bottom(2)
+    g.bottom(400)
+    if (i := m.results.currentIndex()) >= 0:  # not in the offscreen test
+        m.results.widget(i).show_point(6)
+    m.scene.rotate(0, -70)
+    _scroll(g, p.steps[3][0])
+
+
+def _search_with(g):
+    """The page only: the installation in the list consists of empty files, no search is run."""
+    from nosgui import external
+    m = g.m
+    home = m.local_dir / "potentials" / "mace-omol-0"
+    home.mkdir(parents=True, exist_ok=True)
+    for f in ("python.exe", "MACE-omol-0-extra-large-1024.model"):
+        (home / f).touch()
+    external.store([{"name": "MACE-OMOL-0", "python": str(home / "python.exe"), "model": str(home / "MACE-omol-0-extra-large-1024.model"), "device": "cpu"}])
+    p = m.show_workflow("dusk")
+    m.dusk_example()
+    g.structure_ready()
+    p.preset_group.button(1).click()
+    p.task.setCurrentIndex(p.task.findData("ts"))
+    p.search.setCurrentIndex(p.search.findText("MACE-OMOL-0"))
+    _scroll(g, p.sections["task"])
+
+
+def _potentials(g):
+    from PySide6 import QtCore
+    from nosgui import external
+    from nosgui.external_view import Install
+    external.store([])
+    d = g.potentials = Install(g.m, r"C:\NoSpherA2\potentials")
+    d.setAttribute(QtCore.Qt.WA_ShowWithoutActivating)
+    d.show()
+    g.wait_for(lambda: d.ways, "the ways to an environment")
+    d.way.setCurrentIndex(next(i for i, w in enumerate(d.ways) if w[0] == "download"))  # the others show this computer's folders
+    g.settle(0.5)
+    return {"widget": d}
+
+
+def _scroll(g, w):
+    """The DUSK page from this widget on."""
+    from PySide6 import QtCore
+    g.settle(0.3)  # laid out
+    g.m.dusk.scroll.verticalScrollBar().setValue(w.mapTo(g.m.dusk.body, QtCore.QPoint()).y() - 8)
+
+
 def _dusk(g):
     """DUSK with the epoxide as its molecule (copied into the data folder), after a Quick look run."""
     from PySide6 import QtCore, QtWidgets
@@ -563,6 +662,8 @@ def _xcw(g):
 PREPARE = {
     "start": _start,
     "open": _crystal,
+    "build-empty": _build_empty,
+    "build": _build,
     "first-task": _first_task,
     "results": _view("charges", boxes=("Colour atoms", "Show dipole arrows")),
     "critical-points": _critical,
@@ -573,7 +674,8 @@ PREPARE = {
     "look": _look,
     "ellipsoids": lambda g: _crystal(g, "ellipsoids", "cut"),
     "export": _export,
-    "dusk": _dusk, "har": _har, "har-check": _har_check, "installations": _installations, "queue": _queue, "assistant": _assistant, "failure": _failure, "xcw": _xcw}
+    "dusk": _dusk, "scan": _scan, "scan-result": _scan_result, "search-with": _search_with, "potentials": _potentials, "har": _har, "installations": _installations, "queue": _queue, "assistant": _assistant, "failure": _failure, "xcw": _xcw,
+    "har-check": _har_check}
 
 
 def main(argv=None):

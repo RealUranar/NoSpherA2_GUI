@@ -1,0 +1,52 @@
+{
+  "id": "igmh",
+  "title": "Contacts between two fragments (IGMH)",
+  "summary": "See where two molecules or two parts of a molecule touch, and how much each pair of atoms contributes, from a hydrogen bond to a full bond.",
+  "keywords": ["IGM", "hydrogen bond", "contact", "van der Waals", "non-covalent", "fragment", "ORCA", "Gaussian"],
+  "when": "Use this for the contact between two fragments you name: a hydrogen-bonded pair, a guest in its host, a ligand on a metal. The surface shows only the contact between the two, not those inside them, and the table gives each pair of atoms its share. Non-covalent interactions (NCI) shows all contacts of a molecule at once instead. It takes seconds to minutes, depending on the grid.",
+  "group": "Maps and surfaces",
+  "order": 23.5,
+  "icon": "isosurface",
+  "inputs": [
+    {"key": "wfn", "label": "Wavefunction", "sources": ["dusk"], "flag": "-wfn", "required": true, "structure": true,
+     "ext": [".gbw", ".molden", ".fchk", ".fch", ".wfn", ".wfx"],
+     "missing": "Choose a wavefunction file first.",
+     "needs": "One calculation that holds both fragments.",
+     "help": "The calculation of the two fragments together. The table and the surface are written next to it."}
+  ],
+  "fixed": {"-igmh": "{a} {b}"},
+  "options": [
+    {"key": "a", "label": "Fragment A", "type": "atoms", "base": 1, "ranges": true, "required": true,
+     "placeholder": "Pick atoms in 3D, or type O1 or C2-C6",
+     "help": "The atoms of the first fragment: one molecule of the pair, or the ligand. Press Pick in 3D and click them, or type their labels (O1), numbers counted from 1, or a range like C2-C6."},
+    {"key": "b", "label": "Fragment B (empty: all other atoms)", "type": "atoms", "base": 1, "ranges": true, "check": "other_fragment",
+     "placeholder": "all other atoms",
+     "help": "Leave empty for the rest of the molecule. Name atoms to look at the bond to one neighbour only; atoms in neither fragment are left out."},
+    {"key": "res", "label": "Grid spacing", "type": "float", "flag": "-resolution", "default": 0.1, "min": 0.02, "max": 1.0, "step": 0.05, "unit": "Å",
+     "help": "Distance between grid points of the pictures. 0.1 Å gives smooth surfaces; 0.3 Å is enough for a quick look and much faster."},
+    {"key": "radius", "label": "Margin around the molecule", "type": "float", "flag": "-radius", "default": 2.0, "min": 0.5, "max": 30.0, "step": 0.5, "unit": "Å", "advanced": true,
+     "help": "How far the box of the surface reaches beyond the outermost atoms. The table does not depend on it."}
+  ],
+  "outputs": [
+    {"key": "inter", "pattern": "{wfn.stem}_IGMH_inter.cube", "kind": "cube", "label": "Contact surface between the fragments"},
+    {"key": "signed_rho", "pattern": "{wfn.stem}_IGMH_signed_rho.cube", "kind": "cube", "label": "Signed density (colours the surface)"},
+    {"key": "igmh", "pattern": "{wfn.stem}.igmh_log", "kind": "table", "label": "Share of every pair of atoms in the contact"}
+  ],
+  "display": [
+    {"output": "inter", "as": "isosurface", "iso": 0.005, "colour_by": "signed_rho", "primary": true},
+    {"output": "igmh", "as": "table"}
+  ],
+  "next": [
+    {"text": "Which orbitals hold the fragments together", "workflow": "pio", "carry": {"wfn": "wfn"}, "same": ["a", "b"]},
+    {"text": "All non-covalent contacts of the molecule at once", "workflow": "nci", "carry": {"wfn": "wfn"}}
+  ],
+  "source_examples": {
+    "dusk": {"folder": "alanine", "inputs": {"xyz": "alanine.xyz"}, "options": {"a": [0], "res": 0.5}, "verified": "DUSK r2SCAN/def2-SVP of alanine, then this task; tests/test_workflow_sources.py runs both steps through the library and checks every declared output and what is drawn."}
+  },
+  "example": {
+    "folder": "epoxide",
+    "inputs": {"wfn": "epoxide.gbw"},
+    "options": {"a": [0], "res": 0.5},
+    "verified": "No tests.toml case covers IGMH (NoSpherA2 checks it in tests/src); the example, the oxygen of epoxide against the rest, runs through the library and makes the declared outputs."
+  }
+}

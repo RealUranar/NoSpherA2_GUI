@@ -173,7 +173,8 @@ and lists the rest. `tests/test_workflow.py` (`SHOWN`) pins what each example ru
 ### What next (`next[]`)
 
 `{"text": "Draw the density as maps", "workflow": "maps", "carry": {"wfn": "wfn", "tsc": "output:tsc"}}`, optional
-`"options": {target option: value}` (the mode the carried file needs: `{"task": "to_binary"}` for a .tsc table) and
+`"options": {target option: value}` (the mode the carried file needs: `{"task": "to_binary"}` for a .tsc table), `"same": [option keys]` (what the
+user set here goes on into the option of the same key and type there: the fragments of `pio.json` and `igmh.json`) and
 `"show_if"` (a condition on this workflow: offer "to binary" only when the table made was text).
 `carry` maps an input key **of the target** to an input key of this workflow, or to an output of this run:
 `output:<kind>` (the first produced output of that kind), `output:<kind>:last` (the last in file-name order) or

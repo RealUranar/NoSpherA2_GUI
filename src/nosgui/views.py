@@ -23,7 +23,7 @@ from .cube import ANGSTROM
 from .decimals import DecimalSpinBox
 from .structure import BY_Z, ELEMENTS
 from .results import (basins_for, bond_elements, classify, critical_points_for, error_summary, json_labels, parse_dipoles,
-                      parse_eqc, parse_ibo, parse_npa, parse_pair_energy, parse_rgbi, read_basins_json, read_bond_profile, read_face_values,
+                      parse_eqc, parse_fields, parse_force_constants, parse_ibo, parse_igmh, parse_npa, parse_pair_energy, parse_pio, parse_rgbi, parse_rings, read_basins_json, read_bond_profile, read_face_values,
                       read_columns, read_fingerprint, read_fractal, read_fukui, read_interaction_energies, read_log, read_nbo, read_partition_log,
                       read_polarizabilities, read_salted_distance, read_topology_json, read_xyzq, tensor, tsc_summary)
 from .results import CP_ENERGY, pair_energies_for, start_in
@@ -686,6 +686,195 @@ class IboView(QWidget):
         self.atomsSelected.emit(sorted({a for r in rows for a in r["_atoms"]}))
         self.chosen = [self.cubes[r["ibo"]] for r in rows if r["ibo"] in self.cubes]
         self.show_cube.setEnabled(bool(self.chosen))
+
+
+class _CubeTable(QWidget):
+    """A table whose rows can have cube files ("_cubes": paths), drawn in the 3D view by a button; rows also carry "_atoms"."""
+    atomsSelected = Signal(list)
+    outputRequested = Signal(object)  # a results.classify entry for the 3D view
+
+    def __init__(self, rows, cols, note, button, tip, sort=None, parent=None):
+        super().__init__(parent)
+        self.chosen, drawn = [], any(r.get("_cubes") for r in rows)
+        cols = [*cols, *([("cube", "Picture", "", "", "A cube file of this row was written in this run.")] if drawn else [])]
+        self.table = DataTable([{**r, "cube": "yes" if r.get("_cubes") else ""} for r in rows], cols, sort=sort)
+        self.table.rowsSelected.connect(self._selected)
+        self.show_cube = QPushButton(button, enabled=False, toolTip=tip)
+        self.show_cube.clicked.connect(lambda: [self.outputRequested.emit(classify(p)) for p in self.chosen])
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.addWidget(_note(note))
+        if drawn:
+            lay.addWidget(self.show_cube, 0, Qt.AlignLeft)
+        lay.addWidget(self.table, 1)
+
+    def _selected(self, rows):
+        self.atomsSelected.emit(sorted({a for r in rows for a in r["_atoms"]}))
+        self.chosen = [p for r in rows for p in r.get("_cubes", ())]
+        self.show_cube.setEnabled(bool(self.chosen))
+
+
+class PioView(_CubeTable):
+    """Principal interacting orbitals between two fragments (results.parse_pio); folder: where the run wrote its cubes."""
+    def __init__(self, d, folder=None, parent=None):
+        def cubes(p):
+            end = re.compile(rf"_PIO_{p['nr']}_{p['spin'] and p['spin'] + '_'}[AB]\.cubeb?$")
+            return [f for n in d["cubes"] if folder and end.search(n) and (f := Path(folder, n)).is_file()]
+        rows = [{**p, "_cubes": cubes(p)} for p in d["pairs"]]
+        frag = lambda x: ", ".join(d["fragments"][x]) if len(d["fragments"][x]) < 9 else f"{', '.join(d['fragments'][x][:8])}, … ({len(d['fragments'][x])} atoms)"
+        cols = [("nr", "Pair", "d", "", "Number of the pair, strongest first, as the cube files count them."),
+                *([("spin", "Spin", "", "", "Each spin has its own pairs; a full bond is 0.5 in both.")] if any(p["spin"] for p in rows) else []),
+                ("index", "Bond index", ".4f", "", "What this pair adds to the bond index between the fragments: 1 is a full two-electron bond "
+                                                   "(0.5 per spin in an open shell)."),
+                ("percent", "Share", ".1f", "%", "Its part of the whole bond index."),
+                ("na", "Electrons in A", ".3f", "e", "Electrons in fragment A's orbital of the pair. About as many as in B's: a covalent bond; "
+                                                     "nearly all in one: that fragment donates."),
+                ("nb", "Electrons in B", ".3f", "e", "Electrons in fragment B's orbital of the pair."),
+                ("a", "Orbital of A", "", "", "The atoms and shells it is made of, shares of 5 % and more."),
+                ("b", "Orbital of B", "", "", "The atoms and shells it is made of, shares of 5 % and more.")]
+        super().__init__(rows, cols, f"Bond index <b>{d['total']:.3f}</b> between A ({frag('A')}; charge {d['charge'].get('A', 0.0):+.2f} e) and B "
+                         f"({frag('B')}), split into pairs of one orbital on each side.", "Show pair in 3D",
+                         "Draws the cube files of the selected pairs in the 3D view: the orbital of A and the one of B.", parent=parent)
+        self.table.set_bars("percent", False)
+
+
+class IgmhView(QWidget):
+    """Contacts between two fragments from their density gradients (results.parse_igmh): pairs of atoms, and the atoms' shares."""
+    atomsSelected = Signal(list)
+    colourAtomsRequested = Signal(object, str, bool)
+    outputRequested = Signal(object)
+
+    def __init__(self, d, folder=None, parent=None):
+        super().__init__(parent)
+        self.cube = next((p for n in d["cubes"] if folder and n.endswith("_IGMH_inter.cube") and (p := Path(folder, n)).is_file()), None)
+        self.show_cube = QPushButton("Show contact surface in 3D", visible=self.cube is not None)
+        self.show_cube.setToolTip("δg between the fragments, coloured by the signed density: blue attractive, green weak, red repulsive.")
+        self.show_cube.clicked.connect(lambda: self.outputRequested.emit(classify(self.cube)))
+        self.pairs = DataTable([{**p, "_atoms": p["atoms"]} for p in d["pairs"]], [
+            ("pair", "Pair", "", "", "One atom of each fragment, numbered as in the 3D view."),
+            ("d", "Distance", ".3f", "Å"),
+            ("dg", "δG", ".4f", "a.u.", "Integral of the pair's δg, how much the gradients of the two atoms' densities cancel: the more, the "
+                                        "stronger the two interact."),
+            ("percent", "Share", ".1f", "%", "Its part of the sum over all pairs."),
+            ("ibsiw", "IBSIW", ".3f", "", "100 δG / d²: short bonds and long contacts on one scale. A hydrogen bond is near 1, a single bond "
+                                          "above 10.")])
+        self.pairs.set_bars("percent", False)
+        self.pairs.rowsSelected.connect(lambda rows: self.atomsSelected.emit(sorted({a for r in rows for a in r["_atoms"]})))
+        share = {a["atom"]: a["percent"] for a in d["atoms"]}
+        n = max((_atoms(x)[0] + 1 for f in d["fragments"].values() for x in f), default=0)
+        self.atoms = DataTable(d["atoms"], [
+            ("label", "Atom", "", "", "Element and number, as labelled in the 3D view."),
+            ("dg", "δG", ".4f", "a.u.", "Sum over the atom's pairs with the other fragment."),
+            ("percent", "Share", ".1f", "%", "Its part of its own fragment's contact; each fragment adds up to 100 %.")])
+        self.atoms.rowsSelected.connect(lambda rows: self.atomsSelected.emit([r["atom"] - 1 for r in rows]))
+        self.values = [share.get(i + 1, 0.0) for i in range(n)]
+        self.colour = QCheckBox("Colour atoms by their share of the contact")
+        self.colour.toggled.connect(lambda on: self.colourAtomsRequested.emit(self.values if on else None, "Share of δG / %" if on else "", True))
+        tabs = QTabWidget()
+        tabs.addTab(self.pairs, "Pairs of atoms")
+        tabs.addTab(_column(self.colour, self.atoms, margins=0), "Atoms")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.addWidget(_note(f"Where the two fragments touch: δg integrates to <b>{d['inter']:.4f} a.u.</b> between them. The pairs add up to "
+                            f"{d['total']:.4f}, more, because gradients inside a fragment cancel too."))
+        lay.addWidget(self.show_cube, 0, Qt.AlignLeft)
+        lay.addWidget(tabs, 1)
+
+
+class RingsView(QWidget):
+    """Aromaticity indices of every ring (results.parse_rings)."""
+    atomsSelected = Signal(list)
+
+    def __init__(self, d, parent=None):
+        super().__init__(parent)
+        rows = [{**r, "_atoms": r["atoms"], "hint": "HOMA and PDI disagree" if r["homa"] > 0.8 and r["pdi"] < 0.04 else ""} for r in d["rings"]]
+        cols = [("ring", "Ring", "", "", "Its atoms in order, numbered as in the 3D view."),
+                ("n", "Size", "d", "", "Number of atoms in the ring."),
+                ("pdi", "PDI", ".4f", "", "Para-delocalisation index: electrons shared across a six-membered ring. 0.105 in benzene, 0.010 in "
+                                          "cyclohexane. Other sizes have none."),
+                ("flu", "FLU", ".4f", "", "Fluctuation of the sharing along the ring: 0 in benzene, the larger the less aromatic (0.10 in "
+                                          "cyclobutadiene). C-C, C-N and B-N bonds only; the reference for B-N is borazine itself."),
+                ("homa", "HOMA", ".3f", "", "From the bond lengths alone: 1 in benzene, 0 for its Kekulé structure, negative when bonds alternate more."),
+                ("icobi", f"ICOBI ({d['basis']})" if d["basis"] else "ICOBI", ".4f", "", "Bond index over all atoms of the ring at once: 0.050 in "
+                 "benzene, 0.0002 in cyclohexane. It falls with the size of the ring.")]
+        if any(r["hint"] for r in rows):
+            cols.append(("hint", "Note", "", "", "Even bond lengths (HOMA) but few electrons shared across the ring (PDI): not aromatic by its "
+                                                 "electrons, as borazine."))
+        self.table = DataTable(rows, cols)
+        self.table.rowsSelected.connect(lambda rs: self.atomsSelected.emit(sorted({a for r in rs for a in r["_atoms"]})))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.addWidget(_note("How aromatic each ring is, by four indices. Compare rings of the same size, and trust none of them alone: HOMA sees only "
+                            "bond lengths. An empty cell: the index does not exist for this ring, or ICOBI lacks the basis set (.wfn, .wfx)."))
+        lay.addWidget(self.table, 1)
+
+
+class FieldsView(QTabWidget):
+    """Electrostatic potential, field and field gradient at the nuclei and the bond points (results.parse_fields)."""
+    atomsSelected = Signal(list)
+
+    def __init__(self, d, parent=None):
+        super().__init__(parent)
+        rows = [{**r, "_atoms": r["atoms"]} for r in d["nuclei"]]
+        cols = [("label", "Atom", "", "", "Element and number, as labelled in the 3D view."),
+                ("V", "Potential V", ".5f", "Eh/e", "Potential at the nucleus from everything but itself. Between atoms of one element, a less negative "
+                                                    "value means fewer electrons around it."),
+                ("E", "Field |E|", ".5f", "a.u.", "Field at the nucleus. At an optimised geometry it is near 0; well above 0.1 on a light atom points to "
+                                                  "a wrong geometry or a poor basis set.")]
+        cols += _present(rows, [
+            ("Vzz", "Field gradient Vzz", ".5f", "a.u.", "Largest principal value of the field gradient. Empty for an atom with a core potential (ECP): "
+                                                         "its core is missing."),
+            ("eta", "Asymmetry η", ".3f", "", "(Vxx − Vyy) / Vzz: 0 when the surroundings are round about the main axis, at most 1."),
+            ("cq", "C_Q", ".3f", "MHz", "Quadrupole coupling constant of the isotope named next to it, as NMR and NQR measure it."),
+            ("splitting", "Mössbauer splitting", ".3f", "mm/s", "Quadrupole splitting of the 57Fe line."),
+            ("isotope", "Isotope", "", "")])
+        self.nuclei = DataTable(rows, cols)
+        self.bonds = DataTable([{**r, "_atoms": r["atoms"]} for r in d["bonds"]], [
+            ("label", "Bond", "", "", "The two atoms of the bond path."),
+            ("V", "Potential V", ".5f", "Eh/e", "At the bond critical point, nuclei included."), ("E", "Field |E|", ".5f", "a.u.")])
+        for t, title, note in ((self.nuclei, "At the nuclei", "Electrostatics at each nucleus, without its own charge. C_Q is what a quadrupole NMR or "
+                                "NQR experiment measures; it depends on the basis set near the nucleus, so compare compounds at one method."),
+                               (self.bonds, "At the bond critical points", "Potential and field where the density along each bond is lowest.")):
+            t.rowsSelected.connect(lambda rs: self.atomsSelected.emit(sorted({a for r in rs for a in r["_atoms"]})))
+            if t is self.nuclei or d["bonds"]:
+                self.addTab(_column(_note(note), t), title)
+
+
+def small_ring(bond, bonds, longest=4):
+    """Size of the smallest ring (at most `longest` atoms) the bond is part of, from the list of bonds; 0 without one."""
+    a, b = bond
+    near, seen = {a}, {a}
+    for n in range(2, longest + 1):
+        near = {y for x in near for p in bonds if x in p and set(p) != {a, b} for y in p} - seen
+        if b in near:
+            return n
+        seen |= near
+    return 0
+
+
+class ForceConstantsView(QWidget):
+    """Relaxed force constants of the bonds of a frequency run (results.parse_force_constants)."""
+    atomsSelected = Signal(list)
+
+    def __init__(self, d, parent=None):
+        super().__init__(parent)
+        bonds = [b["atoms"] for b in d["bonds"] if not b["contact"]]
+        size = [0 if b["contact"] else small_ring(b["atoms"], bonds) for b in d["bonds"]]
+        rows = [{**b, "_atoms": b["atoms"], "hint": "hydrogen bond" if b["contact"] else f"in a ring of {n}: too large for the bond alone" if n else ""}
+                for b, n in zip(d["bonds"], size)]
+        self.table = DataTable(rows, [
+            ("bond", "Bond", "", "", "The two atoms, numbered as in the 3D view; ··· is a hydrogen bond."),
+            ("d", "Distance", ".4f", "Å"),
+            ("k", "Force constant", ".3f", "mdyn/Å", "How stiff the bond is with everything else free to follow: C-C about 4.5, C=C about 10, C≡C about 18, "
+                                                     "a hydrogen bond about 0.2. 1 mdyn/Å = 100 N/m."),
+            *([("hint", "Note", "", "", "In a ring of three or four atoms the other bonds hold the two atoms as well.")] if any(r["hint"] for r in rows) else [])])
+        self.table.set_bars("k", False)
+        self.table.rowsSelected.connect(lambda rs: self.atomsSelected.emit(sorted({a for r in rs for a in r["_atoms"]})))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.addWidget(_note("Relaxed force constants: the stiffness of each bond while all other coordinates adapt."
+                            + (f" <b>Warning:</b> {d['warning']}" if d["warning"] else "")))
+        lay.addWidget(self.table, 1)
 
 
 class PdaView(QWidget):
@@ -1427,10 +1616,11 @@ class Plot(_Plot):
     def plot_rect(self):
         fm = self.fontMetrics()
         (ylo, yhi), legend = self._range(1), any(s["name"] for s in self.lines + self.rects)
-        texts = [t for _, t in self._yticks(ylo, yhi)]
-        left = 14 + fm.height() + max((fm.horizontalAdvance(t) for t in texts), default=20)
         top = 10 + (fm.height() + 8 if legend or any(x is not None and t for x, _, t in self.rules) else 0)
-        return QRectF(left, top, max(self.width() - left - 18, 40), max(self.height() - top - 2 * fm.height() - 16, 40))
+        high = max(self.height() - top - 2 * fm.height() - 16, 40)
+        texts = [t for _, t in self._yticks(ylo, yhi, max(3, int(high / 50)))]  # the ticks drawn
+        left = 14 + fm.height() + max((fm.horizontalAdvance(t) for t in texts), default=20)
+        return QRectF(left, top, max(self.width() - left - 18, 40), high)
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -1854,14 +2044,39 @@ _EQC_RATIOS = [
     ("dEeeE", "Δ|Eee/E|", "%", "Change in the share of electron repulsion in the total energy.")]
 
 
+class NocvView(_CubeTable):
+    """The pairs of natural orbitals for chemical valence (results.parse_nocv), energies times `factor` in `unit`; names: of the fragments."""
+    def __init__(self, d, factor, unit, names=(), folder=None, parent=None):
+        def cubes(p):
+            end = f"_NOCV_{p['spin'] and p['spin'] + '_'}{p['nr']}.cube"
+            return [f for n in d["cubes"] if folder and n.endswith(end) and (f := Path(folder, n)).is_file()]
+        most = max((len(p["flow"]) for p in d["pairs"]), default=0)
+        rows = [{**p, "E": p["E"] * factor, "_atoms": [], "_cubes": cubes(p), **{f"flow{i}": q for i, q in enumerate(p["flow"])}} for p in d["pairs"]]
+        fmt, t = ENERGY_FMT[unit], {k: v * factor for k, v in d["terms"].items()}
+        super().__init__(rows, [
+            ("nr", "Pair", "d", "", "Number of the pair, as the cube files count them."),
+            *([("spin", "Spin", "", "", "The two spins have their own pairs, as the fragments are radicals.")] if any(p["spin"] for p in rows) else []),
+            ("E", "Energy", fmt, unit, "How much this flow of electrons lowers the energy."),
+            ("v", "Electrons moved", ".4f", "e", "Electrons this pair moves from the separate fragments into the bond."),
+            *((f"flow{i}", f"Gained by {names[i] if i < len(names) else f'fragment {i + 1}'}", ".4f", "e",
+               "Electrons the fragment gains by this pair; the sign tells donation from back-donation. With two spins, add the "
+               "pair of each: opposite signs are sharing, not charge transfer.") for i in range(most))],
+            f"ETS-NOCV, a second split of the same bond energy: electrostatic {t.get('elstat', math.nan):{fmt}}, Pauli repulsion "
+            f"{t.get('pauli', math.nan):{fmt}}, orbital interaction <b>{t.get('orbital', math.nan):{fmt}} {unit}</b>. The table splits the last one into "
+            "pairs of orbitals: σ, π, donation, back-donation.", "Show flow in 3D",
+            "Draws how the density changes by the selected pairs: blue where electrons arrive, red where they leave.", parent=parent)
+
+
 class EqcView(QWidget):
     """EQC split of a bond energy (Rahm & Hoffmann): stacked bar of the two parts, the terms, and the energies of
     molecule and fragments; the log's eV switchable. fragments: their atoms (0-based), from the job (the log has none);
-    labels: the atoms' names."""
+    labels: the atoms' names; folder: where the run wrote its cubes."""
     atomsSelected = Signal(list)
+    outputRequested = Signal(object)
 
-    def __init__(self, d, fragments=(), labels=(), parent=None):
+    def __init__(self, d, fragments=(), labels=(), folder=None, parent=None):
         super().__init__(parent)
+        self.folder, self.nocv = folder, QWidget()
         name = lambda i: labels[i] if i < len(labels) else str(i + 1)
         self.d = {**d, "wavefunctions": [{**w, "_atoms": f, "atoms": ", ".join(map(name, f))} for w, f in
                                          zip(d["wavefunctions"], [[], *fragments, *[[]] * len(d["wavefunctions"])])]}
@@ -1880,6 +2095,8 @@ class EqcView(QWidget):
         split = QTabWidget()
         split.addTab(_column(self.terms, margins=0), "Energy terms")
         split.addTab(_column(self.fragments, margins=0), "Molecule and fragments")
+        if d["nocv"]["pairs"]:
+            split.addTab(_column(self.nocv, margins=0), "Orbital pairs (ETS-NOCV)")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(6, 6, 6, 6)
         lay.addWidget(_note(d["title"]))
@@ -1916,6 +2133,9 @@ class EqcView(QWidget):
             ("iter", "SCF steps", "d", "", "Iterations to converge this wavefunction."),
             ("source", "Computed by", "", "")], filter_box=False))
         self.fragments.rowsSelected.connect(lambda rs: self.atomsSelected.emit(sorted({i for r in rs for i in r["_atoms"]})))
+        if self.d["nocv"]["pairs"]:
+            self.nocv = _swap(self.nocv, NocvView(self.d["nocv"], f, unit, [w["name"] for w in self.d["wavefunctions"][1:]], self.folder))
+            self.nocv.outputRequested.connect(self.outputRequested)
 
 
 _PAIR_TERMS = {"nucleus-nucleus": "Nuclei of A with nuclei of B", "nuclei A - rho B": "Nuclei of A with electrons of B",
@@ -2438,7 +2658,11 @@ def view_for(output: dict) -> QWidget | None:
     if kind == "bond_indices":
         return BondIndicesView(parse_rgbi(read_log(path)))
     if kind == "eqc":
-        return EqcView(parse_eqc(read_log(path)), output.get("fragments", ()), output.get("atoms", ()))
+        return EqcView(parse_eqc(read_log(path)), output.get("fragments", ()), output.get("atoms", ()), path.parent)
+    if kind == "pio":
+        return PioView(parse_pio(read_log(path)), path.parent)
+    if kind == "igmh":
+        return IgmhView(parse_igmh(read_log(path)), path.parent)
     if kind == "pda":
         from .results import read_pda
         return PdaView(read_pda(path))
@@ -2469,7 +2693,8 @@ def view_for(output: dict) -> QWidget | None:
         log = read_log(path)
         (cps, cps_src), (basins, basins_src) = critical_points_for([output]), basins_for([output])  # the JSON when written
         npa, dipoles, pair, ibo = parse_npa(log), parse_dipoles(log), parse_pair_energy(log), parse_ibo(log)
-        if not (cps or basins["qtaim"] or basins["eli"] or npa or dipoles or pair or ibo["orbitals"]):
+        rings, fields, forces = parse_rings(log), parse_fields(log), parse_force_constants(log)
+        if not (cps or basins["qtaim"] or basins["eli"] or npa or dipoles or pair or ibo["orbitals"] or rings["rings"] or fields["nuclei"] or forces["bonds"]):
             return None
         json_src = next((p for p in (cps_src, basins_src) if p and p.suffix == ".json"), None)
         w, labels = ResultTabs(), json_labels(json_src) if json_src else log_labels(log, basins)
@@ -2493,6 +2718,9 @@ def view_for(output: dict) -> QWidget | None:
         parts = [(CriticalPointsView(cps, labels), "Critical points")] if cps else []
         if basins["qtaim"] or basins["eli"]:  # a QTAIM or ELI-D report is about its basins: they come first
             parts.insert(0 if path.suffix in (".qtaim_log", ".eli_log") else 1, (BasinsView(basins, labels), "Basins"))
+        parts += [(RingsView(rings), "Rings")] if rings["rings"] else []
+        parts += [(FieldsView(fields), "Potential and field")] if fields["nuclei"] else []
+        parts += [(ForceConstantsView(forces), "Force constants")] if forces["bonds"] else []
         for part in parts:
             w.add(*part)
         return w

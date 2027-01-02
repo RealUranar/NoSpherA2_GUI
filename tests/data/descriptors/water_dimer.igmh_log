@@ -1,0 +1,50 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+
+================================================================================
+  Independent gradient model (IGMH)
+================================================================================
+  Wavefunction : m.toml
+  Full run log : NoSpherA2.log (this file repeats the result sections of it)
+
+  References for this analysis:
+    [IGMH] Lu & Chen, J. Comput. Chem. 43 (2022) 539, DOI 10.1002/jcc.26812
+
+Independent gradient model on the Hirshfeld partition (IGMH)
+  Fragment A: O1 H2 H3
+  Fragment B: O4 H5 H6
+  Integral of delta g between the fragments: 0.0737 a.u., sum over the pairs of atoms 0.1312 a.u.
+
+  Pair              d/A   delta G       %     IBSIW   (pairs >= 1 %)
+  H3-O4           2.093    0.0624   47.59    1.4252
+  O1-O4           3.035    0.0204   15.54    0.2213
+  H3-H5           2.618    0.0149   11.37    0.2176
+  H3-H6           2.618    0.0149   11.37    0.2176
+  O1-H5           3.511    0.0054    4.11    0.0438
+  O1-H6           3.511    0.0054    4.11    0.0438
+  H2-O4           3.465    0.0048    3.67    0.0401
+  H2-H5           4.014    0.0015    1.12    0.0091
+  H2-H6           4.014    0.0015    1.12    0.0091
+
+  Atom     delta G       %   (share of its fragment)
+  O1        0.0312   23.76
+  H2        0.0078    5.92
+  H3        0.0923   70.33
+  O4        0.0876   66.80
+  H5        0.0218   16.60
+  H6        0.0218   16.60
+
+  wrote m_IGMH_inter.cube
+  wrote m_IGMH_signed_rho.cube
+
+
+================================================================================
+  End of igmh results
+================================================================================

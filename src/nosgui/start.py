@@ -342,10 +342,10 @@ class StartPage(QWidget):
             for c in cards:
                 grid.removeWidget(c)
             shown = [c for c in cards if c.shown]
-            for c in cards:
-                c.setVisible(c.shown)
             for k, c in enumerate(shown):
                 grid.addWidget(c, k // self.cols, k % self.cols)
+            for c in cards:  # last: shown before it is in the page, a card is a window of its own
+                c.setVisible(c.shown)
             for k in range(3):
                 grid.setColumnStretch(k, 1 if k < self.cols else 0)
 

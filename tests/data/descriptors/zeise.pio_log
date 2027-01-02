@@ -1,0 +1,44 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+
+================================================================================
+  Principal interacting orbitals (PIO)
+================================================================================
+  Wavefunction : m.toml
+  Full run log : NoSpherA2.log (this file repeats the result sections of it)
+
+  References for this analysis:
+    [PIO] Zhang, Sheong & Lin, Chem. Eur. J. 24 (2018) 9639, DOI 10.1002/chem.201801220
+    [NAO/NPA] Reed, Weinstock & Weinhold, J. Chem. Phys. 83 (1985) 735, DOI 10.1063/1.449486
+
+Principal interacting orbitals (PIO)
+  Fragment A: C2 C3 H4 H5 H6 H7   NPA charge -0.0836
+  Fragment B: Pt1 Cl8 Cl9 Cl10   NPA charge -0.9164
+  Bond index between the fragments: 1.3843
+
+  PIO     index       %      n(A)      n(B)   composition: A | B (the largest shares, >= 5 %)
+    1    0.6254   45.18    0.3880    1.6120   C2 p 46% C3 p 46% | Pt1 d 85% Cl10 p 11%
+    2    0.6037   43.61    1.6295    0.3705   C3 p 44% C2 p 44% C2 s 6% C3 s 6% | Pt1 d 37% Pt1 s 29% Cl10 p 22%
+    3    0.0472    3.41    0.0239    1.9761   H4 s 18% H5 s 18% H6 s 18% H7 s 18% ... | Pt1 d 77% Cl8 p 10% Cl9 p 10%
+    4    0.0323    2.33    0.0163    1.9837   H5 s 16% H4 s 16% H7 s 16% H6 s 16% ... | Cl8 p 48% Cl9 p 48%
+    5    0.0284    2.05    0.0143    1.9857   C3 p 21% C2 p 21% C3 s 12% C2 s 12% ... | Cl8 p 39% Cl9 p 39% Cl10 p 12% Pt1 d 10%
+    6    0.0129    0.93    0.0065    1.9935   H6 s 17% H7 s 17% H4 s 17% H5 s 17% ... | Pt1 d 68% Cl8 p 16% Cl9 p 16%
+    7    0.0075    0.54    0.0038    1.9962   C3 p 36% C2 p 36% H7 s 5% H6 s 5% ... | Cl9 p 40% Cl8 p 40% Cl10 p 10%
+    8    0.0064    0.46    0.0032    1.9968   C2 p 30% C3 p 30% C2 s 9% C3 s 9% ... | Pt1 d 80% Cl10 p 13%
+    9    0.0050    0.36    1.9975    0.0025   C3 s 24% C2 s 24% H6 s 10% H7 s 10% ... | Pt1 s 33% Pt1 p 21% Pt1 d 18% Cl8 p 11% ...
+  wrote m_PIO_1_A.cube
+  wrote m_PIO_1_B.cube
+  wrote m_PIO_2_A.cube
+  wrote m_PIO_2_B.cube
+
+
+================================================================================
+  End of pio results
+================================================================================

@@ -6,6 +6,7 @@ Find your goal, then click the task. Each link opens the task; its help page (F1
 
 - I have the molecule as `.xyz`: many tasks can start from it. Choose **Density from › Calculate it now (DUSK)** or
   **Predict it with a SALTED model** in step 1 of the task you want ([where the density comes from](help:sources)).
+- I have no file of the molecule at all: [build it](help:build) in the 3D view.
 - I want to choose the method myself (correlated, excited states), or keep one wavefunction for several tasks:
   [compute one with DUSK](task:dusk). Every other task takes its `.owf.fchk`.
 - I have a CIF only: open it, then start [DUSK](task:dusk): it takes the complete molecules of the asymmetric unit (or the atoms you selected).
@@ -39,6 +40,7 @@ Find your goal, then click the task. Each link opens the task; its help page (F1
 
 - All contacts of one molecule, with a fingerprint plot: [Hirshfeld surface](task:hirshfeld_surface).
 - Hydrogen bonds and van der Waals contacts as patches: [non-covalent interactions (NCI)](task:nci).
+- Where two molecules or fragments of one calculation touch: [contacts between two fragments (IGMH)](task:igmh).
 - Which pairs hold the crystal together, and the lattice energy: [interaction energies](task:interaction_energy).
 - Just look at packing, contacts and ellipsoids: no task needed, open the CIF ([crystal tools](help:crystal)).
 
@@ -55,10 +57,13 @@ Find your goal, then click the task. Each link opens the task; its help page (F1
 - A Lewis structure, donations (E2), resonance weights: [natural bond orbitals](task:nbo).
 - How covalent or ionic each bond is: [bond indices (Roby-Gould)](task:rgbi).
 - Covalent and electrostatic parts of a bond energy: [bond energy (EQC)](task:eqc).
+- Which orbitals bind a ligand, a metal or any two fragments: [principal interacting orbitals](task:pio).
+- Is my ring aromatic? [critical points and basins](task:basins), then the [Rings](help:view-rings) table.
 - Localised orbitals without a Lewis structure: [intrinsic bond orbitals](task:ibo).
 - Where the electrons themselves sit, and how often a bond is covalent or ionic: [probability density analysis](task:pda).
 - The Laplacian along each bond: [more analyses](task:properties).
 - Where a molecule reacts: [Fukui functions](task:fukui).
+- How high the barrier is when a bond turns, a bond stretches or an amine turns inside out: [energy scan](task:scan).
 - How polarisable each atom is: [atomic polarisabilities](task:polarizability).
 
 ## I want to check a refinement
