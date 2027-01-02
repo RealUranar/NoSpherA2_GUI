@@ -126,3 +126,16 @@ def test_other_settings_run_and_make_the_declared_outputs(wid, options, tmp_path
     assert "WARNING: ignor" not in r.stderr + log
     for o in W.expected_outputs(d, p.state()):
         assert list(p.cwd().glob(W.output_name(o, d, p.state()))), o
+
+
+@pytest.mark.skipif(not DLL.exists(), reason=f"no DLL at {DLL}")
+@pytest.mark.parametrize("wid, options", [("ibo", {"what": "cubes", "orbitals": "O1:C2", "res": 0.5}), ("pio", {"a": [0], "cubes": 1, "res": 0.5})])
+def test_an_fchk_gives_the_pictures_of_its_gbw(wid, options, tmp_path):
+    shutil.copytree(W.EXAMPLES / "epoxide", tmp_path / "epoxide")
+    p = panel(wid, tmp_path, options)
+    assert run_worker(p.cwd(), ["-wfn", "epoxide.gbw", "-fchk", "copy.fchk", "-out", "NoSpherA2.log", "-no_date"]).returncode == 0
+    p.set_input("wfn", str(p.cwd() / "copy.fchk"))
+    assert p.problems() == []
+    r = run_worker(p.cwd(), [*p.argv(), "-out", "NoSpherA2.log", "-no_date"])
+    assert r.returncode == 0, r.stderr + (p.cwd() / "NoSpherA2.log").read_text(errors="replace")[-2000:]
+    assert list(p.cwd().glob(f"copy_{wid.upper()}_*.cube"))

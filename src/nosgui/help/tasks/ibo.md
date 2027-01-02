@@ -10,5 +10,5 @@ cubes drawn with both signs; tick more in the Project tree.
 - **"IBO: localisation did not converge"**: happens with some metal complexes; compare with *Natural bond orbitals*.
 - **"only closed-shell wavefunctions with occupations 0 or 2 are supported"**: the file holds natural orbitals (CASSCF,
   MP2, CCSD) or an open shell; use *Natural bond orbitals and resonance*, which takes both.
-- **Only `.gbw` or `.molden`**: the localisation needs the basis set of an ORCA calculation (or its molden).
+- **Only `.gbw`, `.molden` or `.fchk`**: the localisation needs the basis set and all orbitals of the calculation, with spherical functions.
 - **Faceted pictures**: use a finer grid spacing (0.1 Å) for figures.
