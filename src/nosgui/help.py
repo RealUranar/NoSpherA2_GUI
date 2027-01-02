@@ -31,7 +31,9 @@ VIEW_CLASSES = {  # widget class of a result view -> its page, for F1 in the Res
     "BondProfileView": "view-bond-profile", "FractalView": "view-fractal", "XcwMonitor": "view-xcw",
     "FrequenciesView": "view-frequencies", "IboView": "view-ibo", "PdaView": "view-pda", "PioView": "view-pio", "IgmhView": "view-igmh", "NocvView": "view-nocv",
     "RingsView": "view-rings", "FieldsView": "view-fields", "ForceConstantsView": "view-force-constants", "PathView": "view-reaction", "ScanView": "view-scan",
-    "FukuiView": "view-table", "PointsView": "view-table"}
+    "FukuiView": "view-table", "PointsView": "view-table",
+    "RefinementView": "view-refinement",
+    "CompareView": "view-refinement"}
 VIEW_PAGES = list(dict.fromkeys([*VIEWS.values(), *VIEW_CLASSES.values()]))  # a view inside a log's tabs has no kind of its own
 ERRORS = [  # (pattern of NoSpherA2's or the window's failure message, anchor in problems.md); first match wins
     (r"being used by another process", "a-file-is-in-use"),
@@ -40,6 +42,7 @@ ERRORS = [  # (pattern of NoSpherA2's or the window's failure message, anchor in
     (r"external forces: ", "the-machine-learned-potential-does-not-work"),
     (r"did not converge|unable to converge", "the-calculation-did-not-converge"),
     (r"SALTED model does not cover", "the-salted-model-does-not-know-an-element"),
+    (r"keeps no reference features", "the-salted-model-cannot-be-checked"),
     (r"is missing _cell|No reflections read|CIF ends inside", "an-input-file-cannot-be-read"),
     (r"has no file for basis|needs? an ECP", "dusk-has-no-ecp-for-a-heavy-atom"),
     (r"Cartesian basis functions|cannot have multiplicity|charge and multiplicity do not fit|needs a closed shell|DUSK does not|not read by the DUSK|"

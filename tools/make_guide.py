@@ -34,6 +34,10 @@ The screenshots, as the guide uses them (docs/user-guide/<name>.png), in the gui
 | ellipsoids | The same crystal as 50 % displacement ellipsoids with an octant cut out |
 | export | The Export image window: preview on the left, a journal's column width, the Publication look |
 | dusk | DUSK after a quick-look run: convergence plot, energies, orbital levels, What next? |
+| har | A refinement of the epoxide example (HAR) after its last round: R1 before and after, the refined structure |
+| har-check | What to look at in the refined epoxide, before and after, one line explained |
+| har-compare | The epoxide refined with one setting changed at a time: the table of all of them |
+| installations | The window that lists the NoSpherA2 and Olex2 installations found |
 | scan | Energy scan of biphenyl: the turn about its central bond chosen, the four atoms lit in the 3D view |
 | scan-result | The inversion of ammonia after its run: the barrier in words, the curve, its top in the 3D view |
 | search-with | DUSK set up for transition states, the search with a machine-learned potential |
@@ -167,7 +171,7 @@ class Guide:
         self.m.scene.reset_view()  # another molecule was framed before
         self.settle(0.5)
 
-    def run_example(self, wid, options=None):
+    def run_example(self, wid, options=None, secs=JOB_TIMEOUT):
         """The task with its example (and options) run once; later calls show the panel again."""
         m = self.m
         if wid in self.ran:
@@ -178,7 +182,7 @@ class Guide:
             p.set_option(k, v)
         self.settle()
         p.run_btn.click()
-        self.wait_jobs(f"the {wid} example")
+        self.wait_jobs(f"the {wid} example", secs)
         self.ran[wid] = p
         return p
 
@@ -575,6 +579,56 @@ def _dusk(g):
     m.show_bottom(0)
 
 
+def _har(g):
+    m = g.m
+    if not m.olex2:
+        m.find_olex2()
+        g.wait_for(lambda: not m.looking, "the search for Olex2", 600)
+    g.run_example("har", {"acc": "1"}, secs=1500)
+    g.structure_ready()
+    m.show_bottom(2)
+
+
+def _har_check(g):
+    _har(g)
+    from nosgui.views import view_for
+    shown = g.m.results.list.currentItem()
+    if shown is None:  # the test's window runs nothing
+        return None
+    g.check = w = view_for({"kind": "log", "path": shown.toolTip()})  # the same view with room for all of it
+    w.resize(840, 390)
+    w.show()
+    w.table.select_row([r["what"] for r in w.table.visible_rows()].index("X–H against neutron data"))
+    g.settle()
+    return {"widget": w}
+
+
+def _har_compare(g):
+    m = g.m
+    if not m.olex2:
+        m.find_olex2()
+        g.wait_for(lambda: not m.looking, "the search for Olex2", 600)
+    g.run_example("har_compare", {"acc": "2", "bases": ["def2-tzvp"]}, secs=5400)
+    from nosgui.views import view_for
+    if (shown := m.results.list.currentItem()) is None:  # the test's window runs nothing
+        return None
+    g.compare = w = view_for({"kind": "log", "path": shown.toolTip()})
+    w.resize(980, 250)
+    w.show()
+    g.settle()
+    return {"widget": w}
+
+
+def _installations(g):
+    m = g.m
+    m.show_programs()
+    g.wait_for(lambda: not m.looking, "the search for Olex2", 600)
+    for t in m._programs.lists.values():  # the guide is public: no other folders of this computer
+        for it in map(t.topLevelItem, range(t.topLevelItemCount())):
+            it.setHidden(not (it.text(1).startswith("in use") or "Program Files" in it.text(2)))
+    return {"widget": m._programs}
+
+
 def _queue(g):
     m = g.m
     g.hide_results()
@@ -637,7 +691,9 @@ PREPARE = {
     "look": _look,
     "ellipsoids": lambda g: _crystal(g, "ellipsoids", "cut"),
     "export": _export,
-    "dusk": _dusk, "scan": _scan, "scan-result": _scan_result, "search-with": _search_with, "potentials": _potentials, "queue": _queue, "assistant": _assistant, "failure": _failure, "xcw": _xcw}
+    "dusk": _dusk, "scan": _scan, "scan-result": _scan_result, "search-with": _search_with, "potentials": _potentials, "har": _har, "installations": _installations, "queue": _queue, "assistant": _assistant, "failure": _failure, "xcw": _xcw,
+    "har-check": _har_check,
+    "har-compare": _har_compare}
 
 
 def main(argv=None):

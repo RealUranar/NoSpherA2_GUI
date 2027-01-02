@@ -160,10 +160,10 @@ def doctor() -> int:
         print(f"Library    {lib}")
         print(f"           {lib.stat().st_size:,} bytes, SHA-256 {hashlib.sha256(lib.read_bytes()).hexdigest()}")
         with tempfile.TemporaryDirectory() as d:  # -h writes NoSpherA2.log into the working folder
-            job = json.dumps({"dll": str(lib), "cwd": d, "argv": ["-h"]})
+            cmd, start, job = worker.launch(lib, d, ["-h"])
             try:
-                r = subprocess.run(worker.command(), input=job, capture_output=True, text=True, errors="replace",
-                                   timeout=120, cwd=worker.START_DIR, env={**worker.environment(), **job_env(lib)})
+                r = subprocess.run(cmd, input=job, capture_output=True, text=True, errors="replace",
+                                   timeout=120, cwd=start, env={**worker.environment(), **job_env(lib)})
                 built = re.search(r"This Executable was built on: .*", r.stdout)
                 good, why = r.returncode == 0, built.group(0) if built else (r.stderr.strip() or f"exit code {r.returncode}")
             except subprocess.TimeoutExpired:

@@ -44,6 +44,7 @@ from nosgui.decimals import DecimalSpinBox
 from nosgui.forms import build_argv
 from nosgui.runner import copy_methods
 from nosgui.scene_style import partials
+from nosgui import olex2 as OL
 from nosgui.worker import letters_problem
 from nosgui import presets as P
 from nosgui import source as SRC
@@ -57,10 +58,10 @@ NUM = (int, float)
 # kind -> (required fields, optional fields); a field not listed is a typo and refused
 SPEC = {
     "workflow": ({"id", "title", "summary", "when", "group", "order", "inputs", "outputs"},
-                 {"icon", "options", "fixed", "requires", "next", "example", "display", "structure_from", "source_examples",
+                 {"icon", "options", "fixed", "requires", "next", "example", "display", "structure_from", "source_examples", "olex2",
                   "keywords", "same_atoms", "needs"}),
     "input": ({"key", "label"}, {"ext", "kind", "required", "help", "structure", "needs", "flag", "missing", "show_if", "editor",
-                                 "sources", "stage", "spherical"}),
+                                 "sources", "made", "stage", "spherical"}),
     "option": ({"key", "label", "type"}, {"help", "default", "advanced", "flag", "flags", "emit_default", "show_if", "check",
                                           "min", "max", "step", "unit", "decimals", "choices", "items", "base", "sep",
                                           "columns", "ext", "required", "placeholder", "match", "min_text", "ranges", "needs"}),
@@ -78,13 +79,13 @@ FIELD = {"order": NUM, "min": NUM, "max": NUM, "step": NUM, "decimals": int, "ba
          "required": (bool, dict), "spherical": (bool, dict), "keywords": list, "same_atoms": list, "same": list, "once": bool, "every": bool, "structure": bool, "advanced": bool, "emit_default": bool, "ranges": bool,
          "inputs": list, "options": list, "outputs": list, "next": list, "requires": list, "ext": list,
          "choices": list, "items": list, "columns": list, "any": list, "display": list, "range": list,
-         "iso": NUM, "centre": NUM, "primary": bool, "both_signs": bool, "sources": list,
+         "iso": NUM, "centre": NUM, "primary": bool, "both_signs": bool, "sources": list, "made": bool,
          "opacity": NUM, "colours": dict, "layers": list,
          "flags": dict, "fixed": dict, "show_if": dict, "carry": dict, "example": dict, "differs": dict,
          "source_examples": dict}
 # where the density comes from (an input with "sources"): the slot's file, or made from a molecule by DUSK or SALTED
 SOURCES = {"file": "A wavefunction file", "dusk": "Calculate it now (DUSK)", "salted": "Predict it with a SALTED model"}
-SOURCE_KEYS = ("source", "xyz", "salted_model", "dusk_method", "dusk_basis", "dusk_charge", "dusk_mult")
+SOURCE_KEYS = ("source", "xyz", "salted_model", "dusk_method", "dusk_basis", "dusk_charge", "dusk_mult", "dusk_solvent")
 SOURCE_HELP = {"file": "A wavefunction you calculated before with another program (ORCA, Gaussian, ...).",
                "dusk": "NoSpherA2 calculates the wavefunction of the molecule first, with its own SCF program DUSK; "
                        "seconds for small molecules. Choose method and basis set below.",
@@ -175,13 +176,13 @@ def _expand(d, name):
             "show_if": {"source": "salted"}, "missing": "Choose the SALTED model: a folder of models or one .salted file.",
             "needs": "A folder of SALTED models or one .salted file; it must know every element of the molecule.",
             "help": "The trained model that predicts the density."}] if "salted" in srcs else [])]
-    choices = [{"value": s, "label": SOURCES[s], "help": SOURCE_HELP[s]} for s in ["file", *srcs]]
+    choices = [{"value": s, "label": SOURCES[s], "help": SOURCE_HELP[s]} for s in ([] if slot.get("made") else ["file"]) + srcs]
     for c in choices:
         if c["value"] == "salted":
             c["flags"] = {"-SALTED": "{salted_model}"}
     dusk = {"show_if": {"source": "dusk"}}
     d["options"] = [
-        {"key": "source", "label": "Density from", "type": "choice", "default": "file", "choices": choices,
+        {"key": "source", "label": "Density from", "type": "choice", "default": choices[0]["value"], "choices": choices,
          "help": "Where the electron density for this task comes from.", **({"show_if": cond} if cond else {})},
         *([{"key": "dusk_method", "label": "Method", "type": "choice", "default": "r2scan", **dusk,
             "choices": [{"value": v, "label": t} for t, v in SRC.DUSK_METHODS],
@@ -192,7 +193,11 @@ def _expand(d, name):
            {"key": "dusk_charge", "label": "Charge", "type": "int", "default": 0, "min": -10, "max": 10, **dusk,
             "help": "The molecule's total charge: 0 for a neutral molecule, -1 for an anion."},
            {"key": "dusk_mult", "label": "Multiplicity", "type": "int", "default": 1, "min": 1, "max": 9, **dusk,
-            "help": "1 when all electrons are paired; 2 for a radical with one unpaired electron."}] if "dusk" in srcs else []),
+            "help": "1 when all electrons are paired; 2 for a radical with one unpaired electron."},
+           {"key": "dusk_solvent", "label": "Surroundings", "type": "choice", "default": "water" if d["group"] == "Refinement" else "none", **dusk,
+            "choices": [{"value": v, "label": t} for t, v in SRC.DUSK_SOLVENTS],
+            "help": "An implicit solvent (C-PCM) polarises the molecule, roughly as its neighbours in a crystal do; Water is the "
+                    "strongest and the default for refinements. Takes about half as long again as the vacuum."}] if "dusk" in srcs else []),
         *d.get("options", [])]
     if "salted" in srcs:  # a prediction is only as good as the model's training: offer the check first
         d["next"] = [{"text": "Check how well the SALTED model knows this molecule", "workflow": "salted_check",
@@ -219,7 +224,8 @@ def effective(d, state, cwd=None):
         return state
     xyz = state.get("xyz")
     if xyz and src == "dusk":
-        xyz = str(SRC.dusk_wfn(xyz, state["dusk_method"], state["dusk_basis"], state["dusk_charge"], state["dusk_mult"], cwd))
+        xyz = str(SRC.dusk_wfn(xyz, state["dusk_method"], state["dusk_basis"], state["dusk_charge"], state["dusk_mult"], cwd,
+                               state.get("dusk_solvent", "none")))
     return {**state, slot["key"]: xyz or ""}
 
 
@@ -246,6 +252,8 @@ def validate(d, name="workflow"):
     w = f"{name} ({d['id']})"
     if d["group"] not in GROUPS:
         raise WorkflowError(f"{w}: group '{d['group']}' is not one of {', '.join(GROUPS)}")
+    if "olex2" in d and d["olex2"] not in OL.ROUTINES:
+        raise WorkflowError(f"{w}: olex2 is one of {', '.join(OL.ROUTINES)}, not '{d['olex2']}'")
     keys, inputs = {}, set()
     for n, i in enumerate(d["inputs"]):
         _fields(i, "input", f"{w}: inputs[{n}]")
@@ -348,7 +356,7 @@ def validate(d, name="workflow"):
     slot = source_slot(d)
     for o in d.get("options", []):
         if o["type"] in ("int", "float", "text", "file", "atoms") and "flag" not in o and o["key"] not in used \
-                and not (slot and o["key"] in SOURCE_KEYS):  # DUSK's settings go into its input file
+                and "olex2" not in d and not (slot and o["key"] in SOURCE_KEYS):  # Olex2's and DUSK's go into their input files
             raise WorkflowError(f"{w}: option '{o['key']}' has no flag and no template uses it, so it would do nothing")
     marked = [(f"'{o['key']}'", o) for o in d.get("options", [])] + \
         [(f"'{o['key']}': {c['value']}", c) for o in d.get("options", []) for c in o.get("choices", []) + o.get("items", [])] + \
@@ -900,6 +908,13 @@ def file_problem(label, exts, path, folder=False):
         return f"{p.name} is a {p.suffix or 'extension-less'} file; “{label}” takes {', '.join(exts)}."
 
 
+def model_folder(path):
+    """The folder with the SALTED models when a published set's top folder is given (<set>/model). NoSpherA2 finds them from
+    the top too, but only from here does it take the models of the structure's class first (<set>/model/organometallic)."""
+    m = Path(path) / "model"
+    return str(m if any(m.glob("*.salted")) and not any(Path(path).glob("*.salted")) else path)
+
+
 def input_problem(i, path):
     msg = file_problem(i["label"], i.get("ext", []), path, i.get("kind") == "folder")
     suffix = Path(path).suffix.lower()
@@ -1071,6 +1086,11 @@ def display_plan_for(d, state, outputs):
     return plan
 
 
+@functools.lru_cache(4)
+def _cif_problem(path, routine, stamp):
+    return OL.cif_problem(path, routine)
+
+
 def job_cif(path):
     """The CIF a crystal .job file names ("cif <file>", relative to the job), or None."""
     try:
@@ -1087,9 +1107,12 @@ def structure_for(d, state):
     extension) is none: the slot says what is wrong, the view does not try to read it."""
     shown = [i for i in d["inputs"] if state.get(i["key"]) and visible(d, i, state) and not sourced(i, state)
              and (i.get("kind") == "folder" or ext_ok(i["ext"], state[i["key"]]))]
-    p = next((state[i["key"]] for i in shown if i.get("structure")), None)
+    p = next((state[i["key"]] for i in shown if i.get("structure")
+              and not ("olex2" in d and i["key"] == "xyz")), None)  # there every round writes its own molecule
     if p is None and d.get("structure_from", "none") != "none":
         p = next((state[i["key"]] for i in shown if i["key"] == d["structure_from"]), None)
+    if p and str(p).lower().endswith(".ins"):  # a structure still to be solved
+        return None
     return job_cif(p) if p and str(p).lower().endswith(".job") else p and str(p)
 
 
@@ -1463,11 +1486,12 @@ class WorkflowPanel(QtWidgets.QWidget):
         v.addWidget(box)
 
     def _dusk_box(self, v):
-        """DUSK's method and basis set, then charge and multiplicity on one line, under the molecule."""
+        """DUSK's method and basis set, charge and multiplicity on one line, then the solvent, under the molecule."""
         box = QtWidgets.QWidget(objectName="duskBox")
         grid = QtWidgets.QGridLayout(box)
         grid.setContentsMargins(8, 0, 0, 4)
-        at = {"dusk_method": (0, 0, 3), "dusk_basis": (1, 0, 3), "dusk_charge": (2, 0, 1), "dusk_mult": (2, 2, 1)}
+        at = {"dusk_method": (0, 0, 3), "dusk_basis": (1, 0, 3), "dusk_charge": (2, 0, 1), "dusk_mult": (2, 2, 1),
+              "dusk_solvent": (3, 0, 3)}
         for key, (r, c, span) in at.items():
             o, row = self.opts[key], QtWidgets.QHBoxLayout()
             self.setters[key] = self._control(o, row)
@@ -1886,7 +1910,7 @@ class WorkflowPanel(QtWidgets.QWidget):
     def cif_mode(self):
         """The molecule is taken from the CIF: the default while the density is calculated or predicted, until the user
         gives a molecule file of their own (Browse, a drop, From 3D view, an example) or unticks the box."""
-        return self._cif_task() and not self.mol_own and self.source() != "file"
+        return self._cif_task() and ("olex2" in self.wf or not self.mol_own) and self.source() != "file"
 
     def cif_molecule(self):
         """(path, line, problem) of the molecule taken from the CIF: <CIF stem>_from_cif.xyz in the working folder (else
@@ -1906,7 +1930,7 @@ class WorkflowPanel(QtWidgets.QWidget):
                 self._cifmol = key, str(e)
         got = self._cifmol[1]
         if isinstance(got, str):
-            return None, f"Molecule: not from the CIF. {got}", f"{got} Or untick “Take the molecule from the CIF” and give a molecule file."
+            return None, f"Molecule: not from the CIF. {got}", got + " Or untick “Take the molecule from the CIF” and give a molecule file." * ("olex2" not in self.wf)
         _, note, warn = got
         # the working folder: the one given, else the CIF's (the CIF is the first input cwd() looks at)
         path = (Path(self.folder.text().strip()) if self.folder.text().strip() else cif.parent) / f"{cif.stem}_from_cif.xyz"
@@ -1970,7 +1994,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         st = self.state()
         if st.get("source") != "dusk" or not visible(self.wf, self.opts["source"], st) or not st.get("xyz") or not self.cwd():
             return None
-        return SRC.dusk_stage(st["xyz"], st["dusk_method"], st["dusk_basis"], st["dusk_charge"], st["dusk_mult"], self.cwd())
+        return SRC.dusk_stage(st["xyz"], st["dusk_method"], st["dusk_basis"], st["dusk_charge"], st["dusk_mult"], self.cwd(), st["dusk_solvent"])
 
     def chosen(self):
         return chosen_for(self.wf, self.state(), self.cwd())
@@ -1991,6 +2015,9 @@ class WorkflowPanel(QtWidgets.QWidget):
             out.append("The working folder under Advanced settings does not exist.")
         elif not out and self.cwd() is None:
             out.append("Choose a working folder under Advanced settings: no input file says where to run.")
+        elif not out and "olex2" in self.wf:  # works in a new folder of its own
+            st = Path(self.files["cif"]).stat()
+            out += filter(None, [_cif_problem(self.files["cif"], self.wf["olex2"], (st.st_mtime_ns, st.st_size))])
         elif not out and (stage := self.dusk_stage()) and SRC.foreign_toml(stage):
             out.append(f"{stage['path'].name} in the working folder is not one this app wrote, and DUSK's input would replace "
                        "it. Move it, or choose another working folder under Advanced settings.")
@@ -2125,6 +2152,8 @@ class WorkflowPanel(QtWidgets.QWidget):
 
     def set_input(self, key, path, note=""):
         """note: shown in the slot in place of "Ready." (what a file made for it holds)."""
+        if ".salted" in self.slots[key].spec.get("ext", []):
+            path = model_folder(path)
         self.files[key] = str(path)
         self.mol_own |= key == "xyz"  # a molecule file given is the user's choice over the CIF's
         ext = lambda c: c.get("show_if", {}).get(key)
@@ -2616,7 +2645,7 @@ class WorkflowPanel(QtWidgets.QWidget):
             r.addWidget(log)
             r.addWidget(QtWidgets.QLabel("Fix what it says and press Run again.", wordWrap=True), 1)
             v.addLayout(r)
-        if st.get("source") == "dusk" and (ok or Path(st[source_slot(self.wf)["key"]]).is_file()):  # a failed SCF wrote none
+        if st.get("source") == "dusk" and "olex2" not in self.wf and (ok or Path(st[source_slot(self.wf)["key"]]).is_file()):  # a failed SCF wrote none
             v.addLayout(self._output_row(self._scf_output(st), None))
         if ok and missing:  # exit code 0 is not the whole story: say what did not come, and what the logs warn of
             from nosgui.checks import log_warnings
@@ -2704,7 +2733,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         scf = parse_scf(read_log(log)) if log.is_file() else {}
         toml = wfn.with_name(wfn.name.removesuffix(".owf.fchk") + ".toml")
         cosx = toml.is_file() and 'jk = "cosx"' in toml.read_text(encoding="utf-8", errors="replace")
-        how = f"{names[st['dusk_method']]}/{names[st['dusk_basis']]}, {'COSX exchange, ' * cosx}density fitting"
+        how = f"{names[st['dusk_method']]}/{names[st['dusk_basis']]}" + f" in {st['dusk_solvent']}" * (st["dusk_solvent"] != "none") + f", {'COSX exchange, ' * cosx}density fitting"
         if scf.get("toml") != toml.name or scf.get("energy") is None:  # the log of another calculation
             text = f"Wavefunction calculated with DUSK ({how})"
         else:
@@ -2759,7 +2788,7 @@ class WorkflowPanel(QtWidgets.QWidget):
                if files[i["key"]] and visible(self.wf, i, st) and not sourced(i, st)]
         if st.get("source") == "dusk":
             word = lambda k: next(c["label"] for c in self.opts[k]["choices"] if c["value"] == st[k]).split(" (")[0]
-            ins.insert(1, f"DUSK {word('dusk_method')}/{word('dusk_basis')}")
+            ins.insert(1, f"DUSK {word('dusk_method')}/{word('dusk_basis')}" + f" in {st['dusk_solvent']}" * (st["dusk_solvent"] != "none"))
         changed = [o["label"] for k, o in self.opts.items() if visible(self.wf, o, st) and self.values[k] != default(o)
                    and not (source_slot(self.wf) and k in SOURCE_KEYS)]
         texts = [" · ".join(ins) or "No input files",
@@ -2865,11 +2894,11 @@ class WorkflowPanel(QtWidgets.QWidget):
         if self.job in BUSY:
             return self.cancelRequested.emit()
         if not self.problems():
-            if self.cif_mode() and (err := self._write_cif_molecule()):  # before the stage's hash and the command
+            if self.cif_mode() and "olex2" not in self.wf and (err := self._write_cif_molecule()):  # before the stage's hash and the command
                 return self.show_results([], False, err)
             job = {"workflow": self.wf["id"], "argv": self.argv(), "cwd": self.cwd(), "title": self.wf["title"], "before": [],
                    "now": not self.now.isHidden() and self.now.isChecked(), "stage": stage_files(self.wf, self.state(), self.cwd())}
-            stage, self.reused = self.dusk_stage(), False
+            stage, self.reused = None if "olex2" in self.wf else self.dusk_stage(), False  # there every cycle has its own SCF
             if stage:  # the SCF first, as one job to the user (the host chains them); skipped when its result is there
                 self.reused = SRC.reusable(stage, self._files()["xyz"])
                 job["dusk_toml"] = stage["toml"]  # into the task's run record: what made its wavefunction
@@ -2919,7 +2948,7 @@ class WorkflowPanel(QtWidgets.QWidget):
             line = " ".join(filter(None, [self.cif_molecule()[1] if from_cif else "", self._stale_table() if on else ""]))
             with QtCore.QSignalBlocker(self.mol_cif):
                 self.mol_cif.setChecked(not self.mol_own)
-            self.mol_cif.setVisible(on)
+            self.mol_cif.setVisible(on and "olex2" not in self.wf)
             self.mol_line.setText(line)
             self.mol_line.setVisible(on and bool(line))
         for i in self.wf["inputs"]:
