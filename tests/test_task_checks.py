@@ -52,7 +52,7 @@ def test_search_finds_a_task_by_the_words_people_use():
     def found(q):
         page.search.setText(q)
         return [c.wf["id"] for c in page.cards if c.shown]
-    assert found("HAR")[0] == "tsc_hkl" and not {"charges", "nbo", "esp_surface"} & set(found("HAR"))  # not c-har-ge, s-har-e
+    assert found("HAR")[0] == "har" and "tsc_hkl" in found("HAR") and not {"charges", "nbo", "esp_surface"} & set(found("HAR"))  # not c-har-ge, s-har-e
     assert {"tsc_hkl", "tsc_dmin", "tsc_disorder"} <= set(found("tsc"))
     assert "basins" in found("Bader") and "charges" in found("NPA") and "rgbi" in found("bond order")
     for q in ("ORCA", "cif", "xyz", ".hkl", "packing", "Hirshfeld", "ESP", "topology"):  # the last three: the box's own examples

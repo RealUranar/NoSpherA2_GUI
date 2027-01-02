@@ -1,0 +1,27 @@
+{
+  "id": "flint",
+  "title": "Solve a crystal structure (FLINT)",
+  "summary": "Find the atoms from cell, composition and reflections alone, with FLINT in Olex2.",
+  "when": "Use this when you have measured reflections and know roughly what is in the crystal, but have no model yet, or want an independent check of one. Olex2 tries several starting points and space groups and names the elements. Look at the result before you refine it. Needs Olex2 on this computer.",
+  "group": "Refinement",
+  "order": 6,
+  "icon": "molecule",
+  "olex2": "flint",
+  "inputs": [
+    {"key": "cif", "label": "Data", "required": true, "structure": true,
+     "ext": [".ins", ".cif"],
+     "missing": "Choose the .ins file, or a CIF with reflections inside.",
+     "needs": "An .ins file with cell, space group and composition (SFAC, UNIT) and its .hkl file beside it, or a CIF with the reflections inside.",
+     "help": "Of a CIF only the cell, the space group, the composition and the reflections are used, not its atoms."}
+  ],
+  "outputs": [
+    {"key": "cif", "pattern": "{cif.stem}_flint.cif", "kind": "structure", "label": "Solution (CIF)"},
+    {"key": "res", "pattern": "{cif.stem}_flint.res", "kind": "other", "label": "Solution (.res), to go on in Olex2"},
+    {"key": "hkl", "pattern": "{cif.stem}_flint.hkl", "kind": "other", "label": "Its reflections"},
+    {"key": "log", "pattern": "solve.log", "kind": "log", "label": "What Olex2 printed"}
+  ],
+  "display": [
+    {"output": "log", "as": "none"}
+  ],
+  "example": {"folder": "epoxide_cif", "inputs": {"cif": "epoxide.cif"}, "verified": "Run through the window with Olex2 r8020; tests/test_olex2.py repeats it where an Olex2 is found."}
+}

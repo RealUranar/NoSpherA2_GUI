@@ -236,7 +236,46 @@ Fit a wavefunction to your measured data, one λ step after another.
 
 ![The XCW monitor after the example's scan](user-guide/xcw.png)
 
-## 9 Jobs and the queue
+## 9 Refine or solve a crystal structure (with Olex2)
+
+Two tasks need nothing but a CIF, and Olex2 on this computer. The line at the bottom right names the Olex2 in use.
+
+### Refine with aspherical form factors (HAR)
+
+1. **Home**, then **Try example** on **Refine with aspherical form factors (HAR)**; for your own structure choose its CIF.
+2. Under **Settings** choose how the hydrogen atoms are treated; the default suits any data. The molecule is
+   calculated in water, roughly as its neighbours in the crystal polarise it; **Surroundings** in step 1 changes that.
+3. Click **Run**. Each round is a wavefunction, its form factors and a refinement; the rounds end when the atoms stay.
+4. Read step 4: *Converged after … cycles*, with R1 before and after.
+5. Go through **What to look at** under **Results**: the refined model beside the one you started from. Click a line to read
+   what it means and to see its atoms.
+6. Open `<name>_har.res` in Olex2 to go on from there.
+
+![A finished refinement](user-guide/har.png)
+
+![What to look at, before and after the refinement](user-guide/har-check.png)
+
+### Compare settings on one structure
+
+1. **Home**, then **Try example** on **Compare HAR settings on one structure**.
+2. Step 1 sets the first refinement. Under **Settings** tick what to try instead: other methods, basis sets, surroundings or
+   partitionings. Each tick is one more complete refinement with only that changed.
+3. Click **Run**, and read the table under **Results**: a line for each, the first one on top.
+
+![One structure refined with different settings](user-guide/har-compare.png)
+
+**Solve a crystal structure (FLINT)** works the same way: cell, composition and reflections are read from the CIF,
+and a new structure comes out.
+
+### Choose the Olex2 and NoSpherA2 to use
+
+1. Click **Olex2: …** at the bottom right.
+2. Select a line, then click **Use**. One that cannot be used says why.
+3. **Add…** takes a folder or a file that was not found.
+
+![The installations found on a computer](user-guide/installations.png)
+
+## 10 Jobs and the queue
 
 Jobs run one after another; you can start the next while one runs.
 
@@ -260,7 +299,7 @@ Claude, or another assistant that speaks MCP, can run tasks in your open window.
 
 ![An assistant's job in the window](user-guide/assistant.png)
 
-## 10 When something goes wrong
+## 11 When something goes wrong
 
 A failed job says why, and the help says what to do.
 
