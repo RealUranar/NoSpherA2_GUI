@@ -98,8 +98,9 @@ def test_another_element_or_bond_order_brings_other_hydrogens(methane):
     assert ethyne.formula == "C2H2" and angles(ethyne, 0) == pytest.approx([180], abs=0.1)
     assert B.set_bond(e, 0, e.z.index(6, 1), 0).formula == "C2H8"  # two methanes
     assert B.set_bond(e, 0, e.z.index(6, 1), 2, hydrogens=False).z == e.z
-    with pytest.raises(ValueError, match="hydrogen"):
-        B.change(e, 0, "Methyl CH₃")
+    assert B.change(e, 0, "Methyl CH₃").formula == "C3H8"  # on a carbon: in place of one of its hydrogens
+    with pytest.raises(ValueError, match="no room"):
+        B.change(B.change(B.place(B.Molecule(), (0, 0, 0), "F"), 1, "F"), 0, "Methyl CH₃")
 
 
 def test_charges_change_the_hydrogens():
@@ -283,8 +284,12 @@ def test_selection_bond_order_charge_and_delete(built):
     assert b.mol.formula == "CH4" and not sc.selected_atoms() and not b.b_delete.isEnabled()
     n = sc.undo.count()
     b.choose("Methyl CH₃")
-    b.click(next(i for i, z in enumerate(b.mol.z) if z == 6))  # a group has no place on a carbon: said, no step
-    assert sc.undo.count() == n and "hydrogen" in w.statusBar().currentMessage()
+    b.fill.setChecked(False)
+    b.choose("F")
+    b.click(1)
+    b.choose("Methyl CH₃")
+    b.click(next(i for i, z in enumerate(b.mol.z) if z == 9))  # no room on a fluorine: said, no step
+    assert sc.undo.count() == n + 1 and "no room" in w.statusBar().currentMessage()
 
 
 def test_del_deletes_the_selected_atoms_while_the_view_has_the_focus(built):
@@ -311,8 +316,8 @@ def test_clicks_build_only_on_the_builders_page(built):
     w.show_workflow("build")
     assert w.scene.mode == "build"
     w.scene.actions()["escape"].trigger()
-    assert not b.tool.isChecked()
-    b.tool.click()
+    assert b.tools["select"].isChecked()
+    b.tools["build"].click()
     assert w.scene.mode == "build"
     w.a_undo.trigger()
     w.go_home()  # nothing built: no molecule without atoms is left to other tasks

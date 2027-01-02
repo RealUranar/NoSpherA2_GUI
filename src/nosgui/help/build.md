@@ -4,44 +4,86 @@ Start page › *Build a molecule*, or **File › Build a molecule**. With an emp
 is shown, choose **New molecule** or **Edit the molecule shown** (of a crystal: its complete molecules; with atoms
 selected: those). The file you started from is never changed. **From a Z-matrix…** starts from [numbers](help:build#from-a-z-matrix).
 
-## Add and change atoms
+## Draw with the mouse
 
-Choose an **element** or a **group** in the panel, then click in the 3D view:
+Three tools are at the top of the panel; the corner of the 3D view names the one in use. With **Draw**, choose an
+element (or type its symbol in the 3D view) or a fragment, then:
 
-- **An empty spot**: the element with its hydrogens is placed there. Carbon gives methane.
-- **A hydrogen**: the element or group takes its place. Carbon on a hydrogen of methane gives ethane.
-- **Any other atom**: it becomes that element and gets the hydrogens that fit. A group cannot go there.
+| Do this | and you get |
+|---|---|
+| Click an empty spot | the element with its hydrogens, or the fragment |
+| Click a hydrogen | the element or fragment in its place |
+| Click any other atom | that atom becomes the element; a fragment is attached to it |
+| Drag from an atom | a new atom bonded to it. A see-through picture shows it before you let go |
+| Drag from one atom to another | a bond between them. This is how you close a ring |
+| Click a bond | single, double, triple, then single again, as far as both atoms have room. An aromatic bond stays as it is |
+| Right-click an atom or a bond | it is deleted |
 
-Drag to turn the molecule as usual. **Esc** in the view, or the button **Build with clicks in the 3D view**, gives the
-clicks back their usual meaning (selecting).
+To **turn** the molecule, drag beside it, or anywhere with **Alt** held. The wheel zooms, **Shift** + drag shifts the
+view. **Esc** ends a stroke you do not want and goes to the tool **Select**.
+
+**Move** drags an atom with its hydrogens, or all selected atoms. With the right button you turn the selected atoms, or
+the whole molecule; **Shift** + drag moves the whole molecule.
 
 **Keep hydrogens filled** gives every atom you touch the hydrogens its bonds and its charge leave room for. Metals and
 atoms with more bonds than usual get none. **Add missing hydrogens** does it for the selected atoms, or for all.
 
-## Bonds, charges, deleting
+Every action is one step for **Undo** (Ctrl + Z) and **Redo**.
 
-**Ctrl + click** selects atoms.
+## Rings and fragments
 
-- **Two atoms** selected: **None**, **Single**, **Double**, **Triple** or **Aromatic** sets the bond between them. The
-  view draws double and triple bonds as two and three sticks, an aromatic one as a stick with a thinner one beside it.
-- **One atom** selected: **Charge** is its formal charge. An N with +1 takes four bonds, an O with −1 one.
+The list under **Fragments** has rings, groups, protecting groups, ligands, amino acids and solvents. **Search** looks
+through all of them by name or formula. The circle in the picture marks the atom that binds.
+
+A ring can also
+
+- **share a bond**: choose it and click the bond. Benzene on a bond of benzene gives naphthalene.
+- **share an atom** (spiro): click a carbon with two hydrogens, when the ring binds through such a carbon too. To attach
+  it by a bond instead, click a hydrogen.
+
+On a metal, **ligands** and **solvents** keep their hydrogens and bind through the lone pair; **groups** give up a hydrogen.
+
+### Your own fragments
+
+**My fragments** below the list adds the molecule you are building, or only the atoms you selected, or an `.xyz` file.
+Give it a name and choose the atom that binds. There you also rename and delete yours. They are kept in your user
+folder, so they are still there after an update.
+
+## Selected atoms
+
+**Ctrl + click** selects atoms with every tool.
+
+- **One atom**: **Charge** is its formal charge. An N with +1 takes four bonds, an O with −1 one.
+- **Two atoms**: **None**, **Single**, **Double**, **Triple** or **Aromatic** sets the bond between them.
+- **Two, three or four atoms along bonds**: type their distance, angle or dihedral. The atom you selected last moves,
+  with all that hangs on it. In a ring nothing can move alone.
 - **Delete atoms** (Del) removes the selection. The neighbours of a deleted atom get hydrogens; a hydrogen you delete
   does not come back by itself, so that is how you make a radical.
 
-Every action is one step for **Undo** (Ctrl + Z) and **Redo**.
+## Without the mouse
+
+**Page Down** and **Page Up** in the 3D view select the next and the previous atom; with **Shift** they add it. The
+button **Add … to the selected atom** puts what you chose there, on the bond of two selected atoms, or beside the
+molecule when nothing is selected. **Enter** in the list of fragments does the same.
 
 ## Clean up the geometry
 
-What you build is a sketch: directions and lengths are typical, nothing more. **Clean up** optimises it with DUSK, in the
-background; **Cancel** or a change to the molecule stops it.
+What you build is a sketch: directions and lengths are typical, nothing more.
+
+- **Tidy up** gives every bond and angle its usual size, at once. Use it after you closed a ring with a long bond.
+- **Clean up** optimises the geometry with DUSK, in the background; **Cancel** or a change to the molecule stops it.
+- **Mirror image** gives the other hand, for example a D amino acid from the L form in the list.
+
+**Clean up** uses one of two methods:
 
 - **Force field** (UFF): takes a moment, for every element. It goes by the bond orders, so check them first: a double
   bond drawn as single gives a poor geometry.
 - **Quick HF calculation**, when your NoSpherA2 library has no force field yet: HF/STO-3G, with the charge of the
   molecule and the lowest multiplicity. Slower, and only for small molecules.
 
-The line below the button says which one ran. It is a start for a proper optimisation, not a replacement: use
-[DUSK](help:dusk), **Optimise the geometry first**, for a geometry you want to report.
+The line below the button says which one ran. Without a force field, a stretched or crowded molecule is tidied up first.
+The result is a start for a proper optimisation, not a replacement: use [DUSK](help:dusk), **Optimise the geometry
+first**, for a geometry you want to report.
 
 ## Bond orders of a molecule from a file
 

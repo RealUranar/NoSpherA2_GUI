@@ -336,7 +336,7 @@ def _build(g):
     m = g.m
     _build_empty(g)
     b, s = m.builder, m.scene
-    b.choose("Phenyl C₆H₅")
+    b.choose("Benzene")
     b.click(-1, (0, 0, 0))
     for at, group in ((0, "Carboxy COOH"), (3, "Nitro NO₂")):
         b.choose(group)

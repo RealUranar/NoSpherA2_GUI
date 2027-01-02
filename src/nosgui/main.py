@@ -32,7 +32,7 @@ DUSK_CARD = {"id": "dusk", "title": "Run a quantum-chemical calculation (DUSK)",
                        "take it from there."}
 BUILD_CARD = {"id": "build", "title": "Build a molecule", "group": "Tools", "order": 4, "icon": "molecule", "inputs": [],
               "keywords": ["draw", "sketch", "editor", "structure", "force field", "avogadro"],
-              "summary": "Put a molecule together with clicks in the 3D view, or change the one shown, and clean up its geometry; "
+              "summary": "Draw a molecule in the 3D view, or change the one shown, and clean up its geometry; "
                          "DUSK and the other tasks take it from there."}
 SCAN_CARD = {"id": "scan", "title": "Energy scan: turn, stretch, bend", "group": "Analysis", "order": 48, "icon": "chart",
              "inputs": [{"label": "a molecule (.xyz), or the one shown", "required": True, "ext": [".xyz"]}],
@@ -1101,7 +1101,7 @@ class Main(LogPane, ResultsHost, SceneGlue, ProjectFolder, QtWidgets.QMainWindow
     def _show_builder(self):
         if self.builder is None:
             from nosgui.builder import Builder
-            b = self.builder = Builder(self.scene)
+            b = self.builder = Builder(self.scene, self.data_dir)
             self.pages.addWidget(b)
             b.newRequested.connect(self.start_building)
             b.editRequested.connect(lambda: self.start_building("shown"))

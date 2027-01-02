@@ -31,7 +31,8 @@ All under `src/nosgui/`. "Pure" means no Qt.
 | `crystal.py` | CIF symmetry, packing, molecules, ADPs (pure numpy). |
 | `cube.py` | Cube reader (text and binary) and `ANGSTROM`. |
 | `dusk.py` | DUSK panel: `-occ` TOML input, method/basis lists from `dusk_data.json` (`tools/gen_dusk.py`), logs and outputs. |
-| `build.py`, `builder.py` | Molecule builder: pure numpy chemistry (`Molecule` with bond orders and charges, valences, hydrogens, groups, orders guessed for a file, Z-matrices), and the panel; clicks come from the view's mode `build`. Its clean-up is a DUSK optimisation in a `Runner` of its own and a temporary folder, not a job of the queue. |
+| `build.py`, `builder.py`, `builder_hand.py` | Molecule builder: pure numpy chemistry (`Molecule` with bond orders and charges, valences, hydrogens, groups, fused and spiro rings, `relax`, a spring model for a first geometry, orders guessed for a file, Z-matrices), the panel, and the mouse: an event filter that takes the strokes starting on an atom in the view's modes `build` and `move` and leaves the rest to VTK. Its clean-up is a DUSK optimisation in a `Runner` of its own and a temporary folder, not a job of the queue. |
+| `fragments.py`, `fragment_list.py` | The builder's fragment library: `fragments.json` (made by `tools/make_fragments.py` with DUSK) and the user's own, one file each in `fragments` in the app's data folder; its list and window. |
 | `reaction.py`, `reaction_view.py` | Reaction paths, transition states and scans of DUSK (`.path.json`, `.scan.json`): pure reader (with the barrier of a scan in words), and the views of kinds `reaction` and `scan`. |
 | `scan.py`, `scan_panel.py` | The task "Energy scan": what moves out of the atoms clicked (pure), and the DUSK page in its guided form (`DuskPanel.set_guided`). It has no `workflows/*.json`: input, checks and run are the page's. |
 | `external.py`, `external_view.py` | Machine-learned potentials for DUSK's searches (`path_external`): installations known, their command line, which commands of input files may run (asked in `Main._queue` and `DuskPanel.load_input`), test and installer, all without Qt; and the dialogs. |
@@ -76,7 +77,7 @@ The panel also offers `display_plan`, `set_job_state`, `structureRequested` and 
 | Starting jobs, log streaming | `runner.py`, `worker.py` |
 | DUSK input | `dusk.py` |
 | A model to install, versions and checksums | `MODELS`, `TORCH`, `MACE`, `MICROMAMBA` in `external.py` |
-| Molecule builder: valences, groups; its panel | `build.py`; `builder.py` |
+| Molecule builder: valences, groups; its panel; its mouse; the fragments | `build.py`; `builder.py`; `builder_hand.py`; `tools/make_fragments.py` |
 | Look, icons | `theme.py`, `icons/` |
 | Help, tours | `help/`, `help.py`, `tour.py` |
 | Zips | `tools/make_bundle.py`, `tools/test_bundle/` |

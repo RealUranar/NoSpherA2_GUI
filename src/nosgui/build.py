@@ -7,6 +7,8 @@ a bond order of 1.5 is aromatic (or shared, as in a nitro group)."""
 import re
 from collections import Counter
 from dataclasses import dataclass, replace as _with
+from functools import lru_cache
+from itertools import combinations, product
 
 import numpy as np
 
@@ -71,6 +73,16 @@ class Molecule:
         return {b if a == i else a: o for a, b, o in self.bonds if i in (a, b)}
 
 
+@dataclass(frozen=True)
+class Fragment:
+    """A piece to build with: a whole molecule whose atom `binds` gives up a hydrogen (or has a place free) for the bond."""
+    name: str
+    mol: Molecule
+    binds: int = 0
+    group: str = ""  # its heading in the library
+    path: object = None  # the file of one the user made (fragments.py)
+
+
 def _symbol(z):
     return BY_Z.get(int(z), UNKNOWN)[0]
 
@@ -116,9 +128,9 @@ def free_directions(mol, i):
     the first one is anti to that atom's own first substituent: staggered, or in the plane of a double bond."""
     x, at = np.array(mol.xyz), mol.around(i)
     o = sorted(at.values())
-    linear = o and (o[-1] == 3 or o[-2:] == [2, 2])
+    linear = o and (o[-1] == 3 or o[-2:] == [2, 2] and mol.z[i] <= 10)  # not a sulfone
     empty = (mol.z[i], mol.charges[i]) in ((5, 0), (6, 1))
-    T = CORNERS[2 if linear else 3 if empty or o and o[-1] > 1 else 4]
+    T = CORNERS[2 if linear else 3 if empty or o and o[-1] > 1 and mol.z[i] <= 10 else 4]  # S and P have four
     if len(at) >= len(T):
         return np.zeros((0, 3))
     d = np.array([x[j] - x[i] for j in at]).reshape(-1, 3)
@@ -169,37 +181,112 @@ def refill(mol, atoms, keep=()):
 
 
 # ---- the operations ------------------------------------------------------------------------------------------------
-def pieces(what):
-    """(elements, positions in bohr, bonds) of an element or a group, its first atom at 0 and its free bond towards -x."""
-    if what in ELEMENTS:
-        return [ELEMENTS[what][0]], np.zeros((1, 3)), []
-    atoms, links = GROUPS[what]
+@lru_cache(None)
+def group(name):
+    """One of GROUPS as a Fragment."""
+    atoms, links = GROUPS[name]
     a = np.array(atoms.split()).reshape(-1, 4)
-    return ([ELEMENTS[s][0] for s in a[:, 0]], a[:, 1:].astype(float) * ANGSTROM,
-            [(int(i), int(j), {"-": 1, "=": 2, "#": 3, ":": 1.5}[o]) for i, o, j in re.findall(r"(\d)(\D)(\d)", links)])
+    mol = make([ELEMENTS[s][0] for s in a[:, 0]], a[:, 1:].astype(float) * ANGSTROM,
+               [(int(i), int(j), {"-": 1, "=": 2, "#": 3, ":": 1.5}[o]) for i, o, j in re.findall(r"(\d)(\D)(\d)", links)])
+    return Fragment(name, fill(mol, range(len(mol.z))), 0, "Groups")
 
 
-def _join(mol, z, x, links):
+def _unit(v):
+    return v / (np.linalg.norm(v) or 1.0)
+
+
+def _axes(u, v):
+    """Three unit vectors (rows): along u, in the plane of u and v, upright on both."""
+    u = _unit(np.asarray(u, float))
+    v = v - (v @ u) * u
+    if np.linalg.norm(v) < 1e-6:
+        v = np.cross(u, np.eye(3)[np.argmin(abs(u))])
+    return np.array([u, _unit(v), np.cross(u, _unit(v))])
+
+
+def _piece(what, metal=False):
+    """(elements, positions in bohr, bonds, charges) of an element or a fragment, its binding atom first, at 0, with the
+    free bond towards -x: there the hydrogen was that it gives up, the one farthest out. On a metal a ligand or a solvent
+    keeps its hydrogens: it gives a lone pair. Without a hydrogen to give it does so to any atom, for a positive charge."""
+    if isinstance(what, str) and what in ELEMENTS:
+        return [ELEMENTS[what][0]], np.zeros((1, 3)), [], [0]
+    f = group(what) if isinstance(what, str) else what
+    m, i, x = f.mol, f.binds, np.array(f.mol.xyz)
+    pair = metal and f.group in ("Ligands", "Solvents") and (m.z[i] != 6 or m.charges[i] < 0)
+    h = None if pair else max(_own_h(m, i), key=lambda j: np.linalg.norm(x[j] - x.mean(0)), default=None)
+    out = x[h] - x[i] if h is not None else -sum((_unit(x[j] - x[i]) for j in m.around(i)), np.zeros(3))
+    if np.linalg.norm(out) < 0.3:  # between its neighbours: upright on them
+        out = np.linalg.svd(np.array([x[j] - x[i] for j in m.around(i)]).reshape(-1, 3))[2][2]
+    left = [i, *(j for j in range(len(m.z)) if j not in (i, h))]
+    to, charges = {j: n for n, j in enumerate(left)}, [m.charges[j] for j in left]
+    n = sum(m.around(i).values()) + 1 - (usual(m.z[i], m.charges[i]) or 99)
+    if h is None and not metal and n > 0 and n % 2 and not _nitro(m, i):
+        charges[0] += 1
+    return ([m.z[j] for j in left], (x[left] - x[i]) @ _axes(-out, x[left[-1]] - x[i]).T,
+            [(*sorted((to[p], to[q])), o) for p, q, o in m.bonds if h not in (p, q)], charges)
+
+
+def full(mol, i, h=False):
+    """Whether atom i has no place for one more bond (h: nor after its hydrogens went); a metal always has one."""
+    z, q = mol.z[i], mol.charges[i]
+    if z not in VALENCE:
+        return False
+    own = _own_h(mol, i) if h else ()
+    return sum(o for j, o in mol.around(i).items() if j not in own) + 1 > (usual(z, q) if q else MOST.get(z, VALENCE[z]))
+
+
+def _nitro(mol, i):
+    """An N with shared bonds to two O: with its bond it is neutral, as drawn here."""
+    return mol.z[i] == 7 and [o for j, o in mol.around(i).items() if mol.z[j] == 8] == [1.5, 1.5]
+
+
+def binds(mol):
+    """The atoms a fragment can bind through: with a hydrogen to give, a free place or a lone pair."""
+    return [i for i, z in enumerate(mol.z) if z != 1 and (_own_h(mol, i) or not full(mol, i) or z in (7, 8, 15, 16, 33, 34) or mol.charges[i] < 0)]
+
+
+def _join(mol, z, x, links, charges=None):
     n = len(mol.z)
-    return make((*mol.z, *z), (*mol.xyz, *x), (*mol.bonds, *((i + n, j + n, o) for i, j, o in links)), (*mol.charges, *[0] * len(z)))
+    return make((*mol.z, *z), (*mol.xyz, *x), (*mol.bonds, *((i + n, j + n, o) for i, j, o in links)), (*mol.charges, *(charges or [0] * len(z))))
 
 
-def place(mol, at, what, hydrogens=True):
-    """An element or a group at the point `at` (bohr), bonded to nothing."""
-    z, x, links = pieces(what)
-    n = len(mol.z)
-    mol = _join(mol, z, x + np.asarray(at, float), links)
-    return fill(mol, range(n, n + len(z))) if hydrogens else mol
+def place(mol, at, what, hydrogens=True, view=np.eye(3)):
+    """An element or a fragment at the point `at` (bohr), bonded to nothing. view: the directions right, up and towards
+    the viewer (rows); flat fragments face him, and no hydrogen hides its atom."""
+    if isinstance(what, str) and what in ELEMENTS:
+        new = make([ELEMENTS[what][0]], [(0, 0, 0)])
+        new = fill(new, [0]) if hydrogens else new
+    else:
+        new = (group(what) if isinstance(what, str) else what).mol
+    x = np.array(new.xyz)
+    heavy = [i for i, z in enumerate(new.z) if z != 1] or range(len(new.z))
+    return _join(mol, new.z, (x - x[heavy].mean(0)) @ view + np.asarray(at, float), new.bonds, new.charges)
+
+
+def base(mol, i):
+    """The atom a stroke that starts or ends on atom i means: a hydrogen stands for the atom it is on."""
+    at = list(mol.around(i))
+    return at[0] if mol.z[i] == 1 and len(at) == 1 and mol.z[at[0]] != 1 else i
 
 
 def change(mol, i, what, hydrogens=True):
-    """A click on atom i with `what` chosen: a hydrogen gives way to the element or group, any other atom becomes that
-    element (a group has no place there: ValueError). hydrogens: those of the atoms touched are filled in anew."""
-    at = list(mol.around(i))
-    if mol.z[i] == 1 and len(at) == 1 and what != "H":
-        return _attach(mol, i, at[0], what, hydrogens)
-    if what in GROUPS:
-        raise ValueError("A group takes the place of a hydrogen: click one, or an empty spot of the view.")
+    """A click on atom i with `what` chosen: a hydrogen gives way to the element or fragment, any other atom becomes that
+    element. A fragment on another atom: a ring shares the atom (spiro) where both have two hydrogens, else it
+    takes the place of one of its hydrogens; ValueError when there is no room. hydrogens: those of the atoms touched
+    are filled in anew."""
+    p = base(mol, i)
+    if p != i and what != "H":
+        return _attach(mol, p, what, np.subtract(mol.xyz[i], mol.xyz[p]), hydrogens, i)
+    if not (isinstance(what, str) and what in ELEMENTS):
+        what = group(what) if isinstance(what, str) else what
+        own = _own_h(mol, i)
+        if mol.z[i] == 6 and len(own) == 2 and _shares(what.mol, what.binds):
+            return _spiro(mol, i, own, what.mol, what.binds)
+        if own:
+            return _attach(mol, i, what, np.subtract(mol.xyz[own[0]], mol.xyz[i]), hydrogens, own[0])
+        if full(mol, i):
+            raise ValueError(FULL)
+        return _attach(mol, i, what, _open(mol, i), hydrogens)
     z = ELEMENTS[what][0]
     if z == mol.z[i]:
         return fill(mol, [i]) if hydrogens else mol
@@ -210,32 +297,296 @@ def change(mol, i, what, hydrogens=True):
     return refill(mol, [i]) if z in VALENCE and z != 1 else take(mol, set(own))
 
 
-def _attach(mol, h, p, what, hydrogens):
-    """Hydrogen h of atom p replaced: the free bond along the old one, turned to where the piece is farthest from the rest;
-    a flat piece on a flat atom (a ring, a C=O) lies near that atom's plane. Near: exactly in it or upright is a saddle
-    point, and no clean-up leaves that."""
-    z, x, links = pieces(what)
+FULL = "There is no room at this atom: it has all its bonds and no hydrogen to give."
+
+
+def _open(mol, i):
+    """The direction at atom i farthest from its bonds: on a metal first opposite, then across, as in an octahedron."""
+    if mol.z[i] in VALENCE and len(d := free_directions(mol, i)):
+        return d[0]
+    k = np.arange(400) + 0.5
+    t, z = np.pi * (1 + 5**0.5) * k, 1 - k / 200  # even points on a sphere
+    d = np.column_stack([np.cos(t) * (1 - z * z)**0.5, np.sin(t) * (1 - z * z)**0.5, z])
+    at = [_unit(np.subtract(mol.xyz[j], mol.xyz[i])) for j in mol.around(i)]
+    return d[np.argmin(np.max(d @ np.array(at).T, axis=1))] if at else d[200]
+
+
+def _attach(mol, p, what, u, hydrogens, gone=None):
+    """`what` on atom p along u, in place of the hydrogen `gone`, turned to where it is farthest from the rest; a flat piece
+    on a flat atom (a ring, a C=O) lies near that atom's plane. Near: exactly in it or upright is a saddle point, and no
+    clean-up leaves that."""
+    z, x, links, charges = _piece(what, mol.z[p] not in VALENCE)
     P = np.array(mol.xyz)
-    u = (P[h] - P[p]) / np.linalg.norm(P[h] - P[p])
-    e = np.cross(u, np.eye(3)[np.argmin(abs(u))])
-    e /= np.linalg.norm(e)
-    f, start = np.cross(u, e), P[p] + u * (_radius(mol.z[p]) + _radius(z[0]))
-    rest = np.delete(P, [h, p], axis=0)
+    u, e, f = _axes(u, np.eye(3)[np.argmin(abs(np.asarray(u)))])
+    start = P[p] + u * (_radius(mol.z[p]) + _radius(z[0]))
+    rest = np.delete(P, [p] if gone is None else [gone, p], axis=0)
 
     def turned(t):
         return start + x @ np.array([u, np.cos(t) * e + np.sin(t) * f, np.cos(t) * f - np.sin(t) * e])
     flat = lambda orders: any(1 < o < 3 for o in orders)
     at = np.radians(range(0, 360, 15)) if len(z) > 1 and len(rest) else [0]
     if flat(o for i, _, o in links if i == 0) and flat(mol.around(p).values()):
+        side = next(j for i, j, o in links if i == 0 and 1 < o < 3)
         n = np.cross(u, next(P[j] - P[p] for j, o in mol.around(p).items() if 1 < o < 3))
-        at = np.arctan2(-n @ e, n @ f) + np.radians([15, 195])
+        at = np.arctan2(-n @ e, n @ f) + np.radians([15, 195]) - np.arctan2(x[side][2], x[side][1])
     x = max(map(turned, at),
             key=lambda y: round(np.linalg.norm(y[:, None] - rest[None], axis=-1).min(), 3) if len(rest) else 0)
     n = len(mol.z)
-    mol = _join(mol, z, x, [*links, (p - n, 0, 1)])
-    if hydrogens:
-        mol = fill(mol, range(n, n + len(z)))
-    return take(mol, {h})
+    mol = _join(mol, z, x, [*links, (p - n, 0, 1)], charges)
+    if hydrogens and isinstance(what, str) and what in ELEMENTS:  # a fragment has those it should have
+        mol = fill(mol, [n])
+    return mol if gone is None else take(mol, {gone})
+
+
+def direction(mol, i, d, view=np.eye(3)):
+    """Where a stroke from atom i towards d (in the plane of the screen) puts the new atom: with one neighbour as drawn,
+    but 120 degrees from it when that is near (a zigzag, a hexagon); with more at the free corner nearest to d."""
+    d, own = _unit(np.asarray(d, float)), _own_h(mol, i)
+    if mol.z[i] not in VALENCE or not len(others := [j for j in mol.around(i) if j not in own]):
+        return d
+    bare = take(mol, own)
+    i -= sum(h < i for h in own)
+    free = free_directions(bare, i)
+    if len(others) > 1 or len(free) == 1:  # one: a triple bond goes straight on
+        return free[np.argmax(free @ d)] if len(free) else d
+    b = np.subtract(bare.xyz[next(iter(bare.around(i)))], bare.xyz[i]) @ view[:2].T
+    if np.linalg.norm(b) > 0.5:
+        now, b = np.arctan2(*(d @ view[:2].T)[::-1]), np.arctan2(b[1], b[0])
+        for t in (b + 2 * np.pi / 3, b - 2 * np.pi / 3):
+            if np.cos(now - t) > np.cos(np.radians(12)):
+                return np.cos(t) * view[0] + np.sin(t) * view[1]
+    return d
+
+
+def grow(mol, i, what, d, hydrogens=True, view=np.eye(3)):
+    """A stroke from atom i towards d: `what` bonded to it there, where it is full in place of the hydrogen nearest to d.
+    ValueError when there is no room."""
+    d, own, n = direction(mol, i, d, view), _own_h(mol, i), len(mol.z)
+    if what == "H" and full(mol, i):  # one of those it has
+        return mol
+    if full(mol, i, h=True):
+        raise ValueError(FULL)
+    gone = None
+    if own and (full(mol, i) or hydrogens and not missing(mol, i) and mol.z[i] in VALENCE):
+        gone = max(own, key=lambda h: _unit(np.subtract(mol.xyz[h], mol.xyz[i])) @ d)
+    new = _attach(mol, i, what, d, hydrogens, gone)
+    if not hydrogens or mol.z[i] not in VALENCE:
+        return new
+    return refill(new, [i - (gone is not None and gone < i)], keep=[n - (gone is not None)])
+
+
+def join(mol, i, j, hydrogens=True):
+    """A stroke from atom i to atom j: a single bond. Both must have room, or a hydrogen to give."""
+    if full(mol, i, h=hydrogens) or full(mol, j, h=hydrogens):
+        raise ValueError("One of the two atoms has all its bonds. To join them all the same, select both and press Single.")
+    return set_bond(mol, i, j, 1, hydrogens)
+
+
+def _fits(mol, i, j, order):
+    """Whether atom i can have a bond of this order to j; its hydrogens make way. S, P and the halogens have more bonds than
+    usual in steps of two, and the halogens and S only with N, O and their kind."""
+    z, q = mol.z[i], mol.charges[i]
+    if z not in VALENCE:
+        return True
+    own = _own_h(mol, i)
+    n, v = order + sum(o for k, o in mol.around(i).items() if k != j and k not in own), usual(z, q)
+    return n <= v or not q and n <= MOST.get(z, 0) and (n - v) % 2 == 0 and (z in (15, 33) or mol.z[j] in (7, 8, 16, 34))
+
+
+def cycle(mol, i, j, hydrogens=True):
+    """A click on a bond: single, double, triple, single, as far as both atoms have room."""
+    now = mol.around(i)[j]
+    if now == 1.5:
+        raise ValueError("This bond is aromatic. To change it, select its two atoms and choose the order in the panel.")
+    new = next((o for o in range(now + 1, 4) if _fits(mol, i, j, o) and _fits(mol, j, i, o)), 1)
+    if new == now:
+        raise ValueError("This bond stays single: one of its atoms has no room for more.")
+    return set_bond(mol, i, j, new, hydrogens)
+
+
+def cut(mol, i, j, hydrogens=True):
+    """Without the bond of i and j; a hydrogen goes with its bond."""
+    h = [k for k in (i, j) if base(mol, k) != k]
+    return delete(mol, h, hydrogens) if h else set_bond(mol, i, j, 0, hydrogens)
+
+
+# ---- by hand -------------------------------------------------------------------------------------------------------
+def at(mol, xyz):
+    return make(mol.z, xyz, mol.bonds, mol.charges)
+
+
+def with_hydrogens(mol, atoms):
+    """`atoms` and the hydrogens on them."""
+    return sorted({j for i in atoms for j in (i, *_own_h(mol, i))})
+
+
+def turn(mol, atoms, axis, angle, about=None):
+    """`atoms` turned by `angle` (radians) round `axis` through the point `about`, None: their middle."""
+    x, k = np.array(mol.xyz), _unit(np.asarray(axis, float))
+    c = x[atoms].mean(0) if about is None else about
+    v = x[atoms] - c
+    x[atoms] = c + v * np.cos(angle) + np.cross(k, v) * np.sin(angle) + np.outer(v @ k, k) * (1 - np.cos(angle))
+    return at(mol, x)
+
+
+def measure(mol, atoms):
+    """Distance (Å), angle or dihedral (degrees) of 2, 3 or 4 atoms."""
+    x = np.array([mol.xyz[i] for i in atoms])
+    if len(x) == 2:
+        return float(np.linalg.norm(x[1] - x[0])) / ANGSTROM
+    if len(x) == 3:
+        return float(np.degrees(np.arccos(np.clip(_unit(x[0] - x[1]) @ _unit(x[2] - x[1]), -1, 1))))
+    k = _unit(x[2] - x[1])
+    v, w = (u - (u @ k) * k for u in (x[0] - x[1], x[3] - x[2]))
+    return float(np.degrees(np.arctan2(np.cross(k, v) @ w, v @ w)))
+
+
+def beyond(mol, a, b):
+    """Atom b and all that hangs on it without going through a."""
+    side, todo = {b}, [b]
+    while todo:
+        new = [k for k in mol.around(todo.pop()) if k not in side and k != a]
+        side.update(new)
+        todo += new
+    return sorted(side)
+
+
+def set_measure(mol, atoms, value):
+    """That distance, angle or dihedral made `value`: the last atom moves, with all that hangs on it. ValueError in a ring,
+    where nothing can move alone."""
+    a, b = (atoms[1], atoms[2]) if len(atoms) == 4 else atoms[-2:]  # the bond whose far side moves
+    if any(j not in mol.around(i) for i, j in zip(atoms, atoms[1:])):
+        raise ValueError("Select atoms along bonds, one after the other.")
+    side = beyond(mol, a, b)
+    if set(side) & (set(mol.around(a)) - {b}):
+        raise ValueError("This bond is part of a ring, so nothing can move alone. Move an atom by hand and clean up.")
+    x = np.array(mol.xyz)
+    if len(atoms) == 2:
+        x[side] += _unit(x[b] - x[a]) * (value * ANGSTROM - np.linalg.norm(x[b] - x[a]))
+        return at(mol, x)
+    by = np.radians(value - measure(mol, atoms))
+    if len(atoms) == 4:
+        return turn(mol, side, x[b] - x[a], by, x[a])
+    return turn(mol, side, _axes(x[atoms[0]] - x[a], x[b] - x[a])[2], by, x[a])
+
+
+def mirrored(mol):
+    """The mirror image: every centre gets the other hand."""
+    x = np.array(mol.xyz)
+    c = x.mean(0)
+    n = np.linalg.svd(x - c)[2][2]  # across its flattest direction: little moves on the screen
+    return at(mol, x - 2 * np.outer((x - c) @ n, n))
+
+
+# ---- rings ---------------------------------------------------------------------------------------------------------
+def ring(mol, i, j):
+    """The atoms of the smallest ring with the bond i-j, from i round to j; [] when it is in none."""
+    paths, seen = [[i]], {i}
+    at = {}
+    for a, b, _ in mol.bonds:
+        at.setdefault(a, []).append(b)
+        at.setdefault(b, []).append(a)
+    while paths:
+        new = []
+        for p in paths:
+            for k in at.get(p[-1], ()):
+                if k == j and len(p) > 1:
+                    return [*p, j]
+                if k not in seen and k != j:
+                    seen.add(k)
+                    new.append([*p, k])
+        paths = new
+    return []
+
+
+def _shares(m, i):
+    """Whether atom i of a fragment can be the shared one of two rings: a ring carbon with two hydrogens."""
+    return m.z[i] == 6 and len(_own_h(m, i)) == 2 and all(o == 1 for o in m.around(i).values()) and any(ring(m, i, j) for j in m.around(i))
+
+
+def _near(x, mol, but=()):
+    """The distance of the points x to the nearest atom of `mol` that is not in `but`."""
+    P = np.array([p for i, p in enumerate(mol.xyz) if i not in but]).reshape(-1, 3)
+    return np.linalg.norm(x[:, None] - P[None], axis=-1).min() if len(P) and len(x) else np.inf
+
+
+def _spiro(mol, i, own, m, p):
+    """The ring m on atom i, which takes the place of its atom p."""
+    x, P = np.array(m.xyz), np.array(mol.xyz)
+    gone, (a, b) = {p, *_own_h(m, p)}, [j for j in m.around(p) if m.z[j] != 1]
+    left = [j for j in range(len(m.z)) if j not in gone]
+    out = _unit(x[a] - x[p]), _unit(x[b] - x[p])
+    best = None
+    for h, k in ((g, l) for pair in combinations(own, 2) for g, l in (pair, pair[::-1])):
+        to = _unit(P[h] - P[i]), _unit(P[k] - P[i])
+        y = (x[left] - x[p]) @ _axes(out[0] + out[1], out[0] - out[1]).T @ _axes(to[0] + to[1], to[0] - to[1]) + P[i]
+        far = round(_near(y, mol, {h, k, i}), 3)
+        if best is None or far > best[0]:
+            best = far, y, {h, k}
+    n, to = len(mol.z), {j: k for k, j in enumerate(left)}
+    new = _join(mol, [m.z[j] for j in left], best[1], [(to[s], to[t], o) for s, t, o in m.bonds if s in to and t in to],
+                [m.charges[j] for j in left])
+    return take(make(new.z, new.xyz, [*new.bonds, *((i, n + to[j], 1) for j in (a, b))], new.charges), best[2])
+
+
+def sides(m):
+    """The bonds (i, j, order) of a fragment another ring can share."""
+    return [(p, q, o) for p, q, o in m.bonds if m.z[p] == m.z[q] == 6 and _own_h(m, p) and _own_h(m, q) and ring(m, p, q)]
+
+
+def fuse(mol, i, j, what):
+    """The ring `what` on the bond i-j, which both then share, where hydrogens of its atoms were; a new atom that falls on
+    one there is (the bay of phenanthrene) is that one. ValueError when it cannot be."""
+    m = (group(what) if isinstance(what, str) else what).mol
+    x, P = np.array(m.xyz), np.array(mol.xyz)
+    now = mol.around(i)[j]
+    edges = sides(m)
+    if not edges:
+        raise ValueError(f"{getattr(what, 'name', what)} has no ring side to share: click an atom or an empty spot.")
+    edges = [e for e in edges if not m.charges[e[0]] and not m.charges[e[1]]] or edges
+    fit = min(abs(o - now) for *_, o in edges)
+    best = None
+    own = [_own_h(mol, k) for k in (i, j)]
+    if mol.z[i] in VALENCE and mol.z[j] in VALENCE and all(own):
+        for p, q, o in ((*e, o) for a, b, o in edges if abs(o - now) == fit for e in ((a, b), (b, a))):
+            order = max(o, now)
+            if any(sum(v for k, v in mol.around(a).items() if k != b and k not in _own_h(mol, a)) + order
+                   + sum(v for k, v in m.around(c).items() if k != d and m.z[k] != 1) > VALENCE[mol.z[a]] + 0.5
+                   for a, b, c, d in ((i, j, p, q), (j, i, q, p))):
+                continue
+            gone = {p, q, *_own_h(m, p), *_own_h(m, q)}
+            left, r = [k for k in range(len(m.z)) if k not in gone], ring(m, p, q)
+            turn = _axes(x[q] - x[p], x[r].mean(0) - x[p])
+            for h, k in product(*own):
+                want = P[h] - P[i], P[k] - P[j]
+                y = (x - (x[p] + x[q]) / 2) @ turn.T @ _axes(P[j] - P[i], want[0] + want[1]) + (P[i] + P[j]) / 2
+                off = sum(np.linalg.norm(_unit(y[a] - y[b]) - _unit(w)) for a, b, w in ((r[1], p, want[0]), (r[-2], q, want[1])))
+                rank = (_near(y[left], mol, {i, j, *own[0], *own[1]}) > 1.2 * ANGSTROM, -round(off, 3))
+                if best is None or rank > best[0]:
+                    best = rank, y, left, (p, q), order
+    if best is None:
+        raise ValueError("There is no room for a ring at this bond: each of its two atoms must have a hydrogen to give.")
+    _, y, left, (p, q), order = best
+    to, n, same = {p: i, q: j}, len(mol.z), []
+    for k in [k for k in left if m.z[k] != 1]:
+        d = np.linalg.norm(P - y[k], axis=1)
+        t = int(np.argmin(d))
+        if mol.z[t] == m.z[k] and mol.z[t] != 1 and d[t] < 0.7 * ANGSTROM and t not in to.values():
+            to[k] = t
+            same.append(t)
+    lost = {h for k in to for h in _own_h(m, k)}
+    left = [k for k in left if k not in to and k not in lost]
+    to.update({k: n + c for c, k in enumerate(left)})
+    bonds = {b[:2]: b[2] for b in mol.bonds}
+    bonds[min(i, j), max(i, j)] = order
+    for a, b, o in m.bonds:
+        if a in to and b in to:
+            bonds.setdefault((min(to[a], to[b]), max(to[a], to[b])), o)
+    charges = [*mol.charges, *[0] * len(left)]
+    for k, t in to.items():
+        charges[t] += m.charges[k]
+    new = make((*mol.z, *(m.z[k] for k in left)), (*mol.xyz, *y[left]), [(*b, o) for b, o in bonds.items()], charges)
+    return refill(new, [i, j, *same])
 
 
 def delete(mol, atoms, hydrogens=True):
@@ -255,14 +606,122 @@ def set_bond(mol, i, j, order, hydrogens=True):
     """The bond of atoms i and j with this order, 0: none."""
     i, j = sorted((i, j))
     rest = [b for b in mol.bonds if b[:2] != (i, j)]
-    mol = _with(mol, bonds=tuple(sorted([*rest, (i, j, order)] if order else rest)))
-    return refill(mol, [i, j], keep=(i, j)) if hydrogens else mol
+    new = _with(mol, bonds=tuple(sorted([*rest, (i, j, order)] if order else rest)))
+    if not hydrogens or order and not {mol.z[i], mol.z[j]} <= set(VALENCE):  # a metal takes a lone pair, no hydrogen's place
+        return new
+    if not order and len(mol.z) < len(refill(new, [i, j], keep=(i, j)).z) and i not in (part := beyond(new, i, j)):  # room for the new hydrogens
+        x = np.array(new.xyz)
+        x[part] += _unit(x[j] - x[i]) * 2.5 * ANGSTROM
+        new = at(new, x)
+    return refill(new, [i, j], keep=(i, j))
 
 
 def set_charge(mol, i, q, hydrogens=True):
     """The formal charge of atom i."""
     mol = _with(mol, charges=(*mol.charges[:i], int(q), *mol.charges[i + 1:]))
     return refill(mol, [i]) if hydrogens else mol
+
+
+# ---- a first geometry ----------------------------------------------------------------------------------------------
+LENGTHS = {1: 1.0, 1.5: 0.92, 2: 0.88, 3: 0.79}  # of a bond, as a share of the sum of the radii
+
+
+def typical(mol, i, j, order):
+    return LENGTHS.get(order, 1.0) * (_radius(mol.z[i]) + _radius(mol.z[j]))
+
+
+def strained(mol):
+    """Whether a bond is far from its usual length or two atoms sit on each other: a quantum-chemical optimisation, which
+    does not know the bonds, would not find the molecule meant."""
+    x = np.array(mol.xyz)
+    d = np.linalg.norm(x[:, None] - x[None], axis=-1) + 1e3 * np.eye(len(x))
+    return any(not 0.75 < d[i, j] / typical(mol, i, j, o) < 1.3 for i, j, o in mol.bonds) or bool((d < 0.6 * ANGSTROM).any())
+
+
+def relax(mol, steps=1500, start=None):
+    """The molecule in the shape its bonds ask for: usual lengths and angles, flat double bonds and rings, room between
+    the rest. Springs, no energies; enough to close a ring or to start an optimisation from. start: other positions."""
+    n = len(mol.z)
+    x = np.array(mol.xyz if start is None else start, float).reshape(-1, 3) / ANGSTROM
+    x = x + np.random.default_rng(1).normal(0, 0.03, x.shape)  # off the saddle points a drawing in a plane lies on
+    at = [mol.around(i) for i in range(n)]
+    want, flat = {}, []
+    for i, j, o in mol.bonds:
+        want[i, j] = typical(mol, i, j, o) / ANGSTROM, 1.0
+    size = {(i, j): len(ring(mol, i, j)) for i, j, _ in mol.bonds}
+    size.update({(j, i): k for (i, j), k in size.items()})
+    for j in range(n):
+        o = sorted(at[j].values())
+        if mol.z[j] not in VALENCE:  # a metal keeps the angles it was given
+            for a, b in combinations(sorted(at[j]), 2):
+                r, s = (typical(mol, j, k, at[j][k]) / ANGSTROM for k in (a, b))
+                c = _unit(x[a] - x[j]) @ _unit(x[b] - x[j])
+                want.setdefault((a, b), (max(r * r + s * s - 2 * r * s * c, 0)**0.5, 0.4))
+            continue
+        if not 1 < len(o) < 5:
+            continue
+        planar = o[-1] in (1.5, 2) and len(o) < 4 and mol.z[j] <= 10 or (mol.z[j], mol.charges[j]) in ((5, 0), (6, 1))
+        linear = o[-1] == 3 or o == [2, 2] and mol.z[j] <= 10
+        ideal = 180 if linear else 120 if planar else 109.5
+        pairs = list(combinations(sorted(at[j]), 2))
+        inside = {(a, b): k for a, b in pairs if (k := size[j, a]) and k == size[j, b] and k < 6 and _in_ring(mol, j, a, b)}
+        for a, b in pairs:
+            t = {3: 60, 4: 90, 5: 108}[inside[a, b]] if (a, b) in inside else ideal
+            if planar and len(inside) == 1 and (a, b) not in inside and len(o) == 3:
+                t = (360 - {3: 60, 4: 90, 5: 108}[next(iter(inside.values()))]) / 2
+            r, s = (typical(mol, j, k, at[j][k]) / ANGSTROM for k in (a, b))
+            want.setdefault((a, b), ((r * r + s * s - 2 * r * s * np.cos(np.radians(t)))**0.5, 0.4))
+        if planar and len(o) == 3:
+            flat.append((j, *at[j]))
+    for i, j, o in mol.bonds:
+        if 1 < o < 3 and max(mol.z[i], mol.z[j]) <= 10 or o == 1.5:
+            flat += [(a, i, j, b) for a in at[i] if a != j for b in at[j] if b not in (i, a)]
+    I, J = np.array(list(want), int).reshape(-1, 2).T
+    L, K = np.array(list(want.values())).reshape(-1, 2).T
+    A, C = np.triu_indices(n, 1)
+    free = np.array([(a, b) not in want for a, b in zip(A.tolist(), C.tolist())], bool)
+    A, C = A[free], C[free]
+    h = np.array(mol.z) == 1
+    far = np.where(h[A] & h[C], 2.4, np.where(h[A] | h[C], 2.7, 3.1))
+    F = np.array(flat, int).reshape(-1, 4).T
+
+    def force(x):
+        g = np.zeros_like(x)
+        for i, j, f in ((I, J, lambda d: 2 * K * (d - L)), (A, C, lambda d: -0.2 * np.maximum(far - d, 0))):
+            v = x[i] - x[j]
+            d = np.maximum(np.linalg.norm(v, axis=1), 1e-3)
+            v *= (f(d) / d)[:, None]
+            np.add.at(g, i, v)
+            np.add.at(g, j, -v)
+        if len(flat):  # the volume the four atoms span
+            a, b, c = (x[F[k]] - x[F[0]] for k in (1, 2, 3))
+            bc, ca, ab = np.cross(b, c), np.cross(c, a), np.cross(a, b)
+            w = 0.2 * (a * bc).sum(1)[:, None]
+            for k, v in zip(F, (-(bc + ca + ab), bc, ca, ab)):
+                np.add.at(g, k, w * v)
+        return -g
+    v, dt, mix, good = np.zeros_like(x), 0.1, 0.1, 0  # FIRE
+    for _ in range(steps):
+        f = force(x)
+        size_f = np.linalg.norm(f)
+        if size_f < 1e-4 * n:
+            break
+        if (v * f).sum() > 0:
+            v = (1 - mix) * v + mix * np.linalg.norm(v) * f / size_f
+            good += 1
+            if good > 5:
+                dt, mix = min(dt * 1.1, 0.5), mix * 0.99
+        else:
+            v, dt, mix, good = np.zeros_like(x), dt * 0.5, 0.1, 0
+        v += dt * f
+        step = dt * v
+        x = x + step * min(1, 0.3 / max(np.abs(step).max(), 1e-9))
+    return make(mol.z, x * ANGSTROM, mol.bonds, mol.charges)
+
+
+def _in_ring(mol, j, a, b):
+    """Whether a-j-b is a corner of the smallest ring of j-a."""
+    return b in ring(mol, j, a)
 
 
 def moved(mol, xyz):
