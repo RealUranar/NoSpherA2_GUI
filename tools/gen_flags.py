@@ -11,7 +11,8 @@ OUT = Path(__file__).resolve().parents[1] / "src" / "nosgui" / "flags.json"
 NBO_PARENTS = {"-nbo", "-nbo_external", "-nbo_native", "-nbo_parse", "-convert_to_47"}
 PARSER = "Src/core/options_parse.cpp"
 # the wiki row contradicts the parser (nbo.h: nrt_max_arrows = 2, read as a number after the flag)
-OVERRIDE = {"-nrt_arrows": {"syntax": "<depth>", "default": "2"}}
+OVERRIDE = {"-nrt_arrows": {"syntax": "<depth>", "default": "2"},
+            "-dusk": {"flag": "-occ", "aliases": ["-dusk"]}}  # the name older libraries know too, and the one the program looks for
 BLANK = {"aliases": [], "syntax": "", "nargs": "?", "default": "", "one_shot": False,
          "desc": "Not in the wiki; see the digest_* functions in Src/core/options_parse.cpp.", "section": "12. Undocumented"}
 

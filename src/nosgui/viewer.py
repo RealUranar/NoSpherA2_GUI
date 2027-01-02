@@ -953,7 +953,8 @@ class SceneView(Tools, Cartoon, CrystalTools, Export, Looks, Framework, QtWidget
             pos = a[a > 0]
             hi = float(np.percentile(pos, 99.5)) if pos.size else 1.0
             slim, slog = (max(float(np.percentile(pos, 5)) if pos.size else 1e-6, hi * 1e-4), hi), True
-        sib = Path(path).with_name(re.sub("rdg", "signed_rho", Path(path).name)) if kind == "nci" else None
+        pair = {"nci": ("rdg", "signed_rho"), "igmh": ("_IGMH_inter", "_IGMH_signed_rho")}.get(kind)  # the cube that colours the surface
+        sib = Path(path).with_name(re.sub(*pair, Path(path).name)) if pair else None
         if colour_by is None and sib is not None and sib.exists():
             colour_by = sib
         if iso is None:
