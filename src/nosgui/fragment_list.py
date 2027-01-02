@@ -128,7 +128,7 @@ class Library(QtWidgets.QWidget):
         self.list = QtWidgets.QListWidget(viewMode=QtWidgets.QListView.IconMode, movement=QtWidgets.QListView.Static, wordWrap=True,
                                           resizeMode=QtWidgets.QListView.Adjust, accessibleName="Fragments")
         self.list.setIconSize(QtCore.QSize(*SIZE))
-        self.list.setGridSize(QtCore.QSize(118, SIZE[1] + 50))
+        self.list.setGridSize(QtCore.QSize(108, SIZE[1] + 50))
         self.list.setFixedHeight(2 * (SIZE[1] + 50) + 20)
         self.list.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         v.addWidget(self.list)

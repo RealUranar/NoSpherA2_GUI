@@ -681,6 +681,7 @@ def main(argv=None):
     for j in m.queue.jobs:
         if j["status"] in ("queued", "running"):
             m.queue.cancel(j["id"])
+    m.confirm_unsaved = lambda: True  # the molecule built for a picture
     m.confirm_quit = lambda: True  # its jobs were just cancelled: no question on the real desktop
     m.close()
     app.processEvents()

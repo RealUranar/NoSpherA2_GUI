@@ -342,8 +342,12 @@ def test_there_is_no_ring_where_there_is_no_room():
 
 
 @needs_dll
-def test_without_a_force_field_clean_up_still_closes_a_drawn_ring(desk, monkeypatch):
-    monkeypatch.setattr(dusk, "library_reads", lambda key: key != "bonds")
+@pytest.mark.parametrize("how", ["UFF", "HF/STO-3G"])
+def test_clean_up_closes_a_drawn_ring(desk, monkeypatch, how):
+    if how != "UFF":
+        monkeypatch.setattr(dusk, "library_reads", lambda key: key != "bonds")
+    elif not dusk.library_reads("bonds"):
+        pytest.skip("a library without the force field")
     b = desk.b
     b.choose("n-Butyl")
     desk.click(desk.middle)
@@ -352,7 +356,7 @@ def test_without_a_force_field_clean_up_still_closes_a_drawn_ring(desk, monkeypa
     assert B.strained(b.mol)  # HF alone, which knows no bonds, would leave a chain
     b.clean_up()
     assert wait(lambda: b.run is None), b.note.text()
-    assert b.note.text().startswith("HF/STO-3G: optimised"), b.note.text()
+    assert b.note.text().startswith(f"{how}: optimised"), b.note.text()
     assert all(1.5 < length(b.mol, i, j) < 1.6 for i, j, _ in b.mol.bonds if b.mol.z[i] == b.mol.z[j] == 6)
 
 
