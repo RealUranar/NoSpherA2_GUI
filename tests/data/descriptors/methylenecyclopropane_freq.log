@@ -1,0 +1,64 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+Calculating WFN from input file:                                       m.toml
+Geometry optimisation (normal criteria): converged after 5 energy and gradient evaluations, E = -155.6596952586
+  final geometry in m.opt.xyz, every step in m.opt_traj.xyz
+
+Harmonic frequencies (analytic Hessian, 24 modes), cm^-1 and reduced mass (amu):
+  mode   1      304.95    2.3900
+  mode   2      358.57    2.2358
+  mode   3      609.00    1.0094
+  mode   4      752.73    1.0354
+  mode   5      776.91    3.0823
+  mode   6      914.90    1.7743
+  mode   7      920.08    1.3054
+  mode   8      945.42    1.1499
+  mode   9     1036.99    1.2887
+  mode  10     1072.42    1.5184
+  mode  11     1080.42    1.5043
+  mode  12     1102.77    3.1540
+  mode  13     1149.48    2.8047
+  mode  14     1158.95    1.2502
+  mode  15     1413.33    1.0922
+  mode  16     1413.73    1.0973
+  mode  17     1462.81    1.2797
+  mode  18     1883.47    8.8056
+  mode  19     3126.84    1.0519
+  mode  20     3128.36    1.0612
+  mode  21     3154.46    1.0612
+  mode  22     3214.74    1.1192
+  mode  23     3223.90    1.1162
+  mode  24     3253.39    1.1180
+  the fixed DFT grid held the atoms by up to 0.00048 hartree/bohr^2: taken out, so that a shift of the molecule costs nothing
+Thermochemistry (RRHO, ideal gas, 298.15 K, 101.33 kPa, symmetry number 2), hartree:
+  zero-point energy 0.0853370113
+  E0 + ZPE -155.5743582473
+  U -155.5701073572
+  H -155.5691631724
+  T*S 0.0305706357
+  G -155.5997338080
+
+Relaxed force constants of the bonds (inverse compliance constants), mdyn/A = 100 N/m:
+[Compliance] Brandhorst & Grunenberg, Chem. Soc. Rev. 37 (2008) 1558, DOI 10.1039/b717781j
+[Compliance] Brandhorst & Grunenberg, J. Chem. Phys. 132 (2010) 184101, DOI 10.1063/1.3413528
+  bond                 d / A         k
+  C1-C2               1.4628     5.135
+  C1-C3               1.4628     5.135
+  C1-C4               1.3233    10.301
+  C2-C3               1.5275     4.021
+  C2-H5               1.0959     5.508
+  C2-H6               1.0959     5.508
+  C3-H7               1.0959     5.508
+  C3-H8               1.0959     5.508
+  C4-H9               1.0940     5.608
+  C4-H10              1.0940     5.608
+  normal modes in m.freq.molden
+ done!
+Number of atoms in Wavefunction file: 10 Number of MOs: 86

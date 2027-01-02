@@ -8,6 +8,7 @@ import pyvista as pv
 import vtk
 from PySide6 import QtGui, QtWidgets
 
+from nosgui import scene_many
 from nosgui.cube import ANGSTROM
 from nosgui.scene_style import THEME, plain_layers, upgrade
 
@@ -68,6 +69,8 @@ class Export:
         """An off-screen plotter showing the same props and camera: exports never disturb the live view, and work
         before the widget has ever been painted (and under Qt's offscreen platform, which has no OpenGL). `size`:
         its (width, height) in pixels, whatever the view's own."""
+        if self._held:  # the view was turned a moment ago
+            self._turning(False)
         p = pv.Plotter(off_screen=True, window_size=size or (max(self.width(), 200) * scale, max(self.height(), 150) * scale))
         if publication:
             p.set_background("white")
@@ -148,7 +151,21 @@ class Export:
         c = p.renderer.GetActors()  # shared with the live view: scaled for the writer, then put back
         actors = [c.GetItemAsObject(i) for i in range(c.GetNumberOfItems())]
         was = [(a.GetScale(), a.GetPosition()) for a in actors]
+        many = [(a, a.GetMapper()) for a in actors if scene_many.drawn(a)]
+        if (n := sum(m.dataset.n_points for _, m in many)) > 20 * scene_many.MANY:
+            p.close()
+            if not path.stat().st_size:  # made by the check above; a file that was there stays as it is
+                path.unlink()
+            raise ValueError(f"{n:,} atoms and bonds are too many for a 3D file: show the cartoon only, or fewer atoms (Display › Molecule › Atoms).")
+        fronts = [(a, op) for n, op in self._fronts.items() if (a := self.pl.actors.get(n)) is not None]
         try:
+            for a, m in many:  # points for the view's shader: a file needs faces
+                solid, mesh = pv.DataSetMapper(), scene_many.solid(a)
+                solid.ShallowCopy(m)
+                solid.dataset = mesh
+                a.SetMapper(solid)
+            for a, op in fronts:  # opaque for the view's shader, which no file takes along
+                a.prop.opacity = op
             for a, (sc, pos) in zip(actors, was):
                 a.SetScale(*(x / ANGSTROM for x in sc))
                 a.SetPosition(*(x / ANGSTROM for x in pos))
@@ -169,6 +186,10 @@ class Export:
             for a, (sc, pos) in zip(actors, was):
                 a.SetScale(*sc)
                 a.SetPosition(*pos)
+            for a, _ in fronts:
+                a.prop.opacity = 1.0
+            for a, m in many:
+                a.SetMapper(m)
             p.close()
         if not path.stat().st_size:
             path.unlink()
@@ -238,7 +259,9 @@ class Export:
                          element_colours=dict(self.elem_colours), hydrogens=self.hydrogens, hidden=sorted(self.hidden),
                          selection=list(self.selected), measurements=[m["atoms"] for m in self.meas], clip=self.clip,
                          axes=self.axes_on, scale_bar=self.scale_bar_on,
-                         hbonds=self.hbonds_on, contacts=self.contacts_on, **({} if self.cell_on else {"cell": False})),  # the cell: only when hidden
+                         hbonds=self.hbonds_on, contacts=self.contacts_on, **({} if self.cell_on else {"cell": False}),
+                         **({"atoms_shown": self.atoms_shown} if self.atoms_shown != "all" or self.bio is not None else {}),
+                         **({"cartoon": self.cartoon, "cartoon_colour": self.cartoon_colour} if self.bio is not None else {})),  # the cell: only when hidden
             crystal=None if self.crystal is None else dict(
                 mode=self.show_mode, part=self.part, n=list(self.pack_n), whole=self.whole, radius=self.cluster_radius,
                 probability=self.probability, h_spheres=self.h_spheres, codes=self.sym_codes, ghosts=self.ghosts),
@@ -296,6 +319,10 @@ class Export:
         self.atom_scale, self.bond_scale = v.get("atom_scale", 1.0), v.get("bond_scale", 1.0)
         self.elem_colours, self.hydrogens = dict(v.get("element_colours", {})), v.get("hydrogens", True)
         self.cell_on = v.get("cell", True)
+        self.cartoon, self.cartoon_colour = v.get("cartoon", "chain"), v.get("cartoon_colour", self.cartoon_colour)
+        if (shown := v.get("atoms_shown", "all" if self.bio is None else self.atoms_shown)) != self.atoms_shown:
+            self.atoms_shown = shown
+            self._find_bonds()
         n = len(self.structure.z) if self.structure is not None else 0
         self.hidden = {i for i in v.get("hidden", []) if i < n}
         self.atom_over = {int(i): dict(a) for i, a in d.get("atoms", {}).items() if 0 <= int(i) < n}
