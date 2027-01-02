@@ -21,10 +21,10 @@ def check(path) -> list[dict]:
     num = lambda tag: cif_number(block.get("_refine_" + tag, ["?"])[0])[0]
     rows = []
 
-    def add(what, value, usual, help, stand_out=()):
+    def add(what, value, usual, help, stand_out=(), **more):
         labels = list(dict.fromkeys(stand_out))
         rows.append({"what": what, "value": value, "usual": usual, "atoms": ", ".join(labels), "help": help,
-                     "_atoms": sorted({index[x] for l in labels for x in l.split("–")})})
+                     "_atoms": sorted({index[x] for l in labels for x in l.split("–")}), **more})
 
     index = {l: i for i, l in enumerate(c.labels)}
     n, p = num("ls_number_reflns"), num("ls_number_parameters")
@@ -92,7 +92,7 @@ def check(path) -> list[dict]:
     if seen:
         add("X–H against neutron data", f"{np.mean(seen):+.3f} Å, {len(off)} of {len(seen)} off",
             "within 0.03 Å", "The average difference from the mean distances of neutron diffraction (Allen & Bruno 2010); off: by more than 0.03 Å and three "
-            "s.u. An O–H or N–H in a strong hydrogen bond really is longer.", [name for _, name in sorted(off)[:6]])
+            "s.u. An O–H or N–H in a strong hydrogen bond really is longer.", [name for _, name in sorted(off)[:6]], _xh=seen)
 
     ue, small, free = u_equiv(U), [], 0
     for i, j, *_ in bonds:
@@ -105,6 +105,24 @@ def check(path) -> list[dict]:
         add("H vibrating less than parent", f"{len(small)} of {free}", "0", "A hydrogen atom rides on its parent "
             "and vibrates on top of that. One that does less was not seen by the data, or sits on something else.", small[:6])
     return rows
+
+
+
+def t95(f):
+    """Student's t for a 95 % interval with f degrees of freedom."""
+    return (12.71, 4.30, 3.18, 2.78, 2.57, 2.45, 2.36, 2.31, 2.26, 2.23)[f - 1] if f <= 10 else 1.96 + 2.5 / f
+
+
+def figures(cif) -> dict:
+    """The numbers two refinements of the same data are compared by: R1 and wR2 (as fractions), the residual peak and hole,
+    and xh, the mean of the refined X-H distances minus their neutron values, half its 95 % interval and the number of bonds."""
+    block = next(b for _, b in cif_blocks(cif) if "_atom_site_fract_x" in b)
+    num = lambda tag: cif_number(block.get("_refine_" + tag, ["?"])[0])[0]
+    d = {"r1": num("ls_r_factor_gt"), "wr2": num("ls_wr_factor_ref"), "peak": num("diff_density_max"), "hole": num("diff_density_min")}
+    if xh := next((r["_xh"] for r in check(cif) if "_xh" in r), None):
+        d |= {"xh": float(np.mean(xh)), "xh_n": len(xh),
+              "xh_ci": float(t95(len(xh) - 1) * np.std(xh, ddof=1) / math.sqrt(len(xh))) if len(xh) > 1 else math.nan}
+    return {k: v for k, v in d.items() if not math.isnan(v)}
 
 
 def compare(cif, before=None) -> list[dict]:

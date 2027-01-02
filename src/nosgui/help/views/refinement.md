@@ -19,3 +19,17 @@ no refined distances). There is no overall verdict on purpose: a wrong structure
 miss one for a good reason. The same lines stand at the end of `<name>_har.log`.
 
 The other tab, **Rounds**, holds R1, wR2 and the largest shift of every round.
+
+## Several settings beside each other
+
+[Compare HAR settings](task:har_compare) ends with a table: one line for each setting.
+
+| Column | Meaning |
+|---|---|
+| R1, wR2 | fit to the reflections; all lines use the same weights, so their wR2 can be compared |
+| Peak, Hole | highest and lowest residual density |
+| X–H off, ± | mean of the refined X–H distances minus their neutron values, and its 95 % interval from the spread of the distances |
+| Rounds | how many it took until the atoms stayed |
+
+Differences of a few hundredths of a percent in wR2 say little on one structure. Settings that agree in the geometry are
+the reassuring result; one that stands out deserves a look at its own table (**Show** beside its `…_har.log`).

@@ -78,21 +78,24 @@ class Programs:
         st, wf = dict(p.run_state), p.wf
         folder = O.new_folder(job["cwd"], Path(st["cif"]).stem, wf["olex2"])
 
-        def table(density, cif, hkl):
-            return build_argv(chosen_for(wf, {**st, "wfn": str(folder / density), "cif": str(folder / cif)}, folder)) + hkl
+        def table(density, cif, hkl, **changed):
+            return build_argv(chosen_for(wf, {**st, **changed, "wfn": str(folder / density), "cif": str(folder / cif)}, folder)) + hkl
         steps = O.ROUTINES[wf["olex2"]](st, self.olex2, folder, table)
         return {**job, "cwd": folder, "steps": steps, "next": next(steps)}
 
     def olex2_step(self, j, chain, ok):
         """A job of the chain ended: (the chain with its next step or None, ok). At its end, good or bad, the job's outputs
         are the files the task declares."""
-        if ok:
-            try:
-                nxt = chain["steps"].send(j)
+        if j["status"] != "cancelled":
+            try:  # a failed job ends the chain, unless the chain can go on without it (olex2.compare)
+                nxt = chain["steps"].send(j) if ok else chain["steps"].throw(ValueError(
+                    j["error"] or f"NoSpherA2 stopped with code {j['code']}; the last lines of the log may say why."))
                 j["outputs"].clear()
                 return {**chain, "next": nxt}, True
             except StopIteration as e:
-                j["note"] = e.value
+                ok, j["note"] = True, e.value
+                if j["status"] == "failed":  # only this setting: the note counts it, the table names it
+                    j["status"], j["error"] = "done", None
             except Exception as e:  # whatever the chain stumbles over ends this run, not the window
                 ok, j["error"] = False, str(e) or repr(e)
         wf, st = self.workflows[chain["workflow"]], {"cif": chain["snap"]["inputs"]["cif"]}
