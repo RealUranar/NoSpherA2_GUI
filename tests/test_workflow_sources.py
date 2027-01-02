@@ -399,7 +399,7 @@ SHOWN = {
                                         "alanine_r2scan_def2-svp.owf.fchk_bondwise_laplacian_0_1.dat"]),
     ("fukui", "dusk"): ("alanine_r2scan_def2-svp.owf_fukui_plus.cube", ["alanine_r2scan_def2-svp.owf_fukui.dat"]),
     ("igmh", "dusk"): ("alanine_r2scan_def2-svp.owf_IGMH_inter.cube", ["alanine_r2scan_def2-svp.owf.igmh_log"]),
-    ("pio", "dusk"): (None, ["alanine_r2scan_def2-svp.owf.pio_log"]),
+    ("pio", "dusk"): ("alanine_r2scan_def2-svp.owf_PIO_1_A.cube", ["alanine_r2scan_def2-svp.owf.pio_log"]),
     ("maps", "dusk"): ("alanine_r2scan_def2-svp.owf_rho.cube", []),
     ("maps", "salted"): ("alanine_rho.cube", []),
     ("nbo", "dusk"): (None, ["alanine_r2scan_def2-svp.owf.native.nbo.json"]),

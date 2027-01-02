@@ -8,10 +8,10 @@
   "order": 40,
   "icon": "orbital",
   "inputs": [
-    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true,
-     "ext": [".gbw", ".molden"],
+    {"key": "wfn", "label": "Wavefunction", "flag": "-wfn", "required": true, "structure": true, "spherical": true,
+     "ext": [".gbw", ".molden", ".fchk", ".fch"],
      "missing": "Choose a wavefunction file first.",
-     "needs": "A closed-shell ORCA .gbw, or a .molden with spherical basis functions. Open-shell calculations and natural orbitals (CASSCF, MP2, CCSD) are refused: use “Natural bond orbitals and resonance” for those.",
+     "needs": "A closed-shell ORCA .gbw, or a .molden or Gaussian .fchk with spherical basis functions. Open-shell calculations and natural orbitals (CASSCF, MP2, CCSD) are refused: use “Natural bond orbitals and resonance” for those.",
      "help": "The calculation whose occupied orbitals are localised. Pictures are written next to it."}
   ],
   "options": [
